@@ -100,6 +100,7 @@ private enum PrefTab: String { case reader, appearance, library, data, rss, shor
 
 private struct ReaderTab: View {
     @Bindable private var prefs = ReaderPreferences.shared
+    @Bindable private var themeStore = ThemePaletteStore.shared
     @Namespace private var a11y
 
     // Reader colour local state
@@ -262,6 +263,20 @@ private struct ReaderTab: View {
             .sheet(isPresented: $isPresentingSaveThemeSheet) {
                 saveThemeSheet
                     .preventInitialButtonFocus()
+            }
+
+            // ── Reader Chrome ─────────────────────────────────────────────
+            Section {
+                Picker("Reader titlebar", selection: $themeStore.readerToolbarStyle) {
+                    ForEach(ReaderToolbarStyle.allCases) { style in
+                        Text(style.displayName).tag(style)
+                    }
+                }
+            } header: {
+                Label("Reader Chrome", systemImage: "macwindow").font(.headline)
+            } footer: {
+                Text(themeStore.readerToolbarStyle.summaryDescription)
+                    .font(.caption).foregroundStyle(.secondary)
             }
 
             // ── Default reading mode ──────────────────────────────────────

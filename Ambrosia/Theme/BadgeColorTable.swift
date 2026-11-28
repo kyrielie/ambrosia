@@ -74,6 +74,16 @@ enum BadgeColorTable {
             nsHue = semanticNSColor(for: label, role: role)
         case .accent:
             nsHue = accentNSColor(for: role, accent: accent)
+        case .editorial:
+            nsHue = customNSColor(for: role, palette: .editorial)
+        case .pastel:
+            nsHue = customNSColor(for: role, palette: .pastel)
+        case .vivid:
+            nsHue = customNSColor(for: role, palette: .vivid)
+        case .nordic:
+            nsHue = customNSColor(for: role, palette: .nordic)
+        case .vintage:
+            nsHue = customNSColor(for: role, palette: .vintage)
         }
 
         let swiftHue = Color(nsColor: nsHue)
@@ -167,5 +177,39 @@ enum BadgeColorTable {
 
         let rotated = (hue + offset).truncatingRemainder(dividingBy: 1.0)
         return NSColor(hue: rotated < 0 ? rotated + 1.0 : rotated, saturation: sat, brightness: bri, alpha: 1.0)
+    }
+
+    private static func customNSColor(for role: TagPillDisplay.Role, palette: BadgeColorPalette) -> NSColor {
+        let hexMap: [TagPillDisplay.Role: String]
+        switch palette {
+        case .editorial:
+            hexMap = [
+                .rating: "#8b5e3c", .fandom: "#6f5f90", .relationship: "#a85c6b",
+                .character: "#4d7c73", .category: "#54708f", .warning: "#9e4747"
+            ]
+        case .pastel:
+            hexMap = [
+                .rating: "#d9926b", .fandom: "#9d8cc7", .relationship: "#d484a3",
+                .character: "#6fb3a6", .category: "#7ba5cf", .warning: "#d47272"
+            ]
+        case .vivid:
+            hexMap = [
+                .rating: "#e07a16", .fandom: "#8442d6", .relationship: "#d9327c",
+                .character: "#129e8d", .category: "#2474db", .warning: "#d62839"
+            ]
+        case .nordic:
+            hexMap = [
+                .rating: "#b87a4b", .fandom: "#687099", .relationship: "#9e5a6f",
+                .character: "#3b8280", .category: "#4a769e", .warning: "#a6444c"
+            ]
+        case .vintage:
+            hexMap = [
+                .rating: "#b57435", .fandom: "#6e5078", .relationship: "#9c4855",
+                .character: "#5c7a52", .category: "#4c6482", .warning: "#8c3333"
+            ]
+        default:
+            return defaultNSColor(for: role)
+        }
+        return hexMap[role].flatMap { NSColor(cssHex: $0) } ?? .secondaryLabelColor
     }
 }

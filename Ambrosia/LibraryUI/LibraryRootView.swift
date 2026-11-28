@@ -333,10 +333,10 @@ struct LibraryRootView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
         .background(rowCardBackground)
-        .clipShape(RoundedRectangle(cornerRadius: themeStore.useInsetCards ? 10 : 0))
+        .clipShape(RoundedRectangle(cornerRadius: themeStore.useInsetCards ? themeStore.cardCornerStyle.cornerRadius : 0))
         .overlay {
             if themeStore.useInsetCards {
-                RoundedRectangle(cornerRadius: 10)
+                RoundedRectangle(cornerRadius: themeStore.cardCornerStyle.cornerRadius)
                     .stroke(Color(nsColor: .separatorColor).opacity(0.6), lineWidth: 0.5)
             }
         }
@@ -373,10 +373,10 @@ struct LibraryRootView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
         .background(rowCardBackground)
-        .clipShape(RoundedRectangle(cornerRadius: themeStore.useInsetCards ? 10 : 0))
+        .clipShape(RoundedRectangle(cornerRadius: themeStore.useInsetCards ? themeStore.cardCornerStyle.cornerRadius : 0))
         .overlay {
             if themeStore.useInsetCards {
-                RoundedRectangle(cornerRadius: 10)
+                RoundedRectangle(cornerRadius: themeStore.cardCornerStyle.cornerRadius)
                     .stroke(Color(nsColor: .separatorColor).opacity(0.6), lineWidth: 0.5)
             }
         }

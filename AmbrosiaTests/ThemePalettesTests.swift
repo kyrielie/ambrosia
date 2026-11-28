@@ -112,23 +112,31 @@ final class ThemePalettesTests: XCTestCase {
         XCTAssertNil(store.resolvedSurfaceHexSet(isDark: true))
         XCTAssertEqual(store.readerToolbarStyle, .default)
         XCTAssertEqual(store.filterBarStyle, .standard)
+        XCTAssertEqual(store.filterPillStyle, .bold)
+        XCTAssertEqual(store.cardCornerStyle, .standard)
 
-        store.surfacePalette = .slate
+        store.surfacePalette = .rosePine
         store.readerToolbarStyle = .tinted
         store.filterBarStyle = .glossy
+        store.filterPillStyle = .solid
         store.useInsetCards = true
+        store.cardCornerStyle = .soft
 
         let reloaded = ThemePaletteStore(userDefaults: defaults)
         XCTAssertEqual(reloaded.readerToolbarStyle, .tinted)
         XCTAssertEqual(reloaded.filterBarStyle, .glossy)
+        XCTAssertEqual(reloaded.filterPillStyle, .solid)
         XCTAssertTrue(reloaded.useInsetCards)
-        XCTAssertEqual(reloaded.resolvedSurfaceHexSet(isDark: false), SurfacePalette.slate.lightHexSet)
-        XCTAssertEqual(reloaded.resolvedSurfaceHexSet(isDark: true), SurfacePalette.slate.darkHexSet)
+        XCTAssertEqual(reloaded.cardCornerStyle, .soft)
+        XCTAssertEqual(reloaded.resolvedSurfaceHexSet(isDark: false), SurfacePalette.rosePine.lightHexSet)
+        XCTAssertEqual(reloaded.resolvedSurfaceHexSet(isDark: true), SurfacePalette.rosePine.darkHexSet)
 
         reloaded.resetToDefaults()
         XCTAssertEqual(reloaded.readerToolbarStyle, .default)
         XCTAssertEqual(reloaded.filterBarStyle, .standard)
+        XCTAssertEqual(reloaded.filterPillStyle, .bold)
         XCTAssertFalse(reloaded.useInsetCards)
+        XCTAssertEqual(reloaded.cardCornerStyle, .standard)
 
         defaults.removeObject(forKey: "theme.filterBarStyle")
         defaults.set(true, forKey: "theme.useDeepFilterBar")

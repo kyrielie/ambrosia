@@ -23,8 +23,10 @@ final class ThemePaletteStore {
         static let surfacePalette = "theme.surfacePalette"
         static let badgeColorPalette = "theme.badgeColorPalette"
         static let useInsetCards = "theme.useInsetCards"
+        static let cardCornerStyle = "theme.cardCornerStyle"
         static let useDeepFilterBar = "theme.useDeepFilterBar"
         static let filterBarStyle = "theme.filterBarStyle"
+        static let filterPillStyle = "theme.filterPillStyle"
         static let readerToolbarStyle = "theme.readerToolbarStyle"
     }
 
@@ -59,10 +61,24 @@ final class ThemePaletteStore {
         }
     }
 
+    var cardCornerStyle: CardCornerStyle {
+        didSet {
+            guard oldValue != cardCornerStyle else { return }
+            userDefaults.set(cardCornerStyle.rawValue, forKey: Keys.cardCornerStyle)
+        }
+    }
+
     var filterBarStyle: FilterBarStyle {
         didSet {
             guard oldValue != filterBarStyle else { return }
             userDefaults.set(filterBarStyle.rawValue, forKey: Keys.filterBarStyle)
+        }
+    }
+
+    var filterPillStyle: FilterPillStyle {
+        didSet {
+            guard oldValue != filterPillStyle else { return }
+            userDefaults.set(filterPillStyle.rawValue, forKey: Keys.filterPillStyle)
         }
     }
 
@@ -102,6 +118,13 @@ final class ThemePaletteStore {
         }
 
         self.useInsetCards = userDefaults.bool(forKey: Keys.useInsetCards)
+        if userDefaults.object(forKey: Keys.cardCornerStyle) != nil {
+            self.cardCornerStyle = CardCornerStyle(
+                rawValue: userDefaults.integer(forKey: Keys.cardCornerStyle)
+            ) ?? .standard
+        } else {
+            self.cardCornerStyle = .standard
+        }
         if userDefaults.object(forKey: Keys.filterBarStyle) != nil {
             self.filterBarStyle = FilterBarStyle(
                 rawValue: userDefaults.integer(forKey: Keys.filterBarStyle)
@@ -110,6 +133,13 @@ final class ThemePaletteStore {
             self.filterBarStyle = .deep
         } else {
             self.filterBarStyle = .standard
+        }
+        if userDefaults.object(forKey: Keys.filterPillStyle) != nil {
+            self.filterPillStyle = FilterPillStyle(
+                rawValue: userDefaults.integer(forKey: Keys.filterPillStyle)
+            ) ?? .bold
+        } else {
+            self.filterPillStyle = .bold
         }
         if userDefaults.object(forKey: Keys.readerToolbarStyle) != nil {
             self.readerToolbarStyle = ReaderToolbarStyle(
@@ -171,7 +201,9 @@ final class ThemePaletteStore {
         surfacePalette = .default
         badgeColorPalette = .default
         useInsetCards = false
+        cardCornerStyle = .standard
         filterBarStyle = .standard
+        filterPillStyle = .bold
         userDefaults.removeObject(forKey: Keys.useDeepFilterBar)
         readerToolbarStyle = .default
     }
@@ -233,17 +265,19 @@ extension View {
         modifier(AppAccentTintModifier())
     }
 
-    func filterBarBackground() -> some View {
-        modifier(FilterBarBackgroundModifier())
+    func filterBarBackground(forcedDark: Bool? = nil) -> some View {
+        modifier(FilterBarBackgroundModifier(forcedDark: forcedDark))
     }
 }
 
 private struct FilterBarBackgroundModifier: ViewModifier {
+    let forcedDark: Bool?
     @Bindable private var themeStore = ThemePaletteStore.shared
     @Bindable private var prefs = ReaderPreferences.shared
     @Environment(\.colorScheme) private var systemColorScheme
 
     private var isDark: Bool {
+        if let forcedDark { return forcedDark }
         switch prefs.libraryAppearanceMode {
         case .system: return systemColorScheme == .dark
         case .light:  return false
