@@ -111,22 +111,28 @@ final class ThemePalettesTests: XCTestCase {
         XCTAssertNil(store.resolvedSurfaceHexSet(isDark: false))
         XCTAssertNil(store.resolvedSurfaceHexSet(isDark: true))
         XCTAssertEqual(store.readerToolbarStyle, .default)
+        XCTAssertEqual(store.filterBarStyle, .standard)
 
         store.surfacePalette = .slate
         store.readerToolbarStyle = .tinted
+        store.filterBarStyle = .glossy
         store.useInsetCards = true
-        store.useDeepFilterBar = true
 
         let reloaded = ThemePaletteStore(userDefaults: defaults)
         XCTAssertEqual(reloaded.readerToolbarStyle, .tinted)
+        XCTAssertEqual(reloaded.filterBarStyle, .glossy)
         XCTAssertTrue(reloaded.useInsetCards)
-        XCTAssertTrue(reloaded.useDeepFilterBar)
         XCTAssertEqual(reloaded.resolvedSurfaceHexSet(isDark: false), SurfacePalette.slate.lightHexSet)
         XCTAssertEqual(reloaded.resolvedSurfaceHexSet(isDark: true), SurfacePalette.slate.darkHexSet)
 
         reloaded.resetToDefaults()
         XCTAssertEqual(reloaded.readerToolbarStyle, .default)
+        XCTAssertEqual(reloaded.filterBarStyle, .standard)
         XCTAssertFalse(reloaded.useInsetCards)
-        XCTAssertFalse(reloaded.useDeepFilterBar)
+
+        defaults.removeObject(forKey: "theme.filterBarStyle")
+        defaults.set(true, forKey: "theme.useDeepFilterBar")
+        let migrated = ThemePaletteStore(userDefaults: defaults)
+        XCTAssertEqual(migrated.filterBarStyle, .deep)
     }
 }

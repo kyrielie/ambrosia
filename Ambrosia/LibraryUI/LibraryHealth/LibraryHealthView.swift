@@ -255,36 +255,51 @@ struct LibraryHealthView: View {
 
     private var duplicatesTab: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                Picker("Filter", selection: $viewModel.duplicateFilter) {
-                    ForEach(DuplicateFilter.allCases) { filter in
-                        Text(filter.rawValue).tag(filter)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 10) {
+                    Picker("Filter", selection: $viewModel.duplicateFilter) {
+                        ForEach(DuplicateFilter.allCases) { filter in
+                            Text(filter.rawValue).tag(filter)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+
+                    Spacer()
+
+                    if viewModel.isVerifyingExactDuplicates {
+                        HStack(spacing: 6) {
+                            ProgressView().controlSize(.small)
+                            Text("Verifying hashes…")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .fixedSize()
+                    } else if viewModel.exactMatchLoserCount > 0 {
+                        Button("Remove Exact (\(viewModel.exactMatchLoserCount))…") {
+                            includeContentMatchesInRemoval = false
+                            showRemoveExactSheet = true
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .help("Safely move exact duplicate copies to Trash (reversible)")
                     }
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
 
-                TextField("Filter duplicates…", text: $viewModel.duplicateSearchText)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(minWidth: 120, maxWidth: 220)
+                HStack(spacing: 10) {
+                    TextField("Filter duplicates by title, author, or ID…", text: $viewModel.duplicateSearchText)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(minWidth: 200, maxWidth: 320)
 
-                Spacer()
+                    Spacer()
 
-                if viewModel.isVerifyingExactDuplicates {
-                    ProgressView().controlSize(.small)
-                    Text("Verifying hashes…")
+                    Text("\(viewModel.filteredClusters.count) cluster(s)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize()
-                } else if viewModel.exactMatchLoserCount > 0 {
-                    Button("Safely Remove Exact (\(viewModel.exactMatchLoserCount))…") {
-                        includeContentMatchesInRemoval = false
-                        showRemoveExactSheet = true
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                    .fixedSize()
                 }
             }
             .padding(.horizontal, 16)

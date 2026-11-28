@@ -69,7 +69,7 @@ final class AO3FilterPopupWindowController: NSWindowController, NSWindowDelegate
             }
             existing.showWindow(nil)
             existing.syncPanelPosition()
-            existing.window?.makeKeyAndOrderFront(nil)
+            existing.window?.orderFront(nil)
             DispatchQueue.main.async { existing.window?.makeFirstResponder(nil) }
             existing.loadTask?.cancel()
             existing.loadTask = Task {
@@ -133,6 +133,7 @@ final class AO3FilterPopupWindowController: NSWindowController, NSWindowDelegate
         panel.title = "AO3 Style Filter"
         panel.minSize = NSSize(width: Self.minWidth, height: 400)
         panel.isFloatingPanel = true
+        panel.isMovable = true
         panel.isRestorable = false
         super.init(window: panel)
         panel.delegate = self
@@ -167,16 +168,11 @@ final class AO3FilterPopupWindowController: NSWindowController, NSWindowDelegate
         guard let anchorWindow else { return }
         let nc = NotificationCenter.default
         let move = nc.addObserver(forName: NSWindow.didMoveNotification, object: anchorWindow, queue: .main) { [weak self] _ in
-            Task { @MainActor in
+            MainActor.assumeIsolated {
                 self?.syncPanelPosition()
             }
         }
-        let resize = nc.addObserver(forName: NSWindow.didResizeNotification, object: anchorWindow, queue: .main) { [weak self] _ in
-            Task { @MainActor in
-                self?.syncPanelPosition()
-            }
-        }
-        anchorObservers = [move, resize]
+        anchorObservers = [move]
     }
 
     private func removeAnchorObservers() {

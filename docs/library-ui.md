@@ -94,7 +94,7 @@ All modal library dialogs (`FilterDrawerView`, `CollectionsView`, `ReadingGoalVi
 
 ## Theme & Appearance Palettes
 
-`ThemePaletteStore` (`Ambrosia/Theme/ThemePaletteStore.swift`) centralizes `AppAccentPalette`, `SurfacePalette`, `BadgeColorPalette`, `useInsetCards`, `useDeepFilterBar`, and `ReaderToolbarStyle` (`Default`, `Blend`, `Tinted`), configured in `AppearanceSettingsTab`. SwiftUI views react via `@Observable` and AppKit views (`EmailSidebarViewController`, `LibraryWindowController`, `ReaderWindowController`) repaint via `NotificationCenter`.
+`ThemePaletteStore` (`Ambrosia/Theme/ThemePaletteStore.swift`) centralizes `AppAccentPalette`, `SurfacePalette`, `BadgeColorPalette`, `useInsetCards`, `FilterBarStyle` (`Default`, `Deep Contrast`, `Glassy`, `Glossy (Lickable)`, `Match Toolbar`), and `ReaderToolbarStyle` (`Default`, `Blend`, `Tinted`), configured in `AppearanceSettingsTab`. SwiftUI views react via `@Observable` and AppKit views (`EmailSidebarViewController`, `LibraryWindowController`, `ReaderWindowController`) repaint via `NotificationCenter`.
 
 `LibraryHealthWindowController` (`LibraryHealthView` / `LibraryHealthViewModel`) provides a dedicated non-modal 4-tab maintenance window (**Duplicates**, **Stale WIPs**, **Series Gaps**, **Series Sequels**) with `DuplicateVerificationService` (`SHA-256` + `ZIP CRC-32` + anthology exclusion), Calibre `books.timestamp` (`Date Added`) filtering, an opt-in **Include non-AO3 works** toggle, series listing links and existing-works skip-list exports, and `maintenance_dismissals` persistence.
 

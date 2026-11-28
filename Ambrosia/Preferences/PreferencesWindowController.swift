@@ -257,7 +257,7 @@ private struct ReaderTab: View {
                     }
                 )
             } header: {
-                Label("Reader Colours", systemImage: "paintbrush").font(.headline)
+                Label("Reader Colors", systemImage: "paintbrush").font(.headline)
             }
             .sheet(isPresented: $isPresentingSaveThemeSheet) {
                 saveThemeSheet
@@ -321,19 +321,6 @@ private struct ReaderTab: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
 
-            // ── Preferences update behaviour ──────────────────────────────
-            Section {
-                HStack(spacing: 6) {
-                    Image(systemName: "info.circle")
-                        .foregroundStyle(.secondary)
-                    Text("Open reader windows reload immediately when any preference changes.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                }
-            } header: {
-                Label("When Preferences Change", systemImage: "arrow.clockwise").font(.headline)
-            }
-
             // ── Reset ─────────────────────────────────────────────────────
             Section {
                 HStack {
@@ -343,6 +330,10 @@ private struct ReaderTab: View {
                     }
                     .disabled(prefs.isReaderCustomized == false)
                 }
+            } footer: {
+                Text("Open reader windows reload immediately when any preference changes.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
@@ -591,46 +582,10 @@ private struct LibraryTab: View {
     var body: some View {
         Form {
             Section {
-                Toggle("Show skipped books", isOn: $prefs.showSkippedCollection)
-            } header: {
-                Label("Skipped Books", systemImage: "eye.slash").font(.headline)
-            } footer: {
-                Text("When off, skipped books are hidden from the library and the Skipped collection is hidden from collection pickers and menus.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-
-            Section {
-                Toggle("Default searches to relevance descending", isOn: $prefs.defaultSearchSortToRelevance)
-            } header: {
-                Label("Search Sorting", systemImage: "arrow.up.arrow.down.circle").font(.headline)
-            } footer: {
-                Text(
-                    "When enabled, performing a search automatically sorts results by relevance descending " +
-                    "(highest match score first) and restores your previous sort order when the search is cleared."
-                )
-                .font(.caption).foregroundStyle(.secondary)
-            }
-
-            Section {
-                Toggle("Group series", isOn: $prefs.groupBySeries)
-            } header: {
-                Label("Series", systemImage: "link").font(.headline)
-            } footer: {
-                Text("Collapses multi-work series into one library row and hides member books already represented by the series.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-
-            Section {
                 Toggle("Hide Fanworks tag pill", isOn: $prefs.hideFanworksTagPill)
                 Toggle("Show AO3 books only", isOn: $prefs.hideNonAO3PublisherBooks)
                 Toggle("Hide anthology/merged books", isOn: $prefs.hideAnthologyBooks)
                 Toggle("Deduplicate books", isOn: $prefs.hideDuplicateBooks)
-                if prefs.hideDuplicateBooks {
-                    Button("Manage Duplicate Works…") {
-                        LibraryHealthWindowController.show(tab: .duplicates)
-                    }
-                    .controlSize(.small)
-                }
                 Toggle("Show collection pills in email view", isOn: $prefs.emailPillsShowCollections)
             } header: {
                 Label("Library Rows", systemImage: "list.bullet.rectangle").font(.headline)
@@ -648,20 +603,70 @@ private struct LibraryTab: View {
             }
 
             Section {
+                Toggle("Group series", isOn: $prefs.groupBySeries)
+            } header: {
+                Label("Series", systemImage: "link").font(.headline)
+            } footer: {
+                Text("Collapses multi-work series into one library row and hides member books already represented by the series.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
+            Section {
+                Toggle("Show skipped books", isOn: $prefs.showSkippedCollection)
+            } header: {
+                Label("Skipped Books", systemImage: "eye.slash").font(.headline)
+            } footer: {
+                Text("When off, skipped books are hidden from the library and the Skipped collection is hidden from collection pickers and menus.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
+            Section {
+                Toggle("Default searches to relevance descending", isOn: $prefs.defaultSearchSortToRelevance)
+            } header: {
+                Label("Search & Sorting", systemImage: "arrow.up.arrow.down.circle").font(.headline)
+            } footer: {
+                Text(
+                    "When enabled, performing a search automatically sorts results by relevance descending " +
+                    "(highest match score first) and restores your previous sort order when the search is cleared."
+                )
+                .font(.caption).foregroundStyle(.secondary)
+            }
+
+            Section {
+                HStack {
+                    Text("Verify duplicate works, track stale WIPs, and inspect series gaps & sequels.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Open Library Health & File Management…") {
+                        LibraryHealthWindowController.show(tab: .duplicates)
+                    }
+                    .controlSize(.small)
+                }
+            } header: {
+                Label("Library Health & Maintenance", systemImage: "heart.text.square").font(.headline)
+            }
+
+            Section {
                 HStack {
                     Text("Export Mode")
                     Spacer()
-                    Text("Direct Copy (Archival)")
+                    Text("Direct Copy (Archival EPUB)")
                         .foregroundStyle(.secondary)
                 }
                 .font(.callout)
+
+                Button("Export EPUBs…") {
+                    AppDelegate.shared?.libraryWindowController?.triggerEPUBExport()
+                }
+                .controlSize(.small)
             } header: {
                 Label("EPUB Export", systemImage: "square.and.arrow.up").font(.headline)
             } footer: {
                 Text(
                     "Directly copies original EPUBs 1:1 preserving series organization and metadata. " +
-                    "To normalize exported EPUBs into modern EPUB 3 packages, use the decoupled " +
-                    "scripts/modernize_epubs.py command line tool."
+                    "To normalize exported EPUBs into modern EPUB 3 packages conforming to the epub-otwarchive specification, " +
+                    "use the scripts/modernize_epubs.py command-line tool."
                 )
                 .font(.caption).foregroundStyle(.secondary)
             }
@@ -1019,8 +1024,6 @@ private struct DataTab: View {
 
             Section {
                 Toggle("Enable Calibre full-text search", isOn: $prefs.enableFullTextSearch)
-                Toggle("Automatically open Find bar in Reader", isOn: $prefs.autoOpenFindBarForFullTextSearch)
-                Toggle("Default searches to relevance descending", isOn: $prefs.defaultSearchSortToRelevance)
 
                 if session.isOpen {
                     HStack {
@@ -1298,30 +1301,6 @@ private struct DataTab: View {
                 .font(.caption).foregroundStyle(.secondary)
             }
 
-            Section {
-                HStack {
-                    Text("Export Format")
-                    Spacer()
-                    Text("Direct Copy (Archival EPUB)")
-                        .foregroundStyle(.secondary)
-                }
-                .font(.callout)
-
-                Button("Export EPUBs…") {
-                    AppDelegate.shared?.libraryWindowController?.triggerEPUBExport()
-                }
-                .controlSize(.small)
-            } header: {
-                Label("EPUB Export", systemImage: "square.and.arrow.up").font(.headline)
-            } footer: {
-                Text(
-                    "Ambrosia exports original EPUB files directly 1:1 preserving series organization and metadata. " +
-                    "To normalize and modernize an exported folder into modern EPUB 3 containers conforming to " +
-                    "the epub-otwarchive specification, run scripts/modernize_epubs.py from terminal."
-                )
-                .font(.caption).foregroundStyle(.secondary)
-            }
-
         }
         .formStyle(.grouped)
         .padding(.bottom, 8)
@@ -1519,7 +1498,7 @@ private struct DataTab: View {
             }
 
             if scope == .active {
-                HStack(spacing: 12) {
+                FlowLayout(spacing: 8) {
                     Button(DatabaseMaintenanceCoordinator.shared.isIndexingFTS ? "Indexing…" : "Index Unindexed Works") {
                         indexUnindexedBooks()
                     }
@@ -1550,7 +1529,7 @@ private struct DataTab: View {
                         .help("Deletes ambrosia_semantic_passages.db to reclaim disk space.")
                     }
 
-                    Button("Manage Duplicate Works…") {
+                    Button("Library Health & Duplicates…") {
                         LibraryHealthWindowController.show(tab: .duplicates)
                     }
                     .controlSize(.small)

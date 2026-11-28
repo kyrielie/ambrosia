@@ -24,6 +24,7 @@ final class ThemePaletteStore {
         static let badgeColorPalette = "theme.badgeColorPalette"
         static let useInsetCards = "theme.useInsetCards"
         static let useDeepFilterBar = "theme.useDeepFilterBar"
+        static let filterBarStyle = "theme.filterBarStyle"
         static let readerToolbarStyle = "theme.readerToolbarStyle"
     }
 
@@ -58,10 +59,10 @@ final class ThemePaletteStore {
         }
     }
 
-    var useDeepFilterBar: Bool {
+    var filterBarStyle: FilterBarStyle {
         didSet {
-            guard oldValue != useDeepFilterBar else { return }
-            userDefaults.set(useDeepFilterBar, forKey: Keys.useDeepFilterBar)
+            guard oldValue != filterBarStyle else { return }
+            userDefaults.set(filterBarStyle.rawValue, forKey: Keys.filterBarStyle)
         }
     }
 
@@ -101,7 +102,15 @@ final class ThemePaletteStore {
         }
 
         self.useInsetCards = userDefaults.bool(forKey: Keys.useInsetCards)
-        self.useDeepFilterBar = userDefaults.bool(forKey: Keys.useDeepFilterBar)
+        if userDefaults.object(forKey: Keys.filterBarStyle) != nil {
+            self.filterBarStyle = FilterBarStyle(
+                rawValue: userDefaults.integer(forKey: Keys.filterBarStyle)
+            ) ?? .standard
+        } else if userDefaults.bool(forKey: Keys.useDeepFilterBar) {
+            self.filterBarStyle = .deep
+        } else {
+            self.filterBarStyle = .standard
+        }
         if userDefaults.object(forKey: Keys.readerToolbarStyle) != nil {
             self.readerToolbarStyle = ReaderToolbarStyle(
                 rawValue: userDefaults.integer(forKey: Keys.readerToolbarStyle)
@@ -162,7 +171,8 @@ final class ThemePaletteStore {
         surfacePalette = .default
         badgeColorPalette = .default
         useInsetCards = false
-        useDeepFilterBar = false
+        filterBarStyle = .standard
+        userDefaults.removeObject(forKey: Keys.useDeepFilterBar)
         readerToolbarStyle = .default
     }
 }
@@ -221,6 +231,102 @@ extension View {
 
     func appAccentTint() -> some View {
         modifier(AppAccentTintModifier())
+    }
+
+    func filterBarBackground() -> some View {
+        modifier(FilterBarBackgroundModifier())
+    }
+}
+
+private struct FilterBarBackgroundModifier: ViewModifier {
+    @Bindable private var themeStore = ThemePaletteStore.shared
+    @Bindable private var prefs = ReaderPreferences.shared
+    @Environment(\.colorScheme) private var systemColorScheme
+
+    private var isDark: Bool {
+        switch prefs.libraryAppearanceMode {
+        case .system: return systemColorScheme == .dark
+        case .light:  return false
+        case .dark:   return true
+        }
+    }
+
+    private var hasSurfacePalette: Bool {
+        themeStore.surfacePalette != .default
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .background(backgroundLayer)
+            .overlay(alignment: .top) {
+                if themeStore.filterBarStyle == .glossy || themeStore.filterBarStyle == .glass {
+                    Rectangle()
+                        .fill(Color.white.opacity(isDark ? 0.14 : 0.6))
+                        .frame(height: 1)
+                }
+            }
+            .overlay(alignment: .bottom) {
+                Divider()
+            }
+    }
+
+    @ViewBuilder
+    private var backgroundLayer: some View {
+        switch themeStore.filterBarStyle {
+        case .standard:
+            if hasSurfacePalette {
+                themeStore.resolvedToolbarBackground(isDark: isDark)
+            } else {
+                Color(nsColor: .windowBackgroundColor)
+            }
+
+        case .deep:
+            if hasSurfacePalette {
+                themeStore.resolvedSidebarBackground(isDark: isDark)
+                    .overlay(Color.black.opacity(isDark ? 0.22 : 0.06))
+            } else {
+                Color(nsColor: .underPageBackgroundColor)
+                    .overlay(Color.primary.opacity(isDark ? 0.04 : 0.03))
+            }
+
+        case .glass:
+            Rectangle()
+                .fill(.regularMaterial)
+                .overlay {
+                    if hasSurfacePalette {
+                        themeStore.resolvedToolbarBackground(isDark: isDark).opacity(0.28)
+                    }
+                }
+
+        case .glossy:
+            let base = hasSurfacePalette
+                ? themeStore.resolvedToolbarBackground(isDark: isDark)
+                : Color(nsColor: .windowBackgroundColor)
+            let accentWash = themeStore.appAccentPalette == .default
+                ? Color.clear
+                : themeStore.appAccentPalette.primaryColor.opacity(isDark ? 0.10 : 0.07)
+            base
+                .overlay(accentWash)
+                .overlay(
+                    LinearGradient(
+                        stops: [
+                            .init(color: Color.white.opacity(isDark ? 0.14 : 0.62), location: 0.0),
+                            .init(color: Color.white.opacity(isDark ? 0.03 : 0.16), location: 0.48),
+                            .init(color: Color.black.opacity(isDark ? 0.22 : 0.07), location: 0.52),
+                            .init(color: Color.black.opacity(isDark ? 0.12 : 0.03), location: 1.0)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+
+        case .toolbarMatch:
+            if hasSurfacePalette {
+                themeStore.resolvedToolbarBackground(isDark: isDark)
+            } else {
+                Rectangle().fill(.bar)
+            }
+        }
     }
 }
 

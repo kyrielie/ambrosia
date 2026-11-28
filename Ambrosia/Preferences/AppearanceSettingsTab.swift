@@ -59,7 +59,7 @@ struct AppearanceSettingsTab: View {
                 if prefs.libraryColorMode == .custom {
                     customColourPairs
                 } else {
-                    Picker("Surface Palette", selection: $themeStore.surfacePalette) {
+                    Picker("Surface palette", selection: $themeStore.surfacePalette) {
                         ForEach(SurfacePalette.allCases) { palette in
                             Text(palette.displayName).tag(palette)
                         }
@@ -67,7 +67,15 @@ struct AppearanceSettingsTab: View {
                 }
 
                 Toggle("Inset book & series cards", isOn: $themeStore.useInsetCards)
-                Toggle("Deepen filter bar contrast", isOn: $themeStore.useDeepFilterBar)
+
+                Picker("Filter ribbon style", selection: $themeStore.filterBarStyle) {
+                    ForEach(FilterBarStyle.allCases) { style in
+                        Text(style.displayName).tag(style)
+                    }
+                }
+                Text(themeStore.filterBarStyle.summaryDescription)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
 
                 surfacePreviewCard
             } header: {
@@ -113,7 +121,7 @@ struct AppearanceSettingsTab: View {
 
             // 5. Tag Pill / Badge Colors
             Section {
-                Picker("Pill Palette", selection: $themeStore.badgeColorPalette) {
+                Picker("Tag pill palette", selection: $themeStore.badgeColorPalette) {
                     ForEach(BadgeColorPalette.allCases) { palette in
                         Text(palette.displayName).tag(palette)
                     }
@@ -130,7 +138,7 @@ struct AppearanceSettingsTab: View {
 
             // 6. Highlight Palette
             Section {
-                Picker("Highlight Palette", selection: $prefs.highlightPalette) {
+                Picker("Highlight palette", selection: $prefs.highlightPalette) {
                     ForEach(HighlightPalette.allCases) { palette in
                         Text(palette.displayName).tag(palette)
                     }

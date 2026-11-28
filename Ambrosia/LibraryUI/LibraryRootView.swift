@@ -232,10 +232,7 @@ struct LibraryRootView: View {
             }
         }
         .padding(.horizontal, 16).padding(.vertical, 8)
-        .surfaceBackground(
-            themeStore.useDeepFilterBar ? .list : .toolbar,
-            fallback: Color(NSColor.controlBackgroundColor)
-        )
+        .filterBarBackground()
     }
 
     // MARK: - Item List

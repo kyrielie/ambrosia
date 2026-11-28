@@ -328,3 +328,41 @@ public enum ReaderToolbarStyle: Int, CaseIterable, Codable, Identifiable, Sendab
         }
     }
 }
+
+// MARK: - FilterBarStyle
+
+/// Visual styling presets for the active filter ribbon above the library list.
+public enum FilterBarStyle: Int, CaseIterable, Codable, Identifiable, Sendable {
+    case standard = 0
+    case deep = 1
+    case glass = 2
+    case glossy = 3
+    case toolbarMatch = 4
+
+    public var id: Int { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .standard:     return "Default"
+        case .deep:         return "Deep Contrast"
+        case .glass:        return "Glassy"
+        case .glossy:       return "Glossy (Lickable)"
+        case .toolbarMatch: return "Match Toolbar"
+        }
+    }
+
+    public var summaryDescription: String {
+        switch self {
+        case .standard:
+            return "Distinct header strip separated from the book list by a crisp hairline."
+        case .deep:
+            return "Higher-contrast surface that anchors the filter ribbon above the rows."
+        case .glass:
+            return "Translucent frosted glass material that softly blends underlying tones."
+        case .glossy:
+            return "Aqua-inspired glossy sheen with top highlight and subtle depth gradient."
+        case .toolbarMatch:
+            return "Matches the window toolbar surface for a unified top chrome plane."
+        }
+    }
+}
