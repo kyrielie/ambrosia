@@ -245,17 +245,17 @@ private struct ActivityFilterChip: View {
                         .padding(.vertical, 1)
                         .background(
                             Capsule()
-                                .fill(selected ? Color.accentColor : Color.secondary.opacity(0.25))
+                                .fill(selected ? ThemePaletteStore.shared.appAccentPalette.primaryColor : Color.secondary.opacity(0.25))
                         )
                 }
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
-            .background(selected ? Color.accentColor.opacity(0.15) : Color.clear)
+            .background(selected ? ThemePaletteStore.shared.appAccentPalette.primaryColor.opacity(0.15) : Color.clear)
             .overlay(
                 RoundedRectangle(cornerRadius: 7)
                     .stroke(
-                        selected ? Color.accentColor : Color.secondary.opacity(0.3),
+                        selected ? ThemePaletteStore.shared.appAccentPalette.primaryColor : Color.secondary.opacity(0.3),
                         lineWidth: 1
                     )
             )
@@ -263,7 +263,7 @@ private struct ActivityFilterChip: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(selected ? Color.accentColor : Color.primary)
+        .foregroundStyle(selected ? ThemePaletteStore.shared.appAccentPalette.primaryColor : Color.primary)
     }
 }
 
@@ -408,7 +408,7 @@ struct ActivityFeedRow: View {
                     .font(.callout).foregroundStyle(.secondary)
             }
             .padding(.horizontal, 8).padding(.vertical, 4)
-            .background(Color.accentColor.opacity(0.08))
+            .background(ThemePaletteStore.shared.appAccentPalette.primaryColor.opacity(0.08))
             .clipShape(RoundedRectangle(cornerRadius: 6))
 
         case .search(let searchEntry):
@@ -507,7 +507,7 @@ struct PillLabel: View {
             .lineLimit(1)
             .padding(.horizontal, 7)
             .padding(.vertical, 3)
-            .background(Color.accentColor.opacity(0.10))
+            .background(ThemePaletteStore.shared.appAccentPalette.primaryColor.opacity(0.10))
             .clipShape(RoundedRectangle(cornerRadius: 5))
     }
 }

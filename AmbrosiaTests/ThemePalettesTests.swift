@@ -1,0 +1,132 @@
+import AppKit
+import XCTest
+@testable import Ambrosia
+
+@MainActor
+final class ThemePalettesTests: XCTestCase {
+
+    func testAllSurfacePaletteHexSetsParseAndDifferLightVsDark() {
+        XCTAssertNil(SurfacePalette.default.lightHexSet)
+        XCTAssertNil(SurfacePalette.default.darkHexSet)
+
+        for palette in SurfacePalette.allCases where palette != .default {
+            guard let light = palette.lightHexSet, let dark = palette.darkHexSet else {
+                XCTFail("Expected light and dark HexSets for \(palette)")
+                continue
+            }
+            XCTAssertNotEqual(light, dark, "\(palette) should have distinct light and dark palettes")
+            XCTAssertNotEqual(light.listBackground, light.cardBackground, "\(palette) light container vs card must differ")
+            XCTAssertNotEqual(dark.listBackground, dark.cardBackground, "\(palette) dark container vs card must differ")
+
+            for hex in [
+                light.windowBackground, light.sidebarBackground, light.listBackground,
+                light.cardBackground, light.searchFieldBackground, light.toolbarBackground, light.vibrantText,
+                dark.windowBackground, dark.sidebarBackground, dark.listBackground,
+                dark.cardBackground, dark.searchFieldBackground, dark.toolbarBackground, dark.vibrantText
+            ] {
+                XCTAssertNotNil(NSColor(cssHex: hex), "Invalid hex \(hex) in \(palette)")
+            }
+        }
+    }
+
+    func testAllAccentPalettesParseCleanly() {
+        XCTAssertNil(AppAccentPalette.default.primaryHex)
+        XCTAssertNil(AppAccentPalette.default.secondaryHex)
+
+        for accent in AppAccentPalette.allCases where accent != .default {
+            XCTAssertNotNil(accent.primaryHex.flatMap { NSColor(cssHex: $0) }, "Invalid primary hex for \(accent)")
+            XCTAssertNotNil(accent.secondaryHex.flatMap { NSColor(cssHex: $0) }, "Invalid secondary hex for \(accent)")
+        }
+    }
+
+    func testBadgeColorTableCoversAllPalettesAndRoles() {
+        let roles: [TagPillDisplay.Role] = [
+            .rating, .fandom, .relationship, .character, .category, .warning, .regular
+        ]
+        let sampleLabels: [TagPillDisplay.Role: String] = [
+            .rating: "Explicit",
+            .fandom: "Test Fandom",
+            .relationship: "A/B",
+            .character: "Character A",
+            .category: "M/M",
+            .warning: "Major Character Death",
+            .regular: "Angst"
+        ]
+
+        for palette in BadgeColorPalette.allCases {
+            for role in roles {
+                let label = sampleLabels[role] ?? "Tag"
+                let resolved = BadgeColorTable.colors(
+                    for: label,
+                    role: role,
+                    palette: palette,
+                    accent: .rosePine
+                )
+                if palette == .tinted && role != .regular {
+                    XCTAssertNotNil(resolved.border, "Tinted non-regular pills should include a border")
+                } else {
+                    XCTAssertNil(resolved.border)
+                }
+            }
+        }
+    }
+
+    func testThemePaletteStorePersistsAndResets() {
+        let suiteName = "com.kyrielie.ambrosia.tests.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suiteName) else {
+            XCTFail("Could not create ephemeral UserDefaults suite")
+            return
+        }
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = ThemePaletteStore(userDefaults: defaults)
+        XCTAssertEqual(store.appAccentPalette, .default)
+        XCTAssertEqual(store.surfacePalette, .default)
+        XCTAssertEqual(store.badgeColorPalette, .default)
+
+        store.appAccentPalette = .berry
+        store.surfacePalette = .slate
+        store.badgeColorPalette = .semantic
+
+        let reloaded = ThemePaletteStore(userDefaults: defaults)
+        XCTAssertEqual(reloaded.appAccentPalette, .berry)
+        XCTAssertEqual(reloaded.surfacePalette, .slate)
+        XCTAssertEqual(reloaded.badgeColorPalette, .semantic)
+
+        reloaded.resetToDefaults()
+        XCTAssertEqual(reloaded.appAccentPalette, .default)
+        XCTAssertEqual(reloaded.surfacePalette, .default)
+        XCTAssertEqual(reloaded.badgeColorPalette, .default)
+    }
+
+    func testThemePaletteStoreFlagsToolbarStyleAndSurfaceResolution() {
+        let suiteName = "com.kyrielie.ambrosia.tests.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suiteName) else {
+            XCTFail("Could not create ephemeral UserDefaults suite")
+            return
+        }
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = ThemePaletteStore(userDefaults: defaults)
+        XCTAssertNil(store.resolvedSurfaceHexSet(isDark: false))
+        XCTAssertNil(store.resolvedSurfaceHexSet(isDark: true))
+        XCTAssertEqual(store.readerToolbarStyle, .default)
+
+        store.surfacePalette = .slate
+        store.readerToolbarStyle = .tinted
+        store.useInsetCards = true
+        store.useDeepFilterBar = true
+
+        let reloaded = ThemePaletteStore(userDefaults: defaults)
+        XCTAssertEqual(reloaded.readerToolbarStyle, .tinted)
+        XCTAssertTrue(reloaded.useInsetCards)
+        XCTAssertTrue(reloaded.useDeepFilterBar)
+        XCTAssertEqual(reloaded.resolvedSurfaceHexSet(isDark: false), SurfacePalette.slate.lightHexSet)
+        XCTAssertEqual(reloaded.resolvedSurfaceHexSet(isDark: true), SurfacePalette.slate.darkHexSet)
+
+        reloaded.resetToDefaults()
+        XCTAssertEqual(reloaded.readerToolbarStyle, .default)
+        XCTAssertFalse(reloaded.useInsetCards)
+        XCTAssertFalse(reloaded.useDeepFilterBar)
+    }
+}

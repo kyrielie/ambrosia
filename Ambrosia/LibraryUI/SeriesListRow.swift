@@ -60,7 +60,11 @@ struct SeriesListRow: View, Equatable {
                 .popover(isPresented: $showIndex) { indexPopover }
                 Button(action: onReadLaterToggle) {
                     Image(systemName: readLaterState == .none ? "bookmark" : "bookmark.fill")
-                        .foregroundStyle(readLaterState == .full ? Color.accentColor : (readLaterState == .partial ? Color.orange : Color.secondary))
+                        .foregroundStyle(
+                            readLaterState == .full
+                                ? ThemePaletteStore.shared.appAccentPalette.primaryColor
+                                : (readLaterState == .partial ? Color.orange : Color.secondary)
+                        )
                 }
                 .buttonStyle(.borderless)
                 .disabled(!series.isFlaggable)
@@ -156,13 +160,13 @@ struct SeriesListRow: View, Equatable {
                         guard RowClickPolicy.shouldHandleCurrentClick else { return }
                         onTagTap(pill.label, pill.field)
                     } label: {
-                        tagPill(pill.label, color: pill.color, isSelected: isSelected)
+                        tagPill(pill.label, role: pill.role, isSelected: isSelected)
                     }
                     .buttonStyle(.plain)
                         .help("Filter by \(pill.label)")
                 }
                 if capped.hiddenCount > 0 {
-                    tagPill("+\(capped.hiddenCount)", color: nil, isSelected: isSelected)
+                    tagPill("+\(capped.hiddenCount)", role: .regular, isSelected: isSelected)
                         .help(pills.dropFirst(capped.shown.count).map(\.label).joined(separator: ", "))
                 }
             }
@@ -187,19 +191,28 @@ struct SeriesListRow: View, Equatable {
         return formatter.string(from: date)
     }
 
-    private func tagPill(_ label: String, color: Color?, isSelected: Bool) -> some View {
-        Text(label)
+    private func tagPill(_ label: String, role: TagPillDisplay.Role, isSelected: Bool) -> some View {
+        let store = ThemePaletteStore.shared
+        let resolved = BadgeColorTable.colors(
+            for: label,
+            role: role,
+            palette: store.badgeColorPalette,
+            accent: store.appAccentPalette,
+            isSelected: isSelected
+        )
+        return Text(label)
             .font(.caption2)
             .fixedSize(horizontal: true, vertical: false)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
-            .background(
-                isSelected
-                    ? (color ?? .secondary).opacity(0.35)
-                    : (color.map { $0.opacity(0.18) } ?? Color(NSColor.controlBackgroundColor))
-            )
-            .foregroundStyle(isSelected ? Color.primary : (color ?? .secondary))
+            .background(resolved.background)
+            .foregroundStyle(resolved.foreground)
             .clipShape(Capsule())
+            .overlay {
+                if let border = resolved.border {
+                    Capsule().strokeBorder(border, lineWidth: 0.75)
+                }
+            }
     }
 
     private var indexPopover: some View {

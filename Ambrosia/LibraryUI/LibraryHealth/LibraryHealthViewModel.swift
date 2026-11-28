@@ -99,6 +99,7 @@ struct StaleWIPItem: Identifiable {
 struct UnlinkedSeriesItem: Identifiable {
     var id: Int { calibreID }
     let calibreID: Int
+    let workID: String?
     let title: String
     let authors: [String]
     let seriesEntries: [AO3MetadataRecord.SeriesEntry]
@@ -111,6 +112,8 @@ struct SequelCheckSeriesItem: Identifiable {
     let ao3SeriesID: String
     let authors: [String]
     let presentCount: Int
+    let presentWorkIDs: [String]
+    let latestCalibreID: Int
     let latestTitle: String
     let isLatestComplete: Bool
     let isFinishedReading: Bool
@@ -126,6 +129,7 @@ final class LibraryHealthViewModel {
     var isLoading = false
     var isVerifyingExactDuplicates = false
     var isTrashing = false
+    var includeNonAO3Works = false
     var statusMessage: String?
 
     // Duplicates
@@ -154,6 +158,7 @@ final class LibraryHealthViewModel {
     var sequelCheckItems: [SequelCheckSeriesItem] = []
     var sequelSearchText = ""
     var sequelShowDismissed = false
+    var sequelOnlyFinishedReading = false
 
     private var lastLoadedPath: String?
     private var verificationTask: Task<Void, Never>?
@@ -260,6 +265,7 @@ final class LibraryHealthViewModel {
         let query = sequelSearchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return sequelCheckItems.filter { item in
             if !sequelShowDismissed && item.isDismissed { return false }
+            if sequelOnlyFinishedReading && !item.isFinishedReading { return false }
             if !query.isEmpty {
                 let nameMatch = item.seriesName.lowercased().contains(query)
                 let authorMatch = item.authors.joined(separator: " ").lowercased().contains(query)
@@ -299,12 +305,17 @@ final class LibraryHealthViewModel {
         async let cacheAnthologiesTask = metaDB.allAnthologyCacheIDs()
         async let commentAnthologiesTask = library.anthologyBookIDs()
         async let calibreSeriesBookIDsTask = library.fetchCalibreSeriesBookIDs()
+        async let ao3PublisherIDsTask = library.ao3PublisherBookIDs()
         async let wipDismissalsTask = metaDB.dismissedMaintenanceKeys(kind: Self.dismissalKindWIP)
         async let sequelDismissalsTask = metaDB.dismissedMaintenanceKeys(kind: Self.dismissalKindSequel)
 
         let snapshots = await snapshotsTask
         let anthologyIDs = await cacheAnthologiesTask.union(commentAnthologiesTask)
         let calibreSeriesBookIDs = await calibreSeriesBookIDsTask
+        let ao3PublisherIDs = await ao3PublisherIDsTask
+        let ao3BookIDs = ao3PublisherIDs.union(
+            snapshots.compactMap { ($0.workID?.isEmpty == false) ? $0.calibreID : nil }
+        )
         let wipDismissals = await wipDismissalsTask
         let sequelDismissals = await sequelDismissalsTask
 
@@ -319,18 +330,20 @@ final class LibraryHealthViewModel {
         // 2. Build Stale WIPs
         await loadStaleWIPs(
             snapshots: snapshots,
+            ao3BookIDs: ao3BookIDs,
             wipDismissals: wipDismissals,
-            session: session,
-            library: library,
-            metaDB: metaDB
+            session: session
         )
 
         // 3. Build Series Gaps & Sequels
         await loadSeriesHealth(
-            snapshots: snapshots,
-            anthologyIDs: anthologyIDs,
-            calibreSeriesBookIDs: calibreSeriesBookIDs,
-            sequelDismissals: sequelDismissals,
+            inputs: SeriesHealthInputs(
+                snapshots: snapshots,
+                ao3BookIDs: ao3BookIDs,
+                anthologyIDs: anthologyIDs,
+                calibreSeriesBookIDs: calibreSeriesBookIDs,
+                sequelDismissals: sequelDismissals
+            ),
             session: session
         )
 
@@ -362,18 +375,12 @@ final class LibraryHealthViewModel {
             return
         }
 
-        let books = await library.booksForIDs(candidateIDs)
+        let books = await library.bookSummaries(for: candidateIDs)
         let booksByID = Dictionary(uniqueKeysWithValues: books.map { ($0.id, $0) })
         let metaByID = (try? await metaDB.ao3Metadata(for: candidateIDs)) ?? [:]
         let statesByID = await metaDB.bookStates(for: candidateIDs)
         let datesAdded = await library.fetchDateAdded(for: candidateIDs)
-
-        var annotationsByID: [Int: Int] = [:]
-        for id in candidateIDs {
-            if let count = try? await metaDB.annotations(for: id).count, count > 0 {
-                annotationsByID[id] = count
-            }
-        }
+        let annotationsByID = await metaDB.annotationCounts(for: candidateIDs)
 
         clusters = CalibreDuplicateManager.buildClusters(
             workIDs: workIDs,
@@ -389,19 +396,21 @@ final class LibraryHealthViewModel {
 
     private func loadStaleWIPs(
         snapshots: [AmbrosiaMetaDB.AO3HealthSnapshot],
+        ao3BookIDs: Set<Int>,
         wipDismissals: Set<String>,
-        session: LibrarySession,
-        library: CalibreLibrary,
-        metaDB: AmbrosiaMetaDB
+        session: LibrarySession
     ) async {
-        let wipSnaps = snapshots.filter { $0.isComplete == false }
+        guard let library = session.library, let metaDB = session.metaDB else { return }
+        let wipSnaps = snapshots.filter {
+            $0.isComplete == false && (includeNonAO3Works || ao3BookIDs.contains($0.calibreID))
+        }
         let wipIDs = wipSnaps.map(\.calibreID)
         guard !wipIDs.isEmpty else {
             staleWIPs = []
             return
         }
 
-        let books = await library.booksForIDs(wipIDs)
+        let books = await library.bookSummaries(for: wipIDs)
         let booksByID = Dictionary(uniqueKeysWithValues: books.map { ($0.id, $0) })
         let datesAdded = await library.fetchDateAdded(for: wipIDs)
         let statesByID = await metaDB.bookStates(for: wipIDs)
@@ -435,24 +444,39 @@ final class LibraryHealthViewModel {
         staleWIPs = items
     }
 
+    private struct SeriesHealthInputs {
+        let snapshots: [AmbrosiaMetaDB.AO3HealthSnapshot]
+        let ao3BookIDs: Set<Int>
+        let anthologyIDs: Set<Int>
+        let calibreSeriesBookIDs: Set<Int>
+        let sequelDismissals: Set<String>
+    }
+
     private func loadSeriesHealth(
-        snapshots: [AmbrosiaMetaDB.AO3HealthSnapshot],
-        anthologyIDs: Set<Int>,
-        calibreSeriesBookIDs: Set<Int>,
-        sequelDismissals: Set<String>,
+        inputs: SeriesHealthInputs,
         session: LibrarySession
     ) async {
         guard let library = session.library, let metaDB = session.metaDB else { return }
+        let snapshots = inputs.snapshots
+        let ao3BookIDs = inputs.ao3BookIDs
+        let anthologyIDs = inputs.anthologyIDs
+        let calibreSeriesBookIDs = inputs.calibreSeriesBookIDs
+        let sequelDismissals = inputs.sequelDismissals
         let snapshotByID = Dictionary(uniqueKeysWithValues: snapshots.map { ($0.calibreID, $0) })
         // Unlinked local series
-        let unlinkedSnaps = snapshots.filter { !$0.series.isEmpty && !calibreSeriesBookIDs.contains($0.calibreID) }
+        let unlinkedSnaps = snapshots.filter {
+            !$0.series.isEmpty
+                && !calibreSeriesBookIDs.contains($0.calibreID)
+                && (includeNonAO3Works || ao3BookIDs.contains($0.calibreID))
+        }
         let unlinkedIDs = unlinkedSnaps.map(\.calibreID)
-        let unlinkedBooks = unlinkedIDs.isEmpty ? [] : await library.booksForIDs(unlinkedIDs)
+        let unlinkedBooks = unlinkedIDs.isEmpty ? [] : await library.bookSummaries(for: unlinkedIDs)
         let unlinkedByID = Dictionary(uniqueKeysWithValues: unlinkedBooks.map { ($0.id, $0) })
         unlinkedSeriesItems = unlinkedSnaps.compactMap { snap in
             guard let book = unlinkedByID[snap.calibreID] else { return nil }
             return UnlinkedSeriesItem(
                 calibreID: snap.calibreID,
+                workID: snap.workID,
                 title: book.displayTitle,
                 authors: book.authors,
                 seriesEntries: snap.series
@@ -460,7 +484,10 @@ final class LibraryHealthViewModel {
         }
 
         // Series gaps & sequel queue
-        let allEntries = await metaDB.allSeriesCacheEntries()
+        let rawEntries = await metaDB.allSeriesCacheEntries()
+        let allEntries = includeNonAO3Works
+            ? rawEntries
+            : rawEntries.filter { ao3BookIDs.contains($0.calibreID) || ($0.ao3SeriesID?.isEmpty == false) }
         let allSeriesIDs = Array(Set(allEntries.map(\.calibreID)))
         guard !allSeriesIDs.isEmpty else {
             gapReports = []
@@ -468,9 +495,37 @@ final class LibraryHealthViewModel {
             return
         }
 
-        let seriesBooks = await library.booksForIDs(allSeriesIDs)
+        let seriesBooks = await library.bookSummaries(for: allSeriesIDs)
         let booksByID = Dictionary(uniqueKeysWithValues: seriesBooks.map { ($0.id, $0) })
-        let metaByID = (try? await metaDB.ao3Metadata(for: allSeriesIDs)) ?? [:]
+        var metaByID: [Int: AO3MetadataRecord] = [:]
+        metaByID.reserveCapacity(allSeriesIDs.count)
+        for id in allSeriesIDs {
+            guard let snap = snapshotByID[id] else { continue }
+            metaByID[id] = AO3MetadataRecord(
+                storyURL: nil,
+                workID: snap.workID,
+                authors: [],
+                kudosCount: nil,
+                wordCount: snap.wordCount,
+                chapterCurrent: snap.chapterCurrent,
+                chapterTotal: snap.chapterTotal,
+                isComplete: snap.isComplete ?? false,
+                language: nil,
+                publishedDate: snap.publishedDate,
+                updatedDate: snap.updatedDate,
+                fandoms: [],
+                relationships: [],
+                characters: [],
+                additionalTags: [],
+                categories: [],
+                ao3Collections: [],
+                series: snap.series,
+                rating: nil,
+                warnings: [],
+                extractedAt: snap.extractedAt,
+                isRestricted: nil
+            )
+        }
         let statesByID = await metaDB.bookStates(for: allSeriesIDs)
         let duplicateLoserIDs = await library.duplicateLoserBookIDs()
         let finishedIDs = await metaDB.effectiveCollectionBookIDs(collectionID: SystemCollectionID.finished)
@@ -496,12 +551,18 @@ final class LibraryHealthViewModel {
                 let isFinished = (statesByID[latestWork.id]?.totalReadPercent ?? 0) >= 0.9
                     || finishedIDs.contains(latestWork.id)
                 if isComplete || isFinished {
+                    let presentWorkIDs = group.works.compactMap { work -> String? in
+                        guard let wid = snapshotByID[work.id]?.workID, !wid.isEmpty else { return nil }
+                        return wid
+                    }
                     sequels.append(SequelCheckSeriesItem(
                         seriesKey: group.seriesKey,
                         seriesName: group.seriesName,
                         ao3SeriesID: ao3SID,
                         authors: group.allAuthors,
                         presentCount: group.works.count,
+                        presentWorkIDs: presentWorkIDs,
+                        latestCalibreID: latestWork.id,
                         latestTitle: latestWork.displayTitle,
                         isLatestComplete: isComplete,
                         isFinishedReading: isFinished,

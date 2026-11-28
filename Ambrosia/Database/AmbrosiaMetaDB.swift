@@ -1011,6 +1011,30 @@ actor AmbrosiaMetaDB {
         return try prepare(sql, args).compactMap { Self.decodeAnnotationRow($0, iso: iso)?.annotation }
     }
 
+    /// Returns annotation counts keyed by `calibre_id` in batched queries.
+    func annotationCounts(for calibreIDs: [Int]) -> [Int: Int] {
+        guard !calibreIDs.isEmpty else { return [:] }
+        var counts: [Int: Int] = [:]
+        for start in stride(from: 0, to: calibreIDs.count, by: 900) {
+            let chunk = Array(calibreIDs[start..<min(start + 900, calibreIDs.count)])
+            let placeholders = chunk.map { _ in "?" }.joined(separator: ",")
+            let sql = """
+            SELECT calibre_id, COUNT(*)
+            FROM annotations
+            WHERE calibre_id IN (\(placeholders))
+            GROUP BY calibre_id
+            """
+            let args: [Binding?] = chunk.map { $0 as Binding? }
+            guard let rows = try? prepare(sql, args) else { continue }
+            for row in rows {
+                if let cid = row.int(at: 0), let count = row.int(at: 1), count > 0 {
+                    counts[cid] = count
+                }
+            }
+        }
+        return counts
+    }
+
     func insertAnnotation(_ annotation: Annotation, calibreID: Int) throws {
         let iso = ISO8601DateFormatter()
         let effectiveHasHighlight = (annotation.hasHighlight || annotation.originalText == nil) ? 1 : 0

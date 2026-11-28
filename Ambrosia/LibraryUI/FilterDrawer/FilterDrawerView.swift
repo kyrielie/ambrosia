@@ -145,6 +145,7 @@ struct FilterDrawerView: View {
             .padding(20)
         }
         .frame(width: 720)
+        .appAccentTint()
         .onExitCommand(perform: onDismiss)
         .preventInitialButtonFocus()
     }
@@ -233,7 +234,7 @@ private struct GroupSection: View {
             }
         }
         .padding(.vertical, 4)
-        .background(Color(NSColor.controlBackgroundColor).opacity(0.8))
+        .surfaceBackground(.card, fallback: Color(NSColor.controlBackgroundColor), opacity: 0.8)
         .clipShape(RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(NSColor.separatorColor).opacity(0.6), lineWidth: 0.5))
         .padding(.horizontal, 14).padding(.vertical, 4)
@@ -466,7 +467,7 @@ struct FilterRuleRow: View {
             }
             .padding(.horizontal, 8)
             .frame(maxWidth: .infinity, minHeight: 22)
-            .background(Color(NSColor.controlBackgroundColor))
+            .surfaceBackground(.card, fallback: Color(NSColor.controlBackgroundColor))
             .clipShape(RoundedRectangle(cornerRadius: 5))
         }
         .buttonStyle(.plain)
@@ -531,7 +532,7 @@ struct FilterRuleRow: View {
                 Spacer()
                 if isSelected {
                     Image(systemName: "checkmark")
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(ThemePaletteStore.shared.appAccentPalette.primaryColor)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

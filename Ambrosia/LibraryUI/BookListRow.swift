@@ -230,7 +230,11 @@ struct BookListRow: View, Equatable {
             }, label: {
                 Image(systemName: effectiveReadLater ? "bookmark.fill" : "bookmark")
                     .font(.system(size: 14))
-                    .foregroundStyle(effectiveReadLater ? Color.accentColor : Color.secondary)
+                    .foregroundStyle(
+                        effectiveReadLater
+                            ? ThemePaletteStore.shared.appAccentPalette.primaryColor
+                            : Color.secondary
+                    )
                     .frame(width: 24, height: 24)
                     .contentShape(Rectangle())
             })
@@ -374,7 +378,15 @@ struct BookListRow: View, Equatable {
     }
 
     private func tagPill(_ pill: TagPillDisplay, isSelected: Bool) -> some View {
-        HStack(spacing: 3) {
+        let store = ThemePaletteStore.shared
+        let resolved = BadgeColorTable.colors(
+            for: pill.label,
+            role: pill.role,
+            palette: store.badgeColorPalette,
+            accent: store.appAccentPalette,
+            isSelected: isSelected
+        )
+        return HStack(spacing: 3) {
             if pill.isFirstListed {
                 if pill.role == .relationship {
                     Image(systemName: "heart.fill")
@@ -390,13 +402,14 @@ struct BookListRow: View, Equatable {
         .fixedSize(horizontal: true, vertical: false)
         .padding(.horizontal, 6)
         .padding(.vertical, 2)
-        .background(
-            isSelected
-                ? (pill.color ?? .secondary).opacity(0.35)
-                : (pill.color.map { $0.opacity(0.18) } ?? Color(NSColor.controlBackgroundColor))
-        )
-        .foregroundStyle(isSelected ? Color.primary : (pill.color ?? .secondary))
+        .background(resolved.background)
+        .foregroundStyle(resolved.foreground)
         .clipShape(Capsule())
+        .overlay {
+            if let border = resolved.border {
+                Capsule().strokeBorder(border, lineWidth: 0.75)
+            }
+        }
         .accessibilityLabel(
             pill.isFirstListed
                 ? (pill.role == .relationship ? "First-listed relationship: \(pill.label)" : "First-listed character: \(pill.label)")
@@ -738,6 +751,7 @@ struct RowDescriptionPreview: View {
                         )
                     }
                 }
+                .allowsHitTesting(false)
 
             if showsMore {
                 HStack {

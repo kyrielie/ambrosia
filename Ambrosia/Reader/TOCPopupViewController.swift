@@ -44,7 +44,7 @@ final class TOCPopupCellView: NSTableCellView {
 
     private func setupViews() {
         markerDot.image = NSImage(systemSymbolName: "circle.fill", accessibilityDescription: "Current Chapter")
-        markerDot.contentTintColor = .controlAccentColor
+        markerDot.contentTintColor = ThemePaletteStore.shared.appAccentPalette.nsPrimaryColor
         markerDot.translatesAutoresizingMaskIntoConstraints = false
         addSubview(markerDot)
 
@@ -78,7 +78,7 @@ final class TOCPopupCellView: NSTableCellView {
 
         if isCurrent {
             titleLabel.font = NSFont.systemFont(ofSize: 13, weight: .semibold)
-            titleLabel.textColor = .controlAccentColor
+            titleLabel.textColor = ThemePaletteStore.shared.appAccentPalette.nsPrimaryColor
         } else {
             let weight: NSFont.Weight = entry.depth == 0 ? .medium : .regular
             titleLabel.font = NSFont.systemFont(ofSize: 13, weight: weight)

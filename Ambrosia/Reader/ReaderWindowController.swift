@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Observation
 import SwiftUI
 
@@ -9,8 +10,6 @@ extension NSToolbarItem.Identifier {
     static let readerNavigation = NSToolbarItem.Identifier("ambrosia.reader.navigation")
     static let readerLike       = NSToolbarItem.Identifier("ambrosia.reader.like")
     static let readerReadLater  = NSToolbarItem.Identifier("ambrosia.reader.readlater")
-    static let readerSeriesLike  = NSToolbarItem.Identifier("ambrosia.reader.serieslike")
-    static let readerSeriesReadLater = NSToolbarItem.Identifier("ambrosia.reader.seriesreadlater")
     static let readerAppearance = NSToolbarItem.Identifier("ambrosia.reader.appearance")
     static let readerInfo       = NSToolbarItem.Identifier("ambrosia.reader.info")
 }
@@ -22,6 +21,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
     /// Recorded when the window loads; diffed on close to accumulate reading time.
     private var sessionStartDate: Date = Date()
     private var didApplyInitialWindowSize = false
+    private var cancellables = Set<AnyCancellable>()
     /// True only while this controller itself is setting the window's frame
     /// (applyDefaultWindowSize), so windowDidResize can tell an AppKit-driven
     /// user resize apart from our own programmatic one and avoid feeding our
@@ -52,20 +52,12 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
     private var appearancePopover: NSPopover?
 
     // Cached toolbar control views
-    private var tocButton: NSButton?
-    private var searchButton: NSButton?
-    private var annotationsButton: NSButton?
     private var pageLabel: NSTextField?
     private var prevButton: NSButton?
     private var nextButton: NSButton?
     private var likeButton: NSButton?
     private var readLaterButton: NSButton?
-    private var seriesLikeButton: NSButton?
-    private var seriesReadLaterButton: NSButton?
     private var appearanceButton: NSButton?
-
-    var tocButtonRef: NSButton? { tocButton }
-    var searchButtonRef: NSButton? { searchButton }
 
     @MainActor
     static func open(
@@ -150,6 +142,32 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
 
         scheduleSessionObservation()
         updateToolbarState()
+        applyToolbarStyle()
+
+        ReaderPreferences.shared.preferenceChangeKind
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.applyToolbarStyle()
+            }
+            .store(in: &cancellables)
+
+        for name in [Notification.Name.readerToolbarStyleDidChange, .surfacePaletteDidChange] {
+            NotificationCenter.default.publisher(for: name)
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in
+                    self?.applyToolbarStyle()
+                }
+                .store(in: &cancellables)
+        }
+
+        for name in [Notification.Name.appAccentDidChange, NSColor.systemColorsDidChangeNotification] {
+            NotificationCenter.default.publisher(for: name)
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in
+                    self?.updateToolbarState()
+                }
+                .store(in: &cancellables)
+        }
 
         // Update lastOpenedDate in BookState
         let calibreID = book.id
@@ -171,6 +189,29 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    @MainActor
+    private func applyToolbarStyle() {
+        guard let window else { return }
+        switch ThemePaletteStore.shared.readerToolbarStyle {
+        case .default:
+            window.titlebarAppearsTransparent = false
+            window.backgroundColor = .windowBackgroundColor
+        case .blend:
+            window.titlebarAppearsTransparent = true
+            window.backgroundColor = NSColor(cssHex: ReaderPreferences.shared.readerBackgroundColor) ?? .windowBackgroundColor
+        case .tinted:
+            let isDark = window.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            if let hex = ThemePaletteStore.shared.resolvedSurfaceHexSet(isDark: isDark)?.toolbarBackground,
+               let color = NSColor(cssHex: hex) {
+                window.titlebarAppearsTransparent = true
+                window.backgroundColor = color
+            } else {
+                window.titlebarAppearsTransparent = false
+                window.backgroundColor = .windowBackgroundColor
+            }
+        }
+    }
 
     override func windowDidLoad() {
         super.windowDidLoad()
@@ -299,7 +340,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
     // MARK: - NSToolbarDelegate
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        var identifiers: [NSToolbarItem.Identifier] = [
+        [
             .readerTOC,
             .readerSearch,
             .readerAnnotations,
@@ -311,12 +352,6 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
             .readerInfo,
             .readerAppearance
         ]
-        if case .series = target {
-            let index = identifiers.firstIndex(of: .readerLike) ?? 6
-            identifiers.insert(.readerSeriesLike, at: index)
-            identifiers.insert(.readerSeriesReadLater, at: index + 1)
-        }
-        return identifiers
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -327,8 +362,6 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
             .readerNavigation,
             .readerLike,
             .readerReadLater,
-            .readerSeriesLike,
-            .readerSeriesReadLater,
             .readerInfo,
             .readerAppearance,
             .flexibleSpace,
@@ -341,13 +374,19 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
                  willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
         switch identifier {
         case .readerTOC:
-            return makeTOCItem(identifier)
+            return makeButtonItem(identifier, label: "Table of Contents",
+                                  toolTip: "Table of Contents (⌘T)",
+                                  symbol: "list.bullet", action: #selector(tocClicked(_:)))
 
         case .readerSearch:
-            return makeSearchItem(identifier)
+            return makeButtonItem(identifier, label: "Search in Book",
+                                  toolTip: "Search in Book (⌘F)",
+                                  symbol: "magnifyingglass", action: #selector(searchClicked(_:)))
 
         case .readerAnnotations:
-            return makeAnnotationsItem(identifier)
+            return makeButtonItem(identifier, label: "Annotations",
+                                  toolTip: "Annotations (⌘B)",
+                                  symbol: "highlighter", action: #selector(annotationsClicked(_:)))
 
         case .readerNavigation:
             return makeNavigationItem(identifier)
@@ -358,17 +397,13 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
         case .readerReadLater:
             return makeReadLaterItem(identifier)
 
-        case .readerSeriesLike:
-            return makeSeriesLikeItem(identifier)
-
-        case .readerSeriesReadLater:
-            return makeSeriesReadLaterItem(identifier)
-
         case .readerAppearance:
             return makeAppearanceItem(identifier)
 
         case .readerInfo:
-            return makeInfoItem(identifier)
+            return makeButtonItem(identifier, label: "Info",
+                                  toolTip: "Work Info & Preface (⌘I)",
+                                  symbol: "info.circle", action: #selector(infoClicked))
 
         default:
             return nil
@@ -377,17 +412,15 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
 
     // MARK: - Item Builders
 
-    private func makeIconItem(_ identifier: NSToolbarItem.Identifier,
-                              label: String,
-                              image: String,
-                              action: Selector) -> NSToolbarItem {
+    private func makeButtonItem(_ identifier: NSToolbarItem.Identifier,
+                                label: String,
+                                toolTip: String? = nil,
+                                symbol: String,
+                                action: Selector) -> NSToolbarItem {
         let item = NSToolbarItem(itemIdentifier: identifier)
         item.label = label
-        item.toolTip = label
-        item.image = NSImage(systemSymbolName: image, accessibilityDescription: label)?
-            .withSymbolConfiguration(Self.toolbarSymbolConfig)
-        item.target = self
-        item.action = action
+        item.toolTip = toolTip ?? label
+        item.view = makeToolbarButton(symbol: symbol, accessibilityDescription: label, action: action)
         return item
     }
 
@@ -474,36 +507,6 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
         return item
     }
 
-    private func makeSeriesLikeItem(_ identifier: NSToolbarItem.Identifier) -> NSToolbarItem {
-        let item = NSToolbarItem(itemIdentifier: identifier)
-        item.label = "Like Series"
-        item.toolTip = "Like this series"
-        let button = makeToolbarButton(symbol: "star", accessibilityDescription: "Like Series", action: #selector(seriesLikeClicked))
-        self.seriesLikeButton = button
-        item.view = button
-        return item
-    }
-
-    private func makeSeriesReadLaterItem(_ identifier: NSToolbarItem.Identifier) -> NSToolbarItem {
-        let item = NSToolbarItem(itemIdentifier: identifier)
-        item.label = "Read Later Series"
-        item.toolTip = "Add Series to Read Later"
-        let button = makeToolbarButton(symbol: "bookmark", accessibilityDescription: "Read Later Series", action: #selector(seriesReadLaterClicked))
-        self.seriesReadLaterButton = button
-        item.view = button
-        return item
-    }
-
-    private func makeInfoItem(_ identifier: NSToolbarItem.Identifier) -> NSToolbarItem {
-        let item = NSToolbarItem(itemIdentifier: identifier)
-        item.label = "Info"
-        item.toolTip = "Work Info & Preface (⌘I)"
-
-        let button = makeToolbarButton(symbol: "info.circle", accessibilityDescription: "Work Info", action: #selector(infoClicked))
-        item.view = button
-        return item
-    }
-
     private func makeAppearanceItem(_ identifier: NSToolbarItem.Identifier) -> NSToolbarItem {
         let item = NSToolbarItem(itemIdentifier: identifier)
         item.label = "Appearance"
@@ -511,42 +514,6 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
 
         let button = makeToolbarButton(symbol: "textformat.size", accessibilityDescription: "Appearance", action: #selector(appearanceClicked(_:)))
         self.appearanceButton = button
-
-        item.view = button
-        return item
-    }
-
-    private func makeTOCItem(_ identifier: NSToolbarItem.Identifier) -> NSToolbarItem {
-        let item = NSToolbarItem(itemIdentifier: identifier)
-        item.label = "Table of Contents"
-        item.toolTip = "Table of Contents (⌘T)"
-
-        let button = makeToolbarButton(symbol: "list.bullet", accessibilityDescription: "Table of Contents", action: #selector(tocClicked(_:)))
-        self.tocButton = button
-
-        item.view = button
-        return item
-    }
-
-    private func makeSearchItem(_ identifier: NSToolbarItem.Identifier) -> NSToolbarItem {
-        let item = NSToolbarItem(itemIdentifier: identifier)
-        item.label = "Search in Book"
-        item.toolTip = "Search in Book (⌘F)"
-
-        let button = makeToolbarButton(symbol: "magnifyingglass", accessibilityDescription: "Search in Book", action: #selector(searchClicked(_:)))
-        self.searchButton = button
-
-        item.view = button
-        return item
-    }
-
-    private func makeAnnotationsItem(_ identifier: NSToolbarItem.Identifier) -> NSToolbarItem {
-        let item = NSToolbarItem(itemIdentifier: identifier)
-        item.label = "Annotations"
-        item.toolTip = "Annotations (⌘B)"
-
-        let button = makeToolbarButton(symbol: "bookmark.square", accessibilityDescription: "Annotations", action: #selector(annotationsClicked(_:)))
-        self.annotationsButton = button
 
         item.view = button
         return item
@@ -575,11 +542,25 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
     }
 
     @objc private func likeClicked() {
-        readerViewController?.toggleLikeCurrentWork(nil)
+        if case .series(let series) = target,
+           let session = AppDelegate.shared?.session {
+            CollectionAssignment.toggleLiked(series: series, session: session) {
+                await session.refreshCollectionSnapshots()
+            }
+        } else {
+            readerViewController?.toggleLikeCurrentWork(nil)
+        }
     }
 
     @objc private func readLaterClicked() {
-        readerViewController?.toggleReadLaterCurrentWork(nil)
+        if case .series(let series) = target,
+           let session = AppDelegate.shared?.session {
+            CollectionAssignment.toggleReadLater(series: series, session: session) {
+                await session.refreshCollectionSnapshots()
+            }
+        } else {
+            readerViewController?.toggleReadLaterCurrentWork(nil)
+        }
     }
 
     @objc func infoClicked() {
@@ -593,12 +574,12 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
     func showBookInfoSheet() {
         guard let window = self.window else { return }
         let currentBook = readerViewController?.activeBook ?? book
-        let ao3Record = readerViewController?.activeAO3Metadata
-        let libraryRoot = AppDelegate.shared?.session.activePath.map(URL.init(fileURLWithPath:))
-        let epubURL = libraryRoot.flatMap { currentBook.epubURL(libraryRoot: $0) }
-
-        let infoVC = BookInfoViewController(book: currentBook, ao3: ao3Record, epubURL: epubURL)
-        window.contentViewController?.presentAsSheet(infoVC)
+        BookInfoPresenter.present(
+            book: currentBook,
+            ao3Record: readerViewController?.activeAO3Metadata,
+            session: AppDelegate.shared?.session,
+            in: window
+        )
     }
 
     @objc private func appearanceClicked(_ sender: Any?) {
@@ -610,10 +591,13 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
         let popover = NSPopover()
         popover.behavior = .transient
         popover.animates = true
+        popover.appearance = window?.appearance ?? ReaderPreferences.shared.resolvedLibraryNSAppearance
         let popoverView = ReaderAppearancePopoverView(
             readerVC: readerViewController,
             onClose: { [weak popover] in popover?.performClose(nil) }
         )
+        .preferredColorScheme(ReaderPreferences.shared.resolvedLibraryColorScheme)
+        .appAccentTint()
         popover.contentViewController = NSHostingController(rootView: popoverView)
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .maxY)
         self.appearancePopover = popover
@@ -649,40 +633,52 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
 
         guard let session = AppDelegate.shared?.session else { return }
         let calibreID = readerVC.activeCalibreID
+        let accentColor = ThemePaletteStore.shared.appAccentPalette.primaryHex.flatMap { NSColor(cssHex: $0) } ?? .controlAccentColor
+
         if case .series(let series) = target {
             window?.subtitle = series.works.first(where: { $0.id == calibreID })?.displayTitle ?? series.seriesName
-            let state = session.seriesLikeState(for: series, collectionID: SystemCollectionID.liked)
-            let symbol = state == .full ? "star.fill" : (state == .partial ? "star.leadinghalf.filled" : "star")
-            seriesLikeButton?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Like Series")?
-                .withSymbolConfiguration(Self.toolbarSymbolConfig)
-            seriesLikeButton?.contentTintColor = state == .full ? .systemYellow : (state == .partial ? .systemOrange : nil)
-            seriesLikeButton?.toolTip = state == .full ? "Unlike Series" : "Like Series"
+
+            let likeState = session.seriesLikeState(for: series, collectionID: SystemCollectionID.liked)
+            if let likeButton {
+                let symbol = likeState == .none ? "heart" : "heart.fill"
+                likeButton.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Like Series")?
+                    .withSymbolConfiguration(Self.toolbarSymbolConfig)
+                likeButton.contentTintColor = likeState == .full
+                    ? .systemPink
+                    : (likeState == .partial ? NSColor.systemPink.withAlphaComponent(0.55) : nil)
+                likeButton.toolTip = likeState == .full ? "Unlike Series" : "Like Series"
+            }
+
             let readLaterState = session.seriesLikeState(for: series, collectionID: SystemCollectionID.readLater)
-            let bookmark = readLaterState == .none ? "bookmark" : "bookmark.fill"
-            seriesReadLaterButton?.image = NSImage(systemSymbolName: bookmark, accessibilityDescription: "Read Later Series")?
-                .withSymbolConfiguration(Self.toolbarSymbolConfig)
-            seriesReadLaterButton?.contentTintColor = readLaterState == .full ? .systemOrange : (readLaterState == .partial ? .systemOrange : nil)
-            seriesReadLaterButton?.toolTip = readLaterState == .full ? "Remove Series from Read Later" : "Add Series to Read Later"
+            if let readLaterButton {
+                let symbol = readLaterState == .none ? "bookmark" : "bookmark.fill"
+                readLaterButton.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Read Later Series")?
+                    .withSymbolConfiguration(Self.toolbarSymbolConfig)
+                readLaterButton.contentTintColor = readLaterState == .full
+                    ? accentColor
+                    : (readLaterState == .partial ? accentColor.withAlphaComponent(0.55) : nil)
+                readLaterButton.toolTip = readLaterState == .full ? "Remove Series from Read Later" : "Add Series to Read Later"
+            }
         } else {
             window?.subtitle = ""
-        }
 
-        let isLiked = session.effectiveLikedIDs.contains(calibreID)
-        if let likeButton {
-            let symbol = isLiked ? "heart.fill" : "heart"
-            likeButton.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Like")?
-                .withSymbolConfiguration(Self.toolbarSymbolConfig)
-            likeButton.contentTintColor = isLiked ? .systemPink : nil
-            likeButton.toolTip = isLiked ? "Liked (Click to unlike)" : "Like this work"
-        }
+            let isLiked = session.effectiveLikedIDs.contains(calibreID)
+            if let likeButton {
+                let symbol = isLiked ? "heart.fill" : "heart"
+                likeButton.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Like")?
+                    .withSymbolConfiguration(Self.toolbarSymbolConfig)
+                likeButton.contentTintColor = isLiked ? .systemPink : nil
+                likeButton.toolTip = isLiked ? "Liked (Click to unlike)" : "Like this work"
+            }
 
-        let isReadLater = session.effectiveReadLaterIDs.contains(calibreID)
-        if let readLaterButton {
-            let symbol = isReadLater ? "bookmark.fill" : "bookmark"
-            readLaterButton.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Read Later")?
-                .withSymbolConfiguration(Self.toolbarSymbolConfig)
-            readLaterButton.contentTintColor = isReadLater ? .systemOrange : nil
-            readLaterButton.toolTip = isReadLater ? "In Read Later (Click to remove)" : "Add to Read Later"
+            let isReadLater = session.effectiveReadLaterIDs.contains(calibreID)
+            if let readLaterButton {
+                let symbol = isReadLater ? "bookmark.fill" : "bookmark"
+                readLaterButton.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Read Later")?
+                    .withSymbolConfiguration(Self.toolbarSymbolConfig)
+                readLaterButton.contentTintColor = isReadLater ? accentColor : nil
+                readLaterButton.toolTip = isReadLater ? "In Read Later (Click to remove)" : "Add to Read Later"
+            }
         }
     }
 
@@ -697,22 +693,6 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
                 self?.updateToolbarState()
                 self?.scheduleSessionObservation()
             }
-        }
-    }
-
-    @objc private func seriesLikeClicked() {
-        guard case .series(let series) = target,
-              let session = AppDelegate.shared?.session else { return }
-        CollectionAssignment.toggleLiked(series: series, session: session) {
-            await session.refreshCollectionSnapshots()
-        }
-    }
-
-    @objc private func seriesReadLaterClicked() {
-        guard case .series(let series) = target,
-              let session = AppDelegate.shared?.session else { return }
-        CollectionAssignment.toggleReadLater(series: series, session: session) {
-            await session.refreshCollectionSnapshots()
         }
     }
 }

@@ -733,7 +733,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             hostWindow.endSheet(sheetWindow)
         }
         .preferredColorScheme(ReaderPreferences.shared.resolvedLibraryColorScheme)
+        .preventInitialButtonFocus()
 
+        sheetWindow.initialFirstResponder = nil
         sheetWindow.contentView = NSHostingView(rootView: rootView)
         hostWindow.beginSheet(sheetWindow)
     }

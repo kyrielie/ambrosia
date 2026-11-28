@@ -135,7 +135,7 @@ struct CollectionsView: View {
     private var headerBar: some View {
         HStack {
             Image(systemName: "tray.2.fill")
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(ThemePaletteStore.shared.appAccentPalette.primaryColor)
                 .font(.title3)
             Text("Collections")
                 .font(.headline)
@@ -168,7 +168,7 @@ struct CollectionsView: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
-            .background(Color(NSColor.controlBackgroundColor))
+            .surfaceBackground(.card, fallback: Color(NSColor.controlBackgroundColor))
             .clipShape(RoundedRectangle(cornerRadius: 7))
             .padding(.horizontal, 12)
             .padding(.top, 10)
@@ -229,7 +229,7 @@ struct CollectionsView: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
-            .background(Color(NSColor.windowBackgroundColor))
+            .surfaceBackground(.window, fallback: Color(NSColor.windowBackgroundColor))
         }
         .frame(maxHeight: .infinity)
     }
@@ -285,7 +285,7 @@ struct CollectionsView: View {
 
         return HStack {
             Image(systemName: "folder.fill")
-                .foregroundStyle(Color.accentColor.opacity(0.85))
+                .foregroundStyle(ThemePaletteStore.shared.appAccentPalette.primaryColor.opacity(0.85))
                 .frame(width: 18)
             if isRenaming {
                 TextField("Name", text: $renameText)
@@ -333,7 +333,7 @@ struct CollectionsView: View {
     private var newCollectionInlineRow: some View {
         HStack {
             Image(systemName: "folder.badge.plus")
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(ThemePaletteStore.shared.appAccentPalette.primaryColor)
                 .frame(width: 18)
             TextField("Collection name", text: $newName)
                 .textFieldStyle(.roundedBorder)
@@ -366,7 +366,7 @@ struct CollectionsView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(NSColor.controlBackgroundColor))
+        .surfaceBackground(.card, fallback: Color(NSColor.controlBackgroundColor))
     }
 
     @ViewBuilder
@@ -403,14 +403,14 @@ struct CollectionsView: View {
                         .padding(.vertical, 4)
                     }
                     .buttonStyle(.bordered)
-                    .tint(Color.accentColor)
+                    .tint(ThemePaletteStore.shared.appAccentPalette.primaryColor)
                     .controlSize(.regular)
                     .help("Filter library to show only works from this collection")
                 }
             }
             .padding(.horizontal, 18)
             .padding(.vertical, 14)
-            .background(Color(NSColor.windowBackgroundColor))
+            .surfaceBackground(.window, fallback: Color(NSColor.windowBackgroundColor))
 
             Divider()
 
@@ -482,8 +482,8 @@ struct CollectionsView: View {
                                 .font(.caption2.weight(.medium))
                                 .padding(.horizontal, 6)
                                 .frame(height: 16)
-                                .background(Color.accentColor.opacity(0.12), in: Capsule())
-                                .foregroundStyle(Color.accentColor)
+                                .background(ThemePaletteStore.shared.appAccentPalette.primaryColor.opacity(0.12), in: Capsule())
+                                .foregroundStyle(ThemePaletteStore.shared.appAccentPalette.primaryColor)
                         }
                     }
                 }
@@ -662,7 +662,7 @@ struct CollectionsView: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
-            .background(Color(NSColor.controlBackgroundColor))
+            .surfaceBackground(.card, fallback: Color(NSColor.controlBackgroundColor))
             .clipShape(RoundedRectangle(cornerRadius: 7))
             .padding(.horizontal, 16)
             .padding(.bottom, 10)
@@ -678,7 +678,7 @@ struct CollectionsView: View {
                     } label: {
                         HStack {
                             Image(systemName: state == .all ? "checkmark.circle.fill" : (state == .partial ? "minus.circle.fill" : "circle"))
-                                .foregroundStyle(state == .none ? .secondary : Color.accentColor)
+                                .foregroundStyle(state == .none ? .secondary : ThemePaletteStore.shared.appAccentPalette.primaryColor)
                             Text(col.name)
                             Spacer()
                             let count = membership[col.id]?.count ?? 0
@@ -698,7 +698,7 @@ struct CollectionsView: View {
                         newName = ""
                     } label: {
                         Label("New Collection…", systemImage: "plus")
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(ThemePaletteStore.shared.appAccentPalette.primaryColor)
                     }
                     .buttonStyle(.plain)
                     .padding(.vertical, 4)
@@ -881,10 +881,10 @@ struct CollectionSearchPickerView: View {
                 Spacer()
                 if state == .all {
                     Image(systemName: "checkmark")
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(ThemePaletteStore.shared.appAccentPalette.primaryColor)
                 } else if state == .partial {
                     Image(systemName: "minus")
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(ThemePaletteStore.shared.appAccentPalette.primaryColor)
                 }
             }
             .padding(.horizontal, 10)

@@ -16,8 +16,10 @@ struct EmailDetailView: View {
                 bookState: bookState,
                 libraryRoot: libraryRoot
             )
+            .surfaceBackground(.window, fallback: Color(nsColor: .windowBackgroundColor))
         } else {
             noSelectionPlaceholder
+                .surfaceBackground(.window, fallback: Color(nsColor: .windowBackgroundColor))
         }
     }
 
@@ -158,20 +160,32 @@ private struct BookDetailContent: View {
 
     private var tagsBlock: some View {
         FlowLayout(spacing: 4) {
-            ForEach(buckets.ratings, id: \.self) { tag in tagPill(tag, .orange) }
-            ForEach(buckets.categories, id: \.self) { tag in tagPill(tag, .blue)   }
-            ForEach(buckets.warnings, id: \.self) { tag in tagPill(tag, .red)    }
-            ForEach(buckets.regular, id: \.self) { tag in tagPill(tag, nil)     }
+            ForEach(buckets.ratings, id: \.self) { tag in tagPill(tag, role: .rating) }
+            ForEach(buckets.categories, id: \.self) { tag in tagPill(tag, role: .category) }
+            ForEach(buckets.warnings, id: \.self) { tag in tagPill(tag, role: .warning) }
+            ForEach(buckets.regular, id: \.self) { tag in tagPill(tag, role: .regular) }
         }
     }
 
-    private func tagPill(_ label: String, _ color: Color?) -> some View {
+    private func tagPill(_ label: String, role: TagPillDisplay.Role) -> some View {
+        let store = ThemePaletteStore.shared
+        let resolved = BadgeColorTable.colors(
+            for: label,
+            role: role,
+            palette: store.badgeColorPalette,
+            accent: store.appAccentPalette
+        )
         return Text(label)
             .font(.caption2)
             .padding(.horizontal, 6).padding(.vertical, 2)
-            .background((color ?? .secondary).opacity(0.15))
-            .foregroundStyle(color ?? .secondary)
+            .background(resolved.background)
+            .foregroundStyle(resolved.foreground)
             .clipShape(Capsule())
+            .overlay {
+                if let border = resolved.border {
+                    Capsule().strokeBorder(border, lineWidth: 0.75)
+                }
+            }
     }
 
     @ViewBuilder
@@ -199,7 +213,7 @@ private struct BookDetailContent: View {
                 ZStack(alignment: .leading) {
                     Capsule().fill(Color.secondary.opacity(0.2))
                         .frame(height: 4)
-                    Capsule().fill(Color.accentColor)
+                    Capsule().fill(ThemePaletteStore.shared.appAccentPalette.primaryColor)
                         .frame(width: geo.size.width * CGFloat(min(pct, 1.0)), height: 4)
                 }
             }

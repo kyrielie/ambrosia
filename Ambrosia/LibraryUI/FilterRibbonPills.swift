@@ -63,11 +63,11 @@ struct FilterRulePillView: View {
         .padding(.leading, 7)
         .padding(.trailing, 4)
         .padding(.vertical, 3)
-        .background(isNegated ? Color.red.opacity(0.08) : Color.accentColor.opacity(0.12))
+        .background(isNegated ? Color.red.opacity(0.08) : ThemePaletteStore.shared.appAccentPalette.primaryColor.opacity(0.12))
         .clipShape(Capsule())
         .overlay(
             Capsule().stroke(
-                isNegated ? Color.red.opacity(0.3) : Color.accentColor.opacity(0.3),
+                isNegated ? Color.red.opacity(0.3) : ThemePaletteStore.shared.appAccentPalette.primaryColor.opacity(0.3),
                 lineWidth: 0.5
             )
         )
@@ -191,9 +191,9 @@ struct FullTextPillView: View {
         .padding(.leading, 7)
         .padding(.trailing, 4)
         .padding(.vertical, 3)
-        .background(Color.accentColor.opacity(0.12))
+        .background(ThemePaletteStore.shared.appAccentPalette.primaryColor.opacity(0.12))
         .clipShape(Capsule())
-        .overlay(Capsule().stroke(Color.accentColor.opacity(0.3), lineWidth: 0.5))
+        .overlay(Capsule().stroke(ThemePaletteStore.shared.appAccentPalette.primaryColor.opacity(0.3), lineWidth: 0.5))
         .contentShape(Capsule())
         .contextMenu {
             Button(role: .destructive) {
@@ -250,9 +250,9 @@ struct PendingFullTextPillView: View {
         .padding(.leading, 7)
         .padding(.trailing, 4)
         .padding(.vertical, 3)
-        .background(Color.accentColor.opacity(0.08))
+        .background(ThemePaletteStore.shared.appAccentPalette.primaryColor.opacity(0.08))
         .clipShape(Capsule())
-        .overlay(Capsule().stroke(Color.accentColor.opacity(0.25), lineWidth: 0.5))
+        .overlay(Capsule().stroke(ThemePaletteStore.shared.appAccentPalette.primaryColor.opacity(0.25), lineWidth: 0.5))
         .contentShape(Capsule())
         .contextMenu {
             Button(role: .destructive) {

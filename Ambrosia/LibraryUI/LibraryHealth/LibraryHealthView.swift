@@ -56,6 +56,7 @@ final class LibraryHealthWindowController: NSWindowController {
 struct LibraryHealthView: View {
     let session: LibrarySession
     @Bindable var viewModel: LibraryHealthViewModel
+    @Bindable private var prefs = ReaderPreferences.shared
 
     @State private var showRemoveExactSheet = false
     @State private var includeContentMatchesInRemoval = false
@@ -100,10 +101,14 @@ struct LibraryHealthView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
-                .background(Color(nsColor: .windowBackgroundColor))
+                .surfaceBackground(.window, fallback: Color(nsColor: .windowBackgroundColor))
             }
         }
+        .surfaceBackground(.window, fallback: Color(nsColor: .windowBackgroundColor))
+        .appAccentTint()
+        .preferredColorScheme(prefs.resolvedLibraryColorScheme)
         .frame(minWidth: 740, minHeight: 500)
+        .preventInitialButtonFocus()
         .task(id: session.activePath) {
             await viewModel.loadIfNeeded(session: session)
         }
@@ -203,6 +208,16 @@ struct LibraryHealthView: View {
 
             Spacer()
 
+            Toggle("Include Non-AO3", isOn: $viewModel.includeNonAO3Works)
+                .toggleStyle(.checkbox)
+                .controlSize(.small)
+                .fixedSize()
+                .disabled(viewModel.isLoading)
+                .help("Include non-AO3 Calibre books and series in health scans (opt-in)")
+                .onChange(of: viewModel.includeNonAO3Works) { _, _ in
+                    Task { await viewModel.reload(session: session) }
+                }
+
             Button {
                 Task { await viewModel.reload(session: session) }
             } label: {
@@ -210,6 +225,7 @@ struct LibraryHealthView: View {
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
+            .fixedSize()
             .disabled(viewModel.isLoading)
         }
         .padding(.horizontal, 16)
@@ -251,7 +267,7 @@ struct LibraryHealthView: View {
 
                 TextField("Filter duplicates…", text: $viewModel.duplicateSearchText)
                     .textFieldStyle(.roundedBorder)
-                    .frame(maxWidth: 220)
+                    .frame(minWidth: 120, maxWidth: 220)
 
                 Spacer()
 
@@ -260,6 +276,7 @@ struct LibraryHealthView: View {
                     Text("Verifying hashes…")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .fixedSize()
                 } else if viewModel.exactMatchLoserCount > 0 {
                     Button("Safely Remove Exact (\(viewModel.exactMatchLoserCount))…") {
                         includeContentMatchesInRemoval = false
@@ -267,6 +284,7 @@ struct LibraryHealthView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
+                    .fixedSize()
                 }
             }
             .padding(.horizontal, 16)
@@ -283,10 +301,19 @@ struct LibraryHealthView: View {
             } else {
                 List(viewModel.filteredClusters) { cluster in
                     VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Text(cluster.title)
-                                .font(.subheadline.weight(.semibold))
-                                .lineLimit(1)
+                        HStack(alignment: .firstTextBaseline) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(cluster.title)
+                                    .font(.subheadline.weight(.semibold))
+                                    .lineLimit(1)
+                                let clusterAuthors = (cluster.winnerEntry?.authors ?? cluster.entries.first?.authors ?? [])
+                                if !clusterAuthors.isEmpty {
+                                    Text("by \(clusterAuthors.joined(separator: ", "))")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                            }
                             Spacer()
                             if let url = URL(string: "https://archiveofourown.org/works/\(cluster.workID)") {
                                 Link("AO3 #\(cluster.workID)", destination: url)
@@ -306,6 +333,7 @@ struct LibraryHealthView: View {
                             .disabled(isMigrated)
                             .buttonStyle(.bordered)
                             .controlSize(.small)
+                            .fixedSize()
 
                             Button("Copy Calibre Remove Command") {
                                 let cmd = CalibreDuplicateManager.calibrePruneCLICommand(
@@ -317,6 +345,7 @@ struct LibraryHealthView: View {
                             }
                             .buttonStyle(.bordered)
                             .controlSize(.small)
+                            .fixedSize()
                         }
                     }
                     .padding(.vertical, 6)
@@ -340,6 +369,15 @@ struct LibraryHealthView: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text("#\(entry.calibreID)").font(.caption.monospacedDigit().weight(.medium))
+                    Text(entry.title)
+                        .font(.caption.weight(.medium))
+                        .lineLimit(1)
+                    if !entry.authors.isEmpty {
+                        Text("· \(entry.authors.joined(separator: ", "))")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
                     if let tier = entry.matchTier {
                         Text(tier.rawValue)
                             .font(.caption2.weight(.medium))
@@ -408,42 +446,52 @@ struct LibraryHealthView: View {
 
     private var staleWIPsTab: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                Picker("Age", selection: $viewModel.wipAgeFilter) {
-                    ForEach(WIPAgeFilter.allCases) { age in
-                        Text(age.rawValue).tag(age)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 10) {
+                    Picker("Age", selection: $viewModel.wipAgeFilter) {
+                        ForEach(WIPAgeFilter.allCases) { age in
+                            Text(age.rawValue).tag(age)
+                        }
                     }
-                }
-                .frame(width: 135)
+                    .frame(width: 145)
 
-                Picker("By", selection: $viewModel.wipDateBasis) {
-                    ForEach(WIPDateBasis.allCases) { basis in
-                        Text(basis.rawValue).tag(basis)
+                    Picker("By", selection: $viewModel.wipDateBasis) {
+                        ForEach(WIPDateBasis.allCases) { basis in
+                            Text(basis.rawValue).tag(basis)
+                        }
                     }
+                    .frame(width: 135)
+
+                    Spacer()
+
+                    TextField("Filter WIPs…", text: $viewModel.wipSearchText)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(minWidth: 140, maxWidth: 220)
+
+                    Button("Export Update List…") {
+                        exportWIPUpdateManifest()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .fixedSize()
+                    .disabled(viewModel.filteredWIPs.isEmpty)
                 }
-                .frame(width: 125)
 
-                Toggle("Started / Read Later", isOn: $viewModel.wipOnlyStartedOrReadLater)
-                    .toggleStyle(.checkbox)
+                HStack(spacing: 14) {
+                    Toggle("Started / Read Later", isOn: $viewModel.wipOnlyStartedOrReadLater)
+                        .toggleStyle(.checkbox)
+                        .fixedSize()
 
-                Toggle("Hide Skipped", isOn: $viewModel.wipHideSkipped)
-                    .toggleStyle(.checkbox)
+                    Toggle("Hide Skipped", isOn: $viewModel.wipHideSkipped)
+                        .toggleStyle(.checkbox)
+                        .fixedSize()
 
-                Toggle("Dismissed", isOn: $viewModel.wipShowDismissed)
-                    .toggleStyle(.checkbox)
+                    Toggle("Show Dismissed", isOn: $viewModel.wipShowDismissed)
+                        .toggleStyle(.checkbox)
+                        .fixedSize()
 
-                Spacer()
-
-                TextField("Filter WIPs…", text: $viewModel.wipSearchText)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(width: 170)
-
-                Button("Export Update List…") {
-                    exportWIPUpdateManifest()
+                    Spacer()
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .disabled(viewModel.filteredWIPs.isEmpty)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
@@ -537,7 +585,20 @@ struct LibraryHealthView: View {
 
                 TextField("Filter series…", text: $viewModel.gapSearchText)
                     .textFieldStyle(.roundedBorder)
-                    .frame(width: 220)
+                    .frame(minWidth: 140, maxWidth: 220)
+
+                Menu("Export…") {
+                    Button("Export All Series Links…") {
+                        exportGapSeriesLinks()
+                    }
+                    Button("Export Existing Works (Skip List)…") {
+                        exportGapExistingWorksSkipList()
+                    }
+                }
+                .menuStyle(.borderedButton)
+                .controlSize(.small)
+                .fixedSize()
+                .disabled(viewModel.filteredGapReports.isEmpty)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
@@ -555,37 +616,63 @@ struct LibraryHealthView: View {
                     DisclosureGroup {
                         VStack(alignment: .leading, spacing: 4) {
                             ForEach(report.items, id: \.partIndex) { (item: SeriesGapItem) in
-                                HStack {
+                                HStack(spacing: 8) {
                                     Text("Part \(item.partIndex)")
                                         .font(.caption.monospacedDigit().weight(.medium))
                                         .frame(width: 54, alignment: .leading)
                                     Text(item.title)
                                         .font(.caption)
                                         .foregroundStyle(item.isPresent ? Color.primary : Color.orange)
-                                    Spacer()
-                                    if let url = item.url {
-                                        Link(item.isPresent ? "AO3" : "Find on AO3", destination: url)
+                                        .lineLimit(1)
+                                    if let words = item.wordCount {
+                                        Text("· \(words.formatted()) words")
                                             .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    if let cid = item.calibreID {
+                                        Button { openInReader(calibreID: cid) } label: { Image(systemName: "book") }
+                                            .buttonStyle(.borderless)
+                                            .help("Open in Reader")
+                                    }
+                                    if let url = item.url {
+                                        Link(item.isPresent ? "AO3 Work" : "Find on AO3", destination: url)
+                                            .font(.caption2)
+                                            .fixedSize()
                                     }
                                 }
                             }
                         }
                         .padding(.vertical, 4)
                     } label: {
-                        HStack {
+                        HStack(spacing: 10) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(report.seriesName).font(.subheadline.weight(.semibold))
+                                if !report.authors.isEmpty {
+                                    Text("by \(report.authors.joined(separator: ", "))")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
                                 let missingStr = report.missingIndices.map(String.init).joined(separator: ", ")
                                 Text("\(report.presentIndices.count) of \(report.totalKnownParts) parts · Missing: \(missingStr)")
                                     .font(.caption)
                                     .foregroundStyle(.orange)
                             }
                             Spacer()
+                            if let ao3SID = report.ao3SeriesID,
+                               !ao3SID.isEmpty,
+                               let url = URL(string: "https://archiveofourown.org/series/\(ao3SID)") {
+                                Link("AO3 Series", destination: url)
+                                    .font(.caption)
+                                    .fixedSize()
+                            }
                             Button("Export Manifest…") {
                                 exportSeriesGapManifest(report)
                             }
                             .buttonStyle(.bordered)
                             .controlSize(.mini)
+                            .fixedSize()
                         }
                     }
                 }
@@ -598,16 +685,38 @@ struct LibraryHealthView: View {
 
     private var seriesSequelsTab: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                Text("Unlinked Local (\(viewModel.filteredUnlinkedSeries.count)) · Sequel Queue (\(viewModel.filteredSequelChecks.count))")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Toggle("Show Dismissed", isOn: $viewModel.sequelShowDismissed)
-                    .toggleStyle(.checkbox)
-                TextField("Filter series or works…", text: $viewModel.sequelSearchText)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(width: 220)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 10) {
+                    Text("Unlinked Local (\(viewModel.filteredUnlinkedSeries.count)) · Sequel Queue (\(viewModel.filteredSequelChecks.count))")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    TextField("Filter series or works…", text: $viewModel.sequelSearchText)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(minWidth: 140, maxWidth: 220)
+                    Menu("Export…") {
+                        Button("Export Series Links…") {
+                            exportSequelSeriesLinks()
+                        }
+                        Button("Export Existing Works (Skip List)…") {
+                            exportSequelExistingWorksSkipList()
+                        }
+                    }
+                    .menuStyle(.borderedButton)
+                    .controlSize(.small)
+                    .fixedSize()
+                    .disabled(viewModel.filteredSequelChecks.isEmpty)
+                }
+
+                HStack(spacing: 14) {
+                    Toggle("Finished Reading Only", isOn: $viewModel.sequelOnlyFinishedReading)
+                        .toggleStyle(.checkbox)
+                        .fixedSize()
+                    Toggle("Show Dismissed", isOn: $viewModel.sequelShowDismissed)
+                        .toggleStyle(.checkbox)
+                        .fixedSize()
+                    Spacer()
+                }
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
@@ -617,19 +726,52 @@ struct LibraryHealthView: View {
                 if !viewModel.filteredUnlinkedSeries.isEmpty {
                     Section("Unlinked Local Works (AO3 Series in Metadata, Missing in Calibre)") {
                         ForEach(viewModel.filteredUnlinkedSeries) { item in
-                            HStack {
+                            HStack(spacing: 10) {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(item.title).font(.subheadline.weight(.medium))
-                                    let seriesDesc = item.seriesEntries.map { "\($0.name) #\($0.index)" }.joined(separator: ", ")
-                                    Text("AO3 Series: \(seriesDesc)")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
+                                    if !item.authors.isEmpty {
+                                        Text("by \(item.authors.joined(separator: ", "))")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                    }
+                                    HStack(spacing: 6) {
+                                        Text("AO3 Series:")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                        ForEach(Array(item.seriesEntries.enumerated()), id: \.offset) { idx, entry in
+                                            if idx > 0 {
+                                                Text("·").font(.caption).foregroundStyle(.tertiary)
+                                            }
+                                            if let ao3ID = entry.ao3ID,
+                                               !ao3ID.isEmpty,
+                                               let url = URL(string: "https://archiveofourown.org/series/\(ao3ID)") {
+                                                Link("\(entry.name) #\(entry.index)", destination: url)
+                                                    .font(.caption)
+                                                    .lineLimit(1)
+                                            } else {
+                                                Text("\(entry.name) #\(entry.index)")
+                                                    .font(.caption)
+                                                    .foregroundStyle(.secondary)
+                                                    .lineLimit(1)
+                                            }
+                                        }
+                                    }
                                 }
                                 Spacer()
+                                if let wid = item.workID,
+                                   !wid.isEmpty,
+                                   let url = URL(string: "https://archiveofourown.org/works/\(wid)") {
+                                    Link("AO3 Work", destination: url)
+                                        .font(.caption)
+                                        .fixedSize()
+                                }
                                 Button { openInReader(calibreID: item.calibreID) } label: { Image(systemName: "book") }
                                     .buttonStyle(.borderless)
+                                    .help("Open in Reader")
                                 Button { revealInFinder(calibreID: item.calibreID) } label: { Image(systemName: "folder") }
                                     .buttonStyle(.borderless)
+                                    .help("Reveal in Finder")
                             }
                         }
                     }
@@ -638,23 +780,59 @@ struct LibraryHealthView: View {
                 if !viewModel.filteredSequelChecks.isEmpty {
                     Section("Completed / Finished Series (Check AO3 for Sequels)") {
                         ForEach(viewModel.filteredSequelChecks, id: \.seriesKey) { (item: SequelCheckSeriesItem) in
-                            HStack {
+                            HStack(spacing: 10) {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(item.seriesName).font(.subheadline.weight(.medium))
+                                    HStack(spacing: 6) {
+                                        Text(item.seriesName).font(.subheadline.weight(.medium))
+                                        if item.isFinishedReading {
+                                            Text("Finished")
+                                                .font(.caption2.weight(.semibold))
+                                                .foregroundStyle(Color.green)
+                                                .padding(.horizontal, 6)
+                                                .padding(.vertical, 2)
+                                                .background(Color.green.opacity(0.14))
+                                                .clipShape(Capsule())
+                                                .fixedSize()
+                                        }
+                                        if item.isLatestComplete {
+                                            Text("Latest Complete")
+                                                .font(.caption2.weight(.medium))
+                                                .foregroundStyle(Color.blue)
+                                                .padding(.horizontal, 6)
+                                                .padding(.vertical, 2)
+                                                .background(Color.blue.opacity(0.12))
+                                                .clipShape(Capsule())
+                                                .fixedSize()
+                                        }
+                                    }
+                                    if !item.authors.isEmpty {
+                                        Text("by \(item.authors.joined(separator: ", "))")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                    }
                                     Text("\(item.presentCount) local part(s) · Latest: \(item.latestTitle)")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
                                 Spacer()
                                 if let url = URL(string: "https://archiveofourown.org/series/\(item.ao3SeriesID)") {
-                                    Link("Check AO3", destination: url)
+                                    Link("AO3 Series", destination: url)
                                         .font(.caption)
+                                        .fixedSize()
                                 }
+                                Button { openInReader(calibreID: item.latestCalibreID) } label: { Image(systemName: "book") }
+                                    .buttonStyle(.borderless)
+                                    .help("Open Latest Part in Reader")
+                                Button { revealInFinder(calibreID: item.latestCalibreID) } label: { Image(systemName: "folder") }
+                                    .buttonStyle(.borderless)
+                                    .help("Reveal Latest Part in Finder")
                                 Button(item.isDismissed ? "Restore" : "Dismiss") {
                                     viewModel.toggleDismissSequel(item, session: session)
                                 }
                                 .buttonStyle(.bordered)
                                 .controlSize(.mini)
+                                .fixedSize()
                             }
                         }
                     }
@@ -714,7 +892,7 @@ struct LibraryHealthView: View {
         panel.begin { response in
             guard response == .OK, let url = panel.url else { return }
             let header = "# Stale WIPs Update Manifest (\(urls.count) works)\n# Run with: ao3downloader -f stale_wips_update_check.txt\n\n"
-            try? (header + urls.joined(separator: "\n") + "\n").write(to: url, atomically: true, encoding: .utf8)
+            writeExportContent(header + urls.joined(separator: "\n") + "\n", to: url)
         }
     }
 
@@ -729,7 +907,91 @@ struct LibraryHealthView: View {
             let content = url.pathExtension.lowercased() == "html"
                 ? SeriesGapManifestBuilder.generateHTMLManifest(report: report)
                 : SeriesGapManifestBuilder.generateTextManifest(report: report)
-            try? content.write(to: url, atomically: true, encoding: .utf8)
+            writeExportContent(content, to: url)
+        }
+    }
+
+    private func exportGapSeriesLinks() {
+        let links: [(comment: String, url: String)] = viewModel.filteredGapReports.compactMap { report in
+            guard let sid = report.ao3SeriesID, !sid.isEmpty else { return nil }
+            return ("# \(report.seriesName) (\(report.presentIndices.count)/\(report.totalKnownParts))",
+                    "https://archiveofourown.org/series/\(sid)")
+        }
+        saveTextExport(
+            defaultFilename: "series_gaps_links.txt",
+            header: "# Series Gaps Listing Links (\(links.count) series)",
+            lines: links.flatMap { [$0.comment, $0.url] }
+        )
+    }
+
+    private func exportGapExistingWorksSkipList() {
+        var lines: [String] = []
+        var workCount = 0
+        for report in viewModel.filteredGapReports {
+            let workURLs = report.items.compactMap { item -> String? in
+                guard item.isPresent, let wid = item.workID, !wid.isEmpty else { return nil }
+                return "https://archiveofourown.org/works/\(wid)"
+            }
+            guard !workURLs.isEmpty else { continue }
+            lines.append("# \(report.seriesName)")
+            lines.append(contentsOf: workURLs)
+            workCount += workURLs.count
+        }
+        saveTextExport(
+            defaultFilename: "series_gaps_existing_works_skip.txt",
+            header: "# Existing Works Skip List for Series Gaps (\(workCount) works)",
+            lines: lines
+        )
+    }
+
+    private func exportSequelSeriesLinks() {
+        let links: [(comment: String, url: String)] = viewModel.filteredSequelChecks.compactMap { item in
+            guard !item.ao3SeriesID.isEmpty else { return nil }
+            return ("# \(item.seriesName) (\(item.presentCount) local parts)",
+                    "https://archiveofourown.org/series/\(item.ao3SeriesID)")
+        }
+        saveTextExport(
+            defaultFilename: "sequel_check_series_links.txt",
+            header: "# Sequel Check Series Listing Links (\(links.count) series)",
+            lines: links.flatMap { [$0.comment, $0.url] }
+        )
+    }
+
+    private func exportSequelExistingWorksSkipList() {
+        var lines: [String] = []
+        var workCount = 0
+        for item in viewModel.filteredSequelChecks {
+            let workURLs = item.presentWorkIDs.map { "https://archiveofourown.org/works/\($0)" }
+            guard !workURLs.isEmpty else { continue }
+            lines.append("# \(item.seriesName)")
+            lines.append(contentsOf: workURLs)
+            workCount += workURLs.count
+        }
+        saveTextExport(
+            defaultFilename: "sequel_check_existing_works_skip.txt",
+            header: "# Existing Works Skip List for Finished Series (\(workCount) works)",
+            lines: lines
+        )
+    }
+
+    private func saveTextExport(defaultFilename: String, header: String, lines: [String]) {
+        guard !lines.isEmpty else { return }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.plainText]
+        panel.nameFieldStringValue = defaultFilename
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            let body = "\(header)\n\n" + lines.joined(separator: "\n") + "\n"
+            writeExportContent(body, to: url)
+        }
+    }
+
+    private func writeExportContent(_ content: String, to url: URL) {
+        do {
+            try content.write(to: url, atomically: true, encoding: .utf8)
+            viewModel.statusMessage = "Exported \(url.lastPathComponent)"
+        } catch {
+            viewModel.statusMessage = "Export failed: \(error.localizedDescription)"
         }
     }
 }

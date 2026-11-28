@@ -9,6 +9,25 @@ struct SeriesGapItem: Identifiable, Sendable, Equatable {
     let wordCount: Int?
     let workID: String?
     let url: URL?
+    let calibreID: Int?
+
+    init(
+        partIndex: Int,
+        isPresent: Bool,
+        title: String,
+        wordCount: Int?,
+        workID: String?,
+        url: URL?,
+        calibreID: Int? = nil
+    ) {
+        self.partIndex = partIndex
+        self.isPresent = isPresent
+        self.title = title
+        self.wordCount = wordCount
+        self.workID = workID
+        self.url = url
+        self.calibreID = calibreID
+    }
 }
 
 /// Comprehensive report on missing sequential works or gaps in a fanfiction series.
@@ -109,7 +128,8 @@ enum SeriesGapAnalyzer {
                     title: title,
                     wordCount: words,
                     workID: workID,
-                    url: url
+                    url: url,
+                    calibreID: book?.id
                 ))
             } else {
                 let title = "Part \(part) (Missing)"

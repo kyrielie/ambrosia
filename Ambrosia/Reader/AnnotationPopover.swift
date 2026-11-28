@@ -177,5 +177,6 @@ struct AnnotationPopover: View {
         }
         .padding(16)
         .frame(width: 320)
+        .preventInitialButtonFocus()
     }
 }

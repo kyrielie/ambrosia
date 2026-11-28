@@ -10,9 +10,9 @@ See [CLAUDE.md](../CLAUDE.md) for which topic doc to update when one of these sh
 
 | Feature / Gap | Target Phase & Blueprint | Primary System Doc | Status |
 | :--- | :--- | :--- | :--- |
-| **EPUB Drag-and-Drop Ingestion & Safe Trashing** | [Phase 7 Roadmap](roadmap.md#phase-7) &bull; [`epub-import-and-safe-trashing-plan.md`](plans/epub-import-and-safe-trashing-plan.md) | [docs/calibre-library.md](calibre-library.md) | **Active Plan** 📋 |
+| **EPUB Drag-and-Drop Ingestion & Safe Trashing** | [Phase 7 Roadmap](roadmap.md#phase-7) &bull; [`epub-import-and-safe-trashing-plan.md`](plans/epub-import-and-safe-trashing-plan.md) | [docs/calibre-library.md](calibre-library.md) | **Implemented** ✅ |
 | **Chapter-Level Comments & Next-in-Series Nav** | [Phase 8 Roadmap](roadmap.md#phase-8) &bull; [`phase8-reader-experience-series-navigation-plan.md`](plans/phase8-reader-experience-series-navigation-plan.md) | [docs/reader.md](reader.md) | **Partially built; remaining work active** 📋 |
-| **UI Theme & Status Color Centralization** | [Phase 2/8 Roadmap](roadmap.md#phase-2) &bull; [`theme-centralization-plan.md`](plans/theme-centralization-plan.md) | [docs/library-ui.md](library-ui.md) | **Active Plan** 📋 |
+| **UI Theme & Status Color Centralization** | [Phase 2/8 Roadmap](roadmap.md#phase-2) &bull; [`theme-centralization-plan.md`](plans/theme-centralization-plan.md) | [docs/library-ui.md](library-ui.md) | **Implemented** ✅ |
 | **Smart Searches & Hierarchical Collections** | [Phase 9 Roadmap](roadmap.md#phase-9) | [docs/metadb-and-migrations.md](metadb-and-migrations.md) | **Planned** 🗓️ |
 | **Favourite Authors & Author Subscriptions** | [Phase 9 Roadmap](roadmap.md#phase-9) | [docs/library-ui.md](library-ui.md) | **Planned** 🗓️ |
 | **Saved Quotes & Annotations Vault** | [Phase 10 Roadmap](roadmap.md#phase-10) | [docs/annotations.md](annotations.md) | **Planned** 🗓️ |

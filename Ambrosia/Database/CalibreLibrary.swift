@@ -1549,7 +1549,11 @@ actor CalibreLibrary {
         }
     }
 
-    private func hydratedBooks(for ids: [Int], skipSort: Bool = false) -> [CalibreBook] {
+    private func hydratedBooks(
+        for ids: [Int],
+        skipSort: Bool = false,
+        includeTagsAndComments: Bool = true
+    ) -> [CalibreBook] {
         guard !ids.isEmpty else { return [] }
         do {
             let rows = try fetchBooksQueryIDsInternal(
@@ -1563,8 +1567,8 @@ actor CalibreLibrary {
             )
             let fetchedIDs = rows.map(\.id)
             let authorsMap = try authorsInternal(for: fetchedIDs)
-            let tagsMap = try tagsInternal(for: fetchedIDs)
-            let commentsMap = try commentsInternal(for: fetchedIDs)
+            let tagsMap = includeTagsAndComments ? (try tagsInternal(for: fetchedIDs)) : [:]
+            let commentsMap = includeTagsAndComments ? (try commentsInternal(for: fetchedIDs)) : [:]
             return rows.map { book in
                 var enrichedBook = book
                 enrichedBook.authors = authorsMap[book.id] ?? []
@@ -1578,6 +1582,12 @@ actor CalibreLibrary {
             #endif
             return []
         }
+    }
+
+    /// Lightweight book hydration (title, authors, word count, publisher, series, path)
+    /// skipping tags, HTML comment blobs, and SQL sorting.
+    func bookSummaries(for ids: [Int]) -> [CalibreBook] {
+        hydratedBooks(for: ids, skipSort: true, includeTagsAndComments: false)
     }
 
     /// Hydrates Calibre books for the given IDs, retaining historical SQL title ordering.

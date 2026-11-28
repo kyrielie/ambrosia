@@ -68,10 +68,6 @@ final class LibraryToolbarState {
     }
 
     var showFilterDrawer: Bool = false
-    var showDuplicateManager: Bool = false
-    var showCollections: Bool = false
-    var showReadingGoal: Bool = false
-    var showErrorLog: Bool = false
     var triggerExport: Bool = false
     var triggerEPUBExport: Bool = false
     var triggerAnnotationExport: Bool = false

@@ -72,7 +72,7 @@ struct ReadingGoalView: View {
     private var headerBar: some View {
         HStack {
             Image(systemName: "target")
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(ThemePaletteStore.shared.appAccentPalette.primaryColor)
                 .font(.title3)
             Text("Reading Goals & Insights")
                 .font(.headline)
@@ -144,7 +144,7 @@ struct ReadingGoalView: View {
                     HStack(spacing: 6) {
                         Text(activeGoal == nil ? "Annual Reading Challenge" : "Active Reading Goal")
                             .font(.caption.bold())
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(ThemePaletteStore.shared.appAccentPalette.primaryColor)
                             .textCase(.uppercase)
                         if activeGoal == nil {
                             Text("• Default")
@@ -164,12 +164,15 @@ struct ReadingGoalView: View {
                 // Circular Progress Ring
                 ZStack {
                     Circle()
-                        .stroke(Color.accentColor.opacity(0.15), lineWidth: 9)
+                        .stroke(ThemePaletteStore.shared.appAccentPalette.primaryColor.opacity(0.15), lineWidth: 9)
                     Circle()
                         .trim(from: 0, to: progress)
                         .stroke(
                             LinearGradient(
-                                colors: [Color.accentColor, Color.accentColor.opacity(0.8)],
+                                colors: [
+                                    ThemePaletteStore.shared.appAccentPalette.primaryColor,
+                                    ThemePaletteStore.shared.appAccentPalette.primaryColor.opacity(0.8)
+                                ],
                                 startPoint: .topLeading,
                                 endPoint: .bottomTrailing
                             ),
@@ -189,7 +192,7 @@ struct ReadingGoalView: View {
             }
 
             ProgressView(value: progress)
-                .tint(Color.accentColor)
+                .tint(ThemePaletteStore.shared.appAccentPalette.primaryColor)
 
             HStack {
                 if let goal = activeGoal {
@@ -213,7 +216,8 @@ struct ReadingGoalView: View {
             }
         }
         .padding(16)
-        .background(Color(NSColor.windowBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
+        .surfaceBackground(.card, fallback: Color(NSColor.windowBackgroundColor))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(NSColor.separatorColor).opacity(0.4), lineWidth: 0.5))
     }
 
@@ -409,7 +413,8 @@ struct ReadingGoalView: View {
             }
         }
         .padding(16)
-        .background(Color(NSColor.windowBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
+        .surfaceBackground(.card, fallback: Color(NSColor.windowBackgroundColor))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(NSColor.separatorColor).opacity(0.4), lineWidth: 0.5))
     }
 
@@ -480,7 +485,8 @@ struct ReadingGoalView: View {
             }
         }
         .padding(16)
-        .background(Color(NSColor.windowBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
+        .surfaceBackground(.card, fallback: Color(NSColor.windowBackgroundColor))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(NSColor.separatorColor).opacity(0.4), lineWidth: 0.5))
     }
 
@@ -524,7 +530,8 @@ struct ReadingGoalView: View {
             }
         }
         .padding(16)
-        .background(Color(NSColor.windowBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
+        .surfaceBackground(.card, fallback: Color(NSColor.windowBackgroundColor))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(NSColor.separatorColor).opacity(0.4), lineWidth: 0.5))
     }
 
@@ -547,7 +554,8 @@ struct ReadingGoalView: View {
             Spacer()
         }
         .padding(14)
-        .background(Color(NSColor.windowBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+        .surfaceBackground(.card, fallback: Color(NSColor.windowBackgroundColor))
+        .clipShape(RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(NSColor.separatorColor).opacity(0.4), lineWidth: 0.5))
     }
 
@@ -572,7 +580,7 @@ struct ReadingGoalView: View {
                     ForEach(Array(historyEntries.prefix(5))) { entry in
                         HStack(spacing: 10) {
                             Circle()
-                                .fill(Color.accentColor.opacity(0.7))
+                                .fill(ThemePaletteStore.shared.appAccentPalette.primaryColor.opacity(0.7))
                                 .frame(width: 6, height: 6)
 
                             VStack(alignment: .leading, spacing: 2) {
@@ -610,7 +618,8 @@ struct ReadingGoalView: View {
             }
         }
         .padding(14)
-        .background(Color(NSColor.windowBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+        .surfaceBackground(.card, fallback: Color(NSColor.windowBackgroundColor))
+        .clipShape(RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(NSColor.separatorColor).opacity(0.4), lineWidth: 0.5))
     }
 
@@ -682,7 +691,8 @@ struct ReadingGoalView: View {
             .padding(.vertical, 6)
         }
         .padding(16)
-        .background(Color(NSColor.windowBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
+        .surfaceBackground(.card, fallback: Color(NSColor.windowBackgroundColor))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(NSColor.separatorColor).opacity(0.4), lineWidth: 0.5))
     }
 
@@ -691,13 +701,13 @@ struct ReadingGoalView: View {
             return Color.secondary.opacity(0.12)
         }
         if fraction < 0.25 {
-            return Color.accentColor.opacity(0.35)
+            return ThemePaletteStore.shared.appAccentPalette.primaryColor.opacity(0.35)
         } else if fraction < 0.5 {
-            return Color.accentColor.opacity(0.6)
+            return ThemePaletteStore.shared.appAccentPalette.primaryColor.opacity(0.6)
         } else if fraction < 0.75 {
-            return Color.accentColor.opacity(0.8)
+            return ThemePaletteStore.shared.appAccentPalette.primaryColor.opacity(0.8)
         } else {
-            return Color.accentColor
+            return ThemePaletteStore.shared.appAccentPalette.primaryColor
         }
     }
 
@@ -723,7 +733,7 @@ struct ReadingGoalView: View {
                             .frame(height: 10)
 
                         RoundedRectangle(cornerRadius: 3)
-                            .fill(words > 0 ? Color.accentColor : Color.secondary.opacity(0.15))
+                            .fill(words > 0 ? ThemePaletteStore.shared.appAccentPalette.primaryColor : Color.secondary.opacity(0.15))
                             .frame(height: barHeight)
 
                         Text(monthShortName(month))
@@ -737,7 +747,8 @@ struct ReadingGoalView: View {
             .padding(.top, 8)
         }
         .padding(16)
-        .background(Color(NSColor.windowBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
+        .surfaceBackground(.card, fallback: Color(NSColor.windowBackgroundColor))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(NSColor.separatorColor).opacity(0.4), lineWidth: 0.5))
     }
 
@@ -797,7 +808,8 @@ struct ReadingGoalView: View {
                 }
             }
             .padding(14)
-            .background(Color(NSColor.windowBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+            .surfaceBackground(.card, fallback: Color(NSColor.windowBackgroundColor))
+        .clipShape(RoundedRectangle(cornerRadius: 10))
 
             HStack {
                 if let goal = activeGoal {
@@ -825,7 +837,8 @@ struct ReadingGoalView: View {
             }
         }
         .padding(16)
-        .background(Color(NSColor.windowBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
+        .surfaceBackground(.card, fallback: Color(NSColor.windowBackgroundColor))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(NSColor.separatorColor).opacity(0.4), lineWidth: 0.5))
     }
 

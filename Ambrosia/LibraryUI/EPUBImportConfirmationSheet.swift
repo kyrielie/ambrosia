@@ -318,7 +318,7 @@ struct EPUBImportConfirmationSheet: View {
                             .font(.caption2)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
-                            .background(Color.accentColor.opacity(0.12))
+                            .background(ThemePaletteStore.shared.appAccentPalette.primaryColor.opacity(0.12))
                             .clipShape(Capsule())
                     }
                 }

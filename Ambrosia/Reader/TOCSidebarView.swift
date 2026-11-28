@@ -231,7 +231,7 @@ private struct TOCRow: View {
             HStack(spacing: 6) {
                 if isCurrent {
                     Circle()
-                        .fill(Color.accentColor)
+                        .fill(ThemePaletteStore.shared.appAccentPalette.primaryColor)
                         .frame(width: 5, height: 5)
                 } else {
                     Spacer().frame(width: 5)
@@ -249,7 +249,7 @@ private struct TOCRow: View {
             .padding(.horizontal, 6)
             .background(
                 RoundedRectangle(cornerRadius: 5)
-                    .fill(isCurrent ? Color.accentColor.opacity(0.12) : Color.clear)
+                    .fill(isCurrent ? ThemePaletteStore.shared.appAccentPalette.primaryColor.opacity(0.12) : Color.clear)
             )
             .contentShape(Rectangle())
         }

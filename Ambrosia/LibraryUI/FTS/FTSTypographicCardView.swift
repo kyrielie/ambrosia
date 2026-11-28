@@ -135,7 +135,7 @@ struct FTSTypographicCardView: View {
             .padding(.vertical, 3)
             .background(
                 Capsule()
-                    .fill(Color.accentColor.opacity(0.12))
+                    .fill(ThemePaletteStore.shared.appAccentPalette.primaryColor.opacity(0.12))
             )
             .foregroundColor(.accentColor)
     }

@@ -90,13 +90,17 @@ Mark Read, Reset Progress and Remove from Collection are implemented once in `Co
 
 ## Modal Sheets Architecture
 
-All modal library dialogs (`CollectionsView`, `ReadingGoalView`, `ErrorLogView`, `RSSPublishWarningView`, `ManageFeedsView`) are managed and presented centrally as AppKit modal sheets on `LibraryWindowController` (`window.beginSheet`), rather than via multiple SwiftUI `.sheet(isPresented:)` modifiers. This guarantees clean, single-animation presentation across all library modes without bouncing or re-opening.
+All modal library dialogs (`FilterDrawerView`, `CollectionsView`, `ReadingGoalView`, `ErrorLogView`, `RSSPublishWarningView`, `ManageFeedsView`) are managed and presented centrally via `NSWindowController.presentSwiftUISheet` ([`SheetPresenter.swift`](../Ambrosia/LibraryUI/SheetPresenter.swift)) on `LibraryWindowController` (`window.beginSheet`), rather than via SwiftUI `.sheet(isPresented:)` modifiers. `BookInfoPresenter` similarly unifies Book Info sheet presentation across `LibraryWindowController` and `ReaderWindowController`. Every sheet presented via `presentSwiftUISheet`, as well as standalone popovers/windows and `LibraryRootView` empty/volume-error states, applies `.preventInitialButtonFocus()` (`PreventInitialButtonFocus.swift`) so macOS SwiftUI does not auto-highlight the first button on appear while preserving `NSText`/`NSTextField`/`NSTableView`/`WKWebView` focus and explicit `Tab` navigation.
 
-`LibraryHealthWindowController` (`LibraryHealthView` / `LibraryHealthViewModel`) provides a dedicated non-modal 4-tab maintenance window (**Duplicates**, **Stale WIPs**, **Series Gaps**, **Series Sequels**) with `DuplicateVerificationService` (`SHA-256` + `ZIP CRC-32` + anthology exclusion), Calibre `books.timestamp` (`Date Added`) filtering, and `maintenance_dismissals` persistence.
+## Theme & Appearance Palettes
+
+`ThemePaletteStore` (`Ambrosia/Theme/ThemePaletteStore.swift`) centralizes `AppAccentPalette`, `SurfacePalette`, `BadgeColorPalette`, `useInsetCards`, `useDeepFilterBar`, and `ReaderToolbarStyle` (`Default`, `Blend`, `Tinted`), configured in `AppearanceSettingsTab`. SwiftUI views react via `@Observable` and AppKit views (`EmailSidebarViewController`, `LibraryWindowController`, `ReaderWindowController`) repaint via `NotificationCenter`.
+
+`LibraryHealthWindowController` (`LibraryHealthView` / `LibraryHealthViewModel`) provides a dedicated non-modal 4-tab maintenance window (**Duplicates**, **Stale WIPs**, **Series Gaps**, **Series Sequels**) with `DuplicateVerificationService` (`SHA-256` + `ZIP CRC-32` + anthology exclusion), Calibre `books.timestamp` (`Date Added`) filtering, an opt-in **Include non-AO3 works** toggle, series listing links and existing-works skip-list exports, and `maintenance_dismissals` persistence.
 
 ## Filter Drawer Dismissal
 
-The filter drawer sheet (`FilterDrawerView`) is presented by one zero-size hosting view owned by `LibraryViewController`, shared across list, email, and ranking modes. Inactive mode views stay mounted, so attaching a sheet to each surface would create competing presenters for the shared `showFilterDrawer` state.
+The filter drawer sheet (`FilterDrawerView`) is presented by `LibraryWindowController` via `presentSwiftUISheet` (driven by observing `toolbarState.showFilterDrawer`), shared across list, email, and ranking modes.
 
 The filter drawer supports cancellation and dismissal:
 - Close button in header with `.help("Close (Esc)")`; the shared `.preventInitialButtonFocus()` modifier clears the automatic initial button highlight, and Escape is handled by `.onExitCommand` rather than assigning a keyboard shortcut to the X button.

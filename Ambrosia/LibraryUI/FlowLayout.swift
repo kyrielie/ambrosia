@@ -198,6 +198,8 @@ func logMissingVisibleWorkMetadata(
     diagnostic: AO3ExtractionDiagnostic?
 ) {
     #if DEBUG
+    // Non-AO3 books are not expected to have AO3 chapter/word metadata.
+    guard ao3Metadata != nil || book.isAO3PublisherBook else { return }
     let missingWords = (ao3Metadata?.wordCount ?? book.wordCount) == nil
     let missingChapters = ao3Metadata?.chapterCurrent == nil
     guard missingWords || missingChapters else { return }

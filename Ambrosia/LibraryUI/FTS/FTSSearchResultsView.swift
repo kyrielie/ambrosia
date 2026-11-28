@@ -435,6 +435,9 @@ struct FTSSearchResultsView: View {
             contentArea
         }
         .frame(minWidth: 550, minHeight: 450)
+        .surfaceBackground(.window, fallback: Color(nsColor: .windowBackgroundColor))
+        .appAccentTint()
+        .preventInitialButtonFocus()
         .onAppear {
             syncSessionState()
         }
@@ -586,7 +589,7 @@ struct FTSSearchResultsView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
-        .background(Color(nsColor: .windowBackgroundColor).opacity(0.5))
+        .surfaceBackground(.toolbar, fallback: Color(nsColor: .windowBackgroundColor), opacity: 0.5)
     }
 
     // MARK: - Content Area

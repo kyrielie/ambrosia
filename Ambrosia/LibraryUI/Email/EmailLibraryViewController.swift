@@ -421,6 +421,7 @@ final class EmailLibraryViewController: NSViewController {
         )
         .environment(session)
         .preferredColorScheme(ReaderPreferences.shared.resolvedLibraryColorScheme)
+        .preventInitialButtonFocus()
         popover.contentViewController = NSHostingController(rootView: root)
         collectionPickerPopover = popover
         popover.show(relativeTo: rect, of: anchorView, preferredEdge: .maxX)

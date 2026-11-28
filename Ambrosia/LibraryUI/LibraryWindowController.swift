@@ -17,7 +17,6 @@ extension NSToolbarItem.Identifier {
     static let libraryViewMode      = NSToolbarItem.Identifier("ambrosia.library.viewmode")
     static let libraryTitle         = NSToolbarItem.Identifier("ambrosia.library.title")
     static let librarySidebarToggle = NSToolbarItem.Identifier("ambrosia.library.sidebartoggle")
-    static let libraryReaderSidebarToggle = NSToolbarItem.Identifier("ambrosia.library.readersidebartoggle")
 }
 
 // MARK: - LibraryWindowController
@@ -42,7 +41,7 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
     private var sortMenuToolbarItem: NSMenuToolbarItem?
     private var exportMenuToolbarItem: NSMenuToolbarItem?
     private var ficCountLabel: NSTextField?
-    private var ficCountProgress: NSProgressIndicator?
+    private var ficCountProgress: AccentIndeterminateBarView?
     private var readCountLabel: NSTextField?
     private var appearanceCancellable: AnyCancellable?
     private var windowMoveResizeObservers: [NSObjectProtocol] = []
@@ -111,6 +110,7 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
         startObservingCounts()
         startObservingFTSAvailability()
         startObservingFilterIconState()
+        startObservingFilterDrawer()
     }
 
     @available(*, unavailable)
@@ -151,7 +151,9 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
         toolbar.autosavesConfiguration  = true
         toolbar.displayMode = .iconOnly
         window.toolbar = toolbar
+        updateSidebarToggleVisibility()
         updateFTSSearchToolbarItemVisibility()
+        startObservingViewModeForSidebarToggle()
         installWindowMoveResizeObservers(for: window)
         installSearchDismissMouseMonitor()
         scheduleSearchTextObservation()
@@ -201,8 +203,35 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
         }
     }
 
+    private func startObservingViewModeForSidebarToggle() {
+        withObservationTracking {
+            _ = toolbarState?.viewMode
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.updateSidebarToggleVisibility()
+                self?.startObservingViewModeForSidebarToggle()
+            }
+        }
+    }
+
+    private func updateSidebarToggleVisibility() {
+        guard let toolbar = window?.toolbar else { return }
+        let shouldShow = toolbarState?.viewMode == .email
+        let existingIndex = toolbar.items.firstIndex { $0.itemIdentifier == .librarySidebarToggle }
+
+        if shouldShow && existingIndex == nil {
+            toolbar.insertItem(withItemIdentifier: .librarySidebarToggle, at: 0)
+        } else if !shouldShow, let index = existingIndex {
+            toolbar.removeItem(at: index)
+        }
+    }
+
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        var items: [NSToolbarItem.Identifier] = [.librarySidebarToggle, .libraryTitle, .librarySearch]
+        var items: [NSToolbarItem.Identifier] = []
+        if toolbarState?.viewMode == .email {
+            items.append(.librarySidebarToggle)
+        }
+        items.append(contentsOf: [.libraryTitle, .librarySearch])
         if shouldShowFTSToolbarItem {
             items.append(.libraryFTSSearch)
         }
@@ -273,7 +302,7 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
 
         case .libraryCollections:
             return makeIconItem(identifier, label: "Collections",
-                                image: "tray.2", action: #selector(showCollections))
+                                image: "books.vertical", action: #selector(showCollections))
 
         case .libraryReadingGoal:
             return makeIconItem(identifier, label: "Goal",
@@ -323,7 +352,7 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
         let item = NSMenuToolbarItem(itemIdentifier: identifier)
         item.label   = "Export"
         item.toolTip = "Export library"
-        item.image = NSImage(systemSymbolName: "arrow.up.doc",
+        item.image = NSImage(systemSymbolName: "square.and.arrow.up",
                              accessibilityDescription: "Export")?.withSymbolConfiguration(Self.toolbarSymbolConfig)
         item.showsIndicator = true
         item.menu = makeExportMenu()
@@ -429,6 +458,9 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
         if item.itemIdentifier == .libraryFTSSearch {
             return shouldShowFTSToolbarItem
         }
+        if item.itemIdentifier == .librarySidebarToggle {
+            return toolbarState?.viewMode == .email
+        }
         return true
     }
 
@@ -493,14 +525,17 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
     private func makeViewModeItem(_ identifier: NSToolbarItem.Identifier) -> NSToolbarItem {
         let seg = NSSegmentedControl(
             images: [
-                toolbarSegmentImage(systemSymbolName: "list.bullet", accessibilityDescription: "List"),
-                toolbarSegmentImage(systemSymbolName: "envelope", accessibilityDescription: "Email"),
+                toolbarSegmentImage(systemSymbolName: "list.bullet", accessibilityDescription: "List View"),
+                toolbarSegmentImage(systemSymbolName: "envelope", accessibilityDescription: "Reading View"),
                 toolbarSegmentImage(systemSymbolName: "clock", accessibilityDescription: "Activity")
             ],
             trackingMode: .selectOne,
             target: self,
             action: #selector(viewModeSegmentChanged(_:))
         )
+        seg.setToolTip("List View", forSegment: 0)
+        seg.setToolTip("Reading View", forSegment: 1)
+        seg.setToolTip("Activity", forSegment: 2)
         seg.selectedSegment = 0
         viewModeControl = seg
         let item = NSToolbarItem(itemIdentifier: identifier)
@@ -517,13 +552,10 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
         ficLabel.setContentHuggingPriority(.required, for: .vertical)
         ficLabel.setContentCompressionResistancePriority(.required, for: .vertical)
 
-        let progress = NSProgressIndicator()
-        progress.style = .bar
-        progress.isIndeterminate = true
-        progress.controlSize = .small
-        progress.isDisplayedWhenStopped = false
+        let progress = AccentIndeterminateBarView()
         progress.isHidden = true
         progress.translatesAutoresizingMaskIntoConstraints = false
+        progress.heightAnchor.constraint(equalToConstant: 4).isActive = true
 
         let stack = NSStackView(views: [ficLabel, progress])
         stack.orientation = .vertical
@@ -1088,15 +1120,10 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
     }
 
     /// In email mode this collapses/expands the split-view sidebar via
-    /// `toggleEmailSidebar`. In list/activity mode this toggles the floating
-    /// AO3-style filter window without shifting the library view.
+    /// `toggleEmailSidebar`. Disabled in List and Activity modes.
     @objc func triggerSidebarToggle() {
-        switch toolbarState?.viewMode {
-        case .email:
-            toolbarState?.toggleEmailSidebar.toggle()
-        default:
-            toggleAO3FilterWindow()
-        }
+        guard toolbarState?.viewMode == .email else { return }
+        toolbarState?.toggleEmailSidebar.toggle()
     }
 
     @objc func performSidebarToggleFromMenu() {
@@ -1140,22 +1167,12 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
     func showBookInfoSheet() {
         guard let window = self.window,
               let currentBook = currentSelectedBook else { return }
-        let ao3Record = currentReaderVC?.activeAO3Metadata
-        let libraryRoot = session?.activePath.map(URL.init(fileURLWithPath:))
-        let epubURL = libraryRoot.flatMap { currentBook.epubURL(libraryRoot: $0) }
-
-        if let ao3Record {
-            let infoVC = BookInfoViewController(book: currentBook, ao3: ao3Record, epubURL: epubURL)
-            window.contentViewController?.presentAsSheet(infoVC)
-        } else {
-            Task { @MainActor [weak self, weak window] in
-                guard let self, let window else { return }
-                let metaDB = self.session?.metaDB
-                let fetchedAO3 = (try? await metaDB?.ao3Metadata(for: [currentBook.id]))?[currentBook.id]
-                let infoVC = BookInfoViewController(book: currentBook, ao3: fetchedAO3, epubURL: epubURL)
-                window.contentViewController?.presentAsSheet(infoVC)
-            }
-        }
+        BookInfoPresenter.present(
+            book: currentBook,
+            ao3Record: currentReaderVC?.activeAO3Metadata,
+            session: session,
+            in: window
+        )
     }
 
     /// Called by the Show Annotations menu item (⌘B) when the library window is key.
@@ -1252,72 +1269,108 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
     @objc func showReadingGoal() { showReadingGoalSheet() }
     @objc func showErrorLog() { showErrorLogSheet() }
 
-    @MainActor
-    func showCollectionsSheet() {
-        guard let window, window.attachedSheet == nil, let session else { return }
-        let seedIDs = libraryViewController?.activeEmailVC?.consumePendingCollectionSeedIDs() ?? []
-        let host = NSHostingController(rootView: CollectionsView(
-            calibreIDsToAdd: seedIDs,
-            onSelectCollection: { [weak self] collectionName in
-                self?.dismissAttachedSheet()
+    private func startObservingFilterDrawer() {
+        withObservationTracking {
+            _ = toolbarState?.showFilterDrawer
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
                 guard let self else { return }
-                let lvc = self.libraryViewController ?? (self.contentViewController as? LibraryViewController)
-                lvc?.displayController.addOrReplaceRule(
-                    FilterRule(field: .collection, op: .equals, value: collectionName)
-                )
-            },
-            onDismiss: { [weak self] in
-                self?.dismissAttachedSheet()
+                if self.toolbarState?.showFilterDrawer == true {
+                    self.showFilterDrawerSheet()
+                } else {
+                    self.dismissAttachedSheet()
+                }
+                self.startObservingFilterDrawer()
+            }
+        }
+    }
+
+    @MainActor
+    func showFilterDrawerSheet() {
+        guard let toolbarState,
+              let session,
+              let displayController = libraryViewController?.displayController else { return }
+        presentSwiftUISheet(
+            FilterDrawerView(
+                expression: Binding(
+                    get: { toolbarState.filterExpression },
+                    set: { toolbarState.filterExpression = $0 }
+                ),
+                onApply: {
+                    displayController.applyFilterRules()
+                },
+                onClear: {
+                    toolbarState.filterExpression = FilterExpression()
+                    toolbarState.activeFilterResult = nil
+                    toolbarState.cancelLibraryFilterApplication()
+                    displayController.scheduleLoadPage()
+                },
+                onDismiss: { [weak self] in
+                    self?.toolbarState?.showFilterDrawer = false
+                    self?.dismissAttachedSheet()
+                }
+            )
+            .environment(toolbarState)
+            .environment(session),
+            onEnd: { [weak self] in
+                self?.toolbarState?.showFilterDrawer = false
             }
         )
-        .environment(session)
-        .preferredColorScheme(ReaderPreferences.shared.resolvedLibraryColorScheme))
-        let sheetWindow = NSWindow(contentViewController: host)
-        sheetWindow.styleMask = [.titled, .closable, .resizable]
-        sheetWindow.setContentSize(NSSize(width: 740, height: 500))
-        sheetWindow.minSize = NSSize(width: 680, height: 460)
-        sheetWindow.initialFirstResponder = nil
-        window.beginSheet(sheetWindow, completionHandler: nil)
+    }
+
+    @MainActor
+    func showCollectionsSheet() {
+        guard let session else { return }
+        let seedIDs = libraryViewController?.activeEmailVC?.consumePendingCollectionSeedIDs() ?? []
+        presentSwiftUISheet(
+            CollectionsView(
+                calibreIDsToAdd: seedIDs,
+                onSelectCollection: { [weak self] collectionName in
+                    self?.dismissAttachedSheet()
+                    guard let self else { return }
+                    let lvc = self.libraryViewController ?? (self.contentViewController as? LibraryViewController)
+                    lvc?.displayController.addOrReplaceRule(
+                        FilterRule(field: .collection, op: .equals, value: collectionName)
+                    )
+                },
+                onDismiss: { [weak self] in
+                    self?.dismissAttachedSheet()
+                }
+            )
+            .environment(session),
+            size: NSSize(width: 740, height: 500),
+            minSize: NSSize(width: 680, height: 460),
+            resizable: true
+        )
     }
 
     @MainActor
     func showReadingGoalSheet() {
-        guard let window, window.attachedSheet == nil, let session else { return }
-        let host = NSHostingController(rootView: ReadingGoalView(
-            onDismiss: { [weak self] in
-                self?.dismissAttachedSheet()
-            }
+        guard let session else { return }
+        presentSwiftUISheet(
+            ReadingGoalView(
+                onDismiss: { [weak self] in
+                    self?.dismissAttachedSheet()
+                }
+            )
+            .environment(session),
+            size: NSSize(width: 700, height: 540),
+            minSize: NSSize(width: 640, height: 480),
+            resizable: true
         )
-        .environment(session)
-        .preferredColorScheme(ReaderPreferences.shared.resolvedLibraryColorScheme))
-        let sheetWindow = NSWindow(contentViewController: host)
-        sheetWindow.styleMask = [.titled, .closable, .resizable]
-        sheetWindow.setContentSize(NSSize(width: 700, height: 540))
-        sheetWindow.minSize = NSSize(width: 640, height: 480)
-        sheetWindow.initialFirstResponder = nil
-        window.beginSheet(sheetWindow, completionHandler: nil)
     }
 
     @MainActor
     func showErrorLogSheet() {
-        guard let window, window.attachedSheet == nil, let session else { return }
-        let host = NSHostingController(rootView: ErrorLogView(
-            onDismiss: { [weak self] in
-                self?.dismissAttachedSheet()
-            }
+        guard let session else { return }
+        presentSwiftUISheet(
+            ErrorLogView(
+                onDismiss: { [weak self] in
+                    self?.dismissAttachedSheet()
+                }
+            )
+            .environment(session)
         )
-        .environment(session)
-        .preferredColorScheme(ReaderPreferences.shared.resolvedLibraryColorScheme))
-        let sheetWindow = NSWindow(contentViewController: host)
-        sheetWindow.styleMask = [.titled, .closable]
-        sheetWindow.initialFirstResponder = nil
-        window.beginSheet(sheetWindow, completionHandler: nil)
-    }
-
-    @MainActor
-    func dismissAttachedSheet() {
-        guard let window, let sheet = window.attachedSheet else { return }
-        window.endSheet(sheet)
     }
     @objc func triggerCSVExport() { toolbarState?.triggerExport      = true }
     @objc func triggerEPUBExport() { toolbarState?.triggerEPUBExport  = true }
@@ -1344,25 +1397,22 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
 
     @MainActor
     private func showRSSWarningSheet() {
-        let host = NSHostingController(rootView: RSSPublishWarningView(
-            onPublish: { [weak self] in
-                guard let self, let session = self.session else { return }
-                self.dismissRSSSheet()
-                Task { @MainActor in
-                    await session.startFeedServerAndWaitUntilListening()
-                    guard let feedServer = session.feedServer else { return }
-                    self.showManageFeedsSheet(feedServer: feedServer)
+        presentSwiftUISheet(
+            RSSPublishWarningView(
+                onPublish: { [weak self] in
+                    guard let self, let session = self.session else { return }
+                    self.dismissAttachedSheet()
+                    Task { @MainActor in
+                        await session.startFeedServerAndWaitUntilListening()
+                        guard let feedServer = session.feedServer else { return }
+                        self.showManageFeedsSheet(feedServer: feedServer)
+                    }
+                },
+                onCancel: { [weak self] in
+                    self?.dismissAttachedSheet()
                 }
-            },
-            onCancel: { [weak self] in
-                self?.dismissRSSSheet()
-            }
-        ))
-        guard let window else { return }
-        let sheetWindow = NSWindow(contentViewController: host)
-        sheetWindow.styleMask = [.titled, .closable]
-        sheetWindow.initialFirstResponder = nil
-        window.beginSheet(sheetWindow, completionHandler: nil)
+            )
+        )
     }
 
     @MainActor
@@ -1373,41 +1423,34 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
             let libHash = self.session?.activePath.map { libraryHash(for: URL(fileURLWithPath: $0)) } ?? ""
             let snapshot = CurrentSearchSnapshot.load(libraryHash: libHash)
 
-            let host = NSHostingController(rootView: ManageFeedsView(
-                collections: collections,
-                baseURL: baseURL,
-                hasSearchSnapshot: snapshot != nil,
-                snapshotLabel: snapshot?.label,
-                onPublishSearch: { [weak self] in
-                    Task { await self?.publishCurrentSearchSnapshot() }
-                },
-                onExportOPML: { [weak self] anchorView in
-                    guard let self else { return }
-                    self.exportOPML(feedServer: feedServer, anchorView: anchorView)
-                },
-                onSaveOPML: { [weak self] in
-                    guard let self else { return }
-                    self.saveOPML(feedServer: feedServer)
-                },
-                onStopServer: { [weak self] in
-                    self?.dismissRSSSheet()
-                    self?.session?.stopFeedServer()
-                    self?.refreshExportMenu()
-                },
-                onDone: { [weak self] in
-                    self?.dismissRSSSheet()
-                }
-            ))
-            guard let window = self.window else { return }
-            let sheetWindow = NSWindow(contentViewController: host)
-            sheetWindow.styleMask = [.titled]
-            window.beginSheet(sheetWindow, completionHandler: nil)
+            presentSwiftUISheet(
+                ManageFeedsView(
+                    collections: collections,
+                    baseURL: baseURL,
+                    hasSearchSnapshot: snapshot != nil,
+                    snapshotLabel: snapshot?.label,
+                    onPublishSearch: { [weak self] in
+                        Task { await self?.publishCurrentSearchSnapshot() }
+                    },
+                    onExportOPML: { [weak self] anchorView in
+                        guard let self else { return }
+                        self.exportOPML(feedServer: feedServer, anchorView: anchorView)
+                    },
+                    onSaveOPML: { [weak self] in
+                        guard let self else { return }
+                        self.saveOPML(feedServer: feedServer)
+                    },
+                    onStopServer: { [weak self] in
+                        self?.dismissAttachedSheet()
+                        self?.session?.stopFeedServer()
+                        self?.refreshExportMenu()
+                    },
+                    onDone: { [weak self] in
+                        self?.dismissAttachedSheet()
+                    }
+                )
+            )
         }
-    }
-
-    @MainActor
-    private func dismissRSSSheet() {
-        dismissAttachedSheet()
     }
 
     /// Builds the calibre IDs and label for the current search, writing a

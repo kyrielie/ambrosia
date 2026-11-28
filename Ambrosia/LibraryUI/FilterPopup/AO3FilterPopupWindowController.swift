@@ -63,8 +63,12 @@ final class AO3FilterPopupWindowController: NSWindowController, NSWindowDelegate
         if let existing = shared {
             existing.anchorWindow = anchorWindow
             existing.installAnchorObservers()
-            existing.syncPanelPosition()
+            if let panel = existing.window, panel.parent !== anchorWindow {
+                panel.parent?.removeChildWindow(panel)
+                anchorWindow.addChildWindow(panel, ordered: .above)
+            }
             existing.showWindow(nil)
+            existing.syncPanelPosition()
             existing.window?.makeKeyAndOrderFront(nil)
             DispatchQueue.main.async { existing.window?.makeFirstResponder(nil) }
             existing.loadTask?.cancel()
@@ -76,8 +80,11 @@ final class AO3FilterPopupWindowController: NSWindowController, NSWindowDelegate
         let wc = AO3FilterPopupWindowController(toolbarState: toolbarState, anchorWindow: anchorWindow)
         shared = wc
         wc.installAnchorObservers()
-        wc.syncPanelPosition()
+        if let panel = wc.window {
+            anchorWindow.addChildWindow(panel, ordered: .above)
+        }
         wc.showWindow(nil)
+        wc.syncPanelPosition()
         DispatchQueue.main.async { wc.window?.makeFirstResponder(nil) }
         wc.loadTask = Task {
             let facetController = await AO3FilterFacetController.make(
@@ -115,6 +122,7 @@ final class AO3FilterPopupWindowController: NSWindowController, NSWindowDelegate
         self.anchorWindow = anchorWindow
         self.state = AO3FilterPopupState(capturedDigest: AO3FilterPopupDigest.current(toolbarState: toolbarState))
         self.hostingController = NSHostingController(rootView: AnyView(ProgressView("Loading filters…").padding()))
+        self.hostingController.sizingOptions = []
 
         let width = Self.persistedWidth()
         let panel = NSPanel(
@@ -125,7 +133,6 @@ final class AO3FilterPopupWindowController: NSWindowController, NSWindowDelegate
         panel.title = "AO3 Style Filter"
         panel.minSize = NSSize(width: Self.minWidth, height: 400)
         panel.isFloatingPanel = true
-        panel.level = .floating
         panel.isRestorable = false
         super.init(window: panel)
         panel.delegate = self
@@ -141,6 +148,7 @@ final class AO3FilterPopupWindowController: NSWindowController, NSWindowDelegate
             AO3FilterPopupView(state: state, toolbarState: toolbarState, facetController: facetController,
                                visibilityVersion: visibilityVersion,
                                onApply: { [weak self] in self?.applyDidCommit(toolbarState: toolbarState) })
+                .appAccentTint()
         )
         DispatchQueue.main.async { [weak self] in
             self?.window?.makeFirstResponder(nil)
@@ -177,27 +185,15 @@ final class AO3FilterPopupWindowController: NSWindowController, NSWindowDelegate
     }
 
     /// Docks the panel flush to the anchor window's right edge, matching its
-    /// full height. Falls back to the left edge, then clamps into the
-    /// screen's visible frame, if there isn't room on the right — same
-    /// clamping shape as the search-suggestion popup's `repositionPanel(_:)`
-    /// in `LibraryWindowController`.
+    /// full height and clamping into the screen's visible frame (matching
+    /// `ReaderViewController.clampedPanelFrame`), without flipping to the left.
     private func syncPanelPosition() {
         guard let panel = window as? NSPanel, let anchorWindow else { return }
         let anchorFrame = anchorWindow.frame
         let width = panel.frame.width
         let screenFrame = anchorWindow.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? anchorFrame
 
-        let rightX = anchorFrame.maxX
-        let leftX = anchorFrame.minX - width
-        let x: CGFloat
-        if rightX + width <= screenFrame.maxX {
-            x = rightX
-        } else if leftX >= screenFrame.minX {
-            x = leftX
-        } else {
-            x = min(max(rightX, screenFrame.minX), max(screenFrame.minX, screenFrame.maxX - width))
-        }
-
+        let x = min(max(anchorFrame.maxX, screenFrame.minX), max(screenFrame.minX, screenFrame.maxX - width))
         let height = min(anchorFrame.height, screenFrame.height)
         let y = min(max(anchorFrame.minY, screenFrame.minY), max(screenFrame.minY, screenFrame.maxY - height))
         panel.setFrame(CGRect(x: x, y: y, width: width, height: height), display: true)
@@ -265,6 +261,9 @@ final class AO3FilterPopupWindowController: NSWindowController, NSWindowDelegate
     func windowWillClose(_ notification: Notification) {
         loadTask?.cancel()
         loadTask = nil
+        if let panel = window {
+            anchorWindow?.removeChildWindow(panel)
+        }
         removeAnchorObservers()
         Self.shared = nil
     }

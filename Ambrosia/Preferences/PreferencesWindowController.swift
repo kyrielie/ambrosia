@@ -40,6 +40,7 @@ final class PreferencesWindowController: NSWindowController {
 
         let tabs: [(id: PrefTab, label: String, icon: String, view: AnyView)] = [
             (.reader, "Reader", "text.book.closed", AnyView(ReaderTab().environment(session).frame(width: 720).preventInitialButtonFocus())),
+            (.appearance, "Appearance", "paintpalette", AnyView(AppearanceSettingsTab().environment(session).frame(width: 720).preventInitialButtonFocus())),
             (.library, "Library", "books.vertical", AnyView(LibraryTab().environment(session).frame(width: 720).preventInitialButtonFocus())),
             (.data, "Data", "externaldrive", AnyView(DataTab().environment(session).frame(width: 720).preventInitialButtonFocus())),
             (.rss, "RSS", "dot.radiowaves.left.and.right", AnyView(RSSTab().environment(session).frame(width: 720).preventInitialButtonFocus())),
@@ -47,8 +48,12 @@ final class PreferencesWindowController: NSWindowController {
             (.docs, "Documentation", "book.pages", AnyView(DocsTab().environment(session).frame(width: 720).preventInitialButtonFocus()))
         ]
 
+        let defaultContentSize = NSSize(width: 720, height: 640)
+
         for (id, label, icon, view) in tabs {
-            let hosting = NSHostingController(rootView: view)
+            let hosting = NSHostingController(rootView: view.appAccentTint())
+            hosting.sizingOptions = []
+            hosting.preferredContentSize = defaultContentSize
             let item = NSTabViewItem(viewController: hosting)
             item.identifier = id.rawValue
             item.label = label
@@ -60,10 +65,13 @@ final class PreferencesWindowController: NSWindowController {
         if let index = tabs.firstIndex(where: { $0.id.rawValue == savedTab }) {
             tabVC.selectedTabViewItemIndex = index
         }
+        tabVC.preferredContentSize = defaultContentSize
 
         let window = NSWindow(contentViewController: tabVC)
         window.title   = "Settings"
-        window.minSize = NSSize(width: 700, height: 480)
+        window.styleMask.insert(.resizable)
+        window.minSize = NSSize(width: 720, height: 520)
+        window.setContentSize(defaultContentSize)
         window.center()
         window.isReleasedWhenClosed = false
         window.isRestorable = false
@@ -84,7 +92,7 @@ final class PreferencesWindowController: NSWindowController {
     }
 }
 
-private enum PrefTab: String { case reader, library, data, rss, shortcuts, docs }
+private enum PrefTab: String { case reader, appearance, library, data, rss, shortcuts, docs }
 
 // ─────────────────────────────────────────────────────────────────────────────
 // MARK: - Reader Tab
@@ -253,6 +261,7 @@ private struct ReaderTab: View {
             }
             .sheet(isPresented: $isPresentingSaveThemeSheet) {
                 saveThemeSheet
+                    .preventInitialButtonFocus()
             }
 
             // ── Default reading mode ──────────────────────────────────────
@@ -578,22 +587,6 @@ private struct ReaderTab: View {
 
 private struct LibraryTab: View {
     @Bindable private var prefs = ReaderPreferences.shared
-    @Environment(\.colorScheme) private var systemScheme
-    @Namespace private var a11y
-
-    // Local colour state for the custom pickers
-    @State private var lightBG: Color = Color(hex: ReaderPreferences.shared.libraryLightBackgroundColor) ?? .white
-    @State private var lightText: Color = Color(hex: ReaderPreferences.shared.libraryLightTextColor)       ?? .black
-    @State private var darkBG: Color = Color(hex: ReaderPreferences.shared.libraryDarkBackgroundColor)  ?? Color(nsColor: .windowBackgroundColor)
-    @State private var darkText: Color = Color(hex: ReaderPreferences.shared.libraryDarkTextColor)        ?? Color(nsColor: .labelColor)
-
-    private var effectiveIsDark: Bool {
-        switch prefs.libraryAppearanceMode {
-        case .system: return systemScheme == .dark
-        case .light:  return false
-        case .dark:   return true
-        }
-    }
 
     var body: some View {
         Form {
@@ -634,7 +627,7 @@ private struct LibraryTab: View {
                 Toggle("Deduplicate books", isOn: $prefs.hideDuplicateBooks)
                 if prefs.hideDuplicateBooks {
                     Button("Manage Duplicate Works…") {
-                        AppDelegate.shared?.libraryWindowController?.toolbarStateForCommands?.showDuplicateManager = true
+                        LibraryHealthWindowController.show(tab: .duplicates)
                     }
                     .controlSize(.small)
                 }
@@ -673,64 +666,6 @@ private struct LibraryTab: View {
                 .font(.caption).foregroundStyle(.secondary)
             }
 
-            // ── Appearance (light / dark / system) ───────────────────────
-            Section {
-                Picker("Color scheme", selection: $prefs.libraryAppearanceMode) {
-                    ForEach(LibraryAppearanceMode.allCases) { mode in
-                        Text(mode.label).tag(mode)
-                    }
-                }
-            } header: {
-                Label("Appearance", systemImage: "circle.lefthalf.filled").font(.headline)
-            } footer: {
-                Text("Controls whether the library uses light or dark appearance, independently of the system setting.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-
-            // ── Background colour ─────────────────────────────────────────
-            Section {
-                Picker("Mode", selection: $prefs.libraryColorMode) {
-                    ForEach(LibraryColorMode.allCases) { mode in
-                        Text(mode.label).tag(mode)
-                    }
-                }
-
-                switch prefs.libraryColorMode {
-                case .systemDefault:
-                    HStack(spacing: 6) {
-                        Image(systemName: "info.circle").foregroundStyle(.secondary)
-                        Text("Uses NSColor.windowBackgroundColor and NSColor.labelColor — adapts automatically to light/dark mode.")
-                            .font(.callout).foregroundStyle(.secondary)
-                    }
-
-                case .accentColor:
-                    HStack(spacing: 6) {
-                        Image(systemName: "info.circle").foregroundStyle(.secondary)
-                        Text("Applies a subtle tint of your system accent color to the library background.")
-                            .font(.callout).foregroundStyle(.secondary)
-                    }
-
-                case .custom:
-                    customColourPairs
-                }
-
-            } header: {
-                Label("Background Color", systemImage: "paintbrush").font(.headline)
-            }
-
-            // ── Live preview ──────────────────────────────────────────────
-            Section {
-                LibraryPreviewRows(
-                    bgColor: resolvedPreviewBG,
-                    textColor: resolvedPreviewText,
-                    accentMode: prefs.libraryColorMode == .accentColor
-                )
-                .listRowInsets(EdgeInsets())
-                .listRowBackground(Color.clear)
-            } header: {
-                Label("Preview", systemImage: "eye").font(.headline)
-            }
-
             // ── Reset ─────────────────────────────────────────────────────
             Section {
                 HStack {
@@ -744,120 +679,17 @@ private struct LibraryTab: View {
         }
         .formStyle(.grouped)
         .padding(.bottom, 8)
-        .onAppear {
-            syncLocalState()
-        }
     }
 
     private func confirmResetLibraryDefaults() {
         let alert = NSAlert()
         alert.messageText = "Restore Library Defaults?"
-        alert.informativeText = "Library appearance, colors, and row visibility settings will be reset. This can't be undone."
+        alert.informativeText = "Library visibility and row settings will be reset. This can't be undone."
         alert.alertStyle = .warning
         alert.addButton(withTitle: "Restore Defaults")
         alert.addButton(withTitle: "Cancel")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         prefs.resetLibraryToDefaults()
-        syncLocalState()
-    }
-
-    // MARK: Custom colour pair rows
-
-    @ViewBuilder
-    private var customColourPairs: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            colourPairRow(
-                label: "Light mode",
-                bg: $lightBG, text: $lightText,
-                onBGChange: { prefs.libraryLightBackgroundColor = $0 },
-                onTextChange: { prefs.libraryLightTextColor = $0 }
-            )
-            Divider()
-            colourPairRow(
-                label: "Dark mode",
-                bg: $darkBG, text: $darkText,
-                onBGChange: { prefs.libraryDarkBackgroundColor = $0 },
-                onTextChange: { prefs.libraryDarkTextColor = $0 }
-            )
-            HStack(spacing: 6) {
-                Image(systemName: "info.circle").foregroundStyle(.secondary).font(.caption)
-                Text("The active pair is chosen based on the color scheme setting above.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func colourPairRow(
-        label: String,
-        bg: Binding<Color>, text: Binding<Color>,
-        onBGChange: @escaping (String) -> Void,
-        onTextChange: @escaping (String) -> Void
-    ) -> some View {
-        HStack(spacing: 16) {
-            Text(label)
-                .font(.subheadline)
-                .frame(width: 80, alignment: .leading)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Background").font(.caption).foregroundStyle(.tertiary)
-                    .accessibilityLabeledPair(role: .label, id: "\(label)-bg", in: a11y)
-                ColorPicker("", selection: bg, supportsOpacity: false).labelsHidden()
-                    .accessibilityLabel("\(label) mode background color")
-                    .accessibilityLabeledPair(role: .content, id: "\(label)-bg", in: a11y)
-                    .onChange(of: bg.wrappedValue) { _, newColor in
-                        if let hex = newColor.hexString { onBGChange(hex) }
-                    }
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Text").font(.caption).foregroundStyle(.tertiary)
-                    .accessibilityLabeledPair(role: .label, id: "\(label)-text", in: a11y)
-                ColorPicker("", selection: text, supportsOpacity: false).labelsHidden()
-                    .accessibilityLabel("\(label) mode text color")
-                    .accessibilityLabeledPair(role: .content, id: "\(label)-text", in: a11y)
-                    .onChange(of: text.wrappedValue) { _, newColor in
-                        if let hex = newColor.hexString { onTextChange(hex) }
-                    }
-            }
-
-            // Mini swatch
-            RoundedRectangle(cornerRadius: 6)
-                .fill(bg.wrappedValue)
-                .frame(width: 64, height: 34)
-                .overlay(
-                    Text("Aa")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundColor(text.wrappedValue)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 6)
-                        .stroke(Color(nsColor: .separatorColor), lineWidth: 0.5)
-                )
-        }
-    }
-
-    // MARK: Preview helpers
-
-    private var resolvedPreviewBG: Color {
-        switch prefs.libraryColorMode {
-        case .systemDefault: return Color(nsColor: .windowBackgroundColor)
-        case .accentColor:   return Color(nsColor: .controlAccentColor).opacity(0.08)
-        case .custom:        return effectiveIsDark ? darkBG : lightBG
-        }
-    }
-
-    private var resolvedPreviewText: Color {
-        switch prefs.libraryColorMode {
-        case .systemDefault, .accentColor: return Color(nsColor: .labelColor)
-        case .custom:                      return effectiveIsDark ? darkText : lightText
-        }
-    }
-
-    private func syncLocalState() {
-        lightBG   = Color(hex: prefs.libraryLightBackgroundColor) ?? .white
-        lightText = Color(hex: prefs.libraryLightTextColor)       ?? .black
-        darkBG    = Color(hex: prefs.libraryDarkBackgroundColor)  ?? Color(nsColor: .windowBackgroundColor)
-        darkText  = Color(hex: prefs.libraryDarkTextColor)        ?? Color(nsColor: .labelColor)
     }
 }
 
@@ -1521,6 +1353,7 @@ private struct DataTab: View {
         }
         .sheet(isPresented: $showDiagnosticsSheet) {
             AO3ExtractionDiagnosticsSheet(session: session)
+                .preventInitialButtonFocus()
         }
         .confirmationDialog(
             "Delete Semantic Passage Database?",
@@ -1718,7 +1551,7 @@ private struct DataTab: View {
                     }
 
                     Button("Manage Duplicate Works…") {
-                        AppDelegate.shared?.libraryWindowController?.toolbarStateForCommands?.showDuplicateManager = true
+                        LibraryHealthWindowController.show(tab: .duplicates)
                     }
                     .controlSize(.small)
                     .disabled(DatabaseMaintenanceCoordinator.shared.isMaintenanceInProgress)

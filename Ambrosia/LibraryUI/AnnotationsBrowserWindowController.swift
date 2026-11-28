@@ -65,6 +65,7 @@ final class AnnotationsBrowserViewModel {
 struct AnnotationsBrowserView: View {
     let session: LibrarySession
     @State var viewModel: AnnotationsBrowserViewModel
+    @Bindable private var prefs = ReaderPreferences.shared
 
     var body: some View {
         VStack(spacing: 0) {
@@ -111,6 +112,10 @@ struct AnnotationsBrowserView: View {
             }
         }
         .frame(minWidth: 720, minHeight: 500)
+        .surfaceBackground(.window, fallback: Color(nsColor: .windowBackgroundColor))
+        .appAccentTint()
+        .preferredColorScheme(prefs.resolvedLibraryColorScheme)
+        .preventInitialButtonFocus()
         .task {
             await viewModel.reload(session: session)
         }

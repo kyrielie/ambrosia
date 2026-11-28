@@ -66,6 +66,7 @@ final class EmailSidebarViewController: NSViewController,
     private var scrollView: NSScrollView!
     private var hasTriggeredLoadMore = false
     private var isRestoringSelection = false
+    private var themeObservers: [NSObjectProtocol] = []
 
     // MARK: - Degraded-data banner (Finding 12 follow-up)
     //
@@ -173,9 +174,37 @@ final class EmailSidebarViewController: NSViewController,
         super.viewDidLoad()
         tableView.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
         tableView.tableColumns.first?.width = tableView.bounds.width
+
+        themeObservers = [
+            Notification.Name.badgePaletteDidChange,
+            .appAccentDidChange,
+            .surfacePaletteDidChange,
+            NSColor.systemColorsDidChangeNotification
+        ].map { name in
+            NotificationCenter.default.addObserver(
+                forName: name,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.reloadAppearance()
+                }
+            }
+        }
     }
 
     func reloadAppearance() {
+        let isDark = view.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        if let hex = ThemePaletteStore.shared.resolvedSurfaceHexSet(isDark: isDark)?.listBackground,
+           let bgColor = NSColor(cssHex: hex) {
+            tableView?.backgroundColor = bgColor
+            scrollView?.drawsBackground = true
+            scrollView?.backgroundColor = bgColor
+        } else {
+            tableView?.backgroundColor = .controlBackgroundColor
+            scrollView?.drawsBackground = true
+            scrollView?.backgroundColor = .controlBackgroundColor
+        }
         view.needsDisplay = true
         scrollView?.needsDisplay = true
         tableView?.reloadData()
@@ -483,7 +512,10 @@ final class EmailSidebarViewController: NSViewController,
         )
     }
 
-    deinit { NotificationCenter.default.removeObserver(self) }
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+        themeObservers.forEach { NotificationCenter.default.removeObserver($0) }
+    }
 }
 
 private extension LibraryItem {
@@ -596,7 +628,7 @@ final class EmailBookCellView: NSTableCellView {
         addSubview(progressTrack)
 
         progressFill.wantsLayer = true
-        progressFill.layer?.backgroundColor = NSColor.controlAccentColor.cgColor
+        progressFill.layer?.backgroundColor = ThemePaletteStore.shared.appAccentPalette.nsPrimaryColor.cgColor
         progressFill.layer?.cornerRadius = 2
         progressFill.translatesAutoresizingMaskIntoConstraints = false
         progressTrack.addSubview(progressFill)
@@ -680,6 +712,15 @@ final class EmailBookCellView: NSTableCellView {
         onToggleLiked: @escaping (LibraryItem) -> Void,
         onToggleReadLater: @escaping (LibraryItem) -> Void
     ) {
+        let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        wantsLayer = true
+        if let hex = ThemePaletteStore.shared.resolvedSurfaceHexSet(isDark: isDark)?.cardBackground,
+           let cardColor = NSColor(cssHex: hex) {
+            layer?.backgroundColor = cardColor.cgColor
+        } else {
+            layer?.backgroundColor = nil
+        }
+
         let item = content.item
         let readPercent = content.readPercent
         let ao3Metadata = content.ao3Metadata
@@ -730,10 +771,11 @@ final class EmailBookCellView: NSTableCellView {
             )
         }
 
+        let accentNS = ThemePaletteStore.shared.appAccentPalette.nsPrimaryColor
         if readPercent > 0.01 {
             let pct = Int((min(readPercent, 1.0) * 100).rounded())
             progressLabel.stringValue = "\(pct)% read"
-            progressLabel.textColor   = .controlAccentColor
+            progressLabel.textColor   = accentNS
         } else {
             progressLabel.stringValue = "Unread"
             progressLabel.textColor   = .tertiaryLabelColor
@@ -741,6 +783,7 @@ final class EmailBookCellView: NSTableCellView {
 
         progressWidthConstraint?.isActive = false
         if readPercent > 0.01 {
+            progressFill.layer?.backgroundColor = accentNS.cgColor
             progressFill.isHidden = false
             let prop = NSLayoutConstraint(
                 item: progressFill, attribute: .width,
@@ -770,7 +813,9 @@ final class EmailBookCellView: NSTableCellView {
             accessibilityDescription: readLater ? "Remove from Read Later" : "Add to Read Later"
         )?
             .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 16, weight: .regular))
-        readLaterButton.contentTintColor = state == .full ? .controlAccentColor : (state == .partial ? .systemOrange : .secondaryLabelColor)
+        readLaterButton.contentTintColor = state == .full
+            ? ThemePaletteStore.shared.appAccentPalette.nsPrimaryColor
+            : (state == .partial ? .systemOrange : .secondaryLabelColor)
     }
 
     @objc private func toggleLiked() {
@@ -794,7 +839,9 @@ final class EmailBookCellView: NSTableCellView {
         }
         metadataClip.isHidden = names.isEmpty
         for name in names {
-            metadataStack.addArrangedSubview(Self.metadataPill(label: name, color: .controlAccentColor))
+            metadataStack.addArrangedSubview(
+                Self.metadataPill(label: name, color: ThemePaletteStore.shared.appAccentPalette.nsPrimaryColor)
+            )
         }
     }
 
@@ -804,26 +851,30 @@ final class EmailBookCellView: NSTableCellView {
             view.removeFromSuperview()
         }
 
+        let store = ThemePaletteStore.shared
+        let palette = store.badgeColorPalette
+        let accent = store.appAccentPalette
         var seen = Set<String>()
         let pills = [
-            (series.allRatings, NSColor.systemOrange),
-            (series.allFandoms, NSColor.systemPurple),
-            (series.allRelationships, NSColor.systemPink),
-            (series.allCharacters, NSColor.systemTeal),
-            (series.allCategories, NSColor.systemBlue),
-            (series.allWarnings, NSColor.systemRed),
-            (series.allAdditionalTags, NSColor.secondaryLabelColor),
-            (series.allTags, NSColor.secondaryLabelColor)
-        ].flatMap { values, color in
-            values.compactMap { value -> (String, NSColor)? in
+            (series.allRatings, TagPillDisplay.Role.rating),
+            (series.allFandoms, TagPillDisplay.Role.fandom),
+            (series.allRelationships, TagPillDisplay.Role.relationship),
+            (series.allCharacters, TagPillDisplay.Role.character),
+            (series.allCategories, TagPillDisplay.Role.category),
+            (series.allWarnings, TagPillDisplay.Role.warning),
+            (series.allAdditionalTags, TagPillDisplay.Role.regular),
+            (series.allTags, TagPillDisplay.Role.regular)
+        ].flatMap { values, role in
+            values.compactMap { value -> (String, BadgeColorTable.ResolvedColors)? in
                 let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !trimmed.isEmpty, seen.insert(trimmed).inserted else { return nil }
-                return (trimmed, color)
+                let resolved = BadgeColorTable.colors(for: trimmed, role: role, palette: palette, accent: accent)
+                return (trimmed, resolved)
             }
         }
         metadataClip.isHidden = pills.isEmpty
-        for (label, color) in pills {
-            metadataStack.addArrangedSubview(Self.metadataPill(label: label, color: color))
+        for (label, resolved) in pills {
+            metadataStack.addArrangedSubview(Self.metadataPill(label: label, resolved: resolved))
         }
     }
 
@@ -838,22 +889,26 @@ final class EmailBookCellView: NSTableCellView {
             return
         }
 
+        let store = ThemePaletteStore.shared
+        let palette = store.badgeColorPalette
+        let accent = store.appAccentPalette
         var seen = Set<String>()
         let pills = [
-            (metadata.fandoms, NSColor.systemPurple),
-            (metadata.relationships, NSColor.systemPink),
-            (metadata.characters, NSColor.systemTeal)
-        ].flatMap { values, color in
-            values.compactMap { value -> (String, NSColor)? in
+            (metadata.fandoms, TagPillDisplay.Role.fandom),
+            (metadata.relationships, TagPillDisplay.Role.relationship),
+            (metadata.characters, TagPillDisplay.Role.character)
+        ].flatMap { values, role in
+            values.compactMap { value -> (String, BadgeColorTable.ResolvedColors)? in
                 let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !trimmed.isEmpty, seen.insert(trimmed).inserted else { return nil }
-                return (trimmed, color)
+                let resolved = BadgeColorTable.colors(for: trimmed, role: role, palette: palette, accent: accent)
+                return (trimmed, resolved)
             }
         }
 
         metadataClip.isHidden = pills.isEmpty
-        for (label, color) in pills {
-            metadataStack.addArrangedSubview(Self.metadataPill(label: label, color: color))
+        for (label, resolved) in pills {
+            metadataStack.addArrangedSubview(Self.metadataPill(label: label, resolved: resolved))
         }
     }
 
@@ -925,6 +980,22 @@ final class EmailBookCellView: NSTableCellView {
         pill.isBezeled = false
         pill.wantsLayer = true
         pill.layer?.backgroundColor = color.withAlphaComponent(0.16).cgColor
+        pill.layer?.cornerRadius = 7
+        pill.setContentCompressionResistancePriority(.required, for: .horizontal)
+        pill.setContentHuggingPriority(.required, for: .horizontal)
+        return pill
+    }
+
+    private static func metadataPill(label: String, resolved: BadgeColorTable.ResolvedColors) -> NSTextField {
+        let pill = NSTextField(labelWithString: label)
+        pill.font = NSFont.systemFont(ofSize: 10)
+        pill.textColor = resolved.nsForeground
+        pill.lineBreakMode = .byTruncatingTail
+        pill.maximumNumberOfLines = 1
+        pill.drawsBackground = false
+        pill.isBezeled = false
+        pill.wantsLayer = true
+        pill.layer?.backgroundColor = resolved.nsBackground.cgColor
         pill.layer?.cornerRadius = 7
         pill.setContentCompressionResistancePriority(.required, for: .horizontal)
         pill.setContentHuggingPriority(.required, for: .horizontal)

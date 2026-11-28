@@ -78,7 +78,7 @@ struct ReaderAppearancePopoverView: View {
 
                                 if isSelected {
                                     Circle()
-                                        .stroke(Color.accentColor, lineWidth: 2.5)
+                                        .stroke(ThemePaletteStore.shared.appAccentPalette.primaryColor, lineWidth: 2.5)
                                         .frame(width: 34, height: 34)
                                 } else {
                                     Circle()
@@ -210,6 +210,23 @@ struct ReaderAppearancePopoverView: View {
 
             Divider()
 
+            // Highlight Palette
+            HStack {
+                Text("Highlights")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Picker("Highlight Palette", selection: $prefs.highlightPalette) {
+                    ForEach(HighlightPalette.allCases) { palette in
+                        Text(palette.displayName).tag(palette)
+                    }
+                }
+                .labelsHidden()
+                .frame(maxWidth: 180)
+            }
+
+            Divider()
+
             // Footer: Preferences link
             HStack {
                 Spacer()
@@ -223,5 +240,6 @@ struct ReaderAppearancePopoverView: View {
         }
         .padding(14)
         .frame(width: 320)
+        .preventInitialButtonFocus()
     }
 }

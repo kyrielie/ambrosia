@@ -68,7 +68,8 @@ struct AO3FilterSidebarView: View {
             }
         }
         .frame(minWidth: 320, idealWidth: 350, maxWidth: 400)
-        .background(Color(NSColor.windowBackgroundColor))
+        .surfaceBackground(.sidebar, fallback: Color(NSColor.windowBackgroundColor))
+        .appAccentTint()
         .background(WindowAccessorView { win in
             if hostingWindow !== win {
                 hostingWindow = win

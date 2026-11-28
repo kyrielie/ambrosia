@@ -128,7 +128,7 @@ final class BookInfoViewController: NSViewController {
                     authorAttr.append(NSAttributedString(string: name, attributes: [
                         .font: NSFont.systemFont(ofSize: 13, weight: .medium),
                         .link: url,
-                        .foregroundColor: NSColor.controlAccentColor
+                        .foregroundColor: ThemePaletteStore.shared.appAccentPalette.nsPrimaryColor
                     ]))
                 } else {
                     authorAttr.append(NSAttributedString(string: name, attributes: [
@@ -205,7 +205,7 @@ final class BookInfoViewController: NSViewController {
             let linkButton = NSButton(title: "View Work on Archive of Our Own ↗", target: self, action: #selector(openStoryURL))
             linkButton.bezelStyle = .inline
             linkButton.isBordered = false
-            linkButton.contentTintColor = .controlAccentColor
+            linkButton.contentTintColor = ThemePaletteStore.shared.appAccentPalette.nsPrimaryColor
             linkButton.font = NSFont.systemFont(ofSize: 11, weight: .regular)
             linkButton.translatesAutoresizingMaskIntoConstraints = false
             headerBox.addSubview(linkButton)
@@ -313,7 +313,7 @@ final class BookInfoViewController: NSViewController {
                 attrString.append(NSAttributedString(string: entry.name, attributes: [
                     .font: NSFont.systemFont(ofSize: 12),
                     .link: url,
-                    .foregroundColor: NSColor.controlAccentColor
+                    .foregroundColor: ThemePaletteStore.shared.appAccentPalette.nsPrimaryColor
                 ]))
             } else {
                 attrString.append(NSAttributedString(string: entry.name, attributes: [
@@ -382,7 +382,7 @@ final class BookInfoViewController: NSViewController {
             let tagAttr = NSAttributedString(string: tag, attributes: [
                 .font: NSFont.systemFont(ofSize: 12),
                 .link: encodedTag,
-                .foregroundColor: NSColor.controlAccentColor
+                .foregroundColor: ThemePaletteStore.shared.appAccentPalette.nsPrimaryColor
             ])
             attrString.append(tagAttr)
             if idx < tags.count - 1 {

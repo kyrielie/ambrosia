@@ -14,6 +14,7 @@ struct LibraryRootView: View {
     @Environment(LibraryDisplayController.self) private var displayController
     @Environment(\.colorScheme) private var systemColorScheme
     @Bindable private var prefs = ReaderPreferences.shared
+    @Bindable private var themeStore = ThemePaletteStore.shared
 
     // MARK: - View Identity & Scroll Position
 
@@ -31,22 +32,31 @@ struct LibraryRootView: View {
 
     private var libraryBGColor: Color {
         switch prefs.libraryColorMode {
-        case .systemDefault: return Color(nsColor: .windowBackgroundColor)
-        case .accentColor:   return Color(nsColor: .controlAccentColor).opacity(0.08)
-        case .custom:        return Color(hex: effectiveIsDark
-                                            ? prefs.libraryDarkBackgroundColor
-                                            : prefs.libraryLightBackgroundColor)
-            ?? Color(nsColor: .windowBackgroundColor)
+        case .systemDefault:
+            return themeStore.resolvedWindowBackground(isDark: effectiveIsDark)
+        case .accentColor:
+            return themeStore.appAccentPalette.primaryColor.opacity(0.08)
+        case .custom:
+            return Color(hex: effectiveIsDark
+                         ? prefs.libraryDarkBackgroundColor
+                         : prefs.libraryLightBackgroundColor)
+                ?? themeStore.resolvedWindowBackground(isDark: effectiveIsDark)
         }
     }
 
     private var libraryTextColor: Color {
         switch prefs.libraryColorMode {
-        case .systemDefault, .accentColor: return Color(nsColor: .labelColor)
-        case .custom: return Color(hex: effectiveIsDark
-                                    ? prefs.libraryDarkTextColor
-                                    : prefs.libraryLightTextColor)
-            ?? Color(nsColor: .labelColor)
+        case .systemDefault, .accentColor:
+            if let hex = themeStore.resolvedSurfaceHexSet(isDark: effectiveIsDark)?.vibrantText,
+               let color = Color(hex: hex) {
+                return color
+            }
+            return Color(nsColor: .labelColor)
+        case .custom:
+            return Color(hex: effectiveIsDark
+                         ? prefs.libraryDarkTextColor
+                         : prefs.libraryLightTextColor)
+                ?? Color(nsColor: .labelColor)
         }
     }
 
@@ -78,6 +88,7 @@ struct LibraryRootView: View {
         attachSheets(to: mainLayout
             .background(libraryBGColor)
             .foregroundStyle(libraryTextColor)
+            .tint(themeStore.appAccentPalette == .default ? nil : themeStore.appAccentPalette.primaryColor)
             .preferredColorScheme(prefs.resolvedLibraryColorScheme))
     }
 
@@ -170,7 +181,7 @@ struct LibraryRootView: View {
         return VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Image(systemName: "line.3.horizontal.decrease.circle.fill")
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(themeStore.appAccentPalette.primaryColor)
                     .font(.caption)
                 if countPending {
                     ProgressView()
@@ -221,22 +232,37 @@ struct LibraryRootView: View {
             }
         }
         .padding(.horizontal, 16).padding(.vertical, 8)
-        .background(Color(NSColor.controlBackgroundColor))
+        .surfaceBackground(
+            themeStore.useDeepFilterBar ? .list : .toolbar,
+            fallback: Color(NSColor.controlBackgroundColor)
+        )
     }
 
     // MARK: - Item List
 
+    private var listContainerBackground: Color {
+        switch prefs.libraryColorMode {
+        case .systemDefault:
+            return themeStore.resolvedListBackground(isDark: effectiveIsDark)
+        case .accentColor, .custom:
+            return libraryBGColor
+        }
+    }
+
     private var itemList: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                VStack(spacing: 0) {
+                VStack(spacing: themeStore.useInsetCards ? 8 : 0) {
                     ForEach(displayController.items) { item in
                         itemRow(item)
-                        Divider()
+                        if !themeStore.useInsetCards {
+                            Divider()
+                        }
                     }
                 }
+                .padding(.vertical, themeStore.useInsetCards ? 8 : 0)
             }
-            .background(Color(NSColor.controlBackgroundColor))
+            .background(listContainerBackground)
             .onChange(of: displayController.items.first?.id) {
                 let key = scrollResetKey
                 guard key != lastScrollResetKey else { return }
@@ -258,6 +284,17 @@ struct LibraryRootView: View {
         case .orphanedSeriesEntry(let book, let warning):
             bookRow(book, warningsOverride: [warning], id: item.id)
         }
+    }
+
+    private var rowCardBackground: Color {
+        if themeStore.useInsetCards {
+            return themeStore.resolvedCardBackground(isDark: effectiveIsDark)
+        }
+        guard prefs.libraryColorMode == .systemDefault,
+              themeStore.surfacePalette != .default else {
+            return .clear
+        }
+        return themeStore.resolvedCardBackground(isDark: effectiveIsDark)
     }
 
     private func bookRow(_ book: CalibreBook, warningsOverride: [SingletonSeriesWarning]?, id: String) -> some View {
@@ -298,6 +335,15 @@ struct LibraryRootView: View {
         .equatable()
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
+        .background(rowCardBackground)
+        .clipShape(RoundedRectangle(cornerRadius: themeStore.useInsetCards ? 10 : 0))
+        .overlay {
+            if themeStore.useInsetCards {
+                RoundedRectangle(cornerRadius: 10)
+                    .stroke(Color(nsColor: .separatorColor).opacity(0.6), lineWidth: 0.5)
+            }
+        }
+        .padding(.horizontal, themeStore.useInsetCards ? 12 : 0)
     }
 
     private func seriesRow(_ series: SeriesGroup, id: String) -> some View {
@@ -329,6 +375,15 @@ struct LibraryRootView: View {
         .equatable()
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
+        .background(rowCardBackground)
+        .clipShape(RoundedRectangle(cornerRadius: themeStore.useInsetCards ? 10 : 0))
+        .overlay {
+            if themeStore.useInsetCards {
+                RoundedRectangle(cornerRadius: 10)
+                    .stroke(Color(nsColor: .separatorColor).opacity(0.6), lineWidth: 0.5)
+            }
+        }
+        .padding(.horizontal, themeStore.useInsetCards ? 12 : 0)
     }
 
     private func addTagPillRule(tag: String, field: FilterField) {
@@ -502,6 +557,7 @@ struct LibraryRootView: View {
             Spacer()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .preventInitialButtonFocus()
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
             guard let provider = providers.first else { return false }
             _ = provider.loadObject(ofClass: NSURL.self) { item, _ in
@@ -546,6 +602,7 @@ struct LibraryRootView: View {
             Spacer()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .preventInitialButtonFocus()
     }
 
     private var missingLibraryState: some View {
@@ -578,6 +635,7 @@ struct LibraryRootView: View {
             Spacer()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .preventInitialButtonFocus()
     }
 
     private func locateMissingLibrary() {
