@@ -39,7 +39,8 @@ extension EPUBParser {
         userCSS: String,
         globalSpineIndex: Int? = nil,
         removeParagraphIndents: Bool = false,
-        collapseSpacerParagraphs: Bool = false
+        collapseSpacerParagraphs: Bool = false,
+        hideStandardAO3Afterword: Bool = false
     ) throws -> String {
         let archive = try openArchive()
         guard let entry = archive[item.href],
@@ -54,7 +55,8 @@ extension EPUBParser {
             userCSS: userCSS,
             spineIndex: globalSpineIndex ?? item.index,
             removeParagraphIndents: removeParagraphIndents,
-            collapseSpacerParagraphs: collapseSpacerParagraphs
+            collapseSpacerParagraphs: collapseSpacerParagraphs,
+            hideStandardAO3Afterword: hideStandardAO3Afterword
         )
 
         // Match mergedHTML's per-item behaviour: strip the redundant "Preface"
@@ -111,7 +113,8 @@ extension EPUBParser {
         imageBaseOverride: URL? = nil,
         removeParagraphIndents: Bool = false,
         collapseSpacerParagraphs: Bool = false,
-        ao3Order: AO3WorkLayoutOrder = ReaderPreferences.shared.ao3WorkLayoutOrder
+        ao3Order: AO3WorkLayoutOrder = ReaderPreferences.shared.ao3WorkLayoutOrder,
+        hideStandardAO3Afterword: Bool = false
     ) throws -> String {
         let archive = try openArchive()
 
@@ -148,7 +151,8 @@ extension EPUBParser {
                     isFirstSpineItem: payload.index == 0,
                     removeParagraphIndents: removeParagraphIndents,
                     collapseSpacerParagraphs: collapseSpacerParagraphs,
-                    ao3Order: ao3Order
+                    ao3Order: ao3Order,
+                    hideStandardAO3Afterword: hideStandardAO3Afterword
                 )
                 if let imageBase = imageBaseOverride {
                     bodyContent = Self.rewriteImageReferences(in: bodyContent, imageBaseURL: imageBase)
@@ -168,7 +172,8 @@ extension EPUBParser {
                     isFirstSpineItem: payload.index == 0,
                     removeParagraphIndents: removeParagraphIndents,
                     collapseSpacerParagraphs: collapseSpacerParagraphs,
-                    ao3Order: ao3Order
+                    ao3Order: ao3Order,
+                    hideStandardAO3Afterword: hideStandardAO3Afterword
                 )
                 if let imageBase = imageBaseOverride {
                     bodyContent = Self.rewriteImageReferences(in: bodyContent, imageBaseURL: imageBase)
@@ -196,7 +201,8 @@ extension EPUBParser {
         imageBaseOverride: URL? = nil,
         removeParagraphIndents: Bool = false,
         collapseSpacerParagraphs: Bool = false,
-        ao3Order: AO3WorkLayoutOrder = ReaderPreferences.shared.ao3WorkLayoutOrder
+        ao3Order: AO3WorkLayoutOrder = ReaderPreferences.shared.ao3WorkLayoutOrder,
+        hideStandardAO3Afterword: Bool = false
     ) throws -> String {
         let merged = try mergedBodySections(
             ao3Record: ao3Record,
@@ -204,7 +210,8 @@ extension EPUBParser {
             imageBaseOverride: imageBaseOverride,
             removeParagraphIndents: removeParagraphIndents,
             collapseSpacerParagraphs: collapseSpacerParagraphs,
-            ao3Order: ao3Order
+            ao3Order: ao3Order,
+            hideStandardAO3Afterword: hideStandardAO3Afterword
         )
 
         // Build a full document
@@ -267,7 +274,8 @@ extension EPUBParser {
         spineIndex: Int,
         removeParagraphIndents: Bool = false,
         collapseSpacerParagraphs: Bool = false,
-        ao3Order: AO3WorkLayoutOrder = ReaderPreferences.shared.ao3WorkLayoutOrder
+        ao3Order: AO3WorkLayoutOrder = ReaderPreferences.shared.ao3WorkLayoutOrder,
+        hideStandardAO3Afterword: Bool = false
     ) -> String {
         guard let doc = parseDocument(xhtml) else {
             return fallbackSanitise(xhtml, userCSS: userCSS, spineIndex: spineIndex)
@@ -278,6 +286,7 @@ extension EPUBParser {
             removeParagraphIndents: removeParagraphIndents,
             collapseSpacerParagraphs: collapseSpacerParagraphs
         )
+        formatAO3AfterwordDOM(in: doc, hideStandardInvitation: hideStandardAO3Afterword)
 
         if spineIndex == 0 {
             stripPrefaceHeadingDOM(in: doc)
@@ -311,7 +320,8 @@ extension EPUBParser {
         isFirstSpineItem: Bool,
         removeParagraphIndents: Bool = false,
         collapseSpacerParagraphs: Bool = false,
-        ao3Order: AO3WorkLayoutOrder = ReaderPreferences.shared.ao3WorkLayoutOrder
+        ao3Order: AO3WorkLayoutOrder = ReaderPreferences.shared.ao3WorkLayoutOrder,
+        hideStandardAO3Afterword: Bool = false
     ) -> String {
         guard let doc = parseDocument(xhtml) else {
             return fallbackExtractBodyContent(
@@ -326,6 +336,7 @@ extension EPUBParser {
             removeParagraphIndents: removeParagraphIndents,
             collapseSpacerParagraphs: collapseSpacerParagraphs
         )
+        formatAO3AfterwordDOM(in: doc, hideStandardInvitation: hideStandardAO3Afterword)
 
         if isFirstSpineItem {
             stripPrefaceHeadingDOM(in: doc)
@@ -396,6 +407,34 @@ extension EPUBParser {
         // 4. Tag blank spacer paragraphs (class only; no text is changed)
         if collapseSpacerParagraphs {
             markSpacerParagraphsDOM(in: doc)
+        }
+    }
+
+    /// Styles actual end-note headings and, when requested, removes the stock
+    /// Afterword title and invitation while preserving end notes and custom text.
+    private static func formatAO3AfterwordDOM(in doc: Document, hideStandardInvitation: Bool) {
+        guard let afterword = try? doc.select("#afterword").first() else { return }
+        let stockInvitations = [
+            "please drop by the archive and comment to let the creator know if you enjoyed their work",
+            "please drop by the archive and comment to let the author know if you enjoyed their work"
+        ]
+
+        if let headings = try? afterword.select("h1, h2, h3, h4, h5, h6, p, .message, blockquote") {
+            for heading in headings {
+                guard let rawText = try? heading.text() else { continue }
+                let text = rawText.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                let normalizedText = text.trimmingCharacters(in: CharacterSet(charactersIn: ".!? ")).lowercased()
+
+                if ["chapter end notes", "end notes", "endnotes"].contains(normalizedText) {
+                    _ = try? heading.addClass("ambrosia-afterword-endnotes-heading")
+                }
+                if hideStandardInvitation && normalizedText == "afterword" && heading.tagName().lowercased().hasPrefix("h") {
+                    _ = try? heading.remove()
+                }
+                if hideStandardInvitation && stockInvitations.contains(normalizedText) {
+                    _ = try? heading.remove()
+                }
+            }
         }
     }
 
@@ -556,10 +595,14 @@ extension EPUBParser {
         in doc: Document,
         order: AO3WorkLayoutOrder = ReaderPreferences.shared.ao3WorkLayoutOrder
     ) -> Bool {
-        guard let byline = try? doc.select("div.byline").first() else { return false }
+        guard let preface = try? doc.select("#preface").first(),
+              let byline = try? preface.select("div.byline").first() else { return false }
         if (try? doc.select("dl.tags").first()) != nil { return false }
 
-        guard let titleEl = try? doc.select("h1, h2").first() else { return false }
+        // Chapter XHTML often has an h2 and uses `div.byline` for a visual
+        // scene break. Requiring both title and byline inside the explicit
+        // #preface container avoids replacing a chapter's entire body.
+        guard let titleEl = try? preface.select("h1").first() else { return false }
         let titleText = (try? titleEl.text()) ?? ""
         let bylineHTML = (try? byline.html()) ?? ""
 
@@ -698,9 +741,9 @@ extension EPUBParser {
     /// Builds the end-of-book AO3 endmatter: work URL, comment link, series links.
     /// Appended after the last spine item when an AO3MetadataRecord is available.
     private static func buildAO3Endmatter(record: AO3MetadataRecord, workURL: String) -> String {
-        var lines: [String] = ["<section class=\"ao3-endmatter\">", "<hr>"]
+        var lines: [String] = ["<section class=\"ao3-endmatter\">"]
         let commentsURL = "\(workURL)?show_comments=true#comments"
-        lines.append("<p><a href=\"\(workURL)\">Read on AO3</a> • <a href=\"\(commentsURL)\">Comments on AO3</a></p>")
+        lines.append("<p><a href=\"\(workURL)\">Read on AO3</a> • <a href=\"\(commentsURL)\">Comment On AO3</a></p>")
 
         for entry in record.series {
             guard let ao3ID = entry.ao3ID else { continue }

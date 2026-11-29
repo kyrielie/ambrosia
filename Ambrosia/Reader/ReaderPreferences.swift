@@ -303,6 +303,15 @@ final class ReaderPreferences: ObservableObject {
             preferenceChangeKind.send(.structural)
         }
     }
+    /// Hides only AO3's stock invitation-to-comment Afterword page. Custom
+    /// Afterwords and chapter end notes remain visible. Structural because it
+    /// changes the generated reader HTML.
+    var showStandardAO3Afterword: Bool {
+        didSet {
+            userDefaults.set(showStandardAO3Afterword, forKey: Keys.showStandardAO3Afterword)
+            preferenceChangeKind.send(.structural)
+        }
+    }
     var colsPerScreen: ColsPerScreen {
         didSet {
             userDefaults.set(colsPerScreen.rawValue, forKey: Keys.colsPerScreen)
@@ -613,6 +622,7 @@ final class ReaderPreferences: ObservableObject {
         static let allowReaderLinkClicks       = false
         static let removeParagraphIndents      = false
         static let collapseSpacerParagraphs    = false
+        static let showStandardAO3Afterword    = false
         static let colsPerScreen               = ColsPerScreen.one
         static let autoOpenFindBarForFullTextSearch = true
         static let enableFullTextSearch        = true
@@ -680,6 +690,7 @@ final class ReaderPreferences: ObservableObject {
         static let allowReaderLinkClicks       = "rp.allowReaderLinkClicks"
         static let removeParagraphIndents      = "rp.removeParagraphIndents"
         static let collapseSpacerParagraphs    = "rp.collapseSpacerParagraphs"
+        static let showStandardAO3Afterword    = "rp.showStandardAO3Afterword"
         static let colsPerScreen               = "rp.colsPerScreen"
         static let autoOpenFindBarForFullTextSearch = "rp.autoOpenFindBarForFullTextSearch"
         static let enableFullTextSearch        = "rp.enableFullTextSearch"
@@ -743,6 +754,9 @@ final class ReaderPreferences: ObservableObject {
         collapseSpacerParagraphs = ud.object(forKey: Keys.collapseSpacerParagraphs) != nil
             ? ud.bool(forKey: Keys.collapseSpacerParagraphs)
             : Defaults.collapseSpacerParagraphs
+        showStandardAO3Afterword = ud.object(forKey: Keys.showStandardAO3Afterword) != nil
+            ? ud.bool(forKey: Keys.showStandardAO3Afterword)
+            : Defaults.showStandardAO3Afterword
         let rawCols = ud.integer(forKey: Keys.colsPerScreen).nonZero
         colsPerScreen = rawCols.flatMap(ColsPerScreen.init(rawValue:)) ?? Defaults.colsPerScreen
         autoOpenFindBarForFullTextSearch = ud.object(forKey: Keys.autoOpenFindBarForFullTextSearch) != nil
@@ -1198,8 +1212,24 @@ final class ReaderPreferences: ObservableObject {
             padding: 0.3em 1em;
             border-left: 3px solid var(--ao3-preface-border-color);
             font-style: normal;
-            background-color: var(--ao3-preface-background-color);
+            background-color: transparent;
             border-radius: 0 4px 4px 0;
+        }
+
+        .ao3-work-summary blockquote.userstuff,
+        .ao3-work-notes blockquote.userstuff {
+            border-left: 0;
+        }
+
+        #afterword blockquote {
+            border-left: 0;
+        }
+
+        #afterword .ambrosia-afterword-endnotes-heading {
+            font-size: 1.4em;
+            font-weight: 700;
+            margin: 1em 0 0.5em;
+            line-height: 1.2;
         }
 
         blockquote, .summary, .notes {
@@ -1207,15 +1237,27 @@ final class ReaderPreferences: ObservableObject {
             padding: 0.6em 1em;
             border-left: 3px solid var(--ao3-preface-border-color);
             opacity: 0.95;
-            background: var(--ao3-preface-background-color);
+            background: transparent;
             border-radius: 0 4px 4px 0;
         }
         .ao3-endmatter {
             margin-top: 3em;
             padding-top: 1.5em;
-            border-top: 1px solid currentColor;
             opacity: 0.85;
             font-size: 0.95em;
+        }
+
+        /* In grouped reading, the next work begins with a clear separator.
+           The previous work's endmatter no longer draws a second competing rule. */
+        .ambrosia-series-break + .ambrosia-work {
+            border-top: 2px solid currentColor;
+            margin-top: 2.5em;
+            padding-top: 1.5em;
+        }
+        .ambrosia-series-break:first-child + .ambrosia-work {
+            border-top: 0;
+            margin-top: 0;
+            padding-top: 0;
         }
         """
     }
@@ -1423,6 +1465,7 @@ final class ReaderPreferences: ObservableObject {
             || allowReaderLinkClicks != Defaults.allowReaderLinkClicks
             || removeParagraphIndents != Defaults.removeParagraphIndents
             || collapseSpacerParagraphs != Defaults.collapseSpacerParagraphs
+            || showStandardAO3Afterword != Defaults.showStandardAO3Afterword
             || colsPerScreen != Defaults.colsPerScreen
             || autoOpenFindBarForFullTextSearch != Defaults.autoOpenFindBarForFullTextSearch
             || defaultReadingMode != Defaults.defaultReadingMode
@@ -1466,6 +1509,7 @@ final class ReaderPreferences: ObservableObject {
         allowReaderLinkClicks = Defaults.allowReaderLinkClicks
         removeParagraphIndents = Defaults.removeParagraphIndents
         collapseSpacerParagraphs = Defaults.collapseSpacerParagraphs
+        showStandardAO3Afterword = Defaults.showStandardAO3Afterword
         colsPerScreen          = Defaults.colsPerScreen
         autoOpenFindBarForFullTextSearch = Defaults.autoOpenFindBarForFullTextSearch
         defaultReadingMode    = Defaults.defaultReadingMode

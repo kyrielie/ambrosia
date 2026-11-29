@@ -132,6 +132,71 @@ final class EPUBParserSanitizationTests: XCTestCase {
         XCTAssertTrue(result.contains("Enjoy the story!"), "Must preserve notes text")
     }
 
+    func testChapterWithSceneBreakBylineKeepsChapterBody() {
+        let chapterHTML = """
+        <html xmlns="http://www.w3.org/1999/xhtml"><body>
+        <div id="chapters">
+          <h2>Chapter 2</h2>
+          <p>Chapter Summary</p><blockquote><p>A short summary.</p></blockquote>
+          <div class="userstuff2">
+            <p>Chapter 2 body must remain in the reader.</p>
+            <div class="byline"><p>* * *</p></div>
+            <p>Text after the scene break must remain too.</p>
+          </div>
+        </div>
+        </body></html>
+        """
+
+        let result = EPUBParser.extractBodyContent(from: chapterHTML, isFirstSpineItem: false)
+        XCTAssertTrue(result.contains("Chapter 2 body must remain in the reader."))
+        XCTAssertTrue(result.contains("Text after the scene break must remain too."))
+        XCTAssertFalse(result.contains("ao3-title-page"))
+    }
+
+    func testSynthesizedTOCSkipsCalibreTitleCardAndCountsStoryChapters() {
+        let spine = [
+            EPUBParser.SpineItem(index: 0, href: "split_000.xhtml", mediaType: "application/xhtml+xml", id: "preface"),
+            EPUBParser.SpineItem(index: 1, href: "split_001.xhtml", mediaType: "application/xhtml+xml", id: "title"),
+            EPUBParser.SpineItem(index: 2, href: "split_002.xhtml", mediaType: "application/xhtml+xml", id: "chapter1"),
+            EPUBParser.SpineItem(index: 3, href: "split_003.xhtml", mediaType: "application/xhtml+xml", id: "afterword")
+        ]
+        let documents = [
+            "<div id='preface'><h2>Preface</h2></div>",
+            "<div id='preface'><h1>Work title</h1><div class='byline'>Author</div></div>",
+            "<div id='chapters'><h2>Chapter 1</h2><p>Story</p></div>",
+            "<div id='afterword'><h2>Afterword</h2></div>"
+        ]
+
+        let toc = EPUBParser.synthesizedTOC(spine: spine) { documents[$0] }
+        XCTAssertEqual(toc.map(\.title), ["Preface", "Chapter 1", "Afterword"])
+        XCTAssertEqual(toc.map(\.spineIndex), [0, 2, 3])
+    }
+
+    func testStandardAO3AfterwordCanBeHiddenWithoutHidingCustomAfterword() {
+        let stock = """
+        <html><body><div id="afterword"><h2>Afterword</h2>
+        <div class="endnotes"><p>Chapter End Notes</p><blockquote class="userstuff"><p>Author's end notes remain here.</p></blockquote></div>
+        <p class="message">Please <a href="https://archiveofourown.org/comments/new">drop by the Archive and comment to let the author know if you enjoyed their work!</a></p>
+        </div></body></html>
+        """
+        let hidden = EPUBParser.extractBodyContent(
+            from: stock, isFirstSpineItem: false, hideStandardAO3Afterword: true)
+        XCTAssertTrue(hidden.contains("id=\"afterword\""))
+        XCTAssertTrue(hidden.contains("Author's end notes remain here."))
+        XCTAssertFalse(hidden.contains("drop by the Archive"))
+        XCTAssertFalse(hidden.contains(">Afterword</h2>"))
+        XCTAssertTrue(hidden.contains("ambrosia-afterword-endnotes-heading"))
+
+        let shown = EPUBParser.extractBodyContent(from: stock, isFirstSpineItem: false)
+        XCTAssertTrue(shown.contains("drop by the Archive"))
+        XCTAssertTrue(shown.contains("Author's end notes remain here."))
+
+        let custom = "<html><body><div id=\"afterword\"><h2>Afterword</h2><p>Thank you for reading.</p></div></body></html>"
+        let customResult = EPUBParser.extractBodyContent(
+            from: custom, isFirstSpineItem: false, hideStandardAO3Afterword: true)
+        XCTAssertTrue(customResult.contains("Thank you for reading."))
+    }
+
     func testExtractBodyContentAO3LayoutOrderVariations() {
         let prefaceHTML = """
         <html><body>

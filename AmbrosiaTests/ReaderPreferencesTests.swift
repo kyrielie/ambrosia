@@ -71,6 +71,18 @@ final class ReaderPreferencesTests: XCTestCase {
         XCTAssertEqual(prefs.ao3WorkLayoutOrder, .ao3Web)
     }
 
+    func testStandardAO3AfterwordPreferenceDefaultsOffPersistsAndResets() {
+        let prefs = ReaderPreferences.shared
+        XCTAssertFalse(prefs.showStandardAO3Afterword)
+
+        prefs.showStandardAO3Afterword = true
+        XCTAssertTrue(prefs.showStandardAO3Afterword)
+        XCTAssertTrue(prefs.userDefaults.bool(forKey: "rp.showStandardAO3Afterword"))
+
+        prefs.resetReaderToDefaults()
+        XCTAssertFalse(prefs.showStandardAO3Afterword)
+    }
+
     func testAppearanceModeAndThemes() {
         let prefs = ReaderPreferences.shared
         XCTAssertEqual(prefs.appearanceMode, .system)

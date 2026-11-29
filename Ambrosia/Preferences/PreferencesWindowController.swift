@@ -310,6 +310,7 @@ private struct ReaderTab: View {
                 Toggle("Allow link clicks", isOn: $prefs.allowReaderLinkClicks)
                 Toggle("Trim leading whitespace used as indents", isOn: $prefs.removeParagraphIndents)
                 Toggle("Collapse empty spacer paragraphs", isOn: $prefs.collapseSpacerParagraphs)
+                Toggle("Show standard AO3 Afterword", isOn: $prefs.showStandardAO3Afterword)
             } header: {
                 Label("Reader Content", systemImage: "doc.text.magnifyingglass").font(.headline)
             } footer: {
@@ -317,6 +318,7 @@ private struct ReaderTab: View {
                     "Links open in your browser. " +
                     "Trimming removes spaces some converters use as fake first-line indents (use Paragraph indent for the real gap). " +
                     "Collapsing spacer paragraphs removes the blank lines some converters insert between paragraphs. " +
+                    "The Afterword option shows AO3's standard invitation-to-comment page; author-written Afterwords are always kept. " +
                     "Neither changes EPUB files."
                 )
                 .font(.caption).foregroundStyle(.secondary)

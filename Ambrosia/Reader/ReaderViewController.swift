@@ -758,7 +758,8 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
                 userCSS: ReaderPreferences.shared.css,
                 ao3Record: workAO3Records.first.flatMap { $0 },
                 removeParagraphIndents: ReaderPreferences.shared.removeParagraphIndents,
-                collapseSpacerParagraphs: ReaderPreferences.shared.collapseSpacerParagraphs
+                collapseSpacerParagraphs: ReaderPreferences.shared.collapseSpacerParagraphs,
+                hideStandardAO3Afterword: !ReaderPreferences.shared.showStandardAO3Afterword
             )
         }
 
@@ -769,8 +770,10 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
             let work = series.works[offset]
             let record = workAO3Records.indices.contains(offset) ? workAO3Records[offset] : nil
             let displayIndex = series.displayIndex(for: work) ?? offset + 1
+            // Keep the ordinal available to navigation/TOC consumers without
+            // repeating the work title in the reading text.
             let breakHTML = """
-            <div class="ambrosia-series-break"><h2>Work \(displayIndex): \(xmlEscape(work.displayTitle))</h2></div>
+            <div class="ambrosia-series-break" data-work-index="\(displayIndex)" aria-hidden="true"></div>
             """
             // Running count of spine items already emitted by prior works, so
             // each work's data-spine-index range is disjoint in the merged
@@ -785,7 +788,8 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
                 spineIndexOffset: spineIndexOffset,
                 imageBaseOverride: workImageBase,
                 removeParagraphIndents: ReaderPreferences.shared.removeParagraphIndents,
-                collapseSpacerParagraphs: ReaderPreferences.shared.collapseSpacerParagraphs
+                collapseSpacerParagraphs: ReaderPreferences.shared.collapseSpacerParagraphs,
+                hideStandardAO3Afterword: !ReaderPreferences.shared.showStandardAO3Afterword
             )
             let wrappedWorkHTML = """
             <div class="ambrosia-work" data-work-calibre-id="\(work.id)">
@@ -921,7 +925,8 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
                 userCSS: combinedCSS,
                 globalSpineIndex: index,
                 removeParagraphIndents: ReaderPreferences.shared.removeParagraphIndents,
-                collapseSpacerParagraphs: ReaderPreferences.shared.collapseSpacerParagraphs
+                collapseSpacerParagraphs: ReaderPreferences.shared.collapseSpacerParagraphs,
+                hideStandardAO3Afterword: !ReaderPreferences.shared.showStandardAO3Afterword
             )
             isReaderContentReady = false
             paginationEngine?.setColsPerScreen(ReaderPreferences.shared.colsPerScreen)

@@ -1,4 +1,5 @@
 import Foundation
+import SwiftSoup
 import ZIPFoundation
 
 // MARK: - EPUBParser image extraction & TOC parsing
@@ -74,6 +75,61 @@ extension EPUBParser {
 
     // MARK: - TOC parsing
 
+    /// Synthesizes a chapter list when the EPUB has no usable navigation map.
+    /// The provider returns the raw XHTML for a local spine index.
+    static func synthesizedTOC(
+        spine: [SpineItem],
+        rawHTMLForSpineIndex: (Int) -> String?
+    ) -> [TOCEntry] {
+        var parsedDocuments: [Int: Document] = [:]
+        var attemptedParse = Set<Int>()
+        func parsedDocument(at index: Int) -> Document? {
+            if attemptedParse.contains(index) { return parsedDocuments[index] }
+            attemptedParse.insert(index)
+            guard let raw = rawHTMLForSpineIndex(index) else { return nil }
+            guard let doc = try? SwiftSoup.parse(raw) else { return nil }
+            parsedDocuments[index] = doc
+            return doc
+        }
+        func isTitleCard(at index: Int) -> Bool {
+            guard let doc = parsedDocument(at: index) else { return false }
+            return Self.isAO3TitleCard(doc)
+        }
+        func firstHeading(at index: Int) -> String? {
+            guard let doc = parsedDocument(at: index),
+                  let heading = try? doc.select("h1, h2, h3, h4, h5, h6").first(),
+                  let text = try? heading.text() else { return nil }
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed
+        }
+
+        var chapterNumber = 0
+        var entries: [TOCEntry] = []
+        for (index, item) in spine.enumerated() {
+            if isTitleCard(at: index) { continue }
+            let hrefLower = item.href.lowercased()
+            let heading = firstHeading(at: index)
+            let normalizedHeading = heading?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let isAfterwordHeading = normalizedHeading.map {
+                ["afterword", "notes", "end notes", "chapter end notes", "endnotes"].contains($0)
+            } ?? false
+            let title: String
+            if index == 0 && (hrefLower.contains("preface") || hrefLower.contains("split_000") || normalizedHeading == "preface") {
+                title = "Preface"
+            } else if index == spine.count - 1 && (
+                hrefLower.contains("afterword") || hrefLower.contains("notes")
+                    || isAfterwordHeading
+            ) {
+                title = "Afterword"
+            } else {
+                chapterNumber += 1
+                title = heading ?? "Chapter \(chapterNumber)"
+            }
+            entries.append(TOCEntry(id: item.id, title: title, spineIndex: item.index, depth: 0))
+        }
+        return entries
+    }
+
     /// Resolution order: EPUB3 nav document, then EPUB2 NCX, then a synthesized
     /// one-entry-per-spine-item fallback. If a TOC entry's href cannot be matched
     /// to a spine item, that entry is dropped rather than defaulted to index 0 —
@@ -89,7 +145,24 @@ extension EPUBParser {
             let resolved = resolvedPath(stripped)
             return spine.first(where: { $0.href == resolved })?.index
         }
-
+        var rawHTMLCache: [Int: String] = [:]
+        func rawHTML(at index: Int) -> String? {
+            if let cached = rawHTMLCache[index] { return cached }
+            guard spine.indices.contains(index),
+                  let entry = archive[spine[index].href],
+                  let data = Self.extract(entry, from: archive) else { return nil }
+            let raw = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1)
+            rawHTMLCache[index] = raw
+            return raw
+        }
+        var titleCardCache: [Int: Bool] = [:]
+        func isTitleCard(at index: Int) -> Bool {
+            if let cached = titleCardCache[index] { return cached }
+            guard let raw = rawHTML(at: index) else { return false }
+            let isTitleCard = Self.isAO3TitleCard(raw)
+            titleCardCache[index] = isTitleCard
+            return isTitleCard
+        }
         // EPUB3 nav document
         if let navID = opfParser.manifestProperties.first(where: { _, value in
             value.split(separator: " ").map(String.init).contains("nav")
@@ -108,7 +181,8 @@ extension EPUBParser {
                     let standardized = URL(fileURLWithPath: "/\(hrefRelativeToOPF)").standardizedFileURL.path
                     let strippedForMatch = String(standardized.dropFirst())
                     let stripped = strippedForMatch.components(separatedBy: "#").first ?? strippedForMatch
-                    guard let idx = spine.first(where: { $0.href == stripped })?.index else { continue }
+                    guard let idx = spine.first(where: { $0.href == stripped })?.index,
+                          !isTitleCard(at: idx) else { continue }
                     let rawFrag = item.href.components(separatedBy: "#").dropFirst().first
                     let frag = (rawFrag?.isEmpty == false) ? rawFrag : nil
                     entries.append(TOCEntry(id: item.id, title: item.title, spineIndex: idx, depth: item.depth, fragment: frag))
@@ -128,7 +202,8 @@ extension EPUBParser {
                 xmlParser.parse()
                 var entries: [TOCEntry] = []
                 for item in delegate.entries {
-                    guard let idx = spineIndex(forHref: item.href) else { continue }
+                    guard let idx = spineIndex(forHref: item.href),
+                          !isTitleCard(at: idx) else { continue }
                     let rawFrag = item.href.components(separatedBy: "#").dropFirst().first
                     let frag = (rawFrag?.isEmpty == false) ? rawFrag : nil
                     entries.append(TOCEntry(id: item.id, title: item.title, spineIndex: idx, depth: item.depth, fragment: frag))
@@ -137,20 +212,26 @@ extension EPUBParser {
             }
         }
 
-        // Fallback: one entry per spine item, classifying preface/afterword
-        let total = spine.count
-        return spine.enumerated().map { index, item in
-            let hrefLower = item.href.lowercased()
-            let title: String
-            if index == 0 && (hrefLower.contains("split_000") || hrefLower.contains("preface") || hrefLower.contains("title")) {
-                title = "Preface"
-            } else if index == total - 1 && (hrefLower.contains("afterword") || hrefLower.contains("notes")) {
-                title = "Afterword"
-            } else {
-                let chapterNum = (index > 0 && spine.first?.href.lowercased().contains("split_000") == true) ? index : index + 1
-                title = "Chapter \(chapterNum)"
-            }
-            return TOCEntry(id: item.id, title: title, spineIndex: item.index, depth: 0)
+        // Fallback uses headings from content spines, skips Calibre title cards,
+        // and numbers only actual chapter entries.
+        return synthesizedTOC(spine: spine, rawHTMLForSpineIndex: rawHTML)
+    }
+
+    private static func isAO3TitleCard(_ rawHTML: String) -> Bool {
+        guard let doc = try? SwiftSoup.parse(rawHTML) else { return false }
+        return isAO3TitleCard(doc)
+    }
+
+    private static func isAO3TitleCard(_ doc: Document) -> Bool {
+        guard let title = try? doc.select("#preface h1").first(),
+              let byline = try? doc.select("#preface .byline").first() else { return false }
+        _ = title
+        _ = byline
+        if let chapters = try? doc.select("#chapters").first(),
+           let chapterText = try? chapters.text(),
+           !chapterText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return false
         }
+        return true
     }
 }
