@@ -367,7 +367,6 @@ private extension String {
 struct SingletonSeriesWarningButton: View {
     let warnings: [SingletonSeriesWarning]
     @State private var showIndex = false
-    @State private var showCollectionPicker = false
 
     private var helpText: String {
         warnings.count == 1

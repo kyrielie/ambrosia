@@ -1,0 +1,372 @@
+    (function () {
+    'use strict';
+
+    // ─── Layout metrics (read from computed style, not from Swift) ────────────
+
+    var _colAndGap     = 0;
+    var _colsPerScreen = 1;
+    var _ready         = false;
+
+    // ─── Setup ────────────────────────────────────────────────────────────────
+    //
+    // Called once after didFinish. colsPerScreen is the only value Swift needs
+    // to pass — everything else is read from the already-applied CSS.
+
+    window.ambrosiaSetup = function (colsPerScreen) {
+    _colsPerScreen = colsPerScreen || 1;
+
+    // Read the column width and gap from computed style on :root.
+    // These are set by the pre-loaded CSS, so they are already correct.
+    var cs = window.getComputedStyle(document.documentElement);
+    var colWidth = parseFloat(cs.columnWidth) || window.innerWidth;
+    var colGap   = parseFloat(cs.columnGap)   || 0;
+    _colAndGap   = colWidth + colGap;
+
+    if (_colAndGap <= 0) {
+    // Fallback: divide viewport by colsPerScreen
+    _colAndGap = window.innerWidth / _colsPerScreen;
+    }
+
+    _ready = true;
+    window._colAndGap = _colAndGap;
+
+    console.log('[ambrosiaSetup] colWidth=' + colWidth + ' colGap=' + colGap +
+    ' colAndGap=' + _colAndGap + ' scrollWidth=' + document.documentElement.scrollWidth +
+    ' clientWidth=' + document.documentElement.clientWidth +
+    ' paddingLeft=' + cs.paddingLeft + ' paddingRight=' + cs.paddingRight +
+    ' innerWidth=' + window.innerWidth +
+    ' devicePixelRatio=' + window.devicePixelRatio +
+    ' htmlRect=' + JSON.stringify(document.documentElement.getBoundingClientRect()));
+
+    // Prevent margin-collapse from creating a blank leading column.
+    var first = _firstElementChild(document.body);
+    if (first) {
+    first.style.setProperty('break-before', 'avoid', 'important');
+    if (first.tagName && first.tagName.toLowerCase() === 'div') {
+    var inner = _firstElementChild(first);
+    if (inner) inner.style.setProperty('break-before', 'avoid', 'important');
+    }
+    }
+    };
+
+    function _firstElementChild(parent) {
+    var c = parent ? parent.firstChild : null, limit = 20;
+    while (c && limit-- > 0) {
+    if (c.nodeType === 1) return c;
+    c = c.nextSibling;
+    }
+    return null;
+    }
+
+    // ─── Column count ──────────────────────────────────────────────────────────
+    //
+    // scrollWidth on :root is authoritative when columns are on :root, with
+    // one caveat introduced when the horizontal reading margin moved onto
+    // `html` (see ReaderPreferences.paginatedColumnCSS, "Fix: move the
+    // horizontal margin OFF body entirely and onto `html`"): `html` is now
+    // BOTH the padding host and the scrolling/column element this function
+    // measures. scrollWidth on a scrolling box with overflowing content
+    // reliably includes the box's *leading* padding, but WebKit does not
+    // count the *trailing* padding once content overflows past it. Before
+    // that CSS change, `html` had no padding at all, so raw scrollWidth was
+    // exactly `n*colAndGap - gap` and the formula below could use it
+    // directly. Now it is `padLeft + (n*colAndGap - gap)` (or possibly
+    // `padLeft + padRight + ...` if this WebKit version does count the
+    // trailing edge — see the diagnostic log below), which inflates the
+    // computed total and can strand the reader on a phantom trailing
+    // column that never satisfies `next >= total` in ambrosiaNextPage.
+    // Subtract the leading padding back out before dividing.
+
+    window.ambrosiaColumnCount = function () {
+    if (!_ready || _colAndGap <= 0) return 1;
+    var cs       = window.getComputedStyle(document.documentElement);
+    var gap      = parseFloat(cs.columnGap)    || 0;
+    var padLeft  = parseFloat(cs.paddingLeft)  || 0;
+    var padRight = parseFloat(cs.paddingRight) || 0;
+    var swRaw    = document.documentElement.scrollWidth;
+    var sw       = swRaw - padLeft;
+
+    var total = Math.max(1, Math.round((sw + gap) / _colAndGap));
+
+    // DIAGNOSTIC: if the leading-padding-only hypothesis above is wrong
+    // (e.g. this WebKit version counts trailing padding too, or counts
+    // neither), the three candidate totals below will disagree. If
+    // next-spine problems persist after this fix, check the console for
+    // this line: whichever candidate matches the actually-correct page
+    // count (count real pages by eye and compare) tells us which
+    // padding-counting model this WebKit build actually uses, and `sw`
+    // above should be changed to match (swRaw, swRaw - padLeft, or
+    // swRaw - padLeft - padRight).
+    var totalNoSub   = Math.max(1, Math.round((swRaw + gap) / _colAndGap));
+    var totalSubBoth = Math.max(1, Math.round((swRaw - padLeft - padRight + gap) / _colAndGap));
+    if (totalNoSub !== total || total !== totalSubBoth) {
+    console.log('[ambrosiaColumnCount] DIAGNOSTIC candidates disagree' +
+    ' swRaw=' + swRaw + ' padLeft=' + padLeft + ' padRight=' + padRight +
+    ' gap=' + gap + ' colAndGap=' + _colAndGap +
+    ' total(noSub)=' + totalNoSub +
+    ' total(subLeftOnly, IN USE)=' + total +
+    ' total(subBoth)=' + totalSubBoth);
+    }
+
+    return total;
+    };
+
+    // ─── Current column ───────────────────────────────────────────────────────
+    //
+    // Uses round(), not floor(), on scrollX / colAndGap. Rationale: html now
+    // carries the horizontal reading margin as its own padding (see
+    // ReaderPreferences.paginatedColumnCSS) and is also the scrolling
+    // element. Because scrollWidth undercounts the trailing padding, the
+    // browser's native max-scroll clamp (scrollWidth - clientWidth) can land
+    // short of the ideal i*colAndGap grid position for the LAST column by an
+    // amount that depends on padding/gap — 24px in one observed trace. A
+    // fixed small bias (previously +2px under floor) can't absorb that; it
+    // silently floors the clamped position down to the second-to-last
+    // column, which makes ambrosiaNextPage's `next >= total` check never
+    // trigger and strands the reader (page-turn does nothing, forever).
+    // round() tolerates that shortfall (as long as it's under half a pitch)
+    // while still resolving exactly at on-grid positions (0, colAndGap,
+    // 2*colAndGap, ...), which is the only place this function is ever
+    // called with in normal (non-clamped) navigation.
+
+    window.ambrosiaCurrentColumn = function () {
+    if (!_ready || _colAndGap <= 0) return 0;
+    return Math.max(0, Math.round(window.scrollX / _colAndGap));
+    };
+
+    // ─── Scroll to column n ───────────────────────────────────────────────────
+
+    window.ambrosiaScrollToColumn = function (n) {
+    if (!_ready) return;
+    var max = window.ambrosiaColumnCount() - 1;
+    var col = Math.max(0, Math.min(Math.round(n), max));
+    var target = col * _colAndGap;
+    window.scrollTo({ left: target, top: 0, behavior: 'instant' });
+
+    // WebKit undercounts html's trailing padding-right in scrollWidth once
+    // content overflows, so the native scroll clamp can land short of `target`
+    // — visible only on the terminal column of a spine.
+    // Compensate visually by shifting body, NOT html (html carries the themed background).
+    var shortfall = target - window.scrollX;
+    document.documentElement.style.transform = '';
+    document.body.style.transform = shortfall > 0
+    ? 'translateX(-' + shortfall + 'px)'
+    : '';
+    };
+
+    // ─── Progress fraction (0–1) ──────────────────────────────────────────────
+
+    window.ambrosiaProgressFraction = function () {
+    var total = window.ambrosiaColumnCount();
+    if (total <= _colsPerScreen) return 1.0;
+    var denom = total - _colsPerScreen;
+    return Math.min(1.0, window.ambrosiaCurrentColumn() / denom);
+    };
+
+    window.ambrosiaScrollToFraction = function (frac) {
+    if (!_ready) return;
+    var total = window.ambrosiaColumnCount();
+    var denom = total - _colsPerScreen;
+    var col   = denom > 0 ? Math.round(Math.max(0, Math.min(1, frac)) * denom) : 0;
+    window.ambrosiaScrollToColumn(col);
+    };
+
+    // ─── Page navigation ──────────────────────────────────────────────────────
+
+    window.ambrosiaNextPage = function () {
+    if (!_ready) return;
+    var cur   = window.ambrosiaCurrentColumn();
+    var total = window.ambrosiaColumnCount();
+    var next  = cur + _colsPerScreen;
+    console.log('[ambrosiaNextPage] cur=' + cur + ' total=' + total +
+    ' next=' + next + ' scrollX=' + window.scrollX);
+    if (next >= total) {
+    _postPageAction('nextSpineItem');
+    return;
+    }
+    window.ambrosiaScrollToColumn(next);
+    _postPositionUpdate();
+    };
+
+    window.ambrosiaPrevPage = function () {
+    if (!_ready) return;
+    var cur = window.ambrosiaCurrentColumn();
+    console.log('[ambrosiaPrevPage] cur=' + cur + ' scrollX=' + window.scrollX);
+    if (cur === 0) {
+    _postPageAction('prevSpineItem');
+    return;
+    }
+    window.ambrosiaScrollToColumn(Math.max(0, cur - _colsPerScreen));
+    _postPositionUpdate();
+    };
+
+    // ─── Navigate to char offset ──────────────────────────────────────────────
+    //
+    // Inserts a zero-size marker at the UTF-16 char offset, reads its X position,
+    // and snaps to the containing column. Consistent with HighlightBridge's
+    // offset convention: UTF-16 code units, text nodes only.
+
+    window.ambrosiaNavigateToOffset = function (charOffset) {
+    if (!_ready) return;
+    document.body.style.transform = '';
+    var pos = _nodeAtChar(charOffset);
+    if (!pos) return;
+    var range = document.createRange();
+    range.setStart(pos.node, pos.localOffset);
+    range.collapse(true);
+    var marker = document.createElement('span');
+    marker.style.cssText = 'display:inline;font-size:0;line-height:0;';
+    range.insertNode(marker);
+    var docX = marker.getBoundingClientRect().left + window.scrollX;
+    marker.parentNode.removeChild(marker);
+    var padLeft = parseFloat(getComputedStyle(document.documentElement).paddingLeft) || 0;
+    var col = _colAndGap > 0 ? Math.max(0, Math.floor((docX - padLeft) / _colAndGap)) : 0;
+    window.ambrosiaScrollToColumn(col);
+    _postPositionUpdate();
+    };
+
+    window.ambrosiaScrollToAnchor = function (id) {
+    if (!_ready) return;
+    document.body.style.transform = '';
+    var el = document.getElementById(id)
+    || document.querySelector('[name="' + id + '"]');
+    if (!el) return;
+    var docX = el.getBoundingClientRect().left + window.scrollX;
+    var padLeft = parseFloat(getComputedStyle(document.documentElement).paddingLeft) || 0;
+    var col = _colAndGap > 0 ? Math.max(0, Math.floor((docX - padLeft) / _colAndGap)) : 0;
+    window.ambrosiaScrollToColumn(col);
+    _postPositionUpdate();
+    };
+
+    // ─── Highlight (find / bookmark flash) ───────────────────────────────────
+
+    function _clearOverlay(id) {
+    var existing = document.getElementById(id);
+    if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+    }
+
+    function _renderOverlayFlash(id, startOffset, endOffset, rectStyle, holdMs, fadeMs) {
+    _clearOverlay(id);
+    var total = _countAllChars();
+    var pos = _nodeAtChar(Math.max(0, Math.min(startOffset, total)));
+    var endPos = _nodeAtChar(Math.max(0, Math.min(endOffset, total)));
+    if (!pos || !endPos) return false;
+    var range = document.createRange();
+    range.setStart(pos.node, pos.localOffset);
+    range.setEnd(endPos.node, endPos.localOffset);
+    var rects = range.getClientRects();
+    if (!rects || rects.length === 0) return false;
+    var overlay = document.createElement('ambrosia-flash');
+    overlay.id = id;
+    var fadeSec = (fadeMs / 1000).toFixed(2);
+    overlay.style.cssText =
+    'position:fixed !important;left:0 !important;top:0 !important;width:0 !important;height:0 !important;' +
+    'pointer-events:none !important;z-index:2147483646 !important;opacity:1;transition:opacity ' + fadeSec + 's;';
+    for (var i = 0; i < rects.length; i++) {
+    var r = rects[i];
+    if (r.width <= 0 || r.height <= 0) continue;
+    var box = document.createElement('ambrosia-flash-rect');
+    box.style.cssText =
+    'position:fixed !important;left:' + r.left + 'px !important;top:' + r.top + 'px !important;' +
+    'width:' + r.width + 'px !important;height:' + r.height + 'px !important;' +
+    'pointer-events:none !important;' + rectStyle;
+    overlay.appendChild(box);
+    }
+    if (!overlay.firstChild) return false;
+    (document.documentElement || document.body).appendChild(overlay);
+    setTimeout(function () {
+    overlay.style.opacity = '0';
+    setTimeout(function () { _clearOverlay(id); }, fadeMs);
+    }, holdMs);
+    return true;
+    }
+
+    window.ambrosiaHighlight = function (offset) {
+    window.ambrosiaNavigateToOffset(offset);
+    var endOffset = Math.min(offset + 80, _countAllChars());
+    _renderOverlayFlash(
+    '__ambrosia_highlight__',
+    offset,
+    endOffset,
+    'background-color:rgba(255,214,10,0.45);border-radius:2px;',
+    500,
+    1500
+    );
+    };
+
+    window.ambrosiaGlowPassage = function (offset, length, anchorPhrase) {
+    var targetLength = (length > 0) ? Math.min(length, 300) : 100;
+    var endOffset = Math.min(offset + targetLength, _countAllChars());
+    if (!_renderOverlayFlash(
+    '__ambrosia_passage_glow__',
+    offset,
+    endOffset,
+    'background-color:rgba(255,200,0,0.35);box-shadow:0 0 8px rgba(255,200,0,0.45);border-radius:4px;',
+    1500,
+    2000
+    )) {
+    window.ambrosiaHighlight(offset);
+    }
+    };
+
+    // ─── Metrics (used by Swift to read column count after load) ─────────────
+
+    window.ambrosiaPaginationMetrics = function () {
+    return JSON.stringify({
+    colAndGap: _colAndGap,
+    colsPerScreen: _colsPerScreen,
+    scrollWidth: document.documentElement.scrollWidth,
+    innerWidth: window.innerWidth,
+    columns: window.ambrosiaColumnCount(),
+    ready: _ready
+    });
+    };
+
+    // ─── Internal helpers ─────────────────────────────────────────────────────
+
+    function _postPageAction(action) {
+    window.webkit.messageHandlers.pageAction.postMessage(
+    JSON.stringify({ action: action })
+    );
+    }
+
+    function _postPositionUpdate() {
+    window.webkit.messageHandlers.positionUpdate.postMessage(
+    JSON.stringify({
+    fraction:     window.ambrosiaProgressFraction(),
+    column:       window.ambrosiaCurrentColumn(),
+    totalColumns: window.ambrosiaColumnCount()
+    })
+    );
+    }
+
+    function _countAllChars() {
+    var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
+    var n, total = 0;
+    while ((n = walker.nextNode()) !== null) total += n.length;
+    return total;
+    }
+
+    function _nodeAtChar(globalOffset) {
+    var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
+    var rem = globalOffset, n;
+    while ((n = walker.nextNode()) !== null) {
+    if (rem <= n.length) return { node: n, localOffset: rem };
+    rem -= n.length;
+    }
+    return n ? { node: n, localOffset: n.length } : null;
+    }
+
+    // Global UTF-16 offset for a DOM node + local offset.
+    // Called by HighlightBridge from JS selection events.
+    window.ambrosiaCharOffset = function (node, localOffset) {
+    var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
+    var count = 0, current;
+    while ((current = walker.nextNode()) !== null) {
+    if (current === node) return count + localOffset;
+    count += current.length;
+    }
+    return count + localOffset;
+    };
+
+    })();

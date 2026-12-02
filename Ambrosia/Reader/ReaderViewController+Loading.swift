@@ -1,0 +1,432 @@
+import AppKit
+import WebKit
+import SwiftUI
+import Combine
+
+extension ReaderViewController {
+    // MARK: - EPUB loading
+
+    /// Per-work data produced by parsing the reading target's EPUB(s) from
+    /// disk. `workIDs[i]` is the calibreID owning `parsers[i]`.
+    struct LoadedWorks {
+        let parsers: [EPUBParser]
+        let imageBaseURLs: [URL]
+        let ao3Records: [AO3MetadataRecord?]
+        let workIDs: [Int]
+    }
+
+    func loadEPUB() async {
+        guard let pathStr = LibraryRegistry.shared.activePath else {
+            await MainActor.run { self.showError("No library open.") }; return
+        }
+        let libraryRoot = URL(fileURLWithPath: pathStr)
+        do {
+            let record = await fetchAO3Record()
+            let loaded = try await loadWorks(for: target, libraryRoot: libraryRoot, primaryAO3Record: record)
+            var fetchedStates: [Int: BookState] = [:]
+            if let metaDB = await MainActor.run(body: { AppDelegate.shared?.session.metaDB }) {
+                fetchedStates = await metaDB.bookStates(for: loaded.workIDs)
+            }
+
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                for (cid, st) in fetchedStates {
+                    self.bookStates[cid] = st
+                }
+                self.ao3Record         = record
+                self.workParsers       = loaded.parsers
+                self.workImageBaseURLs = loaded.imageBaseURLs
+                self.workAO3Records    = loaded.ao3Records
+                self.spineMap = SeriesSpineMap(
+                    workIDs: loaded.workIDs,
+                    spineCounts: loaded.parsers.map { $0.spine.count }
+                )
+                do {
+                    self.currentHTML = try self.buildScrollHTML()
+                    self.loadCurrentHTML()
+                    if loaded.parsers.contains(where: \.isFixedLayout) {
+                        self.showHUD("Fixed-layout EPUBs may not paginate as expected")
+                    }
+                } catch {
+                    self.showError(error.localizedDescription)
+                }
+            }
+        } catch {
+            await MainActor.run { self.showError(error.localizedDescription) }
+        }
+    }
+
+    func fetchAO3Record() async -> AO3MetadataRecord? {
+        guard let metaDB = await MainActor.run(body: { AppDelegate.shared?.session.metaDB }) else { return nil }
+        let id = book.id
+        let map = (try? await metaDB.ao3Metadata(for: [id])) ?? [:]
+        return map[id]
+    }
+
+    /// Parses every work's EPUB from disk and extracts its images. Pure I/O —
+    /// does not touch `self`'s stored properties (those are assigned once,
+    /// on the main actor, by loadEPUB()).
+    func loadWorks(for target: ReadingTarget, libraryRoot: URL, primaryAO3Record: AO3MetadataRecord?) async throws -> LoadedWorks {
+        switch target {
+        case .singleBook(let book):
+            guard let epubURL = book.epubURL(libraryRoot: libraryRoot),
+                  FileManager.default.fileExists(atPath: epubURL.path) else {
+                throw NSError(domain: "Ambrosia.Reader", code: 1, userInfo: [NSLocalizedDescriptionKey: "EPUB file not found: \(book.displayTitle)"])
+            }
+            var parser = EPUBParser(epubURL: epubURL)
+            try parser.parse()
+            parser.ao3Record = primaryAO3Record
+            let imgBase = try EPUBParser.extractImages(from: epubURL, calibreID: book.id)
+            return LoadedWorks(parsers: [parser], imageBaseURLs: [imgBase], ao3Records: [primaryAO3Record], workIDs: [book.id])
+
+        case .series(let series):
+            // Batch-fetch ao3 records for all works so each gets its own endmatter.
+            let allIDs = series.works.map(\.id)
+            let metaDB = await MainActor.run { AppDelegate.shared?.session.metaDB }
+            let recordMap = (try? await metaDB?.ao3Metadata(for: allIDs)) ?? [:]
+
+            var parsers: [EPUBParser] = []
+            var imageBases: [URL] = []
+            var records: [AO3MetadataRecord?] = []
+            for work in series.works {
+                try Task.checkCancellation()
+                guard let epubURL = work.epubURL(libraryRoot: libraryRoot),
+                      FileManager.default.fileExists(atPath: epubURL.path) else {
+                    throw NSError(domain: "Ambrosia.Reader", code: 2, userInfo: [NSLocalizedDescriptionKey: "EPUB file not found: \(work.displayTitle)"])
+                }
+                var parser = EPUBParser(epubURL: epubURL)
+                try parser.parse()
+                let record = recordMap[work.id]
+                parser.ao3Record = record
+                let imageBase = try EPUBParser.extractImages(from: epubURL, calibreID: work.id)
+                parsers.append(parser)
+                imageBases.append(imageBase)
+                records.append(record)
+            }
+            return LoadedWorks(parsers: parsers, imageBaseURLs: imageBases, ao3Records: records, workIDs: series.works.map(\.id))
+        }
+    }
+
+    /// Rebuilds the scroll-mode merged HTML for the current target from the
+    /// already-parsed `workParsers` (no disk re-read). Used both by the
+    /// initial load and by reloadHTML() (style-only preference changes), so
+    /// a series' full multi-work content is rebuilt correctly on every
+    /// preference change instead of only the first work's — the previous
+    /// reloadHTML() went through `parser.mergedHTML(...)` where `parser` was
+    /// only ever the first work, silently dropping the rest of the series on
+    /// any font/color/spacing change. See ambrosia_series_fix_plan.md Task 2c.
+    ///
+    /// Each work's own content is wrapped in a `.ambrosia-work` container
+    /// tagged with its calibreID. This lets scroll-mode JS (HighlightBridge,
+    /// position-save) scope character-offset counting to a single work
+    /// instead of the whole multi-work merge — required so offsets stored
+    /// for a work read as part of a series match what the same work would
+    /// record read standalone (Task 2c's per-work keying design). A
+    /// single-book target's one work isn't wrapped; its content already *is*
+    /// the whole document, so document.body is already the correct scope
+    /// (see HighlightBridge's ambrosiaWorkRootFor fallback).
+    func buildScrollHTML() throws -> String {
+        builtCSSRuleGate = ReaderPreferences.shared.cssRuleGate
+        guard case .series(let series) = target else {
+            guard let firstParser = workParsers.first else { return "" }
+            return try firstParser.mergedHTML(
+                userCSS: ReaderPreferences.shared.css,
+                ao3Record: workAO3Records.first.flatMap { $0 },
+                removeParagraphIndents: ReaderPreferences.shared.removeParagraphIndents,
+                collapseSpacerParagraphs: ReaderPreferences.shared.collapseSpacerParagraphs,
+                ao3Order: ReaderPreferences.shared.ao3WorkLayoutOrder,
+                hideStandardAO3Afterword: !ReaderPreferences.shared.showStandardAO3Afterword
+            )
+        }
+
+        var parts: [String] = []
+        var spineIndexOffset = 0
+        for (offset, workParser) in workParsers.enumerated() {
+            guard series.works.indices.contains(offset) else { continue }
+            let work = series.works[offset]
+            let record = workAO3Records.indices.contains(offset) ? workAO3Records[offset] : nil
+            let displayIndex = series.displayIndex(for: work) ?? offset + 1
+            // Keep the ordinal available to navigation/TOC consumers without
+            // repeating the work title in the reading text.
+            let breakHTML = """
+            <div class="ambrosia-series-break" data-work-index="\(displayIndex)" aria-hidden="true"></div>
+            """
+            // Running count of spine items already emitted by prior works, so
+            // each work's data-spine-index range is disjoint in the merged
+            // document (Task 2c step 9). imageBaseOverride rewrites this
+            // work's own <img>/<image> references to absolute file:// URLs
+            // under its own extracted-images directory, since a single
+            // relative baseURL on the whole merged document can only ever
+            // resolve one work's images — see EPUBParser.rewriteImageReferences.
+            let workImageBase = workImageBaseURLs.indices.contains(offset) ? workImageBaseURLs[offset] : nil
+            let workSections = try workParser.mergedBodySections(
+                ao3Record: record,
+                spineIndexOffset: spineIndexOffset,
+                imageBaseOverride: workImageBase,
+                removeParagraphIndents: ReaderPreferences.shared.removeParagraphIndents,
+                collapseSpacerParagraphs: ReaderPreferences.shared.collapseSpacerParagraphs,
+                ao3Order: ReaderPreferences.shared.ao3WorkLayoutOrder,
+                hideStandardAO3Afterword: !ReaderPreferences.shared.showStandardAO3Afterword
+            )
+            let wrappedWorkHTML = """
+            <div class="ambrosia-work" data-work-calibre-id="\(work.id)">
+            \(workSections)
+            </div>
+            """
+            parts.append(breakHTML + wrappedWorkHTML)
+            spineIndexOffset += workParser.spine.count
+        }
+        let mergedSeriesBody = parts.joined(separator: "\n")
+        return """
+        <!DOCTYPE html>
+        <html>
+        <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <style>
+        \(ReaderPreferences.shared.css)
+        </style>
+        </head>
+        <body>
+        \(mergedSeriesBody)
+        </body>
+        </html>
+        """
+    }
+
+    // MARK: - HTML reload
+
+    func reloadHTML() {
+        guard !workParsers.isEmpty else { return }
+        do {
+            currentHTML = try buildScrollHTML()
+            loadCurrentHTML()
+        } catch {
+            #if DEBUG
+            print("[ReaderVC] reloadHTML error: \(error)")
+            #endif
+        }
+    }
+
+    /// Loads `currentHTML` into the webView, prepending column CSS if in paginated mode.
+    func loadCurrentHTML() {
+        isReaderContentReady = false
+        if currentMode == .paginated {
+            loadPaginatedHTML()
+        } else {
+            webView.loadHTMLString(currentHTML, baseURL: workImageBaseURLs.first)
+        }
+    }
+
+    // MARK: - Paginated HTML loading
+
+    /// Determines the global spine index + fraction to resume into for a
+    /// (possibly multi-work) reading target: the first work in series order
+    /// whose own BookState isn't fully read, falling back to the last work
+    /// if every work is already finished. This intentionally introduces no
+    /// new series-level persisted state (per ambrosia_series_fix_plan.md
+    /// Task 2c's per-work recommendation) — it composes entirely from each
+    /// work's own BookState, so reading a work standalone and reading it as
+    /// part of a series share the same progress row.
+    func resumeSpinePosition() -> (globalIndex: Int, fraction: Double) {
+        guard !spineMap.workIDs.isEmpty else { return (0, 0) }
+        var candidateWorkIndex = spineMap.workIDs.count - 1
+        for (workIndex, calibreID) in spineMap.workIDs.enumerated() where bookState(for: calibreID).totalReadPercent < 1.0 {
+            candidateWorkIndex = workIndex
+            break
+        }
+        let calibreID = spineMap.workIDs[candidateWorkIndex]
+        let state = bookState(for: calibreID)
+        let localSpineCount = workParsers.indices.contains(candidateWorkIndex) ? workParsers[candidateWorkIndex].spine.count : 1
+        let localIndex = min(max(0, state.lastSpineIndex), max(0, localSpineCount - 1))
+        let globalIndex = spineMap.globalIndex(workIndex: candidateWorkIndex, localIndex: localIndex) ?? 0
+        return (globalIndex, min(max(state.lastScrollOffset, 0), 1))
+    }
+
+    /// Builds the HTML string for paginated mode by prepending a <style> block
+    /// containing the column layout CSS, then loads it. The column CSS is sized
+    /// to the current webView bounds. If bounds aren't ready yet, defers briefly.
+    func loadPaginatedHTML() {
+        let (globalIndex, fraction) = resumeSpinePosition()
+        loadSpineItem(index: globalIndex, restorePosition: .fraction(fraction))
+    }
+
+    /// Loads a single spine item in paginated mode, addressed by its global
+    /// spine index (series-wide; see GlobalSpineRef). Resolves the owning
+    /// work via spineMap, loads that work's own HTML/image base, and updates
+    /// that work's own BookState.lastSpineIndex (local, not global — Task
+    /// 2c). The column layout CSS is computed from the webView's current
+    /// bounds and injected into the HTML string BEFORE loadHTMLString is
+    /// called, so the browser never renders an un-paginated flash (invariant
+    /// 2). Column geometry is always recomputed here — never cached — so a
+    /// resize-triggered reload picks up the new viewport size automatically.
+    func loadSpineItem(index: Int, restorePosition: RestorePosition = .fraction(0)) {
+        guard let ref = spineMap.ref(atGlobalIndex: index),
+              workParsers.indices.contains(ref.workIndex) else { return }
+        let workParser = workParsers[ref.workIndex]
+        guard ref.localIndex >= 0, ref.localIndex < workParser.spine.count else { return }
+
+        guard isLayoutReady, view.window != nil else {
+            pendingSpineLoad = (index, restorePosition)
+            return
+        }
+
+        currentSpineIndex = index
+        currentColumn = 0
+        let calibreID = spineMap.workIDs[ref.workIndex]
+        var state = bookState(for: calibreID)
+        state.lastSpineIndex = ref.localIndex
+        bookStates[calibreID] = state
+
+        let item = workParser.spine[ref.localIndex]
+        do {
+            let bounds = webView.bounds
+            let colCSS = ReaderPreferences.shared.paginatedColumnCSS(
+                viewportWidth: bounds.width,
+                viewportHeight: bounds.height
+            )
+            #if DEBUG
+            let backingScale = view.window?.backingScaleFactor ?? -1
+            print("""
+            [Pagination] loadSpineItem globalIndex=\(index) work=\(ref.workIndex) \
+            local=\(ref.localIndex) bounds=\(bounds) backingScale=\(backingScale) \
+            restorePosition=\(restorePosition)
+            """)
+            #endif
+            builtCSSRuleGate = ReaderPreferences.shared.cssRuleGate
+            let baseCSS = ReaderPreferences.shared.css(paginated: true)
+            let combinedCSS = baseCSS + "\n" + colCSS
+
+            let html = try workParser.html(
+                for: item,
+                userCSS: combinedCSS,
+                globalSpineIndex: index,
+                removeParagraphIndents: ReaderPreferences.shared.removeParagraphIndents,
+                collapseSpacerParagraphs: ReaderPreferences.shared.collapseSpacerParagraphs,
+                ao3Order: ReaderPreferences.shared.ao3WorkLayoutOrder,
+                hideStandardAO3Afterword: !ReaderPreferences.shared.showStandardAO3Afterword
+            )
+            isReaderContentReady = false
+            paginationEngine?.setColsPerScreen(ReaderPreferences.shared.colsPerScreen)
+            pendingRestorePosition = restorePosition
+            let imageBase = workImageBaseURLs.indices.contains(ref.workIndex) ? workImageBaseURLs[ref.workIndex] : nil
+            webView.loadHTMLString(html, baseURL: imageBase)
+        } catch {
+            showError(error.localizedDescription)
+        }
+    }
+
+    // MARK: - Preferences subscription
+
+    func subscribeToPreferences() {
+        if let app = NSApp {
+            appearanceObservation = app.observe(\.effectiveAppearance, options: []) { _, _ in
+                if ReaderPreferences.shared.appearanceMode == .system {
+                    ReaderPreferences.shared.updateEffectiveColors()
+                }
+            }
+        }
+
+        // Blanket `objectWillChange` sink removed — `preferenceChangeKind`
+        // (sent once per `didSet`, classified `.cosmetic`/`.structural`)
+        // replaces it entirely, so every change fires exactly one of the two
+        // sinks below rather than both.
+        ReaderPreferences.shared.preferenceChangeKind
+            .filter { $0 == .cosmetic }
+            .sink { [weak self] _ in
+                guard let self else { return }
+                // Cheap and correct as an immediate apply, per the design
+                // doc — stays outside the debounce below.
+                if let bg = Self.nsColor(hex: ReaderPreferences.shared.readerBackgroundColor) {
+                    self.webView.underPageBackgroundColor = bg
+                    self.view.layer?.backgroundColor = bg.cgColor
+                }
+                self.applyCosmeticCSSUpdate()
+                // The variables above are live, but a `p` rule that was not
+                // emitted at build time (alignment or indent moving off or
+                // onto its default) can only appear via a rebuild.
+                if let built = self.builtCSSRuleGate, built != ReaderPreferences.shared.cssRuleGate {
+                    self.preferencesReloadDebounce.schedule { [weak self] in
+                        self?.reloadHTML()
+                    }
+                }
+            }
+            .store(in: &prefsCancellables)
+
+        ReaderPreferences.shared.preferenceChangeKind
+            .filter { $0 == .structural }
+            .sink { [weak self] _ in
+                // A ColorPicker-style drag can emit a rapid stream of updates
+                // while a control is open, not one commit at the end. Each
+                // one previously queued its own full buildScrollHTML() +
+                // webView.loadHTMLString — debounce so a drag produces one
+                // reload after the user settles, not one per intermediate
+                // sample (design-philosophy audit, Finding 3).
+                self?.preferencesReloadDebounce.schedule { [weak self] in
+                    self?.reloadHTML()
+                }
+            }
+            .store(in: &prefsCancellables)
+    }
+
+    /// Applies a cosmetic-only preference change (see `PreferenceChangeKind`)
+    /// to the already-loaded document by replacing a standalone
+    /// `<style id="ambrosia-vars">` element's `textContent` with the current
+    /// `:root` variable declarations, instead of a full reload. Per
+    /// Invariant 8, this call needs no return value, so completionHandler is
+    /// nil.
+    func applyCosmeticCSSUpdate() {
+        let declarations = ReaderPreferences.shared.cssVariableDeclarations
+        guard let data = try? JSONEncoder().encode(declarations),
+              let jsStringLiteral = String(data: data, encoding: .utf8) else { return }
+        let js = """
+        (function() {
+            var style = document.getElementById('ambrosia-vars');
+            if (!style) {
+                style = document.createElement('style');
+                style.id = 'ambrosia-vars';
+                document.head.appendChild(style);
+            }
+            style.textContent = ':root {' + \(jsStringLiteral) + '}';
+        })();
+        """
+        webView.evaluateJavaScript(js, completionHandler: nil)
+    }
+
+    // MARK: - Mode switching
+
+    func setReadingMode(_ mode: ReadingMode) {
+        guard mode != currentMode else { return }
+        switch mode {
+        case .scroll: switchToScrollMode()
+        case .paginated: switchToPaginatedMode()
+        }
+    }
+
+    func switchToScrollMode() {
+        saveCurrentPositionSync { [weak self] in
+            guard let self else { return }
+            self.currentMode = .scroll
+            self.currentSpineIndex = 0
+            self.pendingAnnotationJump = nil
+            self.reloadHTML()
+        }
+    }
+
+    func switchToPaginatedMode() {
+        saveCurrentPositionSync { [weak self] in
+            guard let self else { return }
+            self.currentMode = .paginated
+            // saveCurrentPositionSync (scroll-mode branch) just updated
+            // self.currentSpineIndex to the fresh global position and wrote
+            // it into the owning work's BookState, so it's safe to resume
+            // from directly here rather than re-deriving via
+            // resumeSpinePosition()'s cross-work heuristic (which is for
+            // the cold-start case, before any position is known).
+            let maxGlobal = max(0, self.spineMap.count - 1)
+            let savedSpine = min(max(0, self.currentSpineIndex), maxGlobal)
+            let restorePosition: RestorePosition = .fraction(self.bookState?.lastScrollOffset ?? 0)
+            self.loadSpineItem(index: savedSpine, restorePosition: restorePosition)
+        }
+    }
+}

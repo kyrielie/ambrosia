@@ -1,0 +1,468 @@
+import AppKit
+import WebKit
+import SwiftUI
+import Combine
+
+extension ReaderViewController {
+    // MARK: - Jump to Semantic Passage
+
+    func jumpToPassage(_ passage: SemanticPassageMatch) {
+        guard isReaderContentReady else {
+            pendingPassageJump = passage
+            return
+        }
+
+        let targetSpine = passage.spineIndex
+        let offset = passage.startOffset
+        let length = passage.charLength
+        let anchorLiteral = Self.jsStringLiteral(passage.anchorPhrase)
+
+        if currentMode == .paginated {
+            if targetSpine != currentSpineIndex {
+                pendingPassageJump = passage
+                loadSpineItem(index: targetSpine, restorePosition: .start)
+                return
+            }
+
+            let js = """
+            if (window.ambrosiaNavigateToOffset) { window.ambrosiaNavigateToOffset(\(offset)); }
+            if (window.ambrosiaGlowPassage) { window.ambrosiaGlowPassage(\(offset), \(length), \(anchorLiteral)); }
+            """
+            webView.evaluateJavaScript(js, completionHandler: nil)
+            savePaginatedProgress()
+        } else {
+            scrollToCharOffset(offset)
+            let js = """
+            if (window.ambrosiaGlowPassage) { window.ambrosiaGlowPassage(\(offset), \(length), \(anchorLiteral)); }
+            """
+            webView.evaluateJavaScript(js, completionHandler: nil)
+        }
+    }
+
+    // MARK: - Jump to FTS snippet
+
+    func jumpToSnippet(_ snippet: FTSOccurrenceSnippet, query: String? = nil) {
+        guard isReaderContentReady else {
+            pendingFTSJump = (snippet, query)
+            return
+        }
+
+        let cleanSnippet = snippet.text.replacingOccurrences(of: "\u{1D}", with: "")
+        let components = snippet.text.components(separatedBy: "\u{1D}")
+        let matchedTerm = components.count >= 3 ? components[1] : ""
+        let term = !matchedTerm.isEmpty ? matchedTerm : (query ?? cleanSnippet)
+
+        if ReaderPreferences.shared.autoOpenFindBarForFullTextSearch && !term.isEmpty {
+            showLocalFind()
+            setLocalFindText(term)
+        }
+
+        let fraction = min(max(snippet.approximatePercent / 100.0, 0.0), 1.0)
+        if currentMode == .paginated {
+            let totalSpines = max(1, spineMap.count)
+            let targetSpine = min(totalSpines - 1, max(0, Int((Double(totalSpines) * fraction).rounded(.down))))
+            if targetSpine != currentSpineIndex {
+                if !term.isEmpty {
+                    pendingSearchTerm = term
+                }
+                loadSpineItem(index: targetSpine, restorePosition: .start)
+            } else if !term.isEmpty {
+                performFindAndJump(term)
+                snapFoundSelectionToColumn()
+            }
+        } else {
+            if !term.isEmpty {
+                performFindAndJump(term)
+            }
+            let js = "window.scrollTo(0, document.body.scrollHeight * \(fraction));"
+            webView.evaluateJavaScript(js, completionHandler: nil)
+        }
+    }
+
+    // MARK: - Jump to annotation
+
+    func jumpToAnnotation(_ annotation: Annotation) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            let offset = annotation.startChar
+            // annotation.spineIndex is work-local; resolve which work owns
+            // it (via annotationCalibreID) to find the corresponding global
+            // spine index for paginated navigation. Falls back to treating
+            // it as already-global if ownership isn't known (shouldn't
+            // normally happen once restoreAnnotations has run).
+            let calibreID = self.annotationCalibreID[annotation.id]
+            let workIndex = calibreID.flatMap { self.spineMap.workIDs.firstIndex(of: $0) }
+            let globalIndex = workIndex.flatMap { self.spineMap.globalIndex(workIndex: $0, localIndex: annotation.spineIndex) }
+                ?? annotation.spineIndex
+
+            if self.currentMode == .paginated {
+                if globalIndex != self.currentSpineIndex {
+                    self.pendingAnnotationJump = annotation
+                    self.loadSpineItem(index: globalIndex, restorePosition: .start)
+                    return
+                }
+
+                let js = """
+                if (window.ambrosiaNavigateToOffset) { window.ambrosiaNavigateToOffset(\(offset)); }
+                if (window.ambrosiaHighlight) { window.ambrosiaHighlight(\(offset)); }
+                """
+                self.webView.evaluateJavaScript(js, completionHandler: nil)
+                self.savePaginatedProgress()
+                return
+            }
+
+            if offset > 0 || annotation.selectedText.isEmpty {
+                self.scrollToCharOffset(offset, workCalibreID: calibreID)
+            } else {
+                self.performFindAndJump(annotation.selectedText)
+            }
+        }
+    }
+
+    /// - Parameter workCalibreID: scopes the treewalker to that work's
+    ///   `.ambrosia-work` container (present only in a series merge), since
+    ///   `offset` is local to the owning work, not the whole merged
+    ///   document. Falls back to document.body when nil or not found
+    ///   (single-book read), reproducing the offset exactly as before this
+    ///   fix. See ambrosia_series_fix_plan.md Task 2c.
+    func scrollToCharOffset(_ offset: Int, workCalibreID: Int? = nil) {
+        let workRootJS = workCalibreID.map {
+            "document.querySelector('[data-work-calibre-id=\"\($0)\"]') || document.body"
+        } ?? "document.body"
+        let js = """
+        (function() {
+            var target = \(offset);
+            var workRoot = \(workRootJS);
+            var walker = document.createTreeWalker(workRoot, NodeFilter.SHOW_TEXT, null);
+            var remaining = target, node;
+            while ((node = walker.nextNode()) !== null) {
+                if (remaining <= node.length) {
+                    var range = document.createRange();
+                    range.setStart(node, remaining);
+                    range.collapse(true);
+                    var marker = document.createElement('span');
+                    marker.style.cssText = 'display:inline;font-size:0;line-height:0;';
+                    range.insertNode(marker);
+                    var rect = marker.getBoundingClientRect();
+                    var y = rect.top + window.scrollY - 80;
+                    marker.parentNode.removeChild(marker);
+                    window.scrollTo({ top: Math.max(0, y), behavior: 'smooth' });
+                    return;
+                }
+                remaining -= node.length;
+            }
+        })();
+        """
+        webView.evaluateJavaScript(js, completionHandler: nil)
+        webView.evaluateJavaScript(
+            "if (window.ambrosiaHighlight) window.ambrosiaHighlight(\(offset));",
+            completionHandler: nil
+        )
+    }
+
+    // MARK: - Search in Work (Honeycrisp Search Bar)
+
+    func toggleSearchBar() {
+        if let bar = searchBarVC, !bar.view.isHidden {
+            hideSearchBar()
+        } else {
+            showSearchBar()
+        }
+    }
+
+    func showSearchBar(with text: String? = nil) {
+        guard let bar = searchBarVC else { return }
+        bar.view.isHidden = false
+        bar.beginSearch(with: text ?? (findSearchText.isEmpty ? nil : findSearchText))
+        publishLocalFindState()
+    }
+
+    func hideSearchBar() {
+        guard let bar = searchBarVC else { return }
+        bar.view.isHidden = true
+        bar.clear()
+        pendingSearchTerm = nil
+        if #available(macOS 13.0, *) {
+            webView.find("", configuration: WKFindConfiguration()) { _ in }
+        }
+        publishLocalFindState()
+    }
+
+    // MARK: - Find bar (Compatibility)
+
+    func showLocalFind() {
+        showSearchBar()
+    }
+
+    func setLocalFindText(_ text: String) {
+        guard findSearchText != text else { return }
+        findSearchText = text
+        if let bar = searchBarVC, !bar.view.isHidden {
+            bar.beginSearch(with: text)
+        } else {
+            performFind(findSearchText)
+        }
+        publishLocalFindState()
+    }
+
+    func currentLocalFindState() -> LocalReaderFindState {
+        let isVis = searchBarVC?.view.isHidden == false
+        return LocalReaderFindState(
+            query: searchBarVC?.searchFieldValue ?? findSearchText,
+            matchCurrent: findMatchCurrent,
+            matchTotal: findMatchTotal,
+            isVisible: isVis
+        )
+    }
+
+    /// WKWebView.find(_:configuration:) highlights the match but does not
+    /// scroll to it in paged mode — the highlight can land in a column that's
+    /// currently off-screen. After a successful find, query the selection's X
+    /// position and snap to its column.
+    func snapFoundSelectionToColumn() {
+        guard currentMode == .paginated else { return }
+        webView.evaluateJavaScript("""
+        (function() {
+            var sel = window.getSelection();
+            if (!sel || sel.rangeCount === 0) return -1;
+            var rect = sel.getRangeAt(0).getBoundingClientRect();
+            var docX = rect.left + window.scrollX;
+            return window._colAndGap > 0 ? Math.max(0, Math.floor(docX / window._colAndGap)) : -1;
+        })()
+        """) { [weak self] result, _ in
+            if let col = result as? Int, col >= 0 {
+                self?.paginationEngine?.scrollToColumn(col)
+            }
+        }
+    }
+
+    func performFind(_ query: String) {
+        guard #available(macOS 13.0, *) else { return }
+        guard !query.isEmpty else {
+            findMatchCurrent = 0; findMatchTotal = 0
+            webView.find("", configuration: WKFindConfiguration()) { _ in }
+            publishLocalFindState(); return
+        }
+        let config = WKFindConfiguration()
+        config.caseSensitive = false; config.wraps = true; config.backwards = false
+        updateLiteralMatchCount(for: query) { [weak self] total in
+            guard let self else { return }
+            self.findMatchTotal = total
+            self.findMatchCurrent = total > 0 ? 1 : 0
+            self.publishLocalFindState()
+        }
+        webView.find(query, configuration: config) { [weak self] result in
+            guard let self else { return }
+            if !result.matchFound {
+                self.findMatchCurrent = 0
+            } else {
+                if self.findMatchTotal == 0 {
+                    self.findMatchTotal = 1
+                    self.findMatchCurrent = 1
+                }
+                self.snapFoundSelectionToColumn()
+            }
+            self.publishLocalFindState()
+        }
+    }
+
+    func findNext() {
+        guard #available(macOS 13.0, *), !findSearchText.isEmpty else { return }
+        let config = WKFindConfiguration()
+        config.caseSensitive = false; config.wraps = true; config.backwards = false
+        webView.find(findSearchText, configuration: config) { [weak self] result in
+            guard let self else { return }
+            if result.matchFound {
+                self.findMatchCurrent = (self.findMatchCurrent % max(1, self.findMatchTotal)) + 1
+                self.snapFoundSelectionToColumn()
+            }
+            self.publishLocalFindState()
+        }
+    }
+
+    func findPrevious() {
+        guard #available(macOS 13.0, *), !findSearchText.isEmpty else { return }
+        let config = WKFindConfiguration()
+        config.caseSensitive = false; config.wraps = true; config.backwards = true
+        webView.find(findSearchText, configuration: config) { [weak self] result in
+            guard let self else { return }
+            if result.matchFound {
+                self.findMatchCurrent = self.findMatchCurrent > 1
+                    ? self.findMatchCurrent - 1 : self.findMatchTotal
+                self.snapFoundSelectionToColumn()
+            }
+            self.publishLocalFindState()
+        }
+    }
+
+    func updateLiteralMatchCount(for query: String, completion: @escaping (Int) -> Void) {
+        findCountToken += 1
+        let token = findCountToken
+        guard let data = try? JSONSerialization.data(withJSONObject: [query]),
+              let json = String(data: data, encoding: .utf8) else {
+            completion(0)
+            return
+        }
+        let js = """
+        (() => {
+            const query = \(json)[0].toLocaleLowerCase();
+            if (!query) return 0;
+            const text = (document.body ? document.body.innerText : document.documentElement.innerText || '').toLocaleLowerCase();
+            let count = 0;
+            let index = 0;
+            while ((index = text.indexOf(query, index)) !== -1) {
+                count += 1;
+                index += Math.max(query.length, 1);
+            }
+            return count;
+        })();
+        """
+        webView.evaluateJavaScript(js) { [weak self] value, _ in
+            guard let self, self.findCountToken == token else { return }
+            if let number = value as? NSNumber {
+                completion(number.intValue)
+            } else if let int = value as? Int {
+                completion(int)
+            } else {
+                completion(0)
+            }
+        }
+    }
+
+    func performFindAndJump(_ text: String) {
+        guard #available(macOS 13.0, *), !text.isEmpty else { return }
+        let config = WKFindConfiguration()
+        config.caseSensitive = false; config.wraps = true; config.backwards = false
+        webView.find(text, configuration: config) { _ in }
+    }
+
+    func publishLocalFindState() {
+        onLocalFindStateChanged?(currentLocalFindState())
+        refreshSidebarIfVisible()
+    }
+}
+
+extension ReaderViewController: SearchBarDelegate {
+
+    func searchBar(_ bar: SearchBarViewController, didSearch term: String) {
+        searchDebounceTimer?.invalidate()
+        let query = term.trimmingCharacters(in: .whitespacesAndNewlines)
+        pendingSearchTerm = query
+        guard !query.isEmpty else {
+            bar.showResults([], chapterTitles: [:])
+            if #available(macOS 13.0, *) {
+                webView.find("", configuration: WKFindConfiguration()) { _ in }
+            }
+            findSearchText = ""
+            findMatchTotal = 0
+            findMatchCurrent = 0
+            publishLocalFindState()
+            return
+        }
+
+        searchDebounceTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: false) { [weak self, weak bar] _ in
+            guard let self, let bar else { return }
+            self.performAsyncWorkSearch(for: query, bar: bar)
+        }
+    }
+
+    private func performAsyncWorkSearch(for query: String, bar: SearchBarViewController) {
+        let titleMap = Dictionary(uniqueKeysWithValues: globalTOC.map { ($0.spineIndex, $0.title) })
+        let parsersSnapshot = workParsers
+        let spineMapSnapshot = spineMap
+
+        DispatchQueue.global(qos: .userInitiated).async { [weak self, weak bar] in
+            let results = Self.collectWorkSearchResults(
+                for: query,
+                limit: 250,
+                parsers: parsersSnapshot,
+                spineMap: spineMapSnapshot
+            )
+
+            DispatchQueue.main.async { [weak self, weak bar] in
+                guard let self, let bar, self.pendingSearchTerm == query else { return }
+                bar.showResults(results, chapterTitles: titleMap)
+                self.findSearchText = query
+                self.findMatchTotal = results.count
+                self.findMatchCurrent = results.isEmpty ? 0 : 1
+                self.publishLocalFindState()
+                if !results.isEmpty {
+                    self.performFindAndJump(query)
+                }
+            }
+        }
+    }
+
+    private static func collectWorkSearchResults(
+        for query: String,
+        limit: Int,
+        parsers: [EPUBParser],
+        spineMap: SeriesSpineMap
+    ) -> [BookSearchResult] {
+        var results: [BookSearchResult] = []
+        for (workIndex, parser) in parsers.enumerated() {
+            for item in parser.spine {
+                guard let globalIdx = spineMap.globalIndex(workIndex: workIndex, localIndex: item.index),
+                      let text = try? parser.plainText(for: item) else { continue }
+                let nsText = text as NSString
+                var searchRange = NSRange(location: 0, length: nsText.length)
+                while searchRange.length > 0 && results.count < limit {
+                    let match = nsText.range(of: query, options: [.caseInsensitive, .diacriticInsensitive], range: searchRange)
+                    guard match.location != NSNotFound, match.length > 0 else { break }
+                    let nextLocation = NSMaxRange(match)
+                    searchRange = NSRange(location: nextLocation, length: nsText.length - nextLocation)
+
+                    let before = max(0, match.location - 45)
+                    let after = min(nsText.length, NSMaxRange(match) + 65)
+                    var excerpt = nsText.substring(with: NSRange(location: before, length: after - before))
+                        .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                    if before > 0 { excerpt = "…" + excerpt }
+                    if after < nsText.length { excerpt += "…" }
+                    results.append(BookSearchResult(spineIndex: globalIdx, characterOffset: match.location, excerpt: excerpt))
+                }
+                if results.count >= limit { break }
+            }
+            if results.count >= limit { break }
+        }
+        return results
+    }
+
+    func searchBar(_ bar: SearchBarViewController, didSelect result: BookSearchResult) {
+        let query = bar.searchFieldValue
+        if result.spineIndex != currentSpineIndex {
+            if currentMode == .paginated {
+                pendingSearchTerm = query
+                loadSpineItem(index: result.spineIndex, restorePosition: .start)
+            } else {
+                let js = "document.querySelector('[data-spine-index=\"\(result.spineIndex)\"]')?.scrollIntoView({block:'start'});"
+                webView.evaluateJavaScript(js) { [weak self] _, _ in
+                    self?.performFindAndJump(query)
+                }
+            }
+        } else {
+            performFindAndJump(query)
+            snapFoundSelectionToColumn()
+        }
+    }
+
+    func searchBarDidRequestNext(_ bar: SearchBarViewController) {
+        if bar.resultCount > 0 {
+            bar.stepResult(by: 1)
+        } else {
+            findNext()
+        }
+    }
+
+    func searchBarDidRequestPrevious(_ bar: SearchBarViewController) {
+        if bar.resultCount > 0 {
+            bar.stepResult(by: -1)
+        } else {
+            findPrevious()
+        }
+    }
+
+    func searchBarDidDismiss(_ bar: SearchBarViewController) {
+        hideSearchBar()
+    }
+}

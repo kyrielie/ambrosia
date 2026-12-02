@@ -123,7 +123,6 @@ struct BookListRow: View, Equatable {
     let onAuthorTap: (String) -> Void
     let onOpen: () -> Void
     let onLikeToggle: () -> Void
-    let onReadLater: () -> Void
     let onSkip: () -> Void
     let onMarkRead: () -> Void
     let onResetProgress: () -> Void
@@ -176,7 +175,6 @@ struct BookListRow: View, Equatable {
          isInReadLater: Bool,
          onReadLaterToggle: @escaping () -> Void,
          onLikeToggle: @escaping () -> Void,
-         onReadLater: @escaping () -> Void,
          onSkip: @escaping () -> Void,
          onMarkRead: @escaping () -> Void,
          onResetProgress: @escaping () -> Void,
@@ -198,7 +196,6 @@ struct BookListRow: View, Equatable {
         self.onAuthorTap  = onAuthorTap
         self.onOpen = onOpen
         self.onLikeToggle = onLikeToggle
-        self.onReadLater = onReadLater
         self.onSkip       = onSkip
         self.onMarkRead   = onMarkRead
         self.onResetProgress = onResetProgress

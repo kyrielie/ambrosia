@@ -315,7 +315,6 @@ struct LibraryRootView: View {
             isInReadLater: session.effectiveReadLaterIDs.contains(book.id),
             onReadLaterToggle: { toggleReadLater(for: book) },
             onLikeToggle: { toggleLike(for: book) },
-            onReadLater: { addToReadLater([book]) },
             onSkip: { skip([book]) },
             onMarkRead: { markRead([book]) },
             onResetProgress: { resetProgress([book]) },
