@@ -346,6 +346,7 @@
 		FC3C3EE64A094DCD2006F7B1 /* SuggestionSnapshotBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3B7EF887132EC760BD42E5D /* SuggestionSnapshotBuilder.swift */; };
 		FDBD7391F94A2115DBBA844D /* ReadingGoalMathTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 220CB591E76974BC13ACC22C /* ReadingGoalMathTests.swift */; };
 		FE354302BB1EAE7599E77254 /* TextReplacementOffsetShift.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8551ACEB369E3E75ABCE3660 /* TextReplacementOffsetShift.swift */; };
+		FE5C640530185D2F3923F7A7 /* AmbrosiaMetaDBP0FixTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8065078390A357686AFF8E40 /* AmbrosiaMetaDBP0FixTests.swift */; };
 		FE6AB1F090025CA70A3AD068 /* MatchingSubqueryBuilderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1BF39FB2BA7B3BC873123871 /* MatchingSubqueryBuilderTests.swift */; };
 		FF38D7758DF4F81D052E085F /* ExtractionRawReadTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 377070B8740296D6AF34E8A8 /* ExtractionRawReadTests.swift */; };
 		FF9D88A4E6000646A39713CD /* WordCountFormatting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00C2EB0184D3A8E15B6D787A /* WordCountFormatting.swift */; };
@@ -530,6 +531,7 @@
 		7D9FAB295C5C304F3886C57C /* TagAutocompleteTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TagAutocompleteTests.swift; sourceTree = "<group>"; };
 		7E8C19E1BDA55AA1FBB2AFF1 /* RuleMatchCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RuleMatchCache.swift; sourceTree = "<group>"; };
 		7EDABCC481D32CB15917A97B /* LibraryIndexManagerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryIndexManagerTests.swift; sourceTree = "<group>"; };
+		8065078390A357686AFF8E40 /* AmbrosiaMetaDBP0FixTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AmbrosiaMetaDBP0FixTests.swift; sourceTree = "<group>"; };
 		809ABAD92BAFE314EE428913 /* TagVariantKey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TagVariantKey.swift; sourceTree = "<group>"; };
 		811E29F7CE7DA9E0FB1B099D /* SeriesGapAnalyzer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SeriesGapAnalyzer.swift; sourceTree = "<group>"; };
 		852AEFACE899E8723686DC0F /* FanfictionFrontmatterParsers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FanfictionFrontmatterParsers.swift; sourceTree = "<group>"; };
@@ -795,6 +797,7 @@
 			children = (
 				4497B16B0E49D4B56B492D4E /* ActivityFeedModelTests.swift */,
 				A548D3B87254961811265601 /* AmbrosiaMetaDBMigrationTests.swift */,
+				8065078390A357686AFF8E40 /* AmbrosiaMetaDBP0FixTests.swift */,
 				02E9C162B42B8E11DD289DE2 /* AnnotationExportManagerTests.swift */,
 				C50525E7493DBDBE401EE70E /* AnnotationMetaDBCRUDTests.swift */,
 				F6C14F44AF28A2584F08D8FE /* AnnotationParityTests.swift */,
@@ -1430,6 +1433,7 @@
 				CDBD4667C6CD26CD51600AA3 /* AO3TagSeedDatabaseConfigValidationTests.swift in Sources */,
 				ADEC5094FE5763206F923CF6 /* ActivityFeedModelTests.swift in Sources */,
 				416DF9CFCCDAC0594FA85852 /* AmbrosiaMetaDBMigrationTests.swift in Sources */,
+				FE5C640530185D2F3923F7A7 /* AmbrosiaMetaDBP0FixTests.swift in Sources */,
 				835D158FC4F68BB3E66EF493 /* AnnotationExportManagerTests.swift in Sources */,
 				C402038D7B02FD8161BA3272 /* AnnotationMetaDBCRUDTests.swift in Sources */,
 				B820CF11719914DE8395426A /* AnnotationParityTests.swift in Sources */,

@@ -773,6 +773,12 @@ actor AmbrosiaMetaDB {
 
     func clearAO3TagSynonymCacheAndReloadSeeds() throws {
         AO3TagSeedDatabaseConfig.shared.refreshValidation()
+        try transaction {
+            try run("DELETE FROM tag_canonical_map")
+            try removeLibraryState(LibraryStateKey.tagCanonicalSeedIdentity)
+        }
+        lastSyncedTagCanonicalRevision = -1
+        variantRelationshipCountsCache = nil
     }
 
     func ao3TagSeedCounts() throws -> AO3TagSeedDatabaseConfig.Counts {
@@ -1038,44 +1044,46 @@ actor AmbrosiaMetaDB {
     func insertAnnotation(_ annotation: Annotation, calibreID: Int) throws {
         let iso = ISO8601DateFormatter()
         let effectiveHasHighlight = (annotation.hasHighlight || annotation.originalText == nil) ? 1 : 0
-        try run(
-            """
-            INSERT OR REPLACE INTO annotations (
-                id, calibre_id, spine_index, start_char, end_char, selected_text,
-                note, color_hex, color_key, created_at,
-                spine_href, quote_prefix, quote_suffix, chapter_title,
-                needs_reanchor, last_reanchored_at, orphaned_at,
-                has_highlight, original_text, replacement_text, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            [
-                annotation.id.uuidString,
-                calibreID,
-                annotation.spineIndex,
-                annotation.startChar,
-                annotation.endChar,
-                annotation.selectedText,
-                annotation.note,
-                annotation.colorHex,
-                annotation.colorKey.rawValue,
-                iso.string(from: annotation.createdDate),
-                annotation.spineHref,
-                annotation.quotePrefix,
-                annotation.quoteSuffix,
-                annotation.chapterTitle,
-                annotation.needsReanchor ? 1 : 0,
-                annotation.lastReanchoredAt.map { iso.string(from: $0) },
-                annotation.orphanedAt.map { iso.string(from: $0) },
-                effectiveHasHighlight,
-                annotation.originalText,
-                annotation.replacementText,
-                iso.string(from: annotation.updatedAt)
-            ]
-        )
-        try run(
-            "INSERT OR IGNORE INTO collection_members VALUES (?, ?, ?)",
-            [SystemCollectionID.hasAnnotations, calibreID, iso.string(from: Date())]
-        )
+        try db.transaction {
+            try db.run(
+                """
+                INSERT OR REPLACE INTO annotations (
+                    id, calibre_id, spine_index, start_char, end_char, selected_text,
+                    note, color_hex, color_key, created_at,
+                    spine_href, quote_prefix, quote_suffix, chapter_title,
+                    needs_reanchor, last_reanchored_at, orphaned_at,
+                    has_highlight, original_text, replacement_text, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    annotation.id.uuidString,
+                    calibreID,
+                    annotation.spineIndex,
+                    annotation.startChar,
+                    annotation.endChar,
+                    annotation.selectedText,
+                    annotation.note,
+                    annotation.colorHex,
+                    annotation.colorKey.rawValue,
+                    iso.string(from: annotation.createdDate),
+                    annotation.spineHref,
+                    annotation.quotePrefix,
+                    annotation.quoteSuffix,
+                    annotation.chapterTitle,
+                    annotation.needsReanchor ? 1 : 0,
+                    annotation.lastReanchoredAt.map { iso.string(from: $0) },
+                    annotation.orphanedAt.map { iso.string(from: $0) },
+                    effectiveHasHighlight,
+                    annotation.originalText,
+                    annotation.replacementText,
+                    iso.string(from: annotation.updatedAt)
+                ]
+            )
+            try db.run(
+                "INSERT OR IGNORE INTO collection_members VALUES (?, ?, ?)",
+                [SystemCollectionID.hasAnnotations, calibreID, iso.string(from: Date())]
+            )
+        }
     }
 
     struct ReanchorUpdate: Sendable {
@@ -1186,14 +1194,16 @@ actor AmbrosiaMetaDB {
     }
 
     func deleteAnnotation(id: UUID, calibreID: Int) throws {
-        try run("DELETE FROM annotations WHERE id = ?", [id.uuidString])
-        let count = try scalar("SELECT COUNT(*) FROM annotations WHERE calibre_id = ?", [calibreID])
-        let remaining = (count as? Int64).map(Int.init) ?? (count as? Int) ?? 0
-        if remaining == 0 {
-            try run(
-                "DELETE FROM collection_members WHERE collection_id = ? AND calibre_id = ?",
-                [SystemCollectionID.hasAnnotations, calibreID]
-            )
+        try db.transaction {
+            try db.run("DELETE FROM annotations WHERE id = ?", [id.uuidString])
+            let count = try db.scalar("SELECT COUNT(*) FROM annotations WHERE calibre_id = ?", [calibreID])
+            let remaining = (count as? Int64).map(Int.init) ?? (count as? Int) ?? 0
+            if remaining == 0 {
+                try db.run(
+                    "DELETE FROM collection_members WHERE collection_id = ? AND calibre_id = ?",
+                    [SystemCollectionID.hasAnnotations, calibreID]
+                )
+            }
         }
     }
 
@@ -1578,14 +1588,15 @@ actor AmbrosiaMetaDB {
         var args: [Binding?] = []
 
         let fromClause: String
-        if !trimmed.isEmpty {
-            let ftsTokens = trimmed
-                .split(whereSeparator: { $0.isWhitespace })
-                .map { token -> String in
-                    let cleaned = token.replacingOccurrences(of: "\"", with: "")
-                    return "\"\(cleaned)\"*"
-                }
-                .joined(separator: " ")
+        let ftsTokens = trimmed
+            .split(whereSeparator: { $0.isWhitespace })
+            .compactMap { token -> String? in
+                let cleaned = token.replacingOccurrences(of: "\"", with: "")
+                guard !cleaned.isEmpty else { return nil }
+                return "\"\(cleaned)\"*"
+            }
+            .joined(separator: " ")
+        if !ftsTokens.isEmpty {
             fromClause = "FROM annotations a JOIN annotations_fts ON a.rowid = annotations_fts.rowid"
             conditions.append("annotations_fts MATCH ?")
             args.append(ftsTokens)
@@ -1889,14 +1900,13 @@ actor AmbrosiaMetaDB {
 
     private func fetchAO3ExtractionDiagnostics(for calibreIDs: [Int]) throws -> [Int: AO3ExtractionDiagnostic] {
         guard !calibreIDs.isEmpty else { return [:] }
-        let placeholders = calibreIDs.map { _ in "?" }.joined(separator: ",")
         let sql = """
         SELECT calibre_id, status, reason, epub_path, epub_filename, spine_items_checked, attempted_at
         FROM ao3_extraction_diagnostics
-        WHERE calibre_id IN (\(placeholders))
+        WHERE \(SQLIDList.clause(column: "calibre_id"))
         """
         var result: [Int: AO3ExtractionDiagnostic] = [:]
-        for row in try prepare(sql, calibreIDs.map { $0 as Binding? }) {
+        for row in try prepare(sql, [SQLIDList.binding(calibreIDs)]) {
             guard let id = row.int(at: 0),
                   let status = row[safe: 1] as? String,
                   let reason = row[safe: 2] as? String,
@@ -1966,14 +1976,13 @@ actor AmbrosiaMetaDB {
 
     private func fetchAO3Metadata(for calibreIDs: [Int]) throws -> [Int: AO3MetadataRecord] {
         guard !calibreIDs.isEmpty else { return [:] }
-        let placeholders = calibreIDs.map { _ in "?" }.joined(separator: ",")
         let sql = """
         SELECT calibre_id, story_url, ao3_work_id, authors_json, kudos_count, word_count,
                chapter_current, chapter_total, is_complete, language, published_date, updated_date,
                fandoms_json, relationships_json, characters_json, additional_tags_json, category_json,
                ao3_collections_json, series_json, rating, warnings_json, extracted_at, is_restricted
         FROM ao3_metadata
-        WHERE calibre_id IN (\(placeholders))
+        WHERE \(SQLIDList.clause(column: "calibre_id"))
         """
         let decoder = JSONDecoder()
         func decodeStrings(_ value: Binding?) -> [String] {
@@ -1990,7 +1999,7 @@ actor AmbrosiaMetaDB {
         }
 
         var result: [Int: AO3MetadataRecord] = [:]
-        for row in try prepare(sql, calibreIDs.map { $0 as Binding? }) {
+        for row in try prepare(sql, [SQLIDList.binding(calibreIDs)]) {
             guard let id = row.int(at: 0),
                   let extractedAt = row[safe: 21] as? String else { continue }
             result[id] = AO3MetadataRecord(
@@ -2024,6 +2033,8 @@ actor AmbrosiaMetaDB {
     func insert(_ metadata: AO3MetadataRecord, calibreID: Int) throws {
         try transaction {
             try writeAO3Metadata(metadata, calibreID: calibreID)
+            try writeBookAuthors(metadata.authors, calibreID: calibreID)
+            try writeBookTags(metadata, calibreID: calibreID)
         }
         invalidateAO3MetadataCaches(for: calibreID)
     }
@@ -2261,14 +2272,23 @@ actor AmbrosiaMetaDB {
             try run("DELETE FROM ao3_extraction_diagnostics")
             try run("DELETE FROM series_cache")
             try run("DELETE FROM book_authors")
+            try run("DELETE FROM book_tags")
+            try run("DELETE FROM tag_canonical_map")
             try invalidateSeriesSeedMarker()
             try removeLibraryState(LibraryStateKey.extractionScanFingerprint)
+            try removeLibraryState(LibraryStateKey.tagCanonicalSeedIdentity)
         }
+        bookTagsRevision &+= 1
+        lastSyncedTagCanonicalRevision = -1
         ao3MetadataCache.removeAll()
         ao3DiagnosticsCache.removeAll()
         seriesEntriesCache.removeAll()
         seriesEntriesByKeyCache.removeAll()
         singletonWarningsCache.removeAll()
+        listedNameIndices.removeAll()
+        listedRoleCoverageCache.removeAll()
+        rawRelationshipCountsCache = nil
+        variantRelationshipCountsCache = nil
     }
 
     func collectUnreferencedSeries() throws {
@@ -2315,15 +2335,14 @@ actor AmbrosiaMetaDB {
 
     private func fetchSeriesEntries(for calibreIDs: [Int]) throws -> [SeriesCacheEntry] {
         guard !calibreIDs.isEmpty else { return [] }
-        let placeholders = calibreIDs.map { _ in "?" }.joined(separator: ",")
         let sql = """
         SELECT m.calibre_id, s.name, m.series_index, s.ao3_series_id,
                m.is_anthology, s.calibre_series_id, s.series_id, s.series_key
         FROM series_cache m JOIN series s ON s.series_id = m.series_id
-        WHERE m.calibre_id IN (\(placeholders))
+        WHERE \(SQLIDList.clause(column: "m.calibre_id"))
         ORDER BY s.name, m.series_index
         """
-        return try prepare(sql, calibreIDs.map { $0 as Binding? }).compactMap { row in
+        return try prepare(sql, [SQLIDList.binding(calibreIDs)]).compactMap { row in
             guard let calibreID = row.int(at: 0),
                   let seriesName = row[safe: 1] as? String,
                   let seriesIndex = row.int(at: 2) else { return nil }
@@ -2361,15 +2380,15 @@ actor AmbrosiaMetaDB {
 
     private func fetchSeriesEntries(keys: [String]) throws -> [SeriesCacheEntry] {
         guard !keys.isEmpty else { return [] }
-        let placeholders = keys.map { _ in "?" }.joined(separator: ",")
+        let keysJSON = (try? String(data: JSONEncoder().encode(keys), encoding: .utf8)) ?? "[]"
         let sql = """
         SELECT m.calibre_id, s.name, m.series_index, s.ao3_series_id,
                m.is_anthology, s.calibre_series_id, s.series_id, s.series_key
         FROM series_cache m JOIN series s ON s.series_id = m.series_id
-        WHERE s.series_key IN (\(placeholders))
+        WHERE s.series_key IN (SELECT value FROM json_each(?))
         ORDER BY s.name, m.series_index
         """
-        return try prepare(sql, keys.map { $0 as Binding? }).compactMap { row in
+        return try prepare(sql, [keysJSON as Binding?]).compactMap { row in
             guard let calibreID = row.int(at: 0),
                   let seriesName = row[safe: 1] as? String,
                   let seriesIndex = row.int(at: 2) else { return nil }
@@ -2494,7 +2513,6 @@ actor AmbrosiaMetaDB {
 
     private func fetchSingletonNonLeadingSeriesEntries(for calibreIDs: [Int]) throws -> [Int: [SingletonSeriesWarning]] {
         guard !calibreIDs.isEmpty else { return [:] }
-        let placeholders = calibreIDs.map { _ in "?" }.joined(separator: ",")
         let sql = """
         WITH counted AS (
             SELECT m.calibre_id, s.name AS series_name, m.series_index, m.is_anthology,
@@ -2510,7 +2528,7 @@ actor AmbrosiaMetaDB {
         )
         SELECT calibre_id, series_key, series_name, series_index
         FROM counted
-        WHERE calibre_id IN (\(placeholders))
+        WHERE \(SQLIDList.clause(column: "calibre_id"))
           AND series_count = 1
           AND anthology = 0
           AND is_anthology = 0
@@ -2518,7 +2536,7 @@ actor AmbrosiaMetaDB {
         ORDER BY calibre_id, series_name
         """
         var result: [Int: [SingletonSeriesWarning]] = [:]
-        for row in try prepare(sql, calibreIDs.map { $0 as Binding? }) {
+        for row in try prepare(sql, [SQLIDList.binding(calibreIDs)]) {
             guard let calibreID = row.int(at: 0),
                   let seriesKey = row[safe: 1] as? String,
                   let seriesName = row[safe: 2] as? String,
@@ -2743,7 +2761,8 @@ actor AmbrosiaMetaDB {
         guard !ids.isEmpty else { return [] }
         let sql = """
             SELECT je.value AS name, COUNT(*) AS cnt
-            FROM ao3_metadata, json_each(ao3_metadata.\(field.jsonColumn)) AS je
+            FROM ao3_metadata,
+                 json_each(CASE WHEN json_valid(ao3_metadata.\(field.jsonColumn)) THEN ao3_metadata.\(field.jsonColumn) ELSE '[]' END) AS je
             WHERE \(SQLIDList.clause(column: "ao3_metadata.calibre_id"))
             GROUP BY je.value
             ORDER BY cnt DESC
@@ -2771,7 +2790,8 @@ actor AmbrosiaMetaDB {
     func topFacetsUnconstrained(for field: AO3FacetField, limit: Int = 10) -> [(name: String, count: Int)] {
         let sql = """
             SELECT je.value AS name, COUNT(*) AS cnt
-            FROM ao3_metadata, json_each(ao3_metadata.\(field.jsonColumn)) AS je
+            FROM ao3_metadata,
+                 json_each(CASE WHEN json_valid(ao3_metadata.\(field.jsonColumn)) THEN ao3_metadata.\(field.jsonColumn) ELSE '[]' END) AS je
             GROUP BY je.value
             ORDER BY cnt DESC
             LIMIT ?
@@ -3001,7 +3021,7 @@ actor AmbrosiaMetaDB {
     private var listedNameIndices: [ListedRole: ListedNameIndexCache] = [:]
     private var listedRoleCoverageCache: [ListedRole: (revision: Int, ids: Set<Int>)] = [:]
     private var rawRelationshipCountsCache: (revision: Int, counts: [Int: Int])?
-    private var variantRelationshipCountsCache: (revision: Int, counts: [Int: Int])?
+    private var variantRelationshipCountsCache: (revision: Int, seedIdentity: String, counts: [Int: Int])?
     static let relationshipCountDedupeCap = 8
 
     private func nameIndex(for role: ListedRole) -> (level0: [String: Set<String>], level1: [String: Set<String>]) {
@@ -3150,7 +3170,10 @@ actor AmbrosiaMetaDB {
     }
 
     private func variantRelationshipCounts() -> [Int: Int] {
-        if let cached = variantRelationshipCountsCache, cached.revision == bookTagsRevision {
+        let seedIdentity = AO3TagSeedDatabaseConfig.shared.currentSeedIdentity()
+        if let cached = variantRelationshipCountsCache,
+           cached.revision == bookTagsRevision,
+           cached.seedIdentity == seedIdentity {
             return cached.counts
         }
         let rawCounts = rawRelationshipCounts()
@@ -3192,7 +3215,7 @@ actor AmbrosiaMetaDB {
             }
         }
 
-        variantRelationshipCountsCache = (bookTagsRevision, variantCounts)
+        variantRelationshipCountsCache = (bookTagsRevision, seedIdentity, variantCounts)
         return variantCounts
     }
 
@@ -3294,7 +3317,8 @@ actor AmbrosiaMetaDB {
             // Fallback to ao3_metadata JSON column ONLY if book_authors table is empty
             let jsonSQL = """
                 SELECT je.value AS name, COUNT(*) AS cnt
-                FROM ao3_metadata, json_each(ao3_metadata.author_names_json) AS je
+                FROM ao3_metadata,
+                     json_each(CASE WHEN json_valid(ao3_metadata.author_names_json) THEN ao3_metadata.author_names_json ELSE '[]' END) AS je
                 WHERE je.value LIKE ?
                 GROUP BY je.value
                 ORDER BY cnt DESC
@@ -3357,7 +3381,8 @@ actor AmbrosiaMetaDB {
         // Fallback to ao3_metadata JSON column ONLY if book_tags is not populated
         let jsonSQL = """
             SELECT je.value AS name, COUNT(*) AS cnt
-            FROM ao3_metadata, json_each(ao3_metadata.\(field.jsonColumn)) AS je
+            FROM ao3_metadata,
+                 json_each(CASE WHEN json_valid(ao3_metadata.\(field.jsonColumn)) THEN ao3_metadata.\(field.jsonColumn) ELSE '[]' END) AS je
             WHERE je.value LIKE ?
             GROUP BY je.value
             ORDER BY cnt DESC
@@ -3394,7 +3419,7 @@ actor AmbrosiaMetaDB {
         let sql = """
         SELECT calibre_id
         FROM ao3_metadata
-        WHERE json_array_length(fandoms_json) > 1
+        WHERE json_valid(fandoms_json) AND json_array_length(fandoms_json) > 1
         """
         let rows = (try? readDB.prepare(sql).map { $0 }) ?? []
         return Set(rows.compactMap { row in
@@ -3471,13 +3496,14 @@ actor AmbrosiaMetaDB {
         return result
     }
 
-    private func fetchBookState(for calibreID: Int) -> BookState? {
+    private func fetchBookState(for calibreID: Int, on connection: Connection? = nil) -> BookState? {
+        let targetDB = connection ?? readDB
         let sql = """
         SELECT calibre_id, last_opened_date, total_read_percent, total_reading_time_seconds,
                last_spine_index, last_character_offset, last_scroll_offset, elo_score, elo_match_count
         FROM book_state WHERE calibre_id = ?
         """
-        guard let row = (try? readDB.prepare(sql, [Int64(calibreID) as Binding?]).map({ $0 }))?.first else {
+        guard let row = (try? targetDB.prepare(sql, [Int64(calibreID) as Binding?]).map({ $0 }))?.first else {
             return nil
         }
         return makeBookState(from: row)
@@ -3622,8 +3648,8 @@ actor AmbrosiaMetaDB {
     public func transferBookState(fromLoserID loserID: Int, toWinnerID winnerID: Int) throws {
         guard loserID != winnerID else { return }
         try db.transaction {
-            let loserState = self.fetchBookState(for: loserID)
-            let winnerState = self.fetchBookState(for: winnerID)
+            let loserState = self.fetchBookState(for: loserID, on: db)
+            let winnerState = self.fetchBookState(for: winnerID, on: db)
 
             if let loserState {
                 let combinedReadingTime = loserState.totalReadingTimeSeconds + (winnerState?.totalReadingTimeSeconds ?? 0)
@@ -3701,6 +3727,28 @@ actor AmbrosiaMetaDB {
             """
             try db.run(copyMemberships, winnerID, loserID)
             try db.run("DELETE FROM collection_members WHERE calibre_id = ?", loserID)
+
+            // Migrate series collection exclusions
+            try db.run(
+                """
+                INSERT OR IGNORE INTO series_collection_exclusions (collection_id, series_id, calibre_id)
+                SELECT collection_id, series_id, ?
+                FROM series_collection_exclusions
+                WHERE calibre_id = ?
+                """,
+                winnerID,
+                loserID
+            )
+            try db.run("DELETE FROM series_collection_exclusions WHERE calibre_id = ?", loserID)
+
+            // Ensure Has Annotations reflects migrated annotations on winner
+            let winnerAnnCount = (try db.scalar("SELECT COUNT(*) FROM annotations WHERE calibre_id = ?", winnerID)) as? Int64 ?? 0
+            if winnerAnnCount > 0 {
+                try db.run(
+                    "INSERT OR IGNORE INTO collection_members VALUES (?, ?, ?)",
+                    [SystemCollectionID.hasAnnotations, winnerID, ISO8601DateFormatter().string(from: Date())]
+                )
+            }
 
             // Remove loser from book_state
             try db.run("DELETE FROM book_state WHERE calibre_id = ?", loserID)
@@ -3905,30 +3953,73 @@ actor AmbrosiaMetaDB {
     func invalidateAO3Metadata(for calibreID: Int) throws {
         try db.transaction {
             try db.run("DELETE FROM ao3_metadata WHERE calibre_id = ?", calibreID)
-            try db.run("DELETE FROM book_anthology_cache WHERE calibre_id = ?", calibreID)
+            try db.run("DELETE FROM ao3_extraction_diagnostics WHERE calibre_id = ?", calibreID)
+            try db.run("DELETE FROM series_cache WHERE calibre_id = ?", calibreID)
+            try db.run("DELETE FROM book_authors WHERE calibre_id = ?", calibreID)
+            try db.run("DELETE FROM book_tags WHERE calibre_id = ?", calibreID)
+            try db.run("DELETE FROM book_index WHERE calibre_id = ?", calibreID)
+            try invalidateSeriesSeedMarker()
+            try removeLibraryState(LibraryStateKey.extractionScanFingerprint)
         }
+        bookTagsRevision &+= 1
+        invalidateAO3MetadataCaches(for: calibreID)
+        ao3DiagnosticsCache[calibreID] = nil
+        invalidateBookIndexCaches(for: calibreID)
+        listedNameIndices.removeAll()
+        listedRoleCoverageCache.removeAll()
+        rawRelationshipCountsCache = nil
+        variantRelationshipCountsCache = nil
     }
 
     /// Purges orphaned derived and user-state rows after book IDs are removed from `metadata.db`.
     func cleanupDeletedBooks(calibreIDs: [Int]) throws {
         let uniqueIDs = Array(Set(calibreIDs))
         guard !uniqueIDs.isEmpty else { return }
+        let idBinding = SQLIDList.binding(uniqueIDs)
+        let idClause = SQLIDList.clause(column: "calibre_id")
+        let keyStringsJSON = (try? String(
+            data: JSONEncoder().encode(uniqueIDs.map(String.init)),
+            encoding: .utf8
+        )) ?? "[]"
+
         try db.transaction {
-            for calibreID in uniqueIDs {
-                try db.run("DELETE FROM ao3_metadata WHERE calibre_id = ?", calibreID)
-                try db.run("DELETE FROM book_series_cache WHERE calibre_id = ?", calibreID)
-                try db.run("DELETE FROM book_anthology_cache WHERE calibre_id = ?", calibreID)
-                try db.run("DELETE FROM book_state WHERE calibre_id = ?", calibreID)
-                try db.run("DELETE FROM annotations WHERE calibre_id = ?", calibreID)
-                try db.run("DELETE FROM reading_history WHERE calibre_id = ?", calibreID)
-                try db.run("DELETE FROM book_opens WHERE calibre_id = ?", calibreID)
-                try db.run("DELETE FROM collection_members WHERE calibre_id = ?", calibreID)
-                try db.run("DELETE FROM maintenance_dismissals WHERE target_key = ?", String(calibreID))
+            for table in [
+                "ao3_metadata",
+                "ao3_extraction_diagnostics",
+                "series_cache",
+                "series_collection_exclusions",
+                "book_authors",
+                "book_tags",
+                "book_index",
+                "book_state",
+                "annotations",
+                "reading_history",
+                "book_opens",
+                "collection_members"
+            ] {
+                try db.run("DELETE FROM \(table) WHERE \(idClause)", [idBinding])
             }
+            try db.run(
+                "DELETE FROM maintenance_dismissals WHERE target_key IN (SELECT value FROM json_each(?))",
+                [keyStringsJSON as Binding?]
+            )
+            try invalidateSeriesSeedMarker()
         }
+
+        bookTagsRevision &+= 1
         for calibreID in uniqueIDs {
             bookStateCache.removeValue(forKey: calibreID)
+            ao3MetadataCache.removeValue(forKey: calibreID)
+            ao3DiagnosticsCache.removeValue(forKey: calibreID)
+            seriesEntriesCache.removeValue(forKey: calibreID)
+            bookIndexCache.removeValue(forKey: calibreID)
         }
+        seriesEntriesByKeyCache.removeAll()
+        singletonWarningsCache.removeAll()
+        listedNameIndices.removeAll()
+        listedRoleCoverageCache.removeAll()
+        rawRelationshipCountsCache = nil
+        variantRelationshipCountsCache = nil
     }
 }
 
