@@ -553,28 +553,6 @@ final class EmailSidebarViewController: NSViewController,
     }
 }
 
-private extension LibraryItem {
-    var primaryBook: CalibreBook {
-        readingTarget.primaryBook
-    }
-
-    var contextBooks: [CalibreBook] {
-        switch self {
-        case .book(let book): return [book]
-        case .series(let series): return series.works
-        case .orphanedSeriesEntry(let book, _): return [book]
-        }
-    }
-
-    var readingTarget: ReadingTarget {
-        switch self {
-        case .book(let book): return .singleBook(book)
-        case .series(let series): return .series(series)
-        case .orphanedSeriesEntry(let book, _): return .singleBook(book)
-        }
-    }
-}
-
 // MARK: - EmailBookCellView
 
 /// Fixed 90pt table cell: title / author+metadata / AO3 pills / inline progress row.

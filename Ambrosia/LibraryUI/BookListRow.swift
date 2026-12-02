@@ -20,14 +20,13 @@ enum RowClickPolicy {
 }
 
 /// Row title as a link-style button: single click opens the work. Shows a
-/// pointing-hand cursor and an underline on hover so it reads as clickable.
+/// pointing-hand cursor so it reads as clickable without per-row tracking areas.
 struct RowTitleButton: View {
     let text: String
     let font: Font
     let lineLimit: Int
     let help: String
     let action: () -> Void
-    @State private var isHovering = false
 
     var body: some View {
         Button {
@@ -37,11 +36,9 @@ struct RowTitleButton: View {
             Text(text)
                 .font(font)
                 .lineLimit(lineLimit)
-                .underline(isHovering)
                 .multilineTextAlignment(.leading)
         }
         .buttonStyle(.plain)
-        .onHover { isHovering = $0 }
         .pointerStyle(.link)
         .help(help)
     }
@@ -130,6 +127,9 @@ struct BookListRow: View, Equatable {
     let activeCollectionID: String?
     let onRemoveFromCollection: (String) -> Void
     let displayModel: BookRowDisplayModel
+    let onShowFullDescription: ((RowDescriptionContent) -> Void)?
+    let onShowCollectionPicker: (() -> Void)?
+    let includeContextMenu: Bool
     @State private var optimisticLiked: Bool?
     @State private var optimisticReadLater: Bool?
     @State private var showCollectionPicker = false
@@ -181,7 +181,10 @@ struct BookListRow: View, Equatable {
          onCollectionChanged: @escaping () -> Void,
          activeCollectionID: String?,
          onRemoveFromCollection: @escaping (String) -> Void,
-         displayModel: BookRowDisplayModel? = nil) {
+         displayModel: BookRowDisplayModel? = nil,
+         onShowFullDescription: ((RowDescriptionContent) -> Void)? = nil,
+         onShowCollectionPicker: (() -> Void)? = nil,
+         includeContextMenu: Bool = true) {
         self.book         = book
         self.bookState    = bookState
         self.ao3Metadata  = ao3Metadata
@@ -203,6 +206,9 @@ struct BookListRow: View, Equatable {
         self.onCollectionChanged = onCollectionChanged
         self.activeCollectionID = activeCollectionID
         self.onRemoveFromCollection = onRemoveFromCollection
+        self.onShowFullDescription = onShowFullDescription
+        self.onShowCollectionPicker = onShowCollectionPicker
+        self.includeContextMenu = includeContextMenu
         self.displayModel = displayModel ?? BookRowDisplayModel.build(
             book: book,
             ao3Metadata: ao3Metadata,
@@ -211,7 +217,7 @@ struct BookListRow: View, Equatable {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
+        let content = VStack(alignment: .leading, spacing: 5) {
             titleRow
             authorsRow
             LibraryStatsRow(stats: displayModel.stats, readPercent: bookState?.totalReadPercent)
@@ -231,42 +237,56 @@ struct BookListRow: View, Equatable {
         // Row-open double-click lives on a layer behind the content, so
         // buttons, pills and popover triggers never see it.
         .background {
-            Color.clear
-                .contentShape(Rectangle())
-                .onTapGesture(count: 2, perform: onOpen)
-        }
-        .contextMenu {
-            Button("Open") {
-                onOpen()
+            if includeContextMenu {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture(count: 2, perform: onOpen)
             }
-            Button("Reveal in Finder") {
-                AppDelegate.shared?.revealInFinder(book: book)
-            }
-            Divider()
-            Button(effectiveLiked ? "Unlike" : "Like") { onLikeToggle() }
-            Button(effectiveReadLater ? "Remove from Read Later" : "Add to Read Later") { onReadLaterToggle() }
-            Button("Mark as Read") { onMarkRead() }
-            Button("Reset Reading Progress") { onResetProgress() }
-            Button("Skip") { onSkip() }
-            Divider()
-            Button("Add to Collection…") { showCollectionPicker = true }
-            if let activeCollectionID {
-                Button("Remove from Collection") { onRemoveFromCollection(activeCollectionID) }
-            }
-        }
-        .popover(isPresented: $showCollectionPicker, arrowEdge: .trailing) {
-            CollectionSearchPickerView(
-                calibreIDs: [book.id],
-                onChange: {
-                    onCollectionChanged()
-                },
-                onComplete: {
-                    showCollectionPicker = false
-                }
-            )
         }
         .onAppear {
             logMissingDisplayedMetadataIfNeeded()
+        }
+
+        if includeContextMenu {
+            content
+                .contextMenu {
+                    Button("Open") {
+                        onOpen()
+                    }
+                    Button("Reveal in Finder") {
+                        AppDelegate.shared?.revealInFinder(book: book)
+                    }
+                    Divider()
+                    Button(effectiveLiked ? "Unlike" : "Like") { onLikeToggle() }
+                    Button(effectiveReadLater ? "Remove from Read Later" : "Add to Read Later") { onReadLaterToggle() }
+                    Button("Mark as Read") { onMarkRead() }
+                    Button("Reset Reading Progress") { onResetProgress() }
+                    Button("Skip") { onSkip() }
+                    Divider()
+                    Button("Add to Collection…") {
+                        if let onShowCollectionPicker {
+                            onShowCollectionPicker()
+                        } else {
+                            showCollectionPicker = true
+                        }
+                    }
+                    if let activeCollectionID {
+                        Button("Remove from Collection") { onRemoveFromCollection(activeCollectionID) }
+                    }
+                }
+                .popover(isPresented: $showCollectionPicker, arrowEdge: .trailing) {
+                    CollectionSearchPickerView(
+                        calibreIDs: [book.id],
+                        onChange: {
+                            onCollectionChanged()
+                        },
+                        onComplete: {
+                            showCollectionPicker = false
+                        }
+                    )
+                }
+        } else {
+            content
         }
     }
 
@@ -402,7 +422,7 @@ struct BookListRow: View, Equatable {
     @ViewBuilder
     private var descriptionRow: some View {
         if let description = displayModel.description {
-            RowDescriptionPreview(content: description)
+            RowDescriptionPreview(content: description, onShowFullDescription: onShowFullDescription)
         }
     }
 
@@ -741,8 +761,33 @@ struct RowDescriptionContent: Equatable {
     }
 }
 
+struct RowDescriptionPopoverView: View {
+    let content: RowDescriptionContent
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(Array(content.sections.enumerated()), id: \.offset) { entry in
+                    let section = entry.element
+                    VStack(alignment: .leading, spacing: 4) {
+                        if let title = section.title {
+                            Text(title).font(.headline)
+                        }
+                        Text(section.text)
+                            .textSelection(.enabled)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .padding(16)
+        }
+        .frame(width: 480, height: 420)
+    }
+}
+
 struct RowDescriptionPreview: View {
     let content: RowDescriptionContent
+    var onShowFullDescription: ((RowDescriptionContent) -> Void)?
 
     @State private var showFullDescription = false
 
@@ -758,7 +803,7 @@ struct RowDescriptionPreview: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        let base = VStack(alignment: .leading, spacing: 2) {
             Text(content.previewText)
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -769,33 +814,28 @@ struct RowDescriptionPreview: View {
             if showsMore {
                 HStack {
                     Spacer(minLength: 0)
-                    Button("More…") { showFullDescription = true }
-                        .font(.caption2)
-                        .buttonStyle(.borderless)
-                        .help("Show full description")
-                        .accessibilityLabel("Show full description")
+                    Button("More…") {
+                        if let onShowFullDescription {
+                            onShowFullDescription(content)
+                        } else {
+                            showFullDescription = true
+                        }
+                    }
+                    .font(.caption2)
+                    .buttonStyle(.borderless)
+                    .help("Show full description")
+                    .accessibilityLabel("Show full description")
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .popover(isPresented: $showFullDescription, arrowEdge: .trailing) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    ForEach(Array(content.sections.enumerated()), id: \.offset) { entry in
-                        let section = entry.element
-                        VStack(alignment: .leading, spacing: 4) {
-                            if let title = section.title {
-                                Text(title).font(.headline)
-                            }
-                            Text(section.text)
-                                .textSelection(.enabled)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-                .padding(16)
+
+        if onShowFullDescription == nil {
+            base.popover(isPresented: $showFullDescription, arrowEdge: .trailing) {
+                RowDescriptionPopoverView(content: content)
             }
-            .frame(width: 480, height: 420)
+        } else {
+            base
         }
     }
 }

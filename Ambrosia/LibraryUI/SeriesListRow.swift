@@ -67,6 +67,10 @@ struct SeriesListRow: View, Equatable {
     let onRemoveFromCollection: (String) -> Void
     let isSelected: Bool
     let displayModel: SeriesRowDisplayModel
+    var onShowIndex: (() -> Void)?
+    var onShowFullDescription: ((RowDescriptionContent) -> Void)?
+    var onShowCollectionPicker: (() -> Void)?
+    var includeContextMenu: Bool = true
 
     @State private var showIndex = false
     @State private var showCollectionPicker = false
@@ -85,7 +89,7 @@ struct SeriesListRow: View, Equatable {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let content = VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 RowTitleButton(text: series.seriesName, font: .headline.weight(.semibold),
                                lineLimit: 2, help: "Open series", action: onOpen)
@@ -98,15 +102,26 @@ struct SeriesListRow: View, Equatable {
                         .foregroundStyle(series.missingIndices.isEmpty ? Color.secondary : Color.orange)
                 }
                 Spacer()
-                Button {
-                    showIndex.toggle()
-                } label: {
-                    Image(systemName: series.missingIndices.isEmpty ? "list.number" : "exclamationmark.triangle.fill")
+                if onShowIndex == nil {
+                    Button {
+                        showIndex.toggle()
+                    } label: {
+                        Image(systemName: series.missingIndices.isEmpty ? "list.number" : "exclamationmark.triangle.fill")
+                    }
+                    .buttonStyle(.borderless)
+                    .help(series.missingIndices.isEmpty ? "Show series index" : "Missing works")
+                    .accessibilityLabel(series.missingIndices.isEmpty ? "Show series index" : "Missing works")
+                    .popover(isPresented: $showIndex) { SeriesIndexPopoverView(series: series) }
+                } else {
+                    Button {
+                        onShowIndex?()
+                    } label: {
+                        Image(systemName: series.missingIndices.isEmpty ? "list.number" : "exclamationmark.triangle.fill")
+                    }
+                    .buttonStyle(.borderless)
+                    .help(series.missingIndices.isEmpty ? "Show series index" : "Missing works")
+                    .accessibilityLabel(series.missingIndices.isEmpty ? "Show series index" : "Missing works")
                 }
-                .buttonStyle(.borderless)
-                .help(series.missingIndices.isEmpty ? "Show series index" : "Missing works")
-                .accessibilityLabel(series.missingIndices.isEmpty ? "Show series index" : "Missing works")
-                .popover(isPresented: $showIndex) { indexPopover }
                 Button(action: onReadLaterToggle) {
                     Image(systemName: readLaterState == .none ? "bookmark" : "bookmark.fill")
                         .foregroundStyle(
@@ -135,7 +150,7 @@ struct SeriesListRow: View, Equatable {
             LibraryStatsRow(stats: displayModel.stats)
             tagsRow
             if !displayModel.description.sections.isEmpty {
-                RowDescriptionPreview(content: displayModel.description)
+                RowDescriptionPreview(content: displayModel.description, onShowFullDescription: onShowFullDescription)
             }
         }
         // Outside a List the row no longer stretches to the row width, so
@@ -144,44 +159,64 @@ struct SeriesListRow: View, Equatable {
         // Row-open double-click lives on a layer behind the content, so
         // buttons, pills and popover triggers never see it.
         .background {
-            Color.clear
-                .contentShape(Rectangle())
-                .onTapGesture(count: 2, perform: onOpen)
-        }
-        .contextMenu {
-            Button("Open Series", action: onOpen)
-            Button("Show Individual Works") { showIndex = true }
-            Button("Reveal in Finder") {
-                AppDelegate.shared?.revealInFinder(books: series.works)
-            }
-            Divider()
-            Button(likeState == .full ? "Unlike Series" : "Like Series", action: onLikeToggle)
-                .disabled(!series.isFlaggable)
-            Button(readLaterState == .full ? "Remove Series from Read Later" : "Add Series to Read Later",
-                   action: onReadLaterToggle)
-                .disabled(!series.isFlaggable)
-            Button("Mark Series as Read", action: onMarkRead)
-            Button("Reset Series Reading Progress", action: onResetProgress)
-            Button("Skip Series", action: onSkip)
-            Divider()
-            Button("Add to Collection…") { showCollectionPicker = true }
-            if let activeCollectionID {
-                Button("Remove from Collection") { onRemoveFromCollection(activeCollectionID) }
-            }
-            Divider()
-            Button("Export Missing Works Manifest…") {
-                exportSeriesManifest()
-            }
-            Button("Export Series as Omnibus EPUB 3…") {
-                exportSeriesOmnibus()
+            if includeContextMenu {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture(count: 2, perform: onOpen)
             }
         }
-        .popover(isPresented: $showCollectionPicker, arrowEdge: .trailing) {
-            CollectionSearchPickerView(
-                calibreIDs: series.works.map(\.id),
-                onChange: { onCollectionChanged() },
-                onComplete: { showCollectionPicker = false }
-            )
+
+        if includeContextMenu {
+            content
+                .contextMenu {
+                    Button("Open Series", action: onOpen)
+                    Button("Show Individual Works") {
+                        if let onShowIndex {
+                            onShowIndex()
+                        } else {
+                            showIndex = true
+                        }
+                    }
+                    Button("Reveal in Finder") {
+                        AppDelegate.shared?.revealInFinder(books: series.works)
+                    }
+                    Divider()
+                    Button(likeState == .full ? "Unlike Series" : "Like Series", action: onLikeToggle)
+                        .disabled(!series.isFlaggable)
+                    Button(readLaterState == .full ? "Remove Series from Read Later" : "Add Series to Read Later",
+                           action: onReadLaterToggle)
+                        .disabled(!series.isFlaggable)
+                    Button("Mark Series as Read", action: onMarkRead)
+                    Button("Reset Series Reading Progress", action: onResetProgress)
+                    Button("Skip Series", action: onSkip)
+                    Divider()
+                    Button("Add to Collection…") {
+                        if let onShowCollectionPicker {
+                            onShowCollectionPicker()
+                        } else {
+                            showCollectionPicker = true
+                        }
+                    }
+                    if let activeCollectionID {
+                        Button("Remove from Collection") { onRemoveFromCollection(activeCollectionID) }
+                    }
+                    Divider()
+                    Button("Export Missing Works Manifest…") {
+                        exportSeriesManifest()
+                    }
+                    Button("Export Series as Omnibus EPUB 3…") {
+                        exportSeriesOmnibus()
+                    }
+                }
+                .popover(isPresented: $showCollectionPicker, arrowEdge: .trailing) {
+                    CollectionSearchPickerView(
+                        calibreIDs: series.works.map(\.id),
+                        onChange: { onCollectionChanged() },
+                        onComplete: { showCollectionPicker = false }
+                    )
+                }
+        } else {
+            content
         }
     }
 
@@ -244,36 +279,15 @@ struct SeriesListRow: View, Equatable {
     }
 
     private var indexPopover: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(series.seriesName).font(.headline)
-
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 6) {
-                    ForEach(series.works, id: \.id) { work in
-                        HStack {
-                            Text("\(series.displayIndex(for: work) ?? 0).")
-                                .foregroundStyle(.secondary)
-                                .frame(width: 28, alignment: .trailing)
-                            Text(work.displayTitle).lineLimit(1)
-                        }
-                    }
-                }
-            }
-            .frame(maxHeight: 360)
-
-            if !series.missingIndices.isEmpty {
-                Divider()
-                Text("Missing: \(series.missingIndices.map(String.init).joined(separator: ", "))")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-            }
-        }
-        .padding(14)
-        .frame(width: 340)
-        .frame(maxHeight: 460)
+        SeriesIndexPopoverView(series: series)
     }
 
     private func exportSeriesManifest() {
+        Self.exportManifest(for: series)
+    }
+
+    @MainActor
+    static func exportManifest(for series: SeriesGroup) {
         Task { @MainActor in
             let workIDs = series.works.map(\.id)
             let metaByID = (try? await AppDelegate.shared?.session.metaDB?.ao3Metadata(for: workIDs)) ?? [:]
@@ -308,6 +322,11 @@ struct SeriesListRow: View, Equatable {
     }
 
     private func exportSeriesOmnibus() {
+        Self.exportOmnibus(for: series)
+    }
+
+    @MainActor
+    static func exportOmnibus(for series: SeriesGroup) {
         guard let session = AppDelegate.shared?.session,
               let libraryRoot = session.activeURL else { return }
 
@@ -359,6 +378,40 @@ private extension String {
     var nilIfEmptyForLibraryRow: String? {
         let trimmed = trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
+    }
+}
+
+struct SeriesIndexPopoverView: View {
+    let series: SeriesGroup
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(series.seriesName).font(.headline)
+
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 6) {
+                    ForEach(series.works, id: \.id) { work in
+                        HStack {
+                            Text("\(series.displayIndex(for: work) ?? 0).")
+                                .foregroundStyle(.secondary)
+                                .frame(width: 28, alignment: .trailing)
+                            Text(work.displayTitle).lineLimit(1)
+                        }
+                    }
+                }
+            }
+            .frame(maxHeight: 360)
+
+            if !series.missingIndices.isEmpty {
+                Divider()
+                Text("Missing: \(series.missingIndices.map(String.init).joined(separator: ", "))")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            }
+        }
+        .padding(14)
+        .frame(width: 340)
+        .frame(maxHeight: 460)
     }
 }
 

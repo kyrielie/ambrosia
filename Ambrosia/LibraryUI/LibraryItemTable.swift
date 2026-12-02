@@ -1,0 +1,366 @@
+import AppKit
+import SwiftUI
+
+/// Presents transient `NSPopover`s anchored to rows in `LibraryItemTable`,
+/// keeping popover state out of individual recycled table cells.
+@MainActor
+final class LibraryRowPopoverController {
+    weak var tableView: NSTableView?
+    var itemIndexLookup: ((String) -> Int?)?
+    private var activePopover: NSPopover?
+
+    func show<Content: View>(
+        _ content: Content,
+        forItemID itemID: String,
+        session: LibrarySession,
+        colorScheme: ColorScheme?
+    ) {
+        activePopover?.close()
+        guard let tableView else { return }
+
+        let anchorRect: NSRect
+        if let row = itemIndexLookup?(itemID), row >= 0, row < tableView.numberOfRows {
+            anchorRect = tableView.rect(ofRow: row)
+        } else {
+            anchorRect = NSRect(
+                x: tableView.visibleRect.midX - 1,
+                y: tableView.visibleRect.midY - 1,
+                width: 2,
+                height: 2
+            )
+        }
+
+        let popover = NSPopover()
+        popover.behavior = .semitransient
+        let root = content
+            .environment(session)
+            .preferredColorScheme(colorScheme)
+            .preventInitialButtonFocus()
+        popover.contentViewController = NSHostingController(rootView: root)
+        activePopover = popover
+        popover.show(relativeTo: anchorRect, of: tableView, preferredEdge: .maxX)
+    }
+
+    func close() {
+        activePopover?.close()
+        activePopover = nil
+    }
+}
+
+/// AppKit `NSTableView`-backed list for library rows with cell reuse,
+/// precomputed height caching, native multi-selection, and `NSMenu` support.
+struct LibraryItemTable<Row: View>: NSViewRepresentable {
+    let items: [LibraryItem]
+    @Binding var selection: Set<String>
+    let useInsetCards: Bool
+    let contentVersion: Int
+    let scrollResetKey: String
+    let listBackground: Color
+    let popoverController: LibraryRowPopoverController
+    let rowBuilder: (LibraryItem) -> Row
+    let onOpen: ([LibraryItem]) -> Void
+    let menuProvider: (_ clicked: LibraryItem, _ selected: [LibraryItem]) -> NSMenu?
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(self)
+    }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let tableView = LibraryItemNSTableView()
+        tableView.headerView = nil
+        tableView.allowsMultipleSelection = true
+        tableView.selectionHighlightStyle = .regular
+        tableView.usesAutomaticRowHeights = false
+        tableView.intercellSpacing = NSSize(width: 0, height: useInsetCards ? 8 : 0)
+        tableView.gridStyleMask = useInsetCards ? [] : .solidHorizontalGridLineMask
+        tableView.backgroundColor = .clear
+        tableView.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
+
+        let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("LibraryItemColumn"))
+        column.resizingMask = .autoresizingMask
+        tableView.addTableColumn(column)
+
+        let coordinator = context.coordinator
+        tableView.dataSource = coordinator
+        tableView.delegate = coordinator
+        tableView.handler = coordinator
+        tableView.target = coordinator
+        tableView.doubleAction = #selector(Coordinator.handleDoubleClick)
+
+        let scrollView = NSScrollView()
+        scrollView.documentView = tableView
+        scrollView.hasVerticalScroller = true
+        scrollView.autohidesScrollers = true
+        scrollView.borderType = .noBorder
+        scrollView.drawsBackground = true
+        scrollView.backgroundColor = NSColor(listBackground)
+
+        coordinator.tableView = tableView
+        coordinator.scrollView = scrollView
+        popoverController.tableView = tableView
+        popoverController.itemIndexLookup = { [weak coordinator] itemID in
+            coordinator?.items.firstIndex(where: { $0.id == itemID })
+        }
+
+        return scrollView
+    }
+
+    func updateNSView(_ scrollView: NSScrollView, context: Context) {
+        let coordinator = context.coordinator
+        coordinator.parent = self
+        guard let tableView = coordinator.tableView else { return }
+
+        scrollView.backgroundColor = NSColor(listBackground)
+        let desiredSpacing = NSSize(width: 0, height: useInsetCards ? 8 : 0)
+        if tableView.intercellSpacing != desiredSpacing {
+            tableView.intercellSpacing = desiredSpacing
+        }
+        let desiredGrid: NSTableView.GridLineStyle = useInsetCards ? [] : .solidHorizontalGridLineMask
+        if tableView.gridStyleMask != desiredGrid {
+            tableView.gridStyleMask = desiredGrid
+        }
+
+        let width = max(200, Int(scrollView.contentSize.width.rounded()))
+        let itemsChanged = coordinator.items != items
+        let versionChanged = coordinator.contentVersion != contentVersion
+        let widthChanged = coordinator.measuredWidth != width
+
+        if itemsChanged || versionChanged || widthChanged {
+            coordinator.items = items
+            coordinator.contentVersion = contentVersion
+            coordinator.measuredWidth = width
+            coordinator.precomputeHeights(width: CGFloat(width))
+            tableView.reloadData()
+        }
+
+        coordinator.syncTableSelection(to: selection)
+
+        if coordinator.lastScrollResetKey != scrollResetKey {
+            coordinator.lastScrollResetKey = scrollResetKey
+            if !items.isEmpty {
+                tableView.scrollRowToVisible(0)
+            }
+        }
+    }
+
+    // MARK: - Coordinator
+
+    @MainActor
+    final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate, LibraryItemTableHandling {
+        var parent: LibraryItemTable
+        weak var tableView: LibraryItemNSTableView?
+        weak var scrollView: NSScrollView?
+
+        var items: [LibraryItem] = []
+        var contentVersion: Int = -1
+        var measuredWidth: Int = 0
+        var lastScrollResetKey: String = ""
+
+        private var heightCache: [HeightCacheKey: CGFloat] = [:]
+        private let measuringHost = NSHostingView(rootView: AnyView(EmptyView()))
+        private var isSyncingSelection = false
+
+        init(_ parent: LibraryItemTable) {
+            self.parent = parent
+        }
+
+        func precomputeHeights(width: CGFloat) {
+            let quantizedWidth = Int(width.rounded())
+            // Keep cache bounded to the active page + recent widths.
+            if heightCache.count > 400 {
+                heightCache.removeAll(keepingCapacity: true)
+            }
+
+            for item in items {
+                let key = HeightCacheKey(id: item.id, width: quantizedWidth, version: contentVersion)
+                if heightCache[key] != nil { continue }
+
+                measuringHost.rootView = AnyView(parent.rowBuilder(item).frame(width: width))
+                let height = measuringHost.fittingSize.height
+                heightCache[key] = max(44, ceil(height))
+            }
+        }
+
+        func numberOfRows(in tableView: NSTableView) -> Int {
+            items.count
+        }
+
+        func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
+            guard row >= 0, row < items.count else { return 80 }
+            let width = max(200, Int((scrollView?.contentSize.width ?? tableView.bounds.width).rounded()))
+            let key = HeightCacheKey(id: items[row].id, width: width, version: contentVersion)
+            if let cached = heightCache[key] {
+                return cached
+            }
+            precomputeHeights(width: CGFloat(width))
+            return heightCache[key] ?? 80
+        }
+
+        func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+            guard row >= 0, row < items.count else { return nil }
+            let cell: HostingTableCellView
+            if let reused = tableView.makeView(withIdentifier: libraryItemCellIdentifier, owner: nil) as? HostingTableCellView {
+                cell = reused
+            } else {
+                cell = HostingTableCellView()
+                cell.identifier = libraryItemCellIdentifier
+            }
+            cell.update(rootView: AnyView(parent.rowBuilder(items[row])))
+            return cell
+        }
+
+        func tableViewSelectionDidChange(_ notification: Notification) {
+            guard !isSyncingSelection, let tableView else { return }
+            let selectedIDs = Set(tableView.selectedRowIndexes.compactMap { idx in
+                (idx >= 0 && idx < items.count) ? items[idx].id : nil
+            })
+            if parent.selection != selectedIDs {
+                isSyncingSelection = true
+                parent.selection = selectedIDs
+                isSyncingSelection = false
+            }
+        }
+
+        func syncTableSelection(to selection: Set<String>) {
+            guard !isSyncingSelection, let tableView else { return }
+            var targetIndexes = IndexSet()
+            for (index, item) in items.enumerated() where selection.contains(item.id) {
+                targetIndexes.insert(index)
+            }
+            guard tableView.selectedRowIndexes != targetIndexes else { return }
+            isSyncingSelection = true
+            tableView.selectRowIndexes(targetIndexes, byExtendingSelection: false)
+            isSyncingSelection = false
+        }
+
+        @objc func handleDoubleClick() {
+            guard let tableView else { return }
+            let clicked = tableView.clickedRow
+            guard clicked >= 0, clicked < items.count else { return }
+            let selected = selectedItems(fallbackRow: clicked)
+            parent.onOpen(selected)
+        }
+
+        func openSelectedItems() {
+            guard let tableView else { return }
+            let indexes = tableView.selectedRowIndexes
+            let selected = indexes.compactMap { idx in
+                (idx >= 0 && idx < items.count) ? items[idx] : nil
+            }
+            guard !selected.isEmpty else { return }
+            parent.onOpen(selected)
+        }
+
+        func clearSelection() {
+            tableView?.deselectAll(nil)
+        }
+
+        func updateSelectionForContextClick(row: Int, event: NSEvent) {
+            guard let tableView, row >= 0, row < items.count else { return }
+            let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            if modifiers.contains(.command) {
+                if tableView.selectedRowIndexes.contains(row) {
+                    tableView.deselectRow(row)
+                } else {
+                    tableView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: true)
+                }
+            } else if modifiers.contains(.shift), tableView.selectedRow >= 0 {
+                let lower = min(tableView.selectedRow, row)
+                let upper = max(tableView.selectedRow, row)
+                tableView.selectRowIndexes(IndexSet(integersIn: lower...upper), byExtendingSelection: false)
+            } else if !tableView.selectedRowIndexes.contains(row) {
+                tableView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+            }
+        }
+
+        func contextMenu(for row: Int) -> NSMenu? {
+            guard row >= 0, row < items.count else { return nil }
+            let clicked = items[row]
+            let selected = selectedItems(fallbackRow: row)
+            return parent.menuProvider(clicked, selected)
+        }
+
+        private func selectedItems(fallbackRow row: Int) -> [LibraryItem] {
+            guard let tableView else { return [items[row]] }
+            let indexes = tableView.selectedRowIndexes
+            if indexes.contains(row), indexes.count > 1 {
+                return indexes.compactMap { idx in
+                    (idx >= 0 && idx < items.count) ? items[idx] : nil
+                }
+            }
+            return [items[row]]
+        }
+    }
+}
+
+private let libraryItemCellIdentifier = NSUserInterfaceItemIdentifier("LibraryItemCell")
+
+private struct HeightCacheKey: Hashable {
+    let id: String
+    let width: Int
+    let version: Int
+}
+
+@MainActor
+protocol LibraryItemTableHandling: AnyObject {
+    func updateSelectionForContextClick(row: Int, event: NSEvent)
+    func contextMenu(for row: Int) -> NSMenu?
+    func openSelectedItems()
+    func clearSelection()
+}
+
+final class LibraryItemNSTableView: NSTableView {
+    weak var handler: (any LibraryItemTableHandling)?
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let point = convert(event.locationInWindow, from: nil)
+        let row = self.row(at: point)
+        handler?.updateSelectionForContextClick(row: row, event: event)
+        return handler?.contextMenu(for: row) ?? super.menu(for: event)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        switch event.keyCode {
+        case 36, 76: // Return / Enter
+            handler?.openSelectedItems()
+        case 53: // Escape
+            handler?.clearSelection()
+        default:
+            super.keyDown(with: event)
+        }
+    }
+
+    override func validateProposedFirstResponder(_ responder: NSResponder, for event: NSEvent?) -> Bool {
+        true
+    }
+}
+
+private final class HostingTableCellView: NSTableCellView {
+    private let hostingView: NSHostingView<AnyView>
+
+    override init(frame frameRect: NSRect) {
+        let host = NSHostingView(rootView: AnyView(EmptyView()))
+        // Invariant 9 (swiftui-appkit-bridging.md): externally constrained NSHostingView
+        // must disable intrinsic sizingOptions to avoid layout feedback loops.
+        host.sizingOptions = []
+        host.translatesAutoresizingMaskIntoConstraints = false
+        self.hostingView = host
+        super.init(frame: frameRect)
+        addSubview(host)
+        NSLayoutConstraint.activate([
+            host.topAnchor.constraint(equalTo: topAnchor),
+            host.bottomAnchor.constraint(equalTo: bottomAnchor),
+            host.leadingAnchor.constraint(equalTo: leadingAnchor),
+            host.trailingAnchor.constraint(equalTo: trailingAnchor)
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    func update(rootView: AnyView) {
+        hostingView.rootView = rootView
+    }
+}

@@ -18,7 +18,8 @@ struct LibraryRootView: View {
 
     // MARK: - View Identity & Scroll Position
 
-    @State private var lastScrollResetKey: String?
+    @State private var selection: Set<String> = []
+    @State private var popoverController = LibraryRowPopoverController()
 
     // MARK: - Resolved Library Colors
 
@@ -246,29 +247,171 @@ struct LibraryRootView: View {
         }
     }
 
+    private var rowContentVersion: Int {
+        var hasher = Hasher()
+        hasher.combine(displayController.ao3Metadata.count)
+        hasher.combine(displayController.bookStates.count)
+        hasher.combine(displayController.singletonSeriesWarnings.count)
+        hasher.combine(displayController.searchMatchBadges.count)
+        hasher.combine(themeStore.useInsetCards)
+        hasher.combine(themeStore.cardCornerStyle)
+        hasher.combine(prefs.hideFanworksTagPill)
+        hasher.combine(prefs.correctCalibreAmpEntities)
+        hasher.combine(activeCollectionID)
+        hasher.combine(session.effectiveLikedIDs.count)
+        hasher.combine(session.effectiveReadLaterIDs.count)
+        return hasher.finalize()
+    }
+
     private var itemList: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(spacing: themeStore.useInsetCards ? 8 : 0) {
-                    ForEach(displayController.items) { item in
-                        itemRow(item)
-                        if !themeStore.useInsetCards {
-                            Divider()
-                        }
-                    }
-                }
-                .padding(.vertical, themeStore.useInsetCards ? 8 : 0)
+        LibraryItemTable(
+            items: displayController.items,
+            selection: $selection,
+            useInsetCards: themeStore.useInsetCards,
+            contentVersion: rowContentVersion,
+            scrollResetKey: scrollResetKey,
+            listBackground: listContainerBackground,
+            popoverController: popoverController,
+            rowBuilder: { item in
+                AnyView(itemRow(item))
+            },
+            onOpen: { targets in
+                openItems(targets)
+            },
+            menuProvider: { clicked, selected in
+                buildContextMenu(clicked: clicked, selected: selected)
             }
-            .background(listContainerBackground)
-            .onChange(of: displayController.items.first?.id) {
-                let key = scrollResetKey
-                guard key != lastScrollResetKey else { return }
-                lastScrollResetKey = key
-                if let first = displayController.items.first?.id {
-                    proxy.scrollTo(first, anchor: .top)
-                }
+        )
+    }
+
+    private func openItems(_ targets: [LibraryItem]) {
+        for item in targets {
+            switch item.readingTarget {
+            case .singleBook(let book):
+                AppDelegate.shared?.openReaderWindow(book: book)
+            case .series(let series):
+                AppDelegate.shared?.openReaderWindow(target: .series(series))
             }
         }
+    }
+
+    private func showCollectionPickerPopover(for calibreIDs: [Int], itemID: String) {
+        let picker = CollectionSearchPickerView(
+            calibreIDs: calibreIDs,
+            onChange: {
+                Task { await displayController.refreshVisibilitySnapshots(resetPage: false) }
+            },
+            onComplete: {
+                popoverController.close()
+            }
+        )
+        popoverController.show(
+            picker,
+            forItemID: itemID,
+            session: session,
+            colorScheme: prefs.resolvedLibraryColorScheme
+        )
+    }
+
+    private func buildContextMenu(clicked: LibraryItem, selected: [LibraryItem]) -> NSMenu {
+        let menu = NSMenu()
+        let isMulti = selected.count > 1
+        let targetBooks = selected.flatMap(\.contextBooks)
+
+        if !isMulti, case .series(let series) = clicked {
+            menu.addItem(ClosureMenuItem(title: "Open Series") {
+                AppDelegate.shared?.openReaderWindow(target: .series(series))
+            })
+            menu.addItem(ClosureMenuItem(title: "Show Individual Works") {
+                popoverController.show(
+                    SeriesIndexPopoverView(series: series),
+                    forItemID: clicked.id,
+                    session: session,
+                    colorScheme: prefs.resolvedLibraryColorScheme
+                )
+            })
+            menu.addItem(ClosureMenuItem(title: "Reveal in Finder") {
+                AppDelegate.shared?.revealInFinder(books: series.works)
+            })
+            menu.addItem(.separator())
+
+            let likeState = session.seriesLikeState(for: series, collectionID: SystemCollectionID.liked)
+            let likeItem = ClosureMenuItem(title: likeState == .full ? "Unlike Series" : "Like Series") {
+                toggleLike(for: series)
+            }
+            likeItem.isEnabled = series.isFlaggable
+            menu.addItem(likeItem)
+
+            let rlState = session.seriesLikeState(for: series, collectionID: SystemCollectionID.readLater)
+            let rlItem = ClosureMenuItem(
+                title: rlState == .full ? "Remove Series from Read Later" : "Add Series to Read Later"
+            ) {
+                toggleReadLater(for: series)
+            }
+            rlItem.isEnabled = series.isFlaggable
+            menu.addItem(rlItem)
+
+            menu.addItem(ClosureMenuItem(title: "Mark Series as Read") { markRead(series.works) })
+            menu.addItem(ClosureMenuItem(title: "Reset Series Reading Progress") { resetProgress(series.works) })
+            menu.addItem(ClosureMenuItem(title: "Skip Series") { skip(series.works) })
+            menu.addItem(.separator())
+            menu.addItem(ClosureMenuItem(title: "Add to Collection…") {
+                showCollectionPickerPopover(for: series.works.map(\.id), itemID: clicked.id)
+            })
+            if let activeCollectionID {
+                menu.addItem(ClosureMenuItem(title: "Remove from Collection") {
+                    removeFromCollection(named: activeCollectionID, calibreIDs: series.works.map(\.id))
+                })
+            }
+            menu.addItem(.separator())
+            menu.addItem(ClosureMenuItem(title: "Export Missing Works Manifest…") {
+                SeriesListRow.exportManifest(for: series)
+            })
+            menu.addItem(ClosureMenuItem(title: "Export Series as Omnibus EPUB 3…") {
+                SeriesListRow.exportOmnibus(for: series)
+            })
+            return menu
+        }
+
+        if isMulti {
+            menu.addItem(ClosureMenuItem(title: "Open \(selected.count) Items") {
+                openItems(selected)
+            })
+        } else {
+            menu.addItem(ClosureMenuItem(title: "Open") {
+                open([clicked.primaryBook])
+            })
+        }
+        menu.addItem(ClosureMenuItem(title: "Reveal in Finder") {
+            AppDelegate.shared?.revealInFinder(books: targetBooks)
+        })
+        menu.addItem(.separator())
+
+        if !isMulti {
+            let book = clicked.primaryBook
+            let isLiked = session.effectiveLikedIDs.contains(book.id)
+            let isInReadLater = session.effectiveReadLaterIDs.contains(book.id)
+            menu.addItem(ClosureMenuItem(title: isLiked ? "Unlike" : "Like") { toggleLike(for: book) })
+            menu.addItem(ClosureMenuItem(title: isInReadLater ? "Remove from Read Later" : "Add to Read Later") {
+                toggleReadLater(for: book)
+            })
+        } else {
+            menu.addItem(ClosureMenuItem(title: "Add to Read Later") { addToReadLater(targetBooks) })
+        }
+
+        menu.addItem(ClosureMenuItem(title: "Mark as Read") { markRead(targetBooks) })
+        menu.addItem(ClosureMenuItem(title: "Reset Reading Progress") { resetProgress(targetBooks) })
+        menu.addItem(ClosureMenuItem(title: "Skip") { skip(targetBooks) })
+        menu.addItem(.separator())
+        menu.addItem(ClosureMenuItem(title: "Add to Collection…") {
+            showCollectionPickerPopover(for: targetBooks.map(\.id), itemID: clicked.id)
+        })
+        if let activeCollectionID {
+            menu.addItem(ClosureMenuItem(title: "Remove from Collection") {
+                removeFromCollection(named: activeCollectionID, calibreIDs: targetBooks.map(\.id))
+            })
+        }
+        return menu
     }
 
     @ViewBuilder
@@ -327,7 +470,19 @@ struct LibraryRootView: View {
             onRemoveFromCollection: { collectionName in
                 removeFromCollection(named: collectionName, calibreIDs: [book.id])
             },
-            displayModel: displayController.displayModel(for: book, hideFanworksTagPill: prefs.hideFanworksTagPill)
+            displayModel: displayController.displayModel(for: book, hideFanworksTagPill: prefs.hideFanworksTagPill),
+            onShowFullDescription: { content in
+                popoverController.show(
+                    RowDescriptionPopoverView(content: content),
+                    forItemID: id,
+                    session: session,
+                    colorScheme: prefs.resolvedLibraryColorScheme
+                )
+            },
+            onShowCollectionPicker: {
+                showCollectionPickerPopover(for: [book.id], itemID: id)
+            },
+            includeContextMenu: false
         )
         .equatable()
         .modifier(RowCardStyleModifier(
@@ -362,7 +517,27 @@ struct LibraryRootView: View {
                 removeFromCollection(named: collectionName, calibreIDs: series.works.map(\.id))
             },
             isSelected: false,
-            displayModel: displayController.displayModel(for: series, hideFanworksTagPill: prefs.hideFanworksTagPill)
+            displayModel: displayController.displayModel(for: series, hideFanworksTagPill: prefs.hideFanworksTagPill),
+            onShowIndex: {
+                popoverController.show(
+                    SeriesIndexPopoverView(series: series),
+                    forItemID: id,
+                    session: session,
+                    colorScheme: prefs.resolvedLibraryColorScheme
+                )
+            },
+            onShowFullDescription: { content in
+                popoverController.show(
+                    RowDescriptionPopoverView(content: content),
+                    forItemID: id,
+                    session: session,
+                    colorScheme: prefs.resolvedLibraryColorScheme
+                )
+            },
+            onShowCollectionPicker: {
+                showCollectionPickerPopover(for: series.works.map(\.id), itemID: id)
+            },
+            includeContextMenu: false
         )
         .equatable()
         .modifier(RowCardStyleModifier(
@@ -832,5 +1007,24 @@ private struct RowCardStyleModifier: ViewModifier {
         } else {
             base
         }
+    }
+}
+
+private final class ClosureMenuItem: NSMenuItem {
+    private let handler: () -> Void
+
+    init(title: String, handler: @escaping () -> Void) {
+        self.handler = handler
+        super.init(title: title, action: #selector(invoke), keyEquivalent: "")
+        self.target = self
+    }
+
+    @available(*, unavailable)
+    required init(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    @objc private func invoke() {
+        handler()
     }
 }
