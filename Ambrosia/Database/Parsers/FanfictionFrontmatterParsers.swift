@@ -27,6 +27,7 @@ enum FanFicFareParser {
         return false
     }
 
+    // swiftlint:disable:next cyclomatic_complexity
     static func parse(document doc: Document) -> FanfictionParseResult? {
         guard canParse(document: doc) else { return nil }
 
@@ -409,7 +410,6 @@ enum NectarEPUBParser {
         return false
     }
 
-    // swiftlint:disable:next function_body_length cyclomatic_complexity
     static func parse(document doc: Document) -> FanfictionParseResult? {
         guard canParse(document: doc) else { return nil }
 

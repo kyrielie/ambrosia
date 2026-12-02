@@ -1279,7 +1279,7 @@ final class LibrarySession {
     /// completion; it runs one extra sync after it finishes only if it wrote
     /// data. False keeps the old behavior where extraction's completion is one
     /// of the awaited completions (re-extract).
-    private func startAO3Extraction(forceAll: Bool = false, seriesSyncGeneration: Int? = nil,
+    private func startAO3Extraction(forceAll: Bool = false, seriesSyncGeneration: Int? = nil, // swiftlint:disable:this function_body_length
                                     followsSeedSync: Bool = false,
                                     priority: TaskPriority = .utility) {
         extractionTask?.cancel()

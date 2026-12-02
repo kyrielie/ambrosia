@@ -20,6 +20,10 @@ per-file list to remember to update. Adding a test file therefore means:
 3. Run `./test.sh` and confirm the new file's test class actually appears
    in the output, not just that the suite as a whole passed.
 
+For fast, non-hosted pure-Swift unit tests (no `Ambrosia.app` host launch),
+`project.yml` also defines the `AmbrosiaLogicTests` target/scheme (`AmbrosiaLogicTests/`),
+which runs in ~1–2 seconds via `xcodebuild test -project Ambrosia.xcodeproj -scheme AmbrosiaLogicTests`.
+
 Step 3 matters: this is exactly how 8 of 11 `AmbrosiaTests/` files went
 unnoticed for a period — the suite reported green because the 3 files that
 were wired in passed, while the other 8 silently never compiled. A green

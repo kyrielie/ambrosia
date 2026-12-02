@@ -54,7 +54,7 @@ enum AO3OmnibusBuilder {
     }
 
     /// Compiles a series into a single EPUB 3 omnibus container.
-    static func buildOmnibus(
+    static func buildOmnibus( // swiftlint:disable:this function_body_length
         series: SeriesGroup,
         libraryRoot: URL,
         metadataByID: [Int: AO3MetadataRecord],

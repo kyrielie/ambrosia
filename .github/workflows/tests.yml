@@ -1,16 +1,48 @@
 name: Tests
 
 on:
-  # Automated runs on push/PR disabled due to macOS runner capacity limits.
-  # Manual dispatch remains available when needed.
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  lint-and-build:
+    name: SwiftLint & Build
+    runs-on: macos-26
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Select Xcode 26.3
+        run: sudo xcode-select -s /Applications/Xcode_26.3.app/Contents/Developer
+
+      - name: Install Tooling
+        run: brew install xcodegen swiftlint xcbeautify
+
+      - name: Generate Xcode Project
+        run: xcodegen generate
+
+      - name: Lint (SwiftLint)
+        run: swiftlint lint --strict
+
+      - name: Build & Run Logic Tests
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project Ambrosia.xcodeproj \
+            -scheme AmbrosiaLogicTests \
+            -destination "platform=macOS,arch=arm64" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_IDENTITY="" | xcbeautify
+
   macos-tests:
-    name: macOS Tests & Lint
+    name: macOS Full Tests
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-26
     steps:
       - name: Checkout

@@ -29,7 +29,7 @@ enum AO3EPUB3Normalizer {
     }
 
     /// Normalizes a source EPUB into a clean EPUB 3 container at the destination path.
-    static func normalize(
+    static func normalize( // swiftlint:disable:this function_body_length cyclomatic_complexity
         sourceEPUB: URL,
         destinationEPUB: URL,
         metadata: AO3MetadataRecord?,

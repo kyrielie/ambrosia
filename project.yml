@@ -131,6 +131,24 @@ targets:
         TARGETED_DEVICE_FAMILY: 1
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Ambrosia.app/Contents/MacOS/Ambrosia"
 
+  AmbrosiaLogicTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: AmbrosiaLogicTests
+      - path: Ambrosia/Database/NormalizedSeriesName.swift
+      - path: Ambrosia/Database/Suggestions/TypoDistance.swift
+    settings:
+      base:
+        ARCHS: [arm64, x86_64]
+        CODE_SIGN_STYLE: Automatic
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.kyrielie.ambrosia.AmbrosiaLogicTests
+        PRODUCT_NAME: "$(TARGET_NAME)"
+        SWIFT_VERSION: 5.0
+        SWIFT_STRICT_CONCURRENCY: targeted
+        TARGETED_DEVICE_FAMILY: 1
+
 schemes:
   Ambrosia:
     build:
@@ -146,3 +164,12 @@ schemes:
       config: Debug
     archive:
       config: Release
+  AmbrosiaLogicTests:
+    build:
+      targets:
+        AmbrosiaLogicTests: [test]
+    test:
+      config: Debug
+      targets:
+        - AmbrosiaLogicTests
+      commandLineArguments: {}

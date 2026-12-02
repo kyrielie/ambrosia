@@ -21,18 +21,6 @@ excluded:
 # force-unwrap expression, so it is not caught by these rules in the first
 # place; nothing needs a line-level disable/exemption comment for it.
 disabled_rules:
-  # File/type/function length: this codebase organizes by feature
-  # (ReaderViewController.swift, LocalFeedServer.swift, AmbrosiaMetaDB.swift
-  # are all 2000+ lines) rather than by splitting every type into its own
-  # small file. That's an existing, deliberate structural choice (see
-  # overview.md's stack notes and library-ui.md's row-file split history),
-  # not something this lint pass is trying to relitigate. Flagging every
-  # large file here would bury the signal from genuinely new problems.
-  - file_length
-  - type_body_length
-  - function_body_length
-  - cyclomatic_complexity
-
   # todo: this repo tracks follow-up work as inline `// TODO:`/`// FIXME:`
   # comments in several places already (grep confirms real ones exist
   # alongside the eight dangling-plan-file references CLAUDE.md tracks).
@@ -50,6 +38,23 @@ disabled_rules:
   # anti-pattern this config is trying to avoid.
   - closure_body_length
   - large_tuple
+
+file_length:
+  warning: 2000
+  error: 3000
+  ignore_comment_only_lines: true
+
+type_body_length:
+  warning: 1600
+  error: 2500
+
+function_body_length:
+  warning: 250
+  error: 400
+
+cyclomatic_complexity:
+  warning: 35
+  error: 60
 
 opt_in_rules:
   - force_unwrapping

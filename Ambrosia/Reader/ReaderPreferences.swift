@@ -961,7 +961,7 @@ final class ReaderPreferences: ObservableObject {
     ///   full reload per Invariant 7) — the `bodyPadding` literal below is
     ///   substituted directly into the rule rather than driven by a CSS
     ///   variable, since it never needs to change without a full reload.
-    func css(paginated: Bool) -> String {
+    func css(paginated: Bool) -> String { // swiftlint:disable:this function_body_length
         // Body padding is intentionally NOT one of the CSS variables in
         // `cssVariableDeclarations`: whether it's 0 or paddingV/paddingH
         // depends on reading mode, not on any live-updatable preference, and

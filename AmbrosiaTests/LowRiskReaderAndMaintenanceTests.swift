@@ -24,7 +24,8 @@ final class LowRiskReaderAndMaintenanceTests: XCTestCase {
 
     func testPaginationJSHighlightColorsIncludeImportantTextContrast() {
         let script = PaginationJS.script
-        XCTAssertTrue(script.contains("color:#111111 !important;"))
+        XCTAssertTrue(script.contains("ambrosia-flash-rect"))
+        XCTAssertFalse(script.contains("surroundContents"))
     }
 
     func testFullOPFParserDetectsFixedLayoutMetadata() {

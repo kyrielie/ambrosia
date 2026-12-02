@@ -20,7 +20,7 @@ final class LibraryFilterDebugSummaryTests: XCTestCase {
             ])
         ]
         let summary = LibraryFilterDebug.summary(expression: expression)
-        XCTAssertEqual(summary, "gc:AND|g0(AND):[authorName.equals=Smith,tag.contains=Fantasy]")
+        XCTAssertEqual(summary, "gc:OR|g0(AND):[authorName.equals=Smith,tag.contains=Fantasy]")
     }
 
     func testSummaryExpressionExcludesIncompleteRules() {
@@ -32,7 +32,7 @@ final class LibraryFilterDebugSummaryTests: XCTestCase {
             ])
         ]
         let summary = LibraryFilterDebug.summary(expression: expression)
-        XCTAssertEqual(summary, "gc:AND|g0(AND):[tag.contains=Fantasy]")
+        XCTAssertEqual(summary, "gc:OR|g0(AND):[tag.contains=Fantasy]")
     }
 
     func testSummaryExpressionAcrossMultipleGroups() {
@@ -42,23 +42,23 @@ final class LibraryFilterDebugSummaryTests: XCTestCase {
             FilterGroup(rules: [FilterRule(field: .rating, op: .equals, value: "Explicit")])
         ]
         let summary = LibraryFilterDebug.summary(expression: expression)
-        XCTAssertEqual(summary, "gc:AND|g0(AND):[tag.contains=Fantasy];g1(AND):[rating.equals=Explicit]")
+        XCTAssertEqual(summary, "gc:OR|g0(AND):[tag.contains=Fantasy];g1(AND):[rating.equals=Explicit]")
     }
 
     // MARK: - summary(query:)
 
     func testSummaryQueryEachPopulatedField() {
         let tagOnly = SearchQuery(tagTerms: ["Fantasy", "Romance"], authorTerms: [], titleTerms: [], seriesTerms: [], plainTerms: [])
-        XCTAssertEqual(LibraryFilterDebug.summary(query: tagOnly), "tag:Fantasy|Romance")
+        XCTAssertEqual(LibraryFilterDebug.summary(query: tagOnly), "tag:contains:Fantasy|contains:Romance")
 
         let authorOnly = SearchQuery(tagTerms: [], authorTerms: ["Smith"], titleTerms: [], seriesTerms: [], plainTerms: [])
-        XCTAssertEqual(LibraryFilterDebug.summary(query: authorOnly), "author:Smith")
+        XCTAssertEqual(LibraryFilterDebug.summary(query: authorOnly), "author:contains:Smith")
 
         let titleOnly = SearchQuery(tagTerms: [], authorTerms: [], titleTerms: ["Dawn"], seriesTerms: [], plainTerms: [])
-        XCTAssertEqual(LibraryFilterDebug.summary(query: titleOnly), "title:Dawn")
+        XCTAssertEqual(LibraryFilterDebug.summary(query: titleOnly), "title:contains:Dawn")
 
         let seriesOnly = SearchQuery(tagTerms: [], authorTerms: [], titleTerms: [], seriesTerms: ["Chronicles"], plainTerms: [])
-        XCTAssertEqual(LibraryFilterDebug.summary(query: seriesOnly), "series:Chronicles")
+        XCTAssertEqual(LibraryFilterDebug.summary(query: seriesOnly), "series:contains:Chronicles")
 
         let plainOnly = SearchQuery(tagTerms: [], authorTerms: [], titleTerms: [], seriesTerms: [], plainTerms: ["hello", "world"])
         XCTAssertEqual(LibraryFilterDebug.summary(query: plainOnly), "plain:hello|world")
@@ -81,7 +81,7 @@ final class LibraryFilterDebugSummaryTests: XCTestCase {
 
     func testSummaryQueryCombinesMultiplePopulatedFields() {
         let query = SearchQuery(tagTerms: ["Fantasy"], authorTerms: ["Smith"], titleTerms: [], seriesTerms: [], plainTerms: [])
-        XCTAssertEqual(LibraryFilterDebug.summary(query: query), "tag:Fantasy,author:Smith")
+        XCTAssertEqual(LibraryFilterDebug.summary(query: query), "tag:contains:Fantasy,author:contains:Smith")
     }
 
     // MARK: - FilterSummary.humanReadable(expression:)

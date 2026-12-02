@@ -579,6 +579,7 @@ struct FilterBuilder {
         return result
     }
 
+    // swiftlint:disable:next cyclomatic_complexity
     private func matchingIDsForGroup(_ group: FilterGroup,
                                      collectionMap: [String: Set<Int>],
                                      statusMap: [AO3CompletionStatus: Set<Int>],
@@ -1637,7 +1638,6 @@ extension CalibreLibrary {
 
     // MARK: - SQL fragment builder
 
-    // swiftlint:disable cyclomatic_complexity
     private func sqlFragment(for rule: FilterRule,
                              tagExpansions: [String: [String]] = [:]) -> (String, [Binding?])? {
         let trimmedValue = rule.value.trimmingCharacters(in: .whitespaces)
@@ -1713,7 +1713,6 @@ extension CalibreLibrary {
             return nil
         }
     }
-    // swiftlint:enable cyclomatic_complexity
 
     // MARK: - Fragment helpers
 
