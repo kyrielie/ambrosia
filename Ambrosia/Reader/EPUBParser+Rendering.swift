@@ -40,6 +40,7 @@ extension EPUBParser {
         globalSpineIndex: Int? = nil,
         removeParagraphIndents: Bool = false,
         collapseSpacerParagraphs: Bool = false,
+        ao3Order: AO3WorkLayoutOrder = .ao3Web,
         hideStandardAO3Afterword: Bool = false
     ) throws -> String {
         let archive = try openArchive()
@@ -54,18 +55,12 @@ extension EPUBParser {
             raw,
             userCSS: userCSS,
             spineIndex: globalSpineIndex ?? item.index,
+            isFirstSpineItem: item.index == 0,
             removeParagraphIndents: removeParagraphIndents,
             collapseSpacerParagraphs: collapseSpacerParagraphs,
+            ao3Order: ao3Order,
             hideStandardAO3Afterword: hideStandardAO3Afterword
         )
-
-        // Match mergedHTML's per-item behaviour: strip the redundant "Preface"
-        // heading on the first spine item (unconditional, not gated on
-        // ao3Record — the heading is in the raw EPUB regardless of whether
-        // Ambrosia extracted structured AO3 metadata for it).
-        if item.index == 0 {
-            html = Self.stripPrefaceHeading(html)
-        }
 
         // Append AO3 endmatter on the last spine item, when available.
         if item.index == spine.count - 1,
@@ -113,7 +108,7 @@ extension EPUBParser {
         imageBaseOverride: URL? = nil,
         removeParagraphIndents: Bool = false,
         collapseSpacerParagraphs: Bool = false,
-        ao3Order: AO3WorkLayoutOrder = ReaderPreferences.shared.ao3WorkLayoutOrder,
+        ao3Order: AO3WorkLayoutOrder = .ao3Web,
         hideStandardAO3Afterword: Bool = false
     ) throws -> String {
         let archive = try openArchive()
@@ -191,7 +186,7 @@ extension EPUBParser {
         imageBaseOverride: URL? = nil,
         removeParagraphIndents: Bool = false,
         collapseSpacerParagraphs: Bool = false,
-        ao3Order: AO3WorkLayoutOrder = ReaderPreferences.shared.ao3WorkLayoutOrder,
+        ao3Order: AO3WorkLayoutOrder = .ao3Web,
         hideStandardAO3Afterword: Bool = false
     ) throws -> String {
         let merged = try mergedBodySections(
@@ -251,7 +246,23 @@ extension EPUBParser {
         let raw = String(data: data, encoding: .utf8)
             ?? String(data: data, encoding: .isoLatin1)
             ?? ""
-        return Self.stripAllTags(from: raw)
+        guard let doc = Self.parseDocument(raw) else {
+            return Self.stripAllTags(from: raw)
+        }
+        Self.cleanDOM(doc, removeParagraphIndents: false, collapseSpacerParagraphs: false)
+        guard let body = doc.body() else { return "" }
+        var parts: [String] = []
+        func collectTextNodes(_ node: Node) {
+            if let textNode = node as? TextNode {
+                parts.append(textNode.getWholeText())
+                return
+            }
+            for child in node.getChildNodes() {
+                collectTextNodes(child)
+            }
+        }
+        collectTextNodes(body)
+        return parts.joined()
     }
 
     // MARK: - Sanitisation & Body extraction (package-internal for unit testing)
@@ -262,9 +273,10 @@ extension EPUBParser {
         _ xhtml: String,
         userCSS: String,
         spineIndex: Int,
+        isFirstSpineItem: Bool? = nil,
         removeParagraphIndents: Bool = false,
         collapseSpacerParagraphs: Bool = false,
-        ao3Order: AO3WorkLayoutOrder = ReaderPreferences.shared.ao3WorkLayoutOrder,
+        ao3Order: AO3WorkLayoutOrder = .ao3Web,
         hideStandardAO3Afterword: Bool = false
     ) -> String {
         guard let doc = parseDocument(xhtml) else {
@@ -278,7 +290,7 @@ extension EPUBParser {
         )
         formatAO3AfterwordDOM(in: doc, hideStandardInvitation: hideStandardAO3Afterword)
 
-        if spineIndex == 0 {
+        if isFirstSpineItem ?? (spineIndex == 0) {
             stripPrefaceHeadingDOM(in: doc)
             formatAO3PrefaceCardDOM(in: doc, order: ao3Order)
         } else {
@@ -310,7 +322,7 @@ extension EPUBParser {
         isFirstSpineItem: Bool,
         removeParagraphIndents: Bool = false,
         collapseSpacerParagraphs: Bool = false,
-        ao3Order: AO3WorkLayoutOrder = ReaderPreferences.shared.ao3WorkLayoutOrder,
+        ao3Order: AO3WorkLayoutOrder = .ao3Web,
         hideStandardAO3Afterword: Bool = false
     ) -> String {
         guard let doc = parseDocument(xhtml) else {

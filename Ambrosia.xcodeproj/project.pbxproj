@@ -351,6 +351,7 @@
 		FE6AB1F090025CA70A3AD068 /* MatchingSubqueryBuilderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1BF39FB2BA7B3BC873123871 /* MatchingSubqueryBuilderTests.swift */; };
 		FF38D7758DF4F81D052E085F /* ExtractionRawReadTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 377070B8740296D6AF34E8A8 /* ExtractionRawReadTests.swift */; };
 		FF9D88A4E6000646A39713CD /* WordCountFormatting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00C2EB0184D3A8E15B6D787A /* WordCountFormatting.swift */; };
+		FFE1A76821E3E050D3184B0A /* PR6HighlightAndEPUBTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9611CF1C3D3D23E18317D655 /* PR6HighlightAndEPUBTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -560,6 +561,7 @@
 		9163073A9950847106B5A700 /* OffsetContractTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OffsetContractTests.swift; sourceTree = "<group>"; };
 		924FF25A20F2B23710B28DCB /* CollectionStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectionStoreTests.swift; sourceTree = "<group>"; };
 		92A81A78F01A5509CF05C3EA /* TypoDistanceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TypoDistanceTests.swift; sourceTree = "<group>"; };
+		9611CF1C3D3D23E18317D655 /* PR6HighlightAndEPUBTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PR6HighlightAndEPUBTests.swift; sourceTree = "<group>"; };
 		990EBDFB2084A2081FE05221 /* SuggestionScorerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SuggestionScorerTests.swift; sourceTree = "<group>"; };
 		99C32E5EE158F5F0534ACAEC /* SeriesSyncCoordinatorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SeriesSyncCoordinatorTests.swift; sourceTree = "<group>"; };
 		9A46135F4C890E1D2B90FA31 /* BadgeColorTable.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BadgeColorTable.swift; sourceTree = "<group>"; };
@@ -889,6 +891,7 @@
 				F3BE2629DDF8EAB124077AED /* PagingOffsetStateTests.swift */,
 				C9DC8107DAB1E45393E6DC61 /* PassageDatabaseTests.swift */,
 				759678ACF9E72578F4542F0D /* PR4FilterFacetAndDateSortTests.swift */,
+				9611CF1C3D3D23E18317D655 /* PR6HighlightAndEPUBTests.swift */,
 				9BF32CBADE70E717306234F0 /* PrecisionSearchTests.swift */,
 				E08D9389A60BDBCCF66493EE /* ReaderMenuStateTests.swift */,
 				791434ED50D2383F7D81CB66 /* ReaderPreferencesTests.swift */,
@@ -1509,6 +1512,7 @@
 				454122E1FBC916FF9D21FCC7 /* OrderedHydrationTests.swift in Sources */,
 				EE4361070E6F01AC147336E7 /* P0SafetyAndDeadlockTests.swift in Sources */,
 				5A2348EC566342410A85D4AB /* PR4FilterFacetAndDateSortTests.swift in Sources */,
+				FFE1A76821E3E050D3184B0A /* PR6HighlightAndEPUBTests.swift in Sources */,
 				5648FF75BBBBE7F10461F9EB /* PaginationOverlayAndStylesTests.swift in Sources */,
 				653758C1963C175A6154EFAE /* PagingOffsetStateNavigationIntentTests.swift in Sources */,
 				98B9BDEC8715DD9C9529DD87 /* PagingOffsetStateTests.swift in Sources */,

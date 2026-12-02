@@ -24,12 +24,14 @@ extension EPUBParser {
         let imageExtensions: Set<String> = ["jpg", "jpeg", "png", "gif", "svg", "webp", "bmp", "avif"]
         let archive = try Archive(url: epubURL, accessMode: .read)
 
+        let tmpStandardized = tmp.standardizedFileURL.path
         for entry in archive {
             let ext = (entry.path as NSString).pathExtension.lowercased()
             guard imageExtensions.contains(ext) else { continue }
             // Flatten: just the filename, so baseURL resolves them via href="images/foo.png"
             // We must preserve relative paths from OPF base so src= attributes resolve correctly.
             let dest = tmp.appendingPathComponent(entry.path)
+            guard dest.standardizedFileURL.path.hasPrefix(tmpStandardized + "/") else { continue }
             try FileManager.default.createDirectory(
                 at: dest.deletingLastPathComponent(),
                 withIntermediateDirectories: true
@@ -142,8 +144,9 @@ extension EPUBParser {
         }
         func spineIndex(forHref href: String) -> Int? {
             let stripped = href.components(separatedBy: "#").first ?? href
-            let resolved = resolvedPath(stripped)
-            return spine.first(where: { $0.href == resolved })?.index
+            let decoded = stripped.removingPercentEncoding ?? stripped
+            let resolved = resolvedPath(decoded)
+            return spine.first(where: { ($0.href.removingPercentEncoding ?? $0.href) == resolved })?.index
         }
         var rawHTMLCache: [Int: String] = [:]
         func rawHTML(at index: Int) -> String? {
@@ -181,7 +184,8 @@ extension EPUBParser {
                     let standardized = URL(fileURLWithPath: "/\(hrefRelativeToOPF)").standardizedFileURL.path
                     let strippedForMatch = String(standardized.dropFirst())
                     let stripped = strippedForMatch.components(separatedBy: "#").first ?? strippedForMatch
-                    guard let idx = spine.first(where: { $0.href == stripped })?.index,
+                    let decoded = stripped.removingPercentEncoding ?? stripped
+                    guard let idx = spine.first(where: { ($0.href.removingPercentEncoding ?? $0.href) == decoded })?.index,
                           !isTitleCard(at: idx) else { continue }
                     let rawFrag = item.href.components(separatedBy: "#").dropFirst().first
                     let frag = (rawFrag?.isEmpty == false) ? rawFrag : nil

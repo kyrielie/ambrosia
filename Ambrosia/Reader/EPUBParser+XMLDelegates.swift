@@ -107,24 +107,32 @@ class NCXParser: NSObject, XMLParserDelegate {
 
     var entries: [RawEntry] = []
 
-    private var depth = -1
+    private struct NavFrame {
+        let id: String
+        let depth: Int
+        let slotIndex: Int
+        var title: String?
+        var href: String?
+    }
+
+    private var stack: [NavFrame] = []
+    private var slots: [RawEntry?] = []
     private var inNavLabelText = false
     private var titleBuffer = ""
-    private var pendingID: String?
-    private var pendingHref: String?
-    private var pendingTitle: String?
 
     func parser(_ parser: XMLParser, didStartElement element: String,
                 namespaceURI: String?, qualifiedName _: String?,
                 attributes attr: [String: String]) {
         switch element {
         case "navPoint":
-            depth += 1
-            pendingID = attr["id"]
-            pendingHref = nil
-            pendingTitle = nil
+            let id = attr["id"] ?? "nav-\(slots.count)"
+            let slotIndex = slots.count
+            slots.append(nil)
+            stack.append(NavFrame(id: id, depth: stack.count, slotIndex: slotIndex))
         case "content":
-            if pendingHref == nil { pendingHref = attr["src"] }
+            if !stack.isEmpty, stack[stack.count - 1].href == nil {
+                stack[stack.count - 1].href = attr["src"]
+            }
         case "text":
             inNavLabelText = true
             titleBuffer = ""
@@ -143,16 +151,27 @@ class NCXParser: NSObject, XMLParserDelegate {
         case "text":
             if inNavLabelText {
                 inNavLabelText = false
-                if pendingTitle == nil {
+                if !stack.isEmpty, stack[stack.count - 1].title == nil {
                     let trimmed = titleBuffer.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !trimmed.isEmpty { pendingTitle = trimmed }
+                    if !trimmed.isEmpty {
+                        stack[stack.count - 1].title = trimmed
+                    }
                 }
             }
         case "navPoint":
-            if let id = pendingID, let href = pendingHref, let title = pendingTitle {
-                entries.append(RawEntry(id: id, title: title, href: href, depth: max(0, depth)))
+            guard let frame = stack.popLast() else { return }
+            if let href = frame.href, let title = frame.title {
+                slots[frame.slotIndex] = RawEntry(
+                    id: frame.id,
+                    title: title,
+                    href: href,
+                    depth: frame.depth
+                )
             }
-            depth -= 1
+            if stack.isEmpty {
+                entries.append(contentsOf: slots.compactMap { $0 })
+                slots.removeAll(keepingCapacity: true)
+            }
         default:
             break
         }

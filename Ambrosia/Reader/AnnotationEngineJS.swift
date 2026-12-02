@@ -248,20 +248,95 @@ enum AnnotationEngineJS {
             var normTarget = targetText.replace(/\s+/g, ' ').trim();
             if (normTarget.length >= 4) {
                 var mapped = normalizeWhitespaceMap(fullText);
-                var normIdx = mapped.norm.indexOf(normTarget);
-                if (normIdx !== -1 && normIdx + normTarget.length - 1 < mapped.map.length) {
-                    var rawStart = mapped.map[normIdx];
-                    var rawEnd = mapped.map[normIdx + normTarget.length - 1] + 1;
-                    return {
-                        matched: true,
-                        startChar: rawStart,
-                        endChar: rawEnd,
-                        moved: rawStart !== start || rawEnd !== end
-                    };
+                var normOccurrences = findAllOccurrences(mapped.norm, normTarget);
+                if (normOccurrences.length > 0) {
+                    var bestNormStart = -1;
+                    var bestNormEnd = -1;
+                    var bestNormScore = -1;
+                    for (var ni = 0; ni < normOccurrences.length; ni++) {
+                        var nIdx = normOccurrences[ni];
+                        if (nIdx + normTarget.length - 1 >= mapped.map.length) continue;
+                        var candStart = mapped.map[nIdx];
+                        var candEnd = mapped.map[nIdx + normTarget.length - 1] + 1;
+                        var nScore = scoreContext(fullText, candStart, candEnd, item.quotePrefix, item.quoteSuffix);
+                        if (nScore > bestNormScore) {
+                            bestNormScore = nScore;
+                            bestNormStart = candStart;
+                            bestNormEnd = candEnd;
+                        }
+                    }
+                    if (bestNormStart !== -1 && (normOccurrences.length === 1 || bestNormScore >= SIMILARITY_FLOOR)) {
+                        return {
+                            matched: true,
+                            startChar: bestNormStart,
+                            endChar: bestNormEnd,
+                            moved: bestNormStart !== start || bestNormEnd !== end
+                        };
+                    }
                 }
             }
 
             return { matched: false };
+        }
+
+        function resolveWorkRoot(node) {
+            if (!node || typeof document === 'undefined') return document.body;
+            var el = node.nodeType === 3 ? node.parentElement : node;
+            if (el && el.closest) {
+                var work = el.closest('.ambrosia-work');
+                if (work) return work;
+            }
+            return document.body;
+        }
+
+        function resolvePointInIndex(index, container, offset) {
+            if (!index || index.nodes.length === 0) return 0;
+            if (container && container.nodeType === 3) {
+                for (var i = 0; i < index.nodes.length; i++) {
+                    if (index.nodes[i] === container) {
+                        return index.offsets[i] + Math.max(0, Math.min(offset, container.length));
+                    }
+                }
+            }
+            if (!container || typeof document === 'undefined') return index.length;
+            var targetRange = document.createRange();
+            try {
+                targetRange.setStart(container, offset);
+                targetRange.collapse(true);
+            } catch (e) {
+                return index.length;
+            }
+            var nodeRange = document.createRange();
+            var lo = 0;
+            var hi = index.nodes.length - 1;
+            while (lo <= hi) {
+                var mid = Math.floor((lo + hi) / 2);
+                var n = index.nodes[mid];
+                nodeRange.selectNodeContents(n);
+                if (targetRange.compareBoundaryPoints(Range.START_TO_END, nodeRange) >= 0) {
+                    lo = mid + 1;
+                } else if (targetRange.compareBoundaryPoints(Range.START_TO_START, nodeRange) <= 0) {
+                    hi = mid - 1;
+                } else {
+                    return index.offsets[mid];
+                }
+            }
+            if (lo >= index.nodes.length) return index.length;
+            return index.offsets[lo];
+        }
+
+        function resolveRangeEndpoints(range, root) {
+            var workRoot = root || resolveWorkRoot(range.startContainer);
+            var index = buildTextIndex(workRoot);
+            var pageStart = window._ambrosiaPageStart || 0;
+            var startOffset = pageStart + resolvePointInIndex(index, range.startContainer, range.startOffset);
+            var endOffset = pageStart + resolvePointInIndex(index, range.endContainer, range.endOffset);
+            return {
+                startOffset: Math.min(startOffset, endOffset),
+                endOffset: Math.max(startOffset, endOffset),
+                fullText: index.fullText,
+                workRoot: workRoot
+            };
         }
 
         function applyTextEditInIndex(index, startChar, endChar, replacementText) {
@@ -313,6 +388,9 @@ enum AnnotationEngineJS {
                 var parent = txtNode.parentNode;
                 if (!parent) continue;
 
+                var segText = (txtNode.nodeValue || '').slice(seg.from, seg.to);
+                if (segments.length > 1 && !/\S/.test(segText)) continue;
+
                 var before = seg.from > 0 ? txtNode.splitText(seg.from) : txtNode;
                 if ((seg.to - seg.from) < before.length) {
                     before.splitText(seg.to - seg.from);
@@ -345,14 +423,31 @@ enum AnnotationEngineJS {
             }
         }
 
+        function decodeBase64UTF8(base64) {
+            var bin = atob(base64);
+            var bytes = new Uint8Array(bin.length);
+            for (var i = 0; i < bin.length; i++) {
+                bytes[i] = bin.charCodeAt(i);
+            }
+            if (typeof TextDecoder !== 'undefined') {
+                return new TextDecoder().decode(bytes);
+            }
+            return decodeURIComponent(escape(bin));
+        }
+
         function renderBatchEncoded(payloadBase64) {
-            var jsonStr = decodeURIComponent(escape(atob(payloadBase64)));
+            var jsonStr = decodeBase64UTF8(payloadBase64);
             var payload = JSON.parse(jsonStr);
             var items = payload.annotations || [];
             var pageStart = window._ambrosiaPageStart || 0;
             var pageEnd = window._ambrosiaPageEnd || Number.MAX_SAFE_INTEGER;
+            var root = document.body;
+            if (payload.workCalibreID !== undefined && payload.workCalibreID !== null) {
+                var scoped = document.querySelector('.ambrosia-work[data-calibre-id="' + payload.workCalibreID + '"]');
+                if (scoped) root = scoped;
+            }
 
-            var index = buildTextIndex(document.body);
+            var index = buildTextIndex(root);
             var reanchored = [];
             var orphanedIDs = [];
             var resolved = [];
@@ -406,7 +501,7 @@ enum AnnotationEngineJS {
                             pageEnd += delta;
                             window._ambrosiaPageEnd = pageEnd;
                         }
-                        index = buildTextIndex(document.body);
+                        index = buildTextIndex(root);
                     }
                 }
             }
@@ -418,24 +513,45 @@ enum AnnotationEngineJS {
                 return (b.endChar - b.startChar) - (a.endChar - a.startChar);
             });
 
-            var renderedRanges = [];
+            var renderedHighlightRanges = [];
             for (var k = 0; k < renderables.length; k++) {
                 var cur = renderables[k];
                 var s = Math.max(cur.startChar, pageStart) - pageStart;
                 var en = Math.min(cur.endChar, pageEnd) - pageStart;
-                if (en <= s) continue;
-
+                cur._s = s;
+                cur._en = en;
                 var overlaps = false;
-                for (var rr = 0; rr < renderedRanges.length; rr++) {
-                    if (s < renderedRanges[rr].end && en > renderedRanges[rr].start) {
-                        overlaps = true;
-                        break;
+                if (en > s) {
+                    for (var rr = 0; rr < renderedHighlightRanges.length; rr++) {
+                        if (s < renderedHighlightRanges[rr].end && en > renderedHighlightRanges[rr].start) {
+                            overlaps = true;
+                            break;
+                        }
+                    }
+                    if (cur.item.hasHighlight !== false) {
+                        renderedHighlightRanges.push({ start: s, end: en });
                     }
                 }
-                renderedRanges.push({ start: s, end: en });
-                // Rebuild index only if previous mark split text nodes cleanly; offsets remain valid per wrapRange.
-                var freshIndex = buildTextIndex(document.body);
-                wrapRange(freshIndex, s, en, cur.item, overlaps);
+                cur._overlaps = overlaps;
+            }
+
+            // Wrap in descending start offset order so earlier text-node offsets stay valid without O(N^2) rebuilds.
+            renderables.sort(function(a, b) {
+                if (b._s !== a._s) return b._s - a._s;
+                return b._en - a._en;
+            });
+
+            var lastWrappedStart = Number.MAX_SAFE_INTEGER;
+            for (var w = 0; w < renderables.length; w++) {
+                var itemToWrap = renderables[w];
+                if (itemToWrap._en <= itemToWrap._s) continue;
+                if (itemToWrap._en > lastWrappedStart) {
+                    index = buildTextIndex(root);
+                }
+                wrapRange(index, itemToWrap._s, itemToWrap._en, itemToWrap.item, itemToWrap._overlaps);
+                if (itemToWrap._s < lastWrappedStart) {
+                    lastWrappedStart = itemToWrap._s;
+                }
             }
 
             return JSON.stringify({ reanchored: reanchored, orphanedIDs: orphanedIDs });
@@ -443,6 +559,8 @@ enum AnnotationEngineJS {
 
         window.ambrosiaAnnotationEngine = {
             buildTextIndex: buildTextIndex,
+            resolveRangeEndpoints: resolveRangeEndpoints,
+            resolveWorkRoot: resolveWorkRoot,
             extractContext: extractContext,
             findNearestChapterTitle: findNearestChapterTitle,
             resolveAnnotationAnchor: resolveAnnotationAnchor,

@@ -779,6 +779,7 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
                 ao3Record: workAO3Records.first.flatMap { $0 },
                 removeParagraphIndents: ReaderPreferences.shared.removeParagraphIndents,
                 collapseSpacerParagraphs: ReaderPreferences.shared.collapseSpacerParagraphs,
+                ao3Order: ReaderPreferences.shared.ao3WorkLayoutOrder,
                 hideStandardAO3Afterword: !ReaderPreferences.shared.showStandardAO3Afterword
             )
         }
@@ -809,6 +810,7 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
                 imageBaseOverride: workImageBase,
                 removeParagraphIndents: ReaderPreferences.shared.removeParagraphIndents,
                 collapseSpacerParagraphs: ReaderPreferences.shared.collapseSpacerParagraphs,
+                ao3Order: ReaderPreferences.shared.ao3WorkLayoutOrder,
                 hideStandardAO3Afterword: !ReaderPreferences.shared.showStandardAO3Afterword
             )
             let wrappedWorkHTML = """
@@ -946,6 +948,7 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
                 globalSpineIndex: index,
                 removeParagraphIndents: ReaderPreferences.shared.removeParagraphIndents,
                 collapseSpacerParagraphs: ReaderPreferences.shared.collapseSpacerParagraphs,
+                ao3Order: ReaderPreferences.shared.ao3WorkLayoutOrder,
                 hideStandardAO3Afterword: !ReaderPreferences.shared.showStandardAO3Afterword
             )
             isReaderContentReady = false
@@ -2264,10 +2267,9 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
                 self.refreshSidebarIfVisible()
 
                 if !final.isPointAnnotation {
-                    HighlightBridge.clearHighlights(from: self.webView) {
-                        let ranged = existing
-                            .filter { !$0.isPointAnnotation }
-                        HighlightBridge.restoreHighlights(ranged, into: self.webView)
+                    HighlightBridge.clearHighlights(from: self.webView) { [weak self] in
+                        guard let self else { return }
+                        self.restoreVisibleHighlights(from: existing)
                     }
                 }
                 self.showHUD("Annotation saved")
@@ -2351,8 +2353,7 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
                 self.refreshSidebarIfVisible()
                 HighlightBridge.clearHighlights(from: self.webView) { [weak self] in
                     guard let self else { return }
-                    let ranged = self.annotations.filter { !$0.isPointAnnotation }
-                    HighlightBridge.restoreHighlights(ranged, into: self.webView)
+                    self.restoreVisibleHighlights(from: self.annotations)
                 }
 
                 Task {
@@ -2459,12 +2460,25 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
                 annotations = merged
                 annotationCalibreID = owners
                 onAnnotationsChanged?(merged)
-                let ranged = merged
-                    .filter { !$0.isPointAnnotation && (currentMode != .paginated || annotationBelongsToCurrentSpineItem($0)) }
-                HighlightBridge.restoreHighlights(ranged, into: webView)
+                restoreVisibleHighlights(from: merged)
                 refreshSidebarIfVisible()
                 refreshTOCSidebarIfVisible()
             }
+        }
+    }
+
+    private func restoreVisibleHighlights(from source: [Annotation]) {
+        let ranged = source.filter {
+            !$0.isPointAnnotation && (currentMode != .paginated || annotationBelongsToCurrentSpineItem($0))
+        }
+        let targetSpine = currentSpineIndex
+        let targetHref = spineMap.ref(atGlobalIndex: targetSpine).flatMap { ref -> String? in
+            guard workParsers.indices.contains(ref.workIndex),
+                  workParsers[ref.workIndex].spine.indices.contains(ref.localIndex) else { return nil }
+            return workParsers[ref.workIndex].spine[ref.localIndex].href
+        } ?? ""
+        HighlightBridge.restoreHighlights(ranged, into: webView) { [weak self] report in
+            self?.handleBatchRenderReport(report, spineIndex: targetSpine, spineHref: targetHref)
         }
     }
 
