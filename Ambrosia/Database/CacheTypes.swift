@@ -206,6 +206,7 @@ struct CountCacheKey: Hashable {
     let tagExpansionsDigest: String
     let visibilityVersion: Int
     var pinnedCollectionVersion: Int = 0
+    var queryDigest: String = ""
 }
 
 /// Stable, order-independent digest of a resolved tag-synonym expansion
@@ -236,6 +237,7 @@ struct GroupAwareCountCacheKey: Hashable {
     let hideAnthologyBooks: Bool
     let hideDuplicateBooks: Bool
     let shouldGroupSeriesRows: Bool
+    var queryDigest: String = ""
 }
 
 /// A simple bounded LRU dictionary. The oldest-inserted entry is evicted when `limit` is reached.

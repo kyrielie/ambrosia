@@ -136,21 +136,33 @@ enum LibraryFilterDebug {
     /// Despite the `LibraryFilterDebug` namespace, this is the production
     /// `filterSignature` used by PageCacheKey, CountCacheKey, and FilterResult.
     static func summary(expression: FilterExpression) -> String {
-        expression.groups
-            .flatMap(\.completeRules)
-            .map(\.cacheToken)
-            .joined(separator: ",")
+        let groups = expression.groups.enumerated().compactMap { idx, group -> String? in
+            let tokens = group.completeRules.map(\.cacheToken).sorted()
+            guard !tokens.isEmpty else { return nil }
+            return "g\(idx)(\(group.conjunction.rawValue)):[\(tokens.joined(separator: ","))]"
+        }
+        guard !groups.isEmpty else { return "" }
+        return "gc:\(expression.groupConjunction.rawValue)|\(groups.joined(separator: ";"))"
     }
 
     static func summary(query: SearchQuery) -> String {
-        [
-            query.tagTerms.isEmpty ? nil : "tag:\(query.tagTerms.joined(separator: "|"))",
-            query.authorTerms.isEmpty ? nil : "author:\(query.authorTerms.joined(separator: "|"))",
-            query.titleTerms.isEmpty ? nil : "title:\(query.titleTerms.joined(separator: "|"))",
-            query.seriesTerms.isEmpty ? nil : "series:\(query.seriesTerms.joined(separator: "|"))",
+        func scopedPart(_ label: String, raw: [String], scoped: [SearchTerm]) -> String? {
+            if !scoped.isEmpty {
+                let items = scoped.map { "\($0.mode.rawValue):\($0.value)" }
+                return "\(label):\(items.joined(separator: "|"))"
+            }
+            return raw.isEmpty ? nil : "\(label):\(raw.joined(separator: "|"))"
+        }
+        return [
+            scopedPart("tag", raw: query.tagTerms, scoped: query.scopedTagTerms),
+            scopedPart("author", raw: query.authorTerms, scoped: query.scopedAuthorTerms),
+            scopedPart("title", raw: query.titleTerms, scoped: query.scopedTitleTerms),
+            scopedPart("series", raw: query.seriesTerms, scoped: query.scopedSeriesTerms),
             query.plainTerms.isEmpty ? nil : "plain:\(query.plainTerms.joined(separator: "|"))",
             query.fulltextPhrase.map { "fulltext:\($0)" },
-            query.ftsMatchedIDs.map { "ftsIDs:\($0.count)" }
+            query.semanticPhrase.map { "semantic:\($0)" },
+            query.ftsMatchedIDs.map { "ftsIDs:\($0.count)" },
+            query.expandedTagTerms.isEmpty ? nil : "exp:\(tagExpansionsDigest(query.expandedTagTerms))"
         ]
         .compactMap { $0 }
         .joined(separator: ",")
@@ -601,6 +613,22 @@ struct FilterBuilder {
         let seriesRules     = complete.filter { $0.field == .series }     // Phase 5
         let authorRules     = complete.filter { $0.field == .authorName }  // §4.3 (Phase 3)
         let tagFamilyRules  = complete.filter(Self.isTagFamilyRule)  // Phase 4
+        let listedRules     = complete.filter(Self.isListedRule)
+
+        if group.conjunction == .or {
+            let baseIDsList = if let candidateIDs { Array(candidateIDs) } else { await resolvedAllIDs(allIDs) }
+            let context = OrGroupContext(
+                baseSet: Set(baseIDsList),
+                collectionMap: collectionMap,
+                statusMap: statusMap,
+                crossoverMap: crossoverMap,
+                wordCountFallbackMap: wordCountFallbackMap,
+                kudosFallbackMap: kudosFallbackMap,
+                seriesNamesMap: seriesNamesMap,
+                tagCoverage: tagCoverage
+            )
+            return await matchingIDsForOrGroup(rules: complete, context: context, memo: &memo)
+        }
 
         // SQL rules: pass word-count rules through SQL if custom column is available;
         // signal nil back (by returning nil from sqlFragment) when not — handle below.
@@ -800,7 +828,6 @@ struct FilterBuilder {
         }
 
         // Phase 4b: apply listed rules (firstRelationship, firstCharacter, relationshipCount)
-        let listedRules = complete.filter(Self.isListedRule)
         if !listedRules.isEmpty {
             var idSet = Set(ids)
             if group.conjunction == .and {
@@ -837,6 +864,118 @@ struct FilterBuilder {
         }
 
         return ids
+    }
+
+    private struct OrGroupContext {
+        let baseSet: Set<Int>
+        let collectionMap: [String: Set<Int>]
+        let statusMap: [AO3CompletionStatus: Set<Int>]
+        let crossoverMap: Set<Int>
+        let wordCountFallbackMap: [Int: Int]?
+        let kudosFallbackMap: [Int: Int]?
+        let seriesNamesMap: [Int: [String]]
+        let tagCoverage: TagCoverage?
+    }
+
+    private func matchingIDsForOrGroup(
+        rules: [FilterRule],
+        context: OrGroupContext,
+        memo: inout RuleMatchMemo
+    ) async -> [Int] {
+        let baseSet = context.baseSet
+        let sqlRules        = rules.filter(Self.isSQLRule)
+        let collectionRules = rules.filter { $0.field == .collection }
+        let statusRules     = rules.filter { $0.field == .status }
+        let crossoverRules  = rules.filter { $0.field == .crossover }
+        let seriesRules     = rules.filter { $0.field == .series }
+        let authorRules     = rules.filter { $0.field == .authorName }
+        let tagFamilyRules  = rules.filter(Self.isTagFamilyRule)
+        let listedRules     = rules.filter(Self.isListedRule)
+
+        var unionIDs = Set<Int>()
+
+        if !sqlRules.isEmpty {
+            let sqlIDs = await library.calibreIDs(
+                matchingRules: sqlRules,
+                conjunction: .or,
+                wordCountFallbackMap: context.wordCountFallbackMap,
+                kudosFallbackMap: context.kudosFallbackMap,
+                tagExpansions: tagExpansions
+            )
+            unionIDs.formUnion(baseSet.intersection(sqlIDs))
+        }
+
+        for rule in collectionRules {
+            let memberIDs = context.collectionMap[rule.value] ?? []
+            switch rule.op {
+            case .equals:    unionIDs.formUnion(baseSet.intersection(memberIDs))
+            case .notEquals: unionIDs.formUnion(baseSet.subtracting(memberIDs))
+            default:         break
+            }
+        }
+
+        for rule in statusRules {
+            guard let status = AO3CompletionStatus(userValue: rule.value) else { continue }
+            let memberIDs = context.statusMap[status] ?? []
+            switch rule.op {
+            case .equals:    unionIDs.formUnion(baseSet.intersection(memberIDs))
+            case .notEquals: unionIDs.formUnion(baseSet.subtracting(memberIDs))
+            default:         break
+            }
+        }
+
+        for rule in crossoverRules {
+            switch rule.op {
+            case .equals:    unionIDs.formUnion(baseSet.intersection(context.crossoverMap))
+            case .notEquals: unionIDs.formUnion(baseSet.subtracting(context.crossoverMap))
+            default:         break
+            }
+        }
+
+        for rule in seriesRules {
+            unionIDs.formUnion(baseSet.filter { seriesRuleMatches(rule, names: context.seriesNamesMap[$0] ?? []) })
+        }
+
+        for rule in authorRules {
+            let memberIDs = await library.authorMatchIDs(
+                nameFragment: rule.value.trimmingCharacters(in: .whitespaces),
+                op: rule.op,
+                metaDB: metaDB
+            )
+            switch rule.op {
+            case .contains, .equals, .startsWith, .matchesWord, .matchesRegex:
+                unionIDs.formUnion(baseSet.intersection(memberIDs))
+            case .notContains, .notEquals:
+                unionIDs.formUnion(baseSet.subtracting(memberIDs))
+            case .ratingAtMost, .ratingAtLeast:
+                break
+            }
+        }
+
+        for rule in tagFamilyRules {
+            let memberIDs = await tagRuleMembers(rule, candidates: baseSet, coverage: context.tagCoverage, memo: &memo)
+            switch rule.op {
+            case .contains, .equals, .startsWith, .ratingAtMost, .ratingAtLeast, .matchesWord, .matchesRegex:
+                unionIDs.formUnion(baseSet.intersection(memberIDs))
+            case .notContains, .notEquals:
+                unionIDs.formUnion(baseSet.subtracting(memberIDs))
+            }
+        }
+
+        for rule in listedRules {
+            let memberIDs = await listedRuleMembers(rule, memo: &memo)
+            switch rule.op {
+            case .equals:
+                unionIDs.formUnion(baseSet.intersection(memberIDs))
+            case .notEquals:
+                let coverage = await listedCoverage(rule)
+                unionIDs.formUnion(baseSet.intersection(coverage).subtracting(memberIDs))
+            default:
+                break
+            }
+        }
+
+        return Array(unionIDs)
     }
 
     /// `??` cannot take an `await` on its right-hand side, so the "use the
@@ -1422,7 +1561,8 @@ extension CalibreLibrary {
             filterSignature: filter.map { LibraryFilterDebug.summary(expression: $0) } ?? "",
             tagExpansionsDigest: tagExpansionsDigest(filterTagExpansions),
             visibilityVersion: 0,
-            pinnedCollectionVersion: pinnedCollectionVersion
+            pinnedCollectionVersion: pinnedCollectionVersion,
+            queryDigest: QueryDigestBuilder.digest(query: query)
         )
         if let cached = countCache[cacheKey] { return cached }
         let start = LibraryFilterDebug.now()

@@ -476,22 +476,34 @@ actor CalibreLibrary {
         ascending: Bool
     ) -> [CalibreBook] {
         let dates = ao3Dates(ids: books.map(\.id))
-        let iso = ISO8601DateFormatter()
-        return books.sorted { bookA, bookB in
-            let dateA: String?
-            let dateB: String?
-            if field == .updated {
-                dateA = dates[bookA.id]?.updated ?? dates[bookA.id]?.published ?? bookA.publishedDate.map { iso.string(from: $0) }
-                dateB = dates[bookB.id]?.updated ?? dates[bookB.id]?.published ?? bookB.publishedDate.map { iso.string(from: $0) }
-            } else {
-                dateA = dates[bookA.id]?.published ?? bookA.publishedDate.map { iso.string(from: $0) }
-                dateB = dates[bookB.id]?.published ?? bookB.publishedDate.map { iso.string(from: $0) }
+        let isoStyle = Date.ISO8601FormatStyle()
+        let keysByID: [Int: (date: String?, title: String)] = Dictionary(
+            uniqueKeysWithValues: books.map { book in
+                let fallback = book.publishedDate.map { isoStyle.format($0) }
+                let dateStr: String?
+                if field == .updated {
+                    dateStr = dates[book.id]?.updated ?? dates[book.id]?.published ?? fallback
+                } else {
+                    dateStr = dates[book.id]?.published ?? fallback
+                }
+                return (book.id, (dateStr, book.title.lowercased()))
             }
-            switch (dateA, dateB) {
-            case (nil, nil): return bookA.title < bookB.title
-            case (nil, _):   return false
-            case (_, nil):   return true
-            case let (x?, y?): return ascending ? x < y : x > y
+        )
+        return books.sorted { bookA, bookB in
+            let keyA = keysByID[bookA.id]
+            let keyB = keysByID[bookB.id]
+            switch (keyA?.date, keyB?.date) {
+            case let (x?, y?) where x != y:
+                return ascending ? x < y : x > y
+            case (.some, nil):
+                return true
+            case (nil, .some):
+                return false
+            default:
+                let titleA = keyA?.title ?? ""
+                let titleB = keyB?.title ?? ""
+                if titleA != titleB { return titleA < titleB }
+                return bookA.id < bookB.id
             }
         }
     }
@@ -504,14 +516,26 @@ actor CalibreLibrary {
         ascending: Bool
     ) -> [CalibreBook] {
         let dates = ao3Dates(ids: books.map(\.id))
+        let keysByID: [Int: (date: String?, title: String)] = Dictionary(
+            uniqueKeysWithValues: books.map { book in
+                (book.id, (dates[book.id].flatMap { $0[keyPath: keyPath] }, book.title.lowercased()))
+            }
+        )
         return books.sorted { bookA, bookB in
-            let av = dates[bookA.id].flatMap { $0[keyPath: keyPath] }
-            let bv = dates[bookB.id].flatMap { $0[keyPath: keyPath] }
-            switch (av, bv) {
-            case (nil, nil): return bookA.title < bookB.title
-            case (nil, _):   return false
-            case (_, nil):   return true
-            case let (x?, y?): return ascending ? x < y : x > y
+            let keyA = keysByID[bookA.id]
+            let keyB = keysByID[bookB.id]
+            switch (keyA?.date, keyB?.date) {
+            case let (x?, y?) where x != y:
+                return ascending ? x < y : x > y
+            case (.some, nil):
+                return true
+            case (nil, .some):
+                return false
+            default:
+                let titleA = keyA?.title ?? ""
+                let titleB = keyB?.title ?? ""
+                if titleA != titleB { return titleA < titleB }
+                return bookA.id < bookB.id
             }
         }
     }
@@ -687,6 +711,8 @@ actor CalibreLibrary {
         case wordCount
         case kudos
         case groupAwareTitle
+        case published
+        case updated
     }
 
     private func makePageCacheKey(
@@ -755,7 +781,129 @@ actor CalibreLibrary {
             return await computeKudosSortedIDs(ascending: ascending, pageQuery)
         case .groupAwareTitle:
             return await computeGroupAwareTitleSortedIDs(ascending: ascending, pageQuery)
+        case .published:
+            return await computeDateSortedIDs(field: .published, ascending: ascending, pageQuery)
+        case .updated:
+            return await computeDateSortedIDs(field: .updated, ascending: ascending, pageQuery)
         }
+    }
+
+    /// Fetches the full matching set, sorts it by effective published/updated date in memory
+    /// with D4 tie-breaking, caching the sorted ID array across pages.
+    func dateSortedPage(
+        offset: Int,
+        limit: Int,
+        field: SortField,
+        ascending: Bool,
+        _ pageQuery: PageQuery
+    ) async -> (page: [CalibreBook], hasMore: Bool) {
+        let sortField: SortField = (field == .updated) ? .updated : .published
+        let sortKind: SortKind = (sortField == .updated) ? .updated : .published
+        let cacheKey = makePageCacheKey(
+            pageQuery: pageQuery,
+            sortField: sortField,
+            ascending: ascending,
+            offset: offset,
+            limit: limit
+        )
+        if let cached = pageCache[cacheKey] { LaunchSignposts.event("pageCache.hit"); return cached }
+        let generation = sortedIDsGeneration
+
+        let sortedIDs = await materializedSortedIDs(
+            key: cacheKey.sortedKey,
+            kind: sortKind,
+            pageQuery: pageQuery,
+            ascending: ascending
+        )
+        let start = min(offset, sortedIDs.count)
+        let end   = min(offset + limit, sortedIDs.count)
+        guard start < end else {
+            if sortedIDsGeneration == generation {
+                pageCache.set(([], false), for: cacheKey)
+            }
+            return ([], false)
+        }
+        let pageIDs = Array(sortedIDs[start..<end])
+        let page = orderedBooks(for: pageIDs)
+        let result = (page, end < sortedIDs.count)
+        if sortedIDsGeneration == generation {
+            pageCache.set(result, for: cacheKey)
+        }
+        return result
+    }
+
+    private func computeDateSortedIDs(
+        field: SortField,
+        ascending: Bool,
+        _ pageQuery: PageQuery
+    ) async -> [Int] {
+        let rawMatchedIDs = fetchAllMatchingIDs(
+            query: pageQuery.query,
+            filter: pageQuery.filter,
+            restrictIDs: pageQuery.restrictIDs,
+            filterTagExpansions: pageQuery.filterTagExpansions
+        )
+        let matchedIDs = await SeriesMatchExpansion.expand(
+            matchedIDs: rawMatchedIDs,
+            shouldGroupSeriesRows: pageQuery.visibility.shouldGroupSeriesRows,
+            filter: pageQuery.filter,
+            library: self,
+            metaDB: pageQuery.metaDB
+        )
+        let allIDs = pageQuery.visibility.filter(matchedIDs)
+        guard !allIDs.isEmpty else { return [] }
+
+        let dates = ao3Dates(ids: allIDs)
+        let calibrePubdates = bulkCalibrePubdates(ids: allIDs)
+        let titles = bulkTitles(ids: allIDs)
+
+        let effectiveDates: [Int: String] = Dictionary(
+            uniqueKeysWithValues: allIDs.compactMap { id in
+                let ao3 = dates[id]
+                let value: String? = if field == .updated {
+                    ao3?.updated ?? ao3?.published ?? calibrePubdates[id]
+                } else {
+                    ao3?.published ?? calibrePubdates[id]
+                }
+                guard let value else { return nil }
+                return (id, value)
+            }
+        )
+        let lowerTitles = titles.mapValues { $0.lowercased() }
+
+        return allIDs.sorted { idA, idB in
+            switch (effectiveDates[idA], effectiveDates[idB]) {
+            case let (dA?, dB?) where dA != dB:
+                return ascending ? dA < dB : dA > dB
+            case (.some, nil):
+                return true
+            case (nil, .some):
+                return false
+            default:
+                let tA = lowerTitles[idA] ?? ""
+                let tB = lowerTitles[idB] ?? ""
+                if tA != tB { return tA < tB }
+                return idA < idB
+            }
+        }
+    }
+
+    private func bulkCalibrePubdates(ids: [Int]) -> [Int: String] {
+        guard !ids.isEmpty else { return [:] }
+        var result: [Int: String] = [:]
+        result.reserveCapacity(ids.count)
+        let sql = "SELECT id, pubdate FROM books WHERE \(SQLIDList.clause(column: "id")) AND pubdate IS NOT NULL"
+        guard let rows = try? db.prepare(sql, [SQLIDList.binding(ids)]).map({ $0 }) else {
+            return [:]
+        }
+        for row in rows {
+            guard let id64 = row[0] as? Int64,
+                  let raw = row[1] as? String,
+                  !raw.hasPrefix("2000-12-31"),
+                  !raw.hasPrefix("0101-01-01") else { continue }
+            result[Int(id64)] = String(raw.prefix(10))
+        }
+        return result
     }
 
     /// Fetches the full matching set, sorts it by word count in memory with D4 tie-breaking,
@@ -1010,7 +1158,8 @@ actor CalibreLibrary {
             hideNonAO3PublisherBooks: visibility.hideNonAO3PublisherBooks,
             hideAnthologyBooks: visibility.hideAnthologyBooks,
             hideDuplicateBooks: visibility.hideDuplicateBooks,
-            shouldGroupSeriesRows: visibility.shouldGroupSeriesRows
+            shouldGroupSeriesRows: visibility.shouldGroupSeriesRows,
+            queryDigest: pageQuery.queryDigest
         )
         if let cached = groupAwareCountCache[cacheKey] { return cached }
         let rawMatchedIDs = fetchAllMatchingIDs(query: query, filter: filter, restrictIDs: restrictIDs,
@@ -1324,6 +1473,7 @@ actor CalibreLibrary {
             sortField: sort,
             ascending: ascending,
             randomSeed: randomSeed,
+            queryDigest: QueryDigestBuilder.digest(query: query),
             offset: offset,
             limit: limit
         )

@@ -955,6 +955,25 @@ final class LibraryDisplayController {
             loadedPageBooks = page
             pageHasMore = hasMore
             triggerDeferredSQLCountIfNeeded(query: query)
+        } else if toolbarState.sortField == .published || toolbarState.sortField == .updated {
+            let (page, hasMore) = await library.dateSortedPage(
+                offset: offsetState.currentPage * pageSize,
+                limit: pageSize,
+                field: toolbarState.sortField,
+                ascending: toolbarState.ascending,
+                CalibreLibrary.PageQuery(
+                    query: query,
+                    filter: toolbarState.activeFilterResult?.isSQLBacked == true ? toolbarState.filterExpression : nil,
+                    restrictIDs: resolveRestrictIDs(query: query),
+                    visibility: currentVisibilityPolicy,
+                    filterTagExpansions: cachedFilterTagExpansions,
+                    visibilityVersion: session.visibilityVersion,
+                    pinnedCollectionVersion: pinnedCollectionVersion
+                )
+            )
+            loadedPageBooks = page
+            pageHasMore = hasMore
+            triggerDeferredSQLCountIfNeeded(query: query)
         } else if toolbarState.sortField == .title && shouldGroupSeriesRows {
             let (page, hasMore) = await library.groupAwareTitleSortedPage(
                 offset: offsetState.currentPage * pageSize, limit: pageSize, ascending: toolbarState.ascending,

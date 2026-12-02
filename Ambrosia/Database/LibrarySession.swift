@@ -414,6 +414,9 @@ final class LibrarySession {
 
     /// Changes that affect which works are visible in the current result set.
     var visibilityVersion: Int = 0
+    /// Library-scoped whole-library facet caches for AO3FilterFacetController (F-08).
+    var wholeLibraryFacetCache: [AO3FacetField: (version: Int, seedIdentity: String, entries: [(name: String, count: Int)])] = [:]
+    var wholeLibraryRatingCache: (version: Int, seedIdentity: String, entries: [(name: String, count: Int)])?
     /// Live collection membership state. Display controllers pin this version
     /// when a query is applied.
     var collectionVersion: Int = 0
@@ -568,6 +571,8 @@ final class LibrarySession {
             lastSearchError = nil
             filterResultCache.removeAll()                    // §7
             ruleMatchCache.removeAll()
+            wholeLibraryFacetCache.removeAll()
+            wholeLibraryRatingCache = nil
             bookTagsRevision = 0
             visibilityVersion = 0
             collectionVersion = 0
@@ -767,6 +772,8 @@ final class LibrarySession {
         lastSearchError = nil
         filterResultCache.removeAll()                    // §7
         ruleMatchCache.removeAll()
+        wholeLibraryFacetCache.removeAll()
+        wholeLibraryRatingCache = nil
         bookTagsRevision = 0
         visibilityVersion = 0
         collectionVersion = 0

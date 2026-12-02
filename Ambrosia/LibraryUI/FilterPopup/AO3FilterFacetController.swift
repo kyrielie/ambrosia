@@ -35,20 +35,20 @@ final class AO3FilterFacetController {
 
     private let crossoverMap: Set<Int>
     private let statusMap: [AO3CompletionStatus: Set<Int>]
-
-    /// Process-lifetime cache of the "nothing active at all" facet baseline,
-    /// keyed on `LibrarySession.visibilityVersion` and `seedIdentity`. Only ever populated/read
-    /// when `isWhollyUnconstrained` is true, i.e. when it's actually safe to
-    /// treat one session's whole-library counts as reusable across popup
-    /// opens -- `visibilityVersion` is bumped whenever anything that could
-    /// change these counts changes (import, liked/skipped/status edits), and `seedIdentity`
-    /// changes whenever the seed database is toggled or swapped.
-    private static var wholeLibraryFacetCache: [AO3FacetField: (version: Int, seedIdentity: String, entries: [(name: String, count: Int)])] = [:]
-    private static var wholeLibraryRatingCache: (version: Int, entries: [(name: String, count: Int)])?
+    private let collectionMap: [String: Set<Int>]
+    private let wordCountFallbackMap: [Int: Int]?
+    private let kudosFallbackMap: [Int: Int]?
+    private let seriesNamesMap: [Int: [String]]
+    private weak var session: LibrarySession?
 
     private init(metaDB: AmbrosiaMetaDB, library: CalibreLibrary, filterBuilder: FilterBuilder,
                  baseIDs: Set<Int>, baseExpressionIsEmpty: Bool,
-                 crossoverMap: Set<Int>, statusMap: [AO3CompletionStatus: Set<Int>]) {
+                 crossoverMap: Set<Int>, statusMap: [AO3CompletionStatus: Set<Int>],
+                 collectionMap: [String: Set<Int>],
+                 wordCountFallbackMap: [Int: Int]?,
+                 kudosFallbackMap: [Int: Int]?,
+                 seriesNamesMap: [Int: [String]],
+                 session: LibrarySession?) {
         self.metaDB = metaDB
         self.library = library
         self.filterBuilder = filterBuilder
@@ -56,34 +56,23 @@ final class AO3FilterFacetController {
         self.baseExpressionIsEmpty = baseExpressionIsEmpty
         self.crossoverMap = crossoverMap
         self.statusMap = statusMap
+        self.collectionMap = collectionMap
+        self.wordCountFallbackMap = wordCountFallbackMap
+        self.kudosFallbackMap = kudosFallbackMap
+        self.seriesNamesMap = seriesNamesMap
+        self.session = session
     }
 
-    /// Builds a controller scoped to `toolbarState`'s currently active
-    /// filter/search, following the same construction pattern
-    /// `LibraryRootView`/`EmailLibraryViewController` use per-query: a fresh
-    /// `FilterBuilder`, built from `session.library`/`session.ftsLibrary`,
-    /// with synonym expansions and crossover/status membership maps
-    /// resolved up front. crossoverMap/statusMap are always computed (not
-    /// gated on the base expression) — see fix note below.
     static func make(toolbarState: LibraryToolbarState,
                      metaDB: AmbrosiaMetaDB,
                      library: CalibreLibrary,
                      ftsLibrary: CalibreFTSLibrary?,
-                     collectionStore: CollectionStore?) async -> AO3FilterFacetController {
+                     collectionStore: CollectionStore?,
+                     session: LibrarySession? = nil) async -> AO3FilterFacetController {
         let expression = toolbarState.filterExpression
         let tagExpansions = await TagExpansionResolver.filterTagExpansions(for: expression, metaDB: metaDB)
         let filterBuilder = FilterBuilder(library: library, ftsLibrary: ftsLibrary, metaDB: metaDB, tagExpansions: tagExpansions)
 
-        // Always computed, unconditionally: unlike LibraryRootView's per-query
-        // path, these maps back scoping queries built from the popup's OWN
-        // in-progress crossoverState/completionState (via otherFieldsExpression),
-        // not just whatever the base toolbar expression happens to contain.
-        // Gating on the base expression (the old `needsCrossover`/`needsStatus`
-        // checks) left these empty the moment a user touched either control,
-        // and idSet.intersection([]) is always empty — every tag facet
-        // silently dropped to zero. Both are cheap (actor-cached crossover
-        // IDs; a handful of indexed lookups over a small fixed enum for
-        // status), so there's no cost reason to keep the old gating.
         let crossoverMap = await library.crossoverBookIDs()
 
         var statusMap: [AO3CompletionStatus: Set<Int>] = [:]
@@ -91,30 +80,32 @@ final class AO3FilterFacetController {
             statusMap[status] = (try? await metaDB.ao3CompletionStatusIDs(status)) ?? []
         }
 
-        // Phase 5 fix: same bug class as the crossoverMap/statusMap note above.
-        // `baseIDs` below is scoped to the real drawer/toolbar `expression`,
-        // which (unlike the popup's own otherFieldsExpression) can contain a
-        // `.series` rule -- FilterBuilder.matchingIDsForGroup needs
-        // seriesNamesMap to evaluate it, and the default `[:]` silently turns
-        // a positive series rule into "match nothing" (empty baseIDs, every
-        // facet count zero) or a negated one into "match everything" (series
-        // filter silently ignored). Computed unconditionally, not gated on
-        // whether `expression` currently has a `.series` rule, for the same
-        // reason crossoverMap/statusMap are: it's cheap (seriesEntries(for:)
-        // is itself cache-backed in AmbrosiaMetaDB), and gating is exactly
-        // the failure mode this comment block exists to warn about.
-        let allIDsForSeries = await library.allCalibreIDs()
-        let seriesEntries = (try? await metaDB.seriesEntries(for: allIDsForSeries)) ?? []
-        let seriesNamesMap: [Int: [String]] = Dictionary(grouping: seriesEntries, by: \.calibreID)
-            .mapValues { $0.map(\.seriesName) }
+        var collectionMap: [String: Set<Int>] = (try? await collectionStore?.membershipMap()) ?? [:]
+        if expression.hasCompleteRules {
+            if expression.referencesSeriesOrMergedCollection {
+                collectionMap[SystemCollectionID.seriesOrMergedName] = (try? await metaDB.leadsAtLeastOneSeriesIDs()) ?? []
+            }
+            if expression.groups.flatMap(\.completeRules).contains(where: { $0.field == .collection }) {
+                let failedIDs = Set((try? await metaDB.allAO3Diagnostics(failedOnly: false).map(\.calibreID)) ?? [])
+                collectionMap[SystemCollectionID.failedExtractionName] = failedIDs
+            }
+        }
 
-        // `FilterBuilder.matchingIDs` treats an expression with no complete
-        // rules as "match nothing" (see matchingIDsSync's early-return
-        // branch), not "match everything" — it's designed to be called only
-        // when `expression.hasCompleteRules` is true, exactly like
-        // `LibraryRootView.applyFilterRules` guards before ever calling it.
-        // With no active drawer/search filter, the popup's base scope is the
-        // whole library, so that path is skipped here too.
+        let wordCountCache = await library.ao3WordCountCache
+        let wordCountFallbackMap: [Int: Int]? = wordCountCache.isEmpty ? nil : wordCountCache
+        let kudosCache = await library.ao3KudosCache
+        let kudosFallbackMap: [Int: Int]? = kudosCache.isEmpty ? nil : kudosCache
+
+        let seriesNamesMap: [Int: [String]]
+        if expression.hasCompleteRules {
+            let allIDsForSeries = await library.allCalibreIDs()
+            let seriesEntries = (try? await metaDB.seriesEntries(for: allIDsForSeries)) ?? []
+            seriesNamesMap = Dictionary(grouping: seriesEntries, by: \.calibreID)
+                .mapValues { $0.map(\.seriesName) }
+        } else {
+            seriesNamesMap = [:]
+        }
+
         let baseIDs: Set<Int>
         let trimmedSearch = toolbarState.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         let searchQuery = trimmedSearch.isEmpty ? nil : SearchQueryParser.parse(trimmedSearch)
@@ -122,8 +113,11 @@ final class AO3FilterFacetController {
         if expression.hasCompleteRules {
             let baseResult = await filterBuilder.matchingIDs(
                 expression: expression,
+                collectionMap: collectionMap,
                 statusMap: statusMap,
                 crossoverMap: crossoverMap,
+                wordCountFallbackMap: wordCountFallbackMap,
+                kudosFallbackMap: kudosFallbackMap,
                 seriesNamesMap: seriesNamesMap
             )
             if let searchQuery {
@@ -152,23 +146,27 @@ final class AO3FilterFacetController {
         return AO3FilterFacetController(
             metaDB: metaDB, library: library, filterBuilder: filterBuilder,
             baseIDs: baseIDs, baseExpressionIsEmpty: !expression.hasCompleteRules && trimmedSearch.isEmpty,
-            crossoverMap: crossoverMap, statusMap: statusMap
+            crossoverMap: crossoverMap, statusMap: statusMap,
+            collectionMap: collectionMap,
+            wordCountFallbackMap: wordCountFallbackMap,
+            kudosFallbackMap: kudosFallbackMap,
+            seriesNamesMap: seriesNamesMap,
+            session: session
         )
     }
 
-    /// Scoped ID set for computing one field's facet: `baseIDs` intersected
-    /// with everything the popup's OWN state currently requires, excluding
-    /// that field's own selections (AO3's "ignoring: type" behavior — so
-    /// toggling a Fandom checkbox narrows Character/Freeform/etc. counts but
-    /// never its own).
     func scopedIDs(ignoring field: AO3FacetField?, state: AO3FilterPopupState) async -> [Int] {
         let popupExpression = otherFieldsExpression(ignoring: field, state: state)
         guard !popupExpression.isEmpty else { return Array(baseIDs) }
 
         let result = await filterBuilder.matchingIDs(
             expression: popupExpression,
+            collectionMap: collectionMap,
             statusMap: statusMap,
-            crossoverMap: crossoverMap
+            crossoverMap: crossoverMap,
+            wordCountFallbackMap: wordCountFallbackMap,
+            kudosFallbackMap: kudosFallbackMap,
+            seriesNamesMap: seriesNamesMap
         )
         return Array(baseIDs.intersection(result.calibreIDs))
     }
@@ -192,14 +190,14 @@ final class AO3FilterFacetController {
                    limit: Int, visibilityVersion: Int) async -> [(name: String, count: Int)] {
         let seedIdentity = AO3TagSeedDatabaseConfig.shared.currentSeedIdentity()
         if isWhollyUnconstrained(ignoring: field, state: state) {
-            if let cached = Self.wholeLibraryFacetCache[field],
+            if let cached = session?.wholeLibraryFacetCache[field],
                cached.version == visibilityVersion,
                cached.seedIdentity == seedIdentity,
                cached.entries.count >= limit {
                 return Array(cached.entries.prefix(limit))
             }
             let entries = await metaDB.canonicalFacetsUnconstrained(for: field, limit: limit)
-            Self.wholeLibraryFacetCache[field] = (visibilityVersion, seedIdentity, entries)
+            session?.wholeLibraryFacetCache[field] = (visibilityVersion, seedIdentity, entries)
             return entries
         }
         let ids = await scopedIDs(ignoring: field, state: state)
@@ -209,12 +207,15 @@ final class AO3FilterFacetController {
     /// Rating counterpart to `topFacets(for:state:limit:visibilityVersion:)`.
     func topRatingFacets(state: AO3FilterPopupState, visibilityVersion: Int) async -> [(name: String, count: Int)] {
         let ratingScopedState = ratingExcludedState(state)
+        let seedIdentity = AO3TagSeedDatabaseConfig.shared.currentSeedIdentity()
         if isWhollyUnconstrained(ignoring: nil, state: ratingScopedState) {
-            if let cached = Self.wholeLibraryRatingCache, cached.version == visibilityVersion {
+            if let cached = session?.wholeLibraryRatingCache,
+               cached.version == visibilityVersion,
+               cached.seedIdentity == seedIdentity {
                 return cached.entries
             }
             let entries = await metaDB.topRatingFacetsUnconstrained()
-            Self.wholeLibraryRatingCache = (visibilityVersion, entries)
+            session?.wholeLibraryRatingCache = (visibilityVersion, seedIdentity, entries)
             return entries
         }
         let ids = await scopedIDs(ignoring: nil, state: ratingScopedState)
@@ -309,6 +310,8 @@ final class AO3FilterFacetController {
         copy.excludedWarnings = state.excludedWarnings
         copy.includedCategories = state.includedCategories
         copy.excludedCategories = state.excludedCategories
+        copy.includedAuthors = state.includedAuthors
+        copy.excludedAuthors = state.excludedAuthors
         copy.crossoverState = state.crossoverState
         copy.completionState = state.completionState
         copy.wordsFrom = state.wordsFrom

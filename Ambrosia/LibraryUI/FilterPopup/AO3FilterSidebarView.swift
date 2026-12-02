@@ -108,7 +108,8 @@ struct AO3FilterSidebarView: View {
                 metaDB: metaDB,
                 library: library,
                 ftsLibrary: session.ftsLibrary,
-                collectionStore: session.collectionStore
+                collectionStore: session.collectionStore,
+                session: session
             )
             self.facetController = controller
             self.displayController.cachedAO3FacetController = controller
@@ -129,7 +130,8 @@ struct AO3FilterSidebarView: View {
             metaDB: metaDB,
             library: library,
             ftsLibrary: session.ftsLibrary,
-            collectionStore: session.collectionStore
+            collectionStore: session.collectionStore,
+            session: session
         )
         await MainActor.run {
             self.facetController = controller

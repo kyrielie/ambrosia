@@ -89,7 +89,8 @@ final class AO3FilterPopupWindowController: NSWindowController, NSWindowDelegate
         wc.loadTask = Task {
             let facetController = await AO3FilterFacetController.make(
                 toolbarState: toolbarState, metaDB: metaDB, library: library,
-                ftsLibrary: ftsLibrary, collectionStore: collectionStore
+                ftsLibrary: ftsLibrary, collectionStore: collectionStore,
+                session: AppDelegate.shared?.session
             )
             guard !Task.isCancelled else { return }
             wc.installContent(state: wc.state, toolbarState: toolbarState,
@@ -206,7 +207,8 @@ final class AO3FilterPopupWindowController: NSWindowController, NSWindowDelegate
         state = AO3FilterPopupState(capturedDigest: liveDigest)
         let facetController = await AO3FilterFacetController.make(
             toolbarState: toolbarState, metaDB: metaDB, library: library,
-            ftsLibrary: session.ftsLibrary, collectionStore: session.collectionStore
+            ftsLibrary: session.ftsLibrary, collectionStore: session.collectionStore,
+            session: session
         )
         guard !Task.isCancelled else { return }
         installContent(state: state, toolbarState: toolbarState, facetController: facetController,
@@ -241,7 +243,8 @@ final class AO3FilterPopupWindowController: NSWindowController, NSWindowDelegate
                   let metaDB = session.metaDB, let library = session.library else { return }
             let facetController = await AO3FilterFacetController.make(
                 toolbarState: toolbarState, metaDB: metaDB, library: library,
-                ftsLibrary: session.ftsLibrary, collectionStore: session.collectionStore
+                ftsLibrary: session.ftsLibrary, collectionStore: session.collectionStore,
+                session: session
             )
             guard !Task.isCancelled else { return }
             installContent(state: state, toolbarState: toolbarState, facetController: facetController,

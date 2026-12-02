@@ -20,7 +20,7 @@ final class LibraryFilterDebugSummaryTests: XCTestCase {
             ])
         ]
         let summary = LibraryFilterDebug.summary(expression: expression)
-        XCTAssertEqual(summary, "tag.contains=Fantasy,authorName.equals=Smith")
+        XCTAssertEqual(summary, "gc:AND|g0(AND):[authorName.equals=Smith,tag.contains=Fantasy]")
     }
 
     func testSummaryExpressionExcludesIncompleteRules() {
@@ -32,7 +32,7 @@ final class LibraryFilterDebugSummaryTests: XCTestCase {
             ])
         ]
         let summary = LibraryFilterDebug.summary(expression: expression)
-        XCTAssertEqual(summary, "tag.contains=Fantasy")
+        XCTAssertEqual(summary, "gc:AND|g0(AND):[tag.contains=Fantasy]")
     }
 
     func testSummaryExpressionAcrossMultipleGroups() {
@@ -42,7 +42,7 @@ final class LibraryFilterDebugSummaryTests: XCTestCase {
             FilterGroup(rules: [FilterRule(field: .rating, op: .equals, value: "Explicit")])
         ]
         let summary = LibraryFilterDebug.summary(expression: expression)
-        XCTAssertEqual(summary, "tag.contains=Fantasy,rating.equals=Explicit")
+        XCTAssertEqual(summary, "gc:AND|g0(AND):[tag.contains=Fantasy];g1(AND):[rating.equals=Explicit]")
     }
 
     // MARK: - summary(query:)
