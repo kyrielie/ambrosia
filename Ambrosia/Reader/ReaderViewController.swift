@@ -121,65 +121,60 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
     /// parser loads. Threaded into mergedHTML for endmatter emission.
     var ao3Record: AO3MetadataRecord?
 
-    var currentMode: ReadingMode = .scroll
-    var currentColumn: Int = 0
-    var totalColumns: Int = 1
-    var currentHTML: String = ""
+    let sessionState = ReaderSessionState()
+    let inputMonitor = ReaderInputMonitor()
+    lazy var annotationCoordinator = ReaderAnnotationCoordinator(metaDB: AppDelegate.shared?.session.metaDB)
 
-    var currentSpineIndex: Int = 0 {
-        didSet {
+    var currentMode: ReadingMode {
+        get { sessionState.currentMode }
+        set { sessionState.currentMode = newValue }
+    }
+    var currentColumn: Int {
+        get { sessionState.currentColumn }
+        set { sessionState.currentColumn = newValue }
+    }
+    var totalColumns: Int {
+        get { sessionState.totalColumns }
+        set { sessionState.totalColumns = newValue }
+    }
+    var currentHTML: String {
+        get { sessionState.currentHTML }
+        set { sessionState.currentHTML = newValue }
+    }
+
+    var currentSpineIndex: Int {
+        get { sessionState.currentSpineIndex }
+        set {
+            sessionState.currentSpineIndex = newValue
             refreshTOCSidebarIfVisible()
         }
     }
-    var pendingAnnotationJump: Annotation?
+    var pendingAnnotationJump: Annotation? {
+        get { annotationCoordinator.pendingAnnotationJump }
+        set { annotationCoordinator.pendingAnnotationJump = newValue }
+    }
     /// Set when an in-book link (TOC chapter, footnote) targets a fragment in
     /// a spine item other than the one currently loaded. Consumed once from
     /// PaginationEngine.spineDidLoad after the target spine finishes loading.
     var pendingLinkFragment: String?
     var paginationEngine: PaginationEngine?
 
-    /// Set once the view has completed its first AppKit layout pass. Gates
-    /// loadSpineItem so paginated geometry is never computed against a
-    /// transient .zero/partial bounds (see Known Issue #3).
-    var isLayoutReady = false
-    /// A spine load requested before the first layout pass completed.
-    /// Replayed once isLayoutReady flips true.
-    var pendingSpineLoad: (index: Int, restorePosition: RestorePosition)?
-
-    /// Set by loadSpineItem before loadHTMLString is called, and consumed once
-    /// in webView(_:didFinish:) to tell the pagination engine what to restore to.
-    var pendingRestorePosition: RestorePosition = .start
-
-    /// Accumulated horizontal scroll-wheel/trackpad delta for the current
-    /// gesture. Reset on .began, summed on .changed, consumed on .ended.
-    var swipeAccumulatedDeltaX: CGFloat = 0
+    var isLayoutReady: Bool {
+        get { sessionState.isLayoutReady }
+        set { sessionState.isLayoutReady = newValue }
+    }
+    var pendingSpineLoad: (index: Int, restorePosition: RestorePosition)? {
+        get { sessionState.pendingSpineLoad }
+        set { sessionState.pendingSpineLoad = newValue }
+    }
+    var pendingRestorePosition: RestorePosition {
+        get { sessionState.pendingRestorePosition }
+        set { sessionState.pendingRestorePosition = newValue }
+    }
 
     // Resize debounce
     let resizeDebounce = DebounceTimer(delay: 0.3)
-    lazy var annotationPersistence = AnnotationPersistence(metaDB: AppDelegate.shared?.session.metaDB)
-
-    /// Local NSEvent monitor that intercepts trackpad/mouse scrollWheel events
-    /// before AppKit dispatches them into the WKWebView's own responder chain.
-    /// Needed because the NSView-level `scrollWheel(with:)` override on
-    /// ReaderMenuWebView never actually runs for trackpad input — WKWebView's
-    /// internal scrolling consumes the gesture itself before any subclass
-    /// override sees it, which is why `html { overflow-x: scroll }` was still
-    /// freely scrollable by hand in paginated mode despite that override.
-    var scrollWheelMonitor: Any?
-    /// Local NSEvent monitor for arrow keys / space in paginated mode. Needed
-    /// for the same reason as scrollWheelMonitor above: :root has
-    /// `overflow-x: scroll` (required for horizontal column scrolling), and
-    /// WebKit applies its own default keyboard-scroll action for Left/Right
-    /// arrow keys directly in the web content process — independent of the
-    /// AppKit responder chain — which fired *in addition to* our page-turn
-    /// call from ReaderMenuWebView.keyDown, producing a small extra native
-    /// nudge on top of the intended column snap. Up/Down don't show this
-    /// because :root's overflow-y is hidden, so there's no vertical
-    /// scroll surface for WebKit's default action to grab onto. A local
-    /// monitor sees the event before it's ever dispatched to the web view,
-    /// so returning nil here reliably prevents WebKit's native handling from
-    /// running at all.
-    var keyDownMonitor: Any?
+    var annotationPersistence: AnnotationPersistence { annotationCoordinator.persistence }
 
     // Annotation sidebar
     var sidebarPanel: NSPanel?
@@ -192,10 +187,22 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
     var tocPanelObservers: [NSObjectProtocol] = []
 
     // Pending annotation captured at mouseup
-    var pendingAnnotation: Annotation?
-    var pendingCursorX: CGFloat = 0
-    var pendingCursorY: CGFloat = 0
-    var pendingMenuAnchorPoint: CGPoint?
+    var pendingAnnotation: Annotation? {
+        get { annotationCoordinator.pendingAnnotation }
+        set { annotationCoordinator.pendingAnnotation = newValue }
+    }
+    var pendingCursorX: CGFloat {
+        get { annotationCoordinator.pendingCursorX }
+        set { annotationCoordinator.pendingCursorX = newValue }
+    }
+    var pendingCursorY: CGFloat {
+        get { annotationCoordinator.pendingCursorY }
+        set { annotationCoordinator.pendingCursorY = newValue }
+    }
+    var pendingMenuAnchorPoint: CGPoint? {
+        get { annotationCoordinator.pendingMenuAnchorPoint }
+        set { annotationCoordinator.pendingMenuAnchorPoint = newValue }
+    }
 
     // Active popovers
     var annotationPopover: NSPopover?
@@ -271,13 +278,14 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
         bookStates[calibreID] = state
         return state
     }
-    var annotations: [Annotation] = []
-    /// The calibreID that owns each in-memory annotation. Populated by
-    /// restoreAnnotations() and kept in sync on insert/delete. Annotation
-    /// itself carries no calibreID (it's a Codable struct shared with the
-    /// JS bridge and sidebar), so this is tracked alongside it rather than
-    /// added as a field threaded through every call site. See Task 2c step 8.
-    var annotationCalibreID: [UUID: Int] = [:]
+    var annotations: [Annotation] {
+        get { annotationCoordinator.annotations }
+        set { annotationCoordinator.annotations = newValue }
+    }
+    var annotationCalibreID: [UUID: Int] {
+        get { annotationCoordinator.annotationCalibreID }
+        set { annotationCoordinator.annotationCalibreID = newValue }
+    }
     var onReadingProgressChanged: (() -> Void)?
     var onAnnotationsChanged: (([Annotation]) -> Void)?
     var onLocalFindStateChanged: ((LocalReaderFindState) -> Void)?
@@ -435,127 +443,12 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
     override func viewDidAppear() {
         super.viewDidAppear()
         startReadingHistoryIfNeeded()
-        installScrollWheelMonitor()
-        installKeyDownMonitor()
-    }
-
-    deinit {
-        if let monitor = scrollWheelMonitor { NSEvent.removeMonitor(monitor) }
-        if let monitor = keyDownMonitor { NSEvent.removeMonitor(monitor) }
-    }
-
-    // Intercepting at the window-event-monitor level — rather than overriding
-    // scrollWheel(with:) on the WKWebView subclass — is required because
-    // WKWebView's internal scrolling machinery handles trackpad/mouse wheel
-    // input itself; a subclass override of scrollWheel(with:) is bypassed
-    // entirely for that input path. A local monitor sees the event before
-    // AppKit's normal dispatch reaches the view hierarchy at all, so
-    // returning nil here reliably prevents the WKWebView from ever scrolling
-    // off a column boundary by hand. A completed two-finger swipe is still
-    // mapped to a discrete page turn so trackpad users keep that affordance.
-    func installScrollWheelMonitor() {
-        guard scrollWheelMonitor == nil else { return }
-        scrollWheelMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
-            guard let self,
-                  self.currentMode == .paginated,
-                  event.window === self.view.window else { return event }
-            // §email-steal fix: the reader pane and (in Email view) the card
-            // list sidebar are sibling views in the same window, so matching
-            // on `event.window` alone intercepts scroll input meant for the
-            // sidebar too. Scroll events are position-based, not focus-based
-            // — only claim events whose location actually falls inside this
-            // view's own bounds.
-            let localPoint = self.view.convert(event.locationInWindow, from: nil)
-            guard self.view.bounds.contains(localPoint) else { return event }
-
-            switch event.phase {
-            case .began:
-                self.swipeAccumulatedDeltaX = 0
-                return nil
-            case .changed:
-                self.swipeAccumulatedDeltaX += event.scrollingDeltaX
-                return nil
-            case .ended:
-                let dx = self.swipeAccumulatedDeltaX
-                self.swipeAccumulatedDeltaX = 0
-                // Threshold: 30pt total swipe, not per-event sample.
-                if abs(dx) > 30 {
-                    if dx < 0 {
-                        self.goToNextPage()
-                    } else {
-                        self.goToPreviousPage()
-                    }
-                }
-                return nil
-            default:
-                // Momentum phase, cancelled phase — swallow without acting.
-                return event.momentumPhase.isEmpty ? event : nil
-            }
-        }
-    }
-
-    func removeScrollWheelMonitor() {
-        if let monitor = scrollWheelMonitor {
-            NSEvent.removeMonitor(monitor)
-            scrollWheelMonitor = nil
-        }
-    }
-
-    /// Intercepts Left/Right/Up/Down/Space at the AppKit event-monitor level,
-    /// before WebKit's internal keyboard-scroll handling ever sees the event.
-    /// See keyDownMonitor's doc comment for why this is necessary — the same
-    /// bypass issue documented for scrollWheel applies here for the
-    /// horizontal axis. ReaderMenuWebView.keyDown still handles these keys in
-    /// scroll mode (vertical paging) and passes everything else through
-    /// normally; this monitor only acts in paginated mode.
-    func installKeyDownMonitor() {
-        guard keyDownMonitor == nil else { return }
-        keyDownMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self,
-                  self.currentMode == .paginated,
-                  event.window === self.view.window else { return event }
-            // §email-steal fix: same sibling-view problem as the scroll
-            // monitor above, but keyboard input is focus-based rather than
-            // position-based — only claim the event if this reader pane (or
-            // one of its descendants, e.g. the web view) is actually first
-            // responder. Otherwise let it fall through to whichever view
-            // (e.g. the Email card list) is actually focused.
-            guard let responder = self.view.window?.firstResponder as? NSView,
-                  responder.isDescendant(of: self.view) else { return event }
-            if responder is NSText { return event }
-
-            let disallowedModifiers: NSEvent.ModifierFlags = [.command, .option, .control]
-            switch event.keyCode {
-            case 123, 126:       // ← ↑
-                guard event.modifierFlags.isDisjoint(with: disallowedModifiers.union(.shift)) else { return event }
-                guard !event.isARepeat else { return nil }
-                self.goToPreviousPage()
-                return nil
-            case 124, 125:       // → ↓
-                guard event.modifierFlags.isDisjoint(with: disallowedModifiers.union(.shift)) else { return event }
-                guard !event.isARepeat else { return nil }
-                self.goToNextPage()
-                return nil
-            case 49:              // Space
-                guard event.modifierFlags.isDisjoint(with: disallowedModifiers) else { return event }
-                guard !event.isARepeat else { return nil }
-                if event.modifierFlags.contains(.shift) {
-                    self.goToPreviousPage()
-                } else {
-                    self.goToNextPage()
-                }
-                return nil
-            default:
-                return event
-            }
-        }
-    }
-
-    func removeKeyDownMonitor() {
-        if let monitor = keyDownMonitor {
-            NSEvent.removeMonitor(monitor)
-            keyDownMonitor = nil
-        }
+        inputMonitor.install(
+            in: view,
+            isPaginated: { [weak self] in self?.currentMode == .paginated },
+            onNextPage: { [weak self] in self?.goToNextPage() },
+            onPreviousPage: { [weak self] in self?.goToPreviousPage() }
+        )
     }
 
     override func viewDidLayout() {
@@ -619,8 +512,7 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
         loadTask?.cancel()
         loadTask = nil
         autoSaveDebouncer.cancel()
-        removeScrollWheelMonitor()
-        removeKeyDownMonitor()
+        inputMonitor.removeAll()
         saveTimer?.invalidate()
         saveTimer = nil
         removeReaderWindowObservers()

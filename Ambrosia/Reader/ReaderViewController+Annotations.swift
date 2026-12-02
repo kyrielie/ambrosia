@@ -352,25 +352,16 @@ extension ReaderViewController {
     /// to which work each entry came from. See ambrosia_series_fix_plan.md
     /// Task 2c step 8.
     func restoreAnnotations() {
-        Task {
-            let workIDs = spineMap.workIDs.isEmpty ? [book.id] : spineMap.workIDs
-            var merged: [Annotation] = []
-            var owners: [UUID: Int] = [:]
-            for calibreID in workIDs {
-                let loaded = (try? await AppDelegate.shared?.session.metaDB?.annotations(for: calibreID)) ?? []
-                for annotation in loaded {
-                    merged.append(annotation)
-                    owners[annotation.id] = calibreID
-                }
-            }
-            await MainActor.run {
-                annotations = merged
-                annotationCalibreID = owners
-                onAnnotationsChanged?(merged)
-                restoreVisibleHighlights(from: merged)
-                refreshSidebarIfVisible()
-                refreshTOCSidebarIfVisible()
-            }
+        let workIDs = spineMap.workIDs.isEmpty ? [book.id] : spineMap.workIDs
+        annotationCoordinator.restoreAll(
+            workIDs: workIDs,
+            metaDB: AppDelegate.shared?.session.metaDB
+        ) { [weak self] merged, _ in
+            guard let self else { return }
+            self.onAnnotationsChanged?(merged)
+            self.restoreVisibleHighlights(from: merged)
+            self.refreshSidebarIfVisible()
+            self.refreshTOCSidebarIfVisible()
         }
     }
 
