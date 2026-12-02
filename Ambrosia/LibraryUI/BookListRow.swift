@@ -435,9 +435,8 @@ struct BookListRow: View, Equatable {
         .fixedSize(horizontal: true, vertical: false)
         .padding(.horizontal, 6)
         .padding(.vertical, 2)
-        .background(resolved.background)
+        .background(resolved.background, in: Capsule())
         .foregroundStyle(resolved.foreground)
-        .clipShape(Capsule())
         .overlay {
             if let border = resolved.border {
                 Capsule().strokeBorder(border, lineWidth: 0.75)
@@ -459,10 +458,10 @@ struct BookListRow: View, Equatable {
             .background(
                 isSelected
                     ? (color ?? .secondary).opacity(0.35)
-                    : (color.map { $0.opacity(0.18) } ?? Color(NSColor.controlBackgroundColor))
+                    : (color.map { $0.opacity(0.18) } ?? Color(NSColor.controlBackgroundColor)),
+                in: Capsule()
             )
             .foregroundStyle(isSelected ? Color.primary : (color ?? .secondary))
-            .clipShape(Capsule())
     }
 
     private var visibleTagPills: [TagPillDisplay] {

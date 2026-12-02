@@ -7,7 +7,7 @@ import Foundation
 actor AnnotationBackupManager {
     static let shared = AnnotationBackupManager()
 
-    private var debounceTasks: [String: Task<Void, Never>] = [:]
+    private var debounceTasks: [String: (id: UUID, task: Task<Void, Never>)] = [:]
 
     static func libraryIdentifier(for libraryURL: URL) -> String {
         let digest = SHA256.hash(data: Data(libraryURL.standardizedFileURL.path.utf8))
@@ -39,8 +39,9 @@ actor AnnotationBackupManager {
     ) {
         let libID = Self.libraryIdentifier(for: libraryURL)
         let key = "\(libID)-\(calibreID)"
-        debounceTasks[key]?.cancel()
-        debounceTasks[key] = Task {
+        debounceTasks[key]?.task.cancel()
+        let taskID = UUID()
+        let task = Task {
             try? await Task.sleep(for: .seconds(5))
             guard !Task.isCancelled else { return }
             try? await flushNow(
@@ -49,7 +50,11 @@ actor AnnotationBackupManager {
                 metaDB: metaDB,
                 baseDirectory: baseDirectory
             )
+            if debounceTasks[key]?.id == taskID {
+                debounceTasks.removeValue(forKey: key)
+            }
         }
+        debounceTasks[key] = (id: taskID, task: task)
     }
 
     func flushNow(

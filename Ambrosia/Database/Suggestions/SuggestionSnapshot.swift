@@ -19,16 +19,33 @@ public final class SuggestionSnapshot: Sendable {
     /// Compact 1-byte representation of `SuggestionTagType`.
     private let tagTypes: [UInt8]
 
-    /// Original-case display strings.
-    private let originalStrings: [String]
+    /// Original-case display strings packed as flat UTF-8 bytes + offsets.
+    private let originalUTF8: ContiguousArray<UInt8>
+    private let originalOffsets: [Int32]
+
+    /// Returns the original string at `index` on demand (only materialized for top results).
+    private func originalString(at index: Int) -> String {
+        let start = Int(originalOffsets[index])
+        let end = Int(originalOffsets[index + 1])
+        return String(bytes: originalUTF8[start..<end], encoding: .utf8) ?? ""
+    }
 
     /// Returns the known `SuggestionTagType` roles for `tagName` (case-insensitive) in memory.
     public func tagRoles(for tagName: String) -> Set<SuggestionTagType> {
         guard !tagTypes.isEmpty, !tagName.isEmpty else { return [] }
+        let targetByteCount = tagName.utf8.count
         var roles: Set<SuggestionTagType> = []
-        for (index, candidate) in originalStrings.enumerated() where candidate.caseInsensitiveCompare(tagName) == .orderedSame {
-            if index < tagTypes.count, let role = SuggestionTagType(rawValue: tagTypes[index]) {
-                roles.insert(role)
+        let total = count
+        for index in 0..<total {
+            let start = Int(originalOffsets[index])
+            let end = Int(originalOffsets[index + 1])
+            let byteLen = end - start
+            // Skip obvious length mismatches without allocating a String.
+            guard byteLen <= targetByteCount * 3 + 4 && targetByteCount <= byteLen * 3 + 4 else { continue }
+            if originalString(at: index).caseInsensitiveCompare(tagName) == .orderedSame {
+                if index < tagTypes.count, let role = SuggestionTagType(rawValue: tagTypes[index]) {
+                    roles.insert(role)
+                }
             }
         }
         return roles
@@ -37,14 +54,17 @@ public final class SuggestionSnapshot: Sendable {
     /// Packed first-letter initials of up to 4 tokens for fast integer acronym checks.
     private let packedInitials: [UInt32]
 
-    /// Inverted index mapping folded tokens to candidate row indices.
-    private let tokenPostings: [String: [Int32]]
+    /// Flat CSR inverted index for vocabulary tokens (sorted lexicographically by UTF-8).
+    private let tokenUTF8: ContiguousArray<UInt8>
+    private let tokenByteOffsets: [Int32]
+    private let postingData: [Int32]
+    private let postingOffsets: [Int32]
 
-    /// Sorted unique vocabulary tokens for fast binary-search prefix expansion.
-    private let sortedTokens: [String]
-
-    /// Inverted index mapping entity initials and single letters to candidate row indices.
-    private let initialsPostings: [String: [Int32]]
+    /// Flat CSR inverted index for entity initials and single letters.
+    private let initialsKeyUTF8: ContiguousArray<UInt8>
+    private let initialsKeyOffsets: [Int32]
+    private let initialsPostingData: [Int32]
+    private let initialsPostingOffsets: [Int32]
 
     public init(
         originals: [String],
@@ -57,6 +77,8 @@ public final class SuggestionSnapshot: Sendable {
         var freqArr: [UInt32] = []
         var typeArr: [UInt8] = []
         var initialsArr: [UInt32] = []
+        var origBytes: ContiguousArray<UInt8> = []
+        var origOffs: [Int32] = []
         var postings: [String: [Int32]] = [:]
         var initPostings: [String: [Int32]] = [:]
 
@@ -66,8 +88,13 @@ public final class SuggestionSnapshot: Sendable {
         freqArr.reserveCapacity(originals.count)
         typeArr.reserveCapacity(originals.count)
         initialsArr.reserveCapacity(originals.count)
+        origBytes.reserveCapacity(originals.count * 16)
+        origOffs.reserveCapacity(originals.count + 1)
 
         for (index, original) in originals.enumerated() {
+            origOffs.append(Int32(origBytes.count))
+            origBytes.append(contentsOf: original.utf8)
+
             let folded = SuggestionNormalizer.fold(original)
             let foldedBytes = Array(folded.utf8)
 
@@ -80,8 +107,8 @@ public final class SuggestionSnapshot: Sendable {
             let freqVal = index < frequencies.count ? max(1, frequencies[index]) : 1
             freqArr.append(UInt32(min(Int(UInt32.max), freqVal)))
 
-            let typeVal = (types != nil && index < types?.count ?? 0) ? (types?[index] ?? .unknown).rawValue : 0
-            typeArr.append(typeVal)
+            let tagType: SuggestionTagType = (types != nil && index < types?.count ?? 0) ? (types?[index] ?? .unknown) : .unknown
+            typeArr.append(tagType.rawValue)
 
             // Acronym initials
             let tokens = SuggestionNormalizer.tokens(of: folded)
@@ -98,9 +125,9 @@ public final class SuggestionSnapshot: Sendable {
                 postings[token, default: []].append(Int32(index))
             }
 
-            // Entity initials for relationship candidates
+            // Entity initials for relationship/character candidates (skip long freeform prose tags)
             let hasSeparator = folded.contains("/") || folded.contains("&") || folded.contains(" x ")
-            if hasSeparator {
+            if hasSeparator && tokens.count <= 10 && (tagType == .relationship || tagType == .character || tagType == .unknown) {
                 let entities = RelationshipQuery.splitEntities(folded)
                 var candidateKeys = Set<String>()
 
@@ -108,27 +135,23 @@ public final class SuggestionSnapshot: Sendable {
                     let eTokens = SuggestionNormalizer.tokens(of: entity)
                     guard !eTokens.isEmpty else { continue }
 
-                    // Individual first letters of each token in the entity
                     for eToken in eTokens {
                         if let firstLetter = eToken.first {
                             candidateKeys.insert(String(firstLetter))
                         }
                     }
 
-                    // Combined initials across the entity
                     let allInit = eTokens.compactMap { $0.first.map(String.init) }.joined()
                     if allInit.count >= 2 && allInit.count <= 4 {
                         candidateKeys.insert(allInit)
                     }
 
-                    // First-last initials
                     if eTokens.count >= 2,
                        let first = eTokens.first?.first,
                        let last = eTokens.last?.first {
                         candidateKeys.insert("\(first)\(last)")
                     }
 
-                    // Nickname-last initials
                     if eTokens.count >= 3,
                        let nick = eTokens[1].first,
                        let last = eTokens.last?.first {
@@ -141,21 +164,31 @@ public final class SuggestionSnapshot: Sendable {
                 }
             }
         }
+        origOffs.append(Int32(origBytes.count))
+
+        let tokenCSR = Self.packCSR(from: postings)
+        let initialsCSR = Self.packCSR(from: initPostings)
 
         self.blob = blobBytes
         self.offsets = offsetArr
         self.lengths = lengthArr
         self.frequencies = freqArr
         self.tagTypes = typeArr
-        self.originalStrings = originals
+        self.originalUTF8 = origBytes
+        self.originalOffsets = origOffs
         self.packedInitials = initialsArr
-        self.tokenPostings = postings
-        self.sortedTokens = postings.keys.sorted()
-        self.initialsPostings = initPostings
+        self.tokenUTF8 = tokenCSR.keyUTF8
+        self.tokenByteOffsets = tokenCSR.keyOffsets
+        self.postingData = tokenCSR.postingData
+        self.postingOffsets = tokenCSR.postingOffsets
+        self.initialsKeyUTF8 = initialsCSR.keyUTF8
+        self.initialsKeyOffsets = initialsCSR.keyOffsets
+        self.initialsPostingData = initialsCSR.postingData
+        self.initialsPostingOffsets = initialsCSR.postingOffsets
     }
 
     public var count: Int {
-        originalStrings.count
+        max(0, originalOffsets.count - 1)
     }
 
     /// Searches the snapshot using the multi-tier ranking pipeline.
@@ -221,7 +254,7 @@ public final class SuggestionSnapshot: Sendable {
             }
 
             let candidateIndex = findCandidateIndex(forOffset: matchOffset)
-            if candidateIndex >= 0 && candidateIndex < originalStrings.count {
+            if candidateIndex >= 0 && candidateIndex < count {
                 let candStart = Int(offsets[candidateIndex])
                 let candLen = Int(lengths[candidateIndex])
                 let isExact = (matchOffset == candStart && qLen == candLen)
@@ -241,7 +274,7 @@ public final class SuggestionSnapshot: Sendable {
                 let tagType = SuggestionTagType(rawValue: tagTypes[candidateIndex])
                 let foldedStr = String(bytes: blob[candStart..<(candStart + candLen)], encoding: .utf8) ?? ""
                 collector.insert(SuggestionMatch(
-                    value: originalStrings[candidateIndex],
+                    value: originalString(at: candidateIndex),
                     matchClass: matchClass,
                     tagType: tagType,
                     frequency: Int(frequencies[candidateIndex]),
@@ -262,7 +295,7 @@ public final class SuggestionSnapshot: Sendable {
         for idx in 0..<packedInitials.count where packedInitials[idx] == expectedPacked {
             let tagType = SuggestionTagType(rawValue: tagTypes[idx])
             collector.insert(SuggestionMatch(
-                value: originalStrings[idx],
+                value: originalString(at: idx),
                 matchClass: .acronym,
                 tagType: tagType,
                 frequency: Int(frequencies[idx])
@@ -295,7 +328,7 @@ public final class SuggestionSnapshot: Sendable {
         } else if !singleCharTokens.isEmpty {
             // All tokens are 1-character initials (e.g. "h/r", "s/t")
             for token in singleCharTokens {
-                let posts = initialsPostings[token] ?? []
+                let posts = initialsPostingSlice(forKey: token)
                 if let existing = candidateSet {
                     candidateSet = existing.intersection(posts)
                 } else {
@@ -306,7 +339,8 @@ public final class SuggestionSnapshot: Sendable {
 
         // Check if query tokens also match entity initials (e.g. "sr/ts", "jb/sr")
         for token in queryTokens where token.count >= 2 && token.count <= 4 {
-            if let initPosts = initialsPostings[token] {
+            let initPosts = initialsPostingSlice(forKey: token)
+            if !initPosts.isEmpty {
                 if let existing = candidateSet {
                     candidateSet = existing.union(initPosts)
                 } else {
@@ -318,7 +352,7 @@ public final class SuggestionSnapshot: Sendable {
         let candidatesToCheck = candidateSet ?? Set()
         for candIdx32 in candidatesToCheck {
             let candIdx = Int(candIdx32)
-            let original = originalStrings[candIdx]
+            let original = originalString(at: candIdx)
             let (matches, maxDist, _) = relQuery.matches(candidateName: original, allowTypos: false)
             if matches {
                 let tagType = SuggestionTagType(rawValue: tagTypes[candIdx])
@@ -339,22 +373,28 @@ public final class SuggestionSnapshot: Sendable {
         collector: inout SuggestionCollector
     ) {
         var expandedCandidates = Set<Int32>()
+        let vocabCount = max(0, tokenByteOffsets.count - 1)
 
         for qToken in queryTokens where qToken.count >= 4 {
             let maxDist = TypoDistance.maxDistance(forQueryLength: qToken.count)
             guard maxDist > 0 else { continue }
 
-            for (vocabToken, postings) in tokenPostings {
+            for vocabIdx in 0..<vocabCount {
+                let tStart = Int(tokenByteOffsets[vocabIdx])
+                let tEnd = Int(tokenByteOffsets[vocabIdx + 1])
+                let vocabToken = String(bytes: tokenUTF8[tStart..<tEnd], encoding: .utf8) ?? ""
                 let dist = TypoDistance.prefixDistance(query: qToken, candidate: vocabToken, maxDistance: maxDist)
                 if dist <= maxDist {
-                    expandedCandidates.formUnion(postings)
+                    let pStart = Int(postingOffsets[vocabIdx])
+                    let pEnd = Int(postingOffsets[vocabIdx + 1])
+                    expandedCandidates.formUnion(postingData[pStart..<pEnd])
                 }
             }
         }
 
         for candIdx32 in expandedCandidates {
             let candIdx = Int(candIdx32)
-            let original = originalStrings[candIdx]
+            let original = originalString(at: candIdx)
             let (matches, maxDist, isPrefix) = relQuery.matches(candidateName: original, allowTypos: true)
             if matches && (maxDist > 0 || isPrefix) {
                 let matchClass: SuggestionMatchClass
@@ -376,39 +416,100 @@ public final class SuggestionSnapshot: Sendable {
 
     // MARK: - Helpers
 
-    /// Returns postings for all indexed tokens that begin with the given prefix.
-    private func postings(forPrefix prefix: String) -> [Int32] {
-        if let exact = tokenPostings[prefix] {
-            return exact
-        }
-        guard prefix.count >= 2 else { return [] }
+    private struct CSRTable {
+        let keyUTF8: ContiguousArray<UInt8>
+        let keyOffsets: [Int32]
+        let postingData: [Int32]
+        let postingOffsets: [Int32]
+    }
 
-        // Binary search in sortedTokens for the first token >= prefix
-        var low = 0
-        var high = sortedTokens.count - 1
-        var startIndex = sortedTokens.count
-
-        while low <= high {
-            let mid = (low + high) / 2
-            if sortedTokens[mid] >= prefix {
-                startIndex = mid
-                high = mid - 1
-            } else {
-                low = mid + 1
+    private static func packCSR(from map: [String: [Int32]]) -> CSRTable {
+        let sortedKeys = map.keys.sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }
+        var keyBytes: ContiguousArray<UInt8> = []
+        var keyOffs: [Int32] = []
+        var data: [Int32] = []
+        var postOffs: [Int32] = []
+        keyOffs.reserveCapacity(sortedKeys.count + 1)
+        postOffs.reserveCapacity(sortedKeys.count + 1)
+        for key in sortedKeys {
+            keyOffs.append(Int32(keyBytes.count))
+            keyBytes.append(contentsOf: key.utf8)
+            postOffs.append(Int32(data.count))
+            if let list = map[key] {
+                data.append(contentsOf: list)
             }
         }
+        keyOffs.append(Int32(keyBytes.count))
+        postOffs.append(Int32(data.count))
+        return CSRTable(keyUTF8: keyBytes, keyOffsets: keyOffs, postingData: data, postingOffsets: postOffs)
+    }
+
+    private static func lowerBound(
+        prefixUTF8: [UInt8],
+        keyUTF8: ContiguousArray<UInt8>,
+        keyOffsets: [Int32]
+    ) -> Int {
+        let count = max(0, keyOffsets.count - 1)
+        var low = 0
+        var high = count - 1
+        var answer = count
+        while low <= high {
+            let mid = (low + high) / 2
+            let start = Int(keyOffsets[mid])
+            let end = Int(keyOffsets[mid + 1])
+            let slice = keyUTF8[start..<end]
+            if slice.lexicographicallyPrecedes(prefixUTF8) {
+                low = mid + 1
+            } else {
+                answer = mid
+                high = mid - 1
+            }
+        }
+        return answer
+    }
+
+    private func initialsPostingSlice(forKey key: String) -> ArraySlice<Int32> {
+        let keyBytes = Array(key.utf8)
+        let idx = Self.lowerBound(prefixUTF8: keyBytes, keyUTF8: initialsKeyUTF8, keyOffsets: initialsKeyOffsets)
+        let count = max(0, initialsKeyOffsets.count - 1)
+        guard idx < count else { return [] }
+        let start = Int(initialsKeyOffsets[idx])
+        let end = Int(initialsKeyOffsets[idx + 1])
+        guard initialsKeyUTF8[start..<end].elementsEqual(keyBytes) else { return [] }
+        return initialsPostingData[Int(initialsPostingOffsets[idx])..<Int(initialsPostingOffsets[idx + 1])]
+    }
+
+    /// Returns postings for all indexed tokens that begin with the given prefix.
+    private func postings(forPrefix prefix: String) -> [Int32] {
+        let prefixBytes = Array(prefix.utf8)
+        let vocabCount = max(0, tokenByteOffsets.count - 1)
+        let startIndex = Self.lowerBound(prefixUTF8: prefixBytes, keyUTF8: tokenUTF8, keyOffsets: tokenByteOffsets)
+
+        if startIndex < vocabCount {
+            let tokStart = Int(tokenByteOffsets[startIndex])
+            let tokEnd = Int(tokenByteOffsets[startIndex + 1])
+            if tokenUTF8[tokStart..<tokEnd].elementsEqual(prefixBytes) {
+                return Array(postingData[Int(postingOffsets[startIndex])..<Int(postingOffsets[startIndex + 1])])
+            }
+        }
+        guard prefix.count >= 2 else { return [] }
 
         var results: [Int32] = []
         var seen = Set<Int32>()
         var idx = startIndex
         var matchesCount = 0
 
-        while idx < sortedTokens.count && sortedTokens[idx].hasPrefix(prefix) && matchesCount < 50 {
-            if let post = tokenPostings[sortedTokens[idx]] {
-                for id in post where !seen.contains(id) {
-                    seen.insert(id)
-                    results.append(id)
-                }
+        while idx < vocabCount && matchesCount < 50 {
+            let tStart = Int(tokenByteOffsets[idx])
+            let tEnd = Int(tokenByteOffsets[idx + 1])
+            guard tEnd - tStart >= prefixBytes.count,
+                  tokenUTF8[tStart..<(tStart + prefixBytes.count)].elementsEqual(prefixBytes) else {
+                break
+            }
+            let pStart = Int(postingOffsets[idx])
+            let pEnd = Int(postingOffsets[idx + 1])
+            for id in postingData[pStart..<pEnd] where seen.insert(id).inserted {
+                results.append(id)
             }
             idx += 1
             matchesCount += 1

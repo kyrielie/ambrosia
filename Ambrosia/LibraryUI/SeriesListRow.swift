@@ -235,9 +235,8 @@ struct SeriesListRow: View, Equatable {
             .fixedSize(horizontal: true, vertical: false)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
-            .background(resolved.background)
+            .background(resolved.background, in: Capsule())
             .foregroundStyle(resolved.foreground)
-            .clipShape(Capsule())
             .overlay {
                 if let border = resolved.border {
                     Capsule().strokeBorder(border, lineWidth: 0.75)

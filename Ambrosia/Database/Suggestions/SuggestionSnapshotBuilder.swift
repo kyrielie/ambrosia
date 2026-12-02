@@ -28,7 +28,7 @@ public enum SuggestionSnapshotBuilder {
         var tagFreqs: [Int] = []
         var tagTypeArr: [SuggestionTagType] = []
 
-        for row in try db.prepare(tagsSQL).map({ $0 }) {
+        for row in try db.prepare(tagsSQL) {
             guard let name = row[0] as? String else { continue }
             let freq = (row[1] as? Int64).map(Int.init) ?? 1
             tagNames.append(name)
@@ -50,7 +50,7 @@ public enum SuggestionSnapshotBuilder {
         var authorNames: [String] = []
         var authorFreqs: [Int] = []
 
-        for row in try db.prepare(authorsSQL).map({ $0 }) {
+        for row in try db.prepare(authorsSQL) {
             guard let name = row[0] as? String else { continue }
             let freq = (row[1] as? Int64).map(Int.init) ?? 1
             authorNames.append(name)
@@ -71,7 +71,7 @@ public enum SuggestionSnapshotBuilder {
         var seriesNames: [String] = []
         var seriesFreqs: [Int] = []
 
-        for row in try db.prepare(seriesSQL).map({ $0 }) {
+        for row in try db.prepare(seriesSQL) {
             guard let name = row[0] as? String else { continue }
             let freq = (row[1] as? Int64).map(Int.init) ?? 1
             seriesNames.append(name)

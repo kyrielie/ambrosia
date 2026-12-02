@@ -353,22 +353,24 @@ final class LibrarySession {
     private(set) var lastSearchError: String?
 
     private var extractionTask: Task<Void, Never>?
-    private var backgroundTasks: [Task<Void, Never>] = []
+    private var backgroundTasks: [UUID: Task<Void, Never>] = [:]
     private var resolvedFulltextCache: [String: [Int]] = [:]
     private let resolvedFulltextCacheLimit = 12
     private let failedFulltextKeysLimit = 64
 
     private func trackBackgroundTask(_ task: Task<Void, Never>) {
-        if backgroundTasks.count >= 32 {
-            backgroundTasks.removeAll { $0.isCancelled }
+        let id = UUID()
+        backgroundTasks[id] = task
+        Task { @MainActor [weak self] in
+            _ = await task.value
+            self?.backgroundTasks.removeValue(forKey: id)
         }
-        backgroundTasks.append(task)
     }
 
     private func cancelBackgroundTasks() {
         extractionTask?.cancel()
         extractionTask = nil
-        for task in backgroundTasks {
+        for task in backgroundTasks.values {
             task.cancel()
         }
         backgroundTasks.removeAll()
@@ -630,18 +632,8 @@ final class LibrarySession {
             totalCount = await newLibrary.bookCount()
             cancelBackgroundTasks()
             ftsLibrary = CalibreFTSLibrary(libraryURL: url)
-            if ReaderPreferences.shared.enableSemanticSearch {
-                passageDB = PassageDatabase(databaseURL: url.appendingPathComponent("ambrosia_semantic_passages.db"))
-                let newSemanticEngine = SemanticSearchEngine(storageURL: url)
-                semanticEngine = newSemanticEngine
-                let loadTask = Task {
-                    _ = await newSemanticEngine.load(from: url)
-                }
-                trackBackgroundTask(loadTask)
-            } else {
-                passageDB = nil
-                semanticEngine = nil
-            }
+            passageDB = nil
+            semanticEngine = nil
             registerCachePressureHandlerIfNeeded()
             resolvedFulltextCache.removeAll()
             resolvedFulltextCacheOrder.removeAll()           // §7
@@ -781,7 +773,6 @@ final class LibrarySession {
         let seriesSyncGen = beginCoordinatedSeriesSync(awaiting: 1)
         startAO3Extraction(seriesSyncGeneration: seriesSyncGen, followsSeedSync: true)
         seedCalibreSeriesCache(seriesSyncGeneration: seriesSyncGen)
-        warmSuggestionSnapshots()
         let pruneTask = Task(priority: .utility) { [weak metaDB] in
             guard !Task.isCancelled else { return }
             try? await metaDB?.pruneErrorLog(keeping: AmbrosiaMetaDB.errorLogRetention)
@@ -791,12 +782,26 @@ final class LibrarySession {
         trackBackgroundTask(pruneTask)
     }
 
+    private var isWarmingSuggestions = false
+
+    /// Lazily builds suggestion snapshots only when autocomplete/search is first used.
+    func ensureSuggestionSnapshotsLoaded() {
+        guard let library, library.suggestionStore.tagSnapshot == nil, !isWarmingSuggestions else { return }
+        warmSuggestionSnapshots()
+    }
+
     /// Builds fast in-memory suggestion snapshots for tags, authors, and series off-actor.
     func warmSuggestionSnapshots() {
         guard let library, let metaDB else { return }
+        isWarmingSuggestions = true
         let calibreRoot = library.root
         let generation = library.suggestionStore.currentGeneration
-        let task = Task.detached(priority: .utility) { [weak library, weak metaDB] in
+        let task = Task.detached(priority: .utility) { [weak self, weak library, weak metaDB] in
+            defer {
+                Task { @MainActor [weak self] in
+                    self?.isWarmingSuggestions = false
+                }
+            }
             guard let library, let metaDB, !Task.isCancelled else { return }
             let tagTypes = await metaDB.allTagTypes()
             guard !Task.isCancelled, library.suggestionStore.currentGeneration == generation else { return }
@@ -981,6 +986,7 @@ final class LibrarySession {
     }
 
     func trimCaches(level: CacheRegistry.MemoryPressureLevel) async {
+        HTMLStripper.clearCache()
         await feedServer?.trimCaches(level: level)
         await library?.trimCaches(level: level)
         await metaDB?.trimCaches(aggressive: level == .critical)

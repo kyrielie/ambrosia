@@ -93,7 +93,7 @@ actor CalibreLibrary {
         SQLiteRegexRegistration.register(on: connection)
         // Increase the page cache to 32 MB and keep temp tables in memory.
         // These are session-scoped PRAGMAs, safe on a read-only connection.
-        try? connection.execute("PRAGMA cache_size = -32768")   // negative = kibibytes
+        try? connection.execute("PRAGMA cache_size = -8192")    // 8 MB page cache budget
         try? connection.execute("PRAGMA temp_store = MEMORY")
         return connection
     }
@@ -187,7 +187,7 @@ actor CalibreLibrary {
     //  - AO3 extraction batch completes: updateAO3MetaCaches(...) clears both
     //    caches directly (same actor, no version plumbing needed).
     //  - Random reshuffle: covered by randomSeed being part of the key.
-    var pageCache: LRUCache<PageCacheKey, (page: [CalibreBook], hasMore: Bool)> = LRUCache(limit: 48)
+    var pageCache: LRUCache<PageCacheKey, (page: [CalibreBook], hasMore: Bool)> = LRUCache(limit: 12)
     var countCache: LRUCache<CountCacheKey, Int> = LRUCache(limit: 48)
     var groupAwareCountCache: LRUCache<GroupAwareCountCacheKey, Int> = LRUCache(limit: 48)
 
@@ -196,7 +196,7 @@ actor CalibreLibrary {
     /// `booksForIDs`, not a fresh materialize-and-sort. Each entry can hold
     /// tens of thousands of ints, so the capacity is deliberately small.
     /// Read through `get` so eviction is true LRU.
-    var sortedIDsCache: LRUCache<SortedIDsCacheKey, [Int]> = LRUCache(limit: 8)
+    var sortedIDsCache: LRUCache<SortedIDsCacheKey, [Int]> = LRUCache(limit: 3)
     private(set) var sortedIDsComputeCount: Int = 0
     /// Sorts currently being computed. A second same-key caller (for example a
     /// prefetch racing a page change) awaits the running task instead of
@@ -209,11 +209,13 @@ actor CalibreLibrary {
         case .warning:
             pageCache.removeAll()
             sortedIDsCache.removeAll()
+            suggestionStore.invalidate()
         case .critical:
             pageCache.removeAll()
             countCache.removeAll()
             groupAwareCountCache.removeAll()
             sortedIDsCache.removeAll()
+            suggestionStore.invalidate()
         }
         _ = try? db.execute("PRAGMA shrink_memory;")
     }

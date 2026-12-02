@@ -255,6 +255,9 @@ final class LibraryDisplayController {
             lastHandledReloadToken = suppressedResult.reloadToken
             toolbarState.activeFilterResult = suppressedResult
         }
+        if !toolbarState.searchText.isEmpty {
+            session.ensureSuggestionSnapshotsLoaded()
+        }
         if startPendingSearchTextFullTextIfNeeded() {
             return
         }

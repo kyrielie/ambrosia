@@ -3,7 +3,7 @@ import SwiftUI
 
 // MARK: - FTS Search Results Window Controller
 
-final class FTSSearchResultsWindowController: NSWindowController {
+final class FTSSearchResultsWindowController: NSWindowController, NSWindowDelegate {
 
     static let shared = FTSSearchResultsWindowController()
 
@@ -25,17 +25,21 @@ final class FTSSearchResultsWindowController: NSWindowController {
         }
 
         super.init(window: window)
-
-        window.contentView = NSHostingView(
-            rootView: FTSSearchResultsView()
-        )
+        window.delegate = self
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
+    func windowWillClose(_ notification: Notification) {
+        window?.contentView = nil
+    }
+
     @MainActor
     static func show() {
+        if shared.window?.contentView == nil {
+            shared.window?.contentView = NSHostingView(rootView: FTSSearchResultsView())
+        }
         shared.showWindow(nil)
         shared.window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)

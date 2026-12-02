@@ -54,7 +54,7 @@ actor AmbrosiaMetaDB {
     // hit. Every write site that touches ao3_metadata,
     // ao3_extraction_diagnostics, or series_cache must
     // evict the corresponding entries below.
-    var ao3MetadataCache = LRUCache<Int, AO3MetadataRecord>(limit: 2_000)
+    var ao3MetadataCache = LRUCache<Int, AO3MetadataRecord>(limit: 400)
 
     /// Incremented every time `book_tags` is rewritten for a book. `writeBookTags`
     /// is the only writer of that table. Part of the filter-result and rule-match
@@ -62,12 +62,12 @@ actor AmbrosiaMetaDB {
     /// changed the tags they were computed from.
     var bookTagsRevision: Int = 0
     var lastSyncedTagCanonicalRevision: Int = -1
-    var ao3DiagnosticsCache = LRUCache<Int, AO3ExtractionDiagnostic>(limit: 1_000)
-    var seriesEntriesCache = LRUCache<Int, [SeriesCacheEntry]>(limit: 4_000)
-    var seriesEntriesByKeyCache = LRUCache<String, [SeriesCacheEntry]>(limit: 1_000)
-    var singletonWarningsCache = LRUCache<Int, [SingletonSeriesWarning]>(limit: 4_000)
+    var ao3DiagnosticsCache = LRUCache<Int, AO3ExtractionDiagnostic>(limit: 250)
+    var seriesEntriesCache = LRUCache<Int, [SeriesCacheEntry]>(limit: 500)
+    var seriesEntriesByKeyCache = LRUCache<String, [SeriesCacheEntry]>(limit: 250)
+    var singletonWarningsCache = LRUCache<Int, [SingletonSeriesWarning]>(limit: 500)
     var hasSeriesFlagsCache: Bool?
-    var bookStateCache = LRUCache<Int, BookState>(limit: 2_000)
+    var bookStateCache = LRUCache<Int, BookState>(limit: 500)
 
     struct ListedNameIndexCache {
         var revision: Int

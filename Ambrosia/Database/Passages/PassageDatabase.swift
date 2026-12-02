@@ -53,7 +53,7 @@ public actor PassageDatabase {
         // Optimize SQLite for memory-mapped read-only scanning
         Self.executePragma(handle, "PRAGMA query_only = 1;")
         Self.executePragma(handle, "PRAGMA mmap_size = 2147483648;") // 2 GB
-        Self.executePragma(handle, "PRAGMA cache_size = -65536;")    // 64 MB cache
+        Self.executePragma(handle, "PRAGMA cache_size = -16384;")    // 16 MB cache
         Self.executePragma(handle, "PRAGMA temp_store = MEMORY;")
 
         self.metadata = Self.readMetadata(handle)

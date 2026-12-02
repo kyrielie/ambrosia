@@ -22,9 +22,14 @@ enum HTMLStripper {
     /// path and CalibreLibrary's background query path.
     private static let cache: NSCache<NSString, NSString> = {
         let cache = NSCache<NSString, NSString>()
-        cache.countLimit = 2_000 // generous relative to a typical library page/session
+        cache.countLimit = 250
+        cache.totalCostLimit = 2 * 1024 * 1024
         return cache
     }()
+
+    static func clearCache() {
+        cache.removeAllObjects()
+    }
 
     /// Returns plain text with HTML tags removed and entities decoded.
     static func strip(_ html: String) -> String {

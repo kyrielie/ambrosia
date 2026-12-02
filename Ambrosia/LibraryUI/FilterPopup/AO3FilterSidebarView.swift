@@ -85,6 +85,11 @@ struct AO3FilterSidebarView: View {
                 facetController = cachedFacet
             }
         }
+        .onChange(of: session.activePath) {
+            facetController = nil
+            displayController.cachedAO3FacetController = nil
+            displayController.cachedAO3FilterPopupState = nil
+        }
         .task(id: toolbarState.filterExpression) {
             await reloadFacetController()
         }

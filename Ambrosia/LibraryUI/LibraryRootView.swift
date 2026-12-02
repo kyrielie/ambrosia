@@ -249,7 +249,7 @@ struct LibraryRootView: View {
     private var itemList: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                VStack(spacing: themeStore.useInsetCards ? 8 : 0) {
+                LazyVStack(spacing: themeStore.useInsetCards ? 8 : 0) {
                     ForEach(displayController.items) { item in
                         itemRow(item)
                         if !themeStore.useInsetCards {

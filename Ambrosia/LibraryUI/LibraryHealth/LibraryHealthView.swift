@@ -5,11 +5,11 @@ import UniformTypeIdentifiers
 
 // MARK: - Library Health Window Controller
 
-final class LibraryHealthWindowController: NSWindowController {
+final class LibraryHealthWindowController: NSWindowController, NSWindowDelegate {
 
     static let shared = LibraryHealthWindowController()
 
-    private let viewModel = LibraryHealthViewModel()
+    private var viewModel = LibraryHealthViewModel()
 
     private init() {
         let window = NSWindow(
@@ -28,22 +28,27 @@ final class LibraryHealthWindowController: NSWindowController {
         }
 
         super.init(window: window)
-
-        if let session = AppDelegate.shared?.session {
-            window.contentView = NSHostingView(
-                rootView: LibraryHealthView(session: session, viewModel: viewModel)
-                    .preferredColorScheme(ReaderPreferences.shared.resolvedLibraryColorScheme)
-            )
-        }
+        window.delegate = self
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
+    func windowWillClose(_ notification: Notification) {
+        window?.contentView = nil
+        viewModel = LibraryHealthViewModel()
+    }
+
     @MainActor
     static func show(tab: LibraryHealthTab? = nil) {
         if let tab {
             shared.viewModel.selectedTab = tab
+        }
+        if shared.window?.contentView == nil, let session = AppDelegate.shared?.session {
+            shared.window?.contentView = NSHostingView(
+                rootView: LibraryHealthView(session: session, viewModel: shared.viewModel)
+                    .preferredColorScheme(ReaderPreferences.shared.resolvedLibraryColorScheme)
+            )
         }
         shared.showWindow(nil)
         shared.window?.makeKeyAndOrderFront(nil)

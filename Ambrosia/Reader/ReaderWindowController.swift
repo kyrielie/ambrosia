@@ -310,6 +310,8 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
         }
 
         let currentPct = readerViewController?.bookState?.totalReadPercent ?? 0.0
+        readerViewController?.teardownWebView()
+        readerViewController?.sessionState.currentHTML = ""
         NotificationCenter.default.post(
             name: .bookStateDidChange,
             object: nil,

@@ -29,18 +29,23 @@ extension AmbrosiaMetaDB {
 
     func seriesEntries(for calibreIDs: [Int]) throws -> [SeriesCacheEntry] {
         guard !calibreIDs.isEmpty else { return [] }
-        let missing = calibreIDs.filter { seriesEntriesCache[$0] == nil }
+        var result: [SeriesCacheEntry] = []
+        var missing: [Int] = []
+        for id in calibreIDs {
+            if let cached = seriesEntriesCache[id] {
+                result.append(contentsOf: cached)
+            } else {
+                missing.append(id)
+            }
+        }
         if !missing.isEmpty {
             let fetched = try fetchSeriesEntries(for: missing)
+            result.append(contentsOf: fetched)
             // Every requested ID gets a cache entry, even ones with no rows,
             // so a book with no series membership isn't re-queried on every call.
             var byID: [Int: [SeriesCacheEntry]] = Dictionary(grouping: fetched, by: { $0.calibreID })
             for id in missing where byID[id] == nil { byID[id] = [] }
             for (id, entries) in byID { seriesEntriesCache.set(entries, for: id) }
-        }
-        var result: [SeriesCacheEntry] = []
-        for id in calibreIDs {
-            result.append(contentsOf: seriesEntriesCache[id] ?? [])
         }
         return result.sorted { $0.seriesName != $1.seriesName ? $0.seriesName < $1.seriesName : $0.seriesIndex < $1.seriesIndex }
     }
@@ -73,19 +78,24 @@ extension AmbrosiaMetaDB {
 
     func seriesEntries(keys: [String]) throws -> [SeriesCacheEntry] {
         guard !keys.isEmpty else { return [] }
-        let missing = keys.filter { seriesEntriesByKeyCache[$0] == nil }
+        var result: [SeriesCacheEntry] = []
+        var missing: [String] = []
+        for key in keys {
+            if let cached = seriesEntriesByKeyCache[key] {
+                result.append(contentsOf: cached)
+            } else {
+                missing.append(key)
+            }
+        }
         if !missing.isEmpty {
             let fetched = try fetchSeriesEntries(keys: missing)
+            result.append(contentsOf: fetched)
             var byKey: [String: [SeriesCacheEntry]] = [:]
             for entry in fetched {
                 byKey[entry.seriesKey, default: []].append(entry)
             }
             for key in missing where byKey[key] == nil { byKey[key] = [] }
             for (key, entries) in byKey { seriesEntriesByKeyCache.set(entries, for: key) }
-        }
-        var result: [SeriesCacheEntry] = []
-        for key in keys {
-            result.append(contentsOf: seriesEntriesByKeyCache[key] ?? [])
         }
         return result.sorted { $0.seriesName != $1.seriesName ? $0.seriesName < $1.seriesName : $0.seriesIndex < $1.seriesIndex }
     }

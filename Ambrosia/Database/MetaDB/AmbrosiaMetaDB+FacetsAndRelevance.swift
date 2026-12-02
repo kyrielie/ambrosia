@@ -498,10 +498,9 @@ extension AmbrosiaMetaDB {
     /// Used by SuggestionSnapshotBuilder to layer AO3 tag classifications onto Calibre tags.
     func allTagTypes() -> [String: SuggestionTagType] {
         let sql = "SELECT tag_name, tag_type FROM book_tags GROUP BY tag_name, tag_type"
-        guard let rows = try? readDB.prepare(sql).map({ $0 }) else { return [:] }
+        guard let stmt = try? readDB.prepare(sql) else { return [:] }
         var result: [String: SuggestionTagType] = [:]
-        result.reserveCapacity(rows.count)
-        for row in rows {
+        for row in stmt {
             guard let name = row[0] as? String, let rawType = row[1] as? String else { continue }
             let tagType = SuggestionTagType.from(rawType: rawType)
             if tagType != .unknown {
