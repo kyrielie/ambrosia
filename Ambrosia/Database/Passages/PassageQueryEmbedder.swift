@@ -67,11 +67,13 @@ public actor PassageQueryEmbedder {
         guard !trimmed.isEmpty else { return [] }
 
         // If CoreML model is available on disk, run inference
-        if let model = mlModel ?? (try? loadAndReturnModel()) {
-            return try runInference(text: trimmed, model: model, targetDimension: targetDimension)
+        let model: MLModel
+        if let existing = mlModel {
+            model = existing
+        } else {
+            model = try loadAndReturnModel()
         }
-
-        throw CocoaError(.fileNoSuchFile)
+        return try runInference(text: trimmed, model: model, targetDimension: targetDimension)
     }
 
     private func loadAndReturnModel() throws -> MLModel {
@@ -100,11 +102,39 @@ public actor PassageQueryEmbedder {
             throw CocoaError(.coderValueNotFound)
         }
 
-        let count = multiArray.count
-        var rawFloats = [Float](repeating: 0, count: min(count, targetDimension))
-        let pointer = multiArray.dataPointer.bindMemory(to: Float.self, capacity: count)
-        for dimIndex in 0..<rawFloats.count {
-            rawFloats[dimIndex] = pointer[dimIndex]
+        return Self.extractNormalizedFloats(from: multiArray, targetDimension: targetDimension)
+    }
+
+    /// Extracts and L2-normalizes floats from an `MLMultiArray`, handling `.float16`, `.float32`, and `.double`.
+    static func extractNormalizedFloats(
+        from multiArray: MLMultiArray,
+        targetDimension: Int
+    ) -> [Float] {
+        let count = min(multiArray.count, targetDimension)
+        guard count > 0 else { return [] }
+        let stride = multiArray.strides.last?.intValue ?? 1
+        var rawFloats = [Float](repeating: 0, count: count)
+
+        switch multiArray.dataType {
+        case .float32:
+            let ptr = multiArray.dataPointer.bindMemory(to: Float.self, capacity: multiArray.count * max(1, stride))
+            for dimIndex in 0..<count {
+                rawFloats[dimIndex] = ptr[dimIndex * stride]
+            }
+        case .float16:
+            let ptr = multiArray.dataPointer.bindMemory(to: Float16.self, capacity: multiArray.count * max(1, stride))
+            for dimIndex in 0..<count {
+                rawFloats[dimIndex] = Float(ptr[dimIndex * stride])
+            }
+        case .double:
+            let ptr = multiArray.dataPointer.bindMemory(to: Double.self, capacity: multiArray.count * max(1, stride))
+            for dimIndex in 0..<count {
+                rawFloats[dimIndex] = Float(ptr[dimIndex * stride])
+            }
+        default:
+            for dimIndex in 0..<count {
+                rawFloats[dimIndex] = multiArray[dimIndex].floatValue
+            }
         }
 
         return Self.normalize(rawFloats)

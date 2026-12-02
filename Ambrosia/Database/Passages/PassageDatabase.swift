@@ -140,7 +140,10 @@ public actor PassageDatabase {
         if hasRestriction, let ids = restrictBookIDs {
             let jsonBinding = SQLIDList.binding(Array(ids))
             if let stringBinding = jsonBinding as? String {
-                sqlite3_bind_text(stmt, 1, (stringBinding as NSString).utf8String, -1, nil)
+                let sqliteTransient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+                stringBinding.withCString { cStr in
+                    _ = sqlite3_bind_text(stmt, 1, cStr, -1, sqliteTransient)
+                }
             }
         }
 

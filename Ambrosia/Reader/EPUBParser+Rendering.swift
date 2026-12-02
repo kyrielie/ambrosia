@@ -141,50 +141,40 @@ extension EPUBParser {
 
         // 2. Parallel SwiftSoup sanitization and extraction across multi-core CPU pool
         let count = payloads.count
-        var bodyChunks: [String] = Array(repeating: "", count: count)
+        var bodyChunks: [String]
+        let renderSection: @Sendable (SpinePayload) -> String = { payload in
+            var bodyContent = Self.extractBodyContent(
+                from: payload.rawHTML,
+                isFirstSpineItem: payload.index == 0,
+                removeParagraphIndents: removeParagraphIndents,
+                collapseSpacerParagraphs: collapseSpacerParagraphs,
+                ao3Order: ao3Order,
+                hideStandardAO3Afterword: hideStandardAO3Afterword
+            )
+            if let imageBase = imageBaseOverride {
+                bodyContent = Self.rewriteImageReferences(in: bodyContent, imageBaseURL: imageBase)
+            }
+            let globalSpineIndex = payload.index + spineIndexOffset
+            return """
+            <section data-spine-index="\(globalSpineIndex)" data-spine-id="\(payload.id)">
+            \(bodyContent)
+            </section>
+            """
+        }
 
         if count <= 1 {
-            for index in 0..<count {
-                let payload = payloads[index]
-                var bodyContent = Self.extractBodyContent(
-                    from: payload.rawHTML,
-                    isFirstSpineItem: payload.index == 0,
-                    removeParagraphIndents: removeParagraphIndents,
-                    collapseSpacerParagraphs: collapseSpacerParagraphs,
-                    ao3Order: ao3Order,
-                    hideStandardAO3Afterword: hideStandardAO3Afterword
-                )
-                if let imageBase = imageBaseOverride {
-                    bodyContent = Self.rewriteImageReferences(in: bodyContent, imageBaseURL: imageBase)
-                }
-                let globalSpineIndex = payload.index + spineIndexOffset
-                bodyChunks[index] = """
-                <section data-spine-index="\(globalSpineIndex)" data-spine-id="\(payload.id)">
-                \(bodyContent)
-                </section>
-                """
-            }
+            bodyChunks = payloads.map(renderSection)
         } else {
-            DispatchQueue.concurrentPerform(iterations: count) { index in
-                let payload = payloads[index]
-                var bodyContent = Self.extractBodyContent(
-                    from: payload.rawHTML,
-                    isFirstSpineItem: payload.index == 0,
-                    removeParagraphIndents: removeParagraphIndents,
-                    collapseSpacerParagraphs: collapseSpacerParagraphs,
-                    ao3Order: ao3Order,
-                    hideStandardAO3Afterword: hideStandardAO3Afterword
-                )
-                if let imageBase = imageBaseOverride {
-                    bodyContent = Self.rewriteImageReferences(in: bodyContent, imageBaseURL: imageBase)
-                }
-                let globalSpineIndex = payload.index + spineIndexOffset
-                bodyChunks[index] = """
-                <section data-spine-index="\(globalSpineIndex)" data-spine-id="\(payload.id)">
-                \(bodyContent)
-                </section>
-                """
+            let buffer = UnsafeMutableBufferPointer<String>.allocate(capacity: count)
+            buffer.initialize(repeating: "")
+            defer {
+                buffer.deinitialize()
+                buffer.deallocate()
             }
+            DispatchQueue.concurrentPerform(iterations: count) { index in
+                buffer[index] = renderSection(payloads[index])
+            }
+            bodyChunks = Array(buffer)
         }
 
         if let record = ao3Record, let workURL = record.storyURL {

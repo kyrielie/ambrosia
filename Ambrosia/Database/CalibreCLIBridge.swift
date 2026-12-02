@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import AppKit
 import Foundation
+import os
 import SQLite
 
 /// Identifies whether a library is an Ambrosia-managed standalone EPUB folder
@@ -84,22 +85,75 @@ enum CalibreCLIBridge {
         libraryRoot: URL,
         arguments: [String]
     ) async throws -> (exitCode: Int32, stdout: String, stderr: String) {
-        try await Task.detached(priority: .userInitiated) {
-            let process = Process()
-            process.executableURL = binaryURL
-            process.arguments = ["--with-library", libraryRoot.path] + arguments
+        try await runProcess(
+            executableURL: binaryURL,
+            arguments: ["--with-library", libraryRoot.path] + arguments
+        )
+    }
 
-            let outPipe = Pipe()
-            let errPipe = Pipe()
-            process.standardOutput = outPipe
-            process.standardError = errPipe
+    /// Runs a child process while draining stdout and stderr concurrently to avoid 64 KB pipe deadlocks
+    /// and terminating the process on Swift task cancellation.
+    static func runProcess(
+        executableURL: URL,
+        arguments: [String]
+    ) async throws -> (exitCode: Int32, stdout: String, stderr: String) {
+        let process = Process()
+        process.executableURL = executableURL
+        process.arguments = arguments
 
-            try process.run()
-            process.waitUntilExit()
+        let outPipe = Pipe()
+        let errPipe = Pipe()
+        process.standardOutput = outPipe
+        process.standardError = errPipe
 
-            let stdout = String(data: outPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-            let stderr = String(data: errPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-            return (process.terminationStatus, stdout, stderr)
-        }.value
+        struct ProcessState: Sendable {
+            var cancelled = false
+            var outData = Data()
+            var errData = Data()
+        }
+        let state = OSAllocatedUnfairLock(initialState: ProcessState())
+
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                let group = DispatchGroup()
+
+                process.terminationHandler = { proc in
+                    group.wait()
+                    let snapshot = state.withLock { $0 }
+                    let stdout = String(data: snapshot.outData, encoding: .utf8) ?? ""
+                    let stderr = String(data: snapshot.errData, encoding: .utf8) ?? ""
+
+                    if snapshot.cancelled {
+                        continuation.resume(throwing: CancellationError())
+                    } else {
+                        continuation.resume(returning: (proc.terminationStatus, stdout, stderr))
+                    }
+                }
+
+                do {
+                    try process.run()
+                    group.enter()
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        let data = outPipe.fileHandleForReading.readDataToEndOfFile()
+                        state.withLock { $0.outData = data }
+                        group.leave()
+                    }
+                    group.enter()
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        let data = errPipe.fileHandleForReading.readDataToEndOfFile()
+                        state.withLock { $0.errData = data }
+                        group.leave()
+                    }
+                } catch {
+                    process.terminationHandler = nil
+                    continuation.resume(throwing: error)
+                }
+            }
+        } onCancel: {
+            state.withLock { $0.cancelled = true }
+            if process.isRunning {
+                process.terminate()
+            }
+        }
     }
 }

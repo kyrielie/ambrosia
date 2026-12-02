@@ -74,7 +74,19 @@ enum SeriesMatchExpansion {
         // constraint, and drop every member of those series entirely —
         // including ones present in the original `matchedIDs`, not just the
         // newly-pulled-in ones, since the whole group must not surface.
-        guard let entries = try? await metaDB.seriesEntries(for: Array(expanded)), !entries.isEmpty else {
+        let entries: [SeriesCacheEntry]
+        do {
+            entries = try await metaDB.seriesEntries(for: Array(expanded))
+        } catch {
+            try? await metaDB.logError(
+                subsystem: "Search",
+                operation: "SeriesMatchExpansion.expand",
+                message: error.localizedDescription
+            )
+            // Fail closed: never leak unfiltered expanded IDs when rating verification fails.
+            return matchedIDs
+        }
+        guard !entries.isEmpty else {
             return Array(expanded)
         }
         let idsByKey = Dictionary(grouping: entries, by: \.seriesKey).mapValues { $0.map(\.calibreID) }
