@@ -132,20 +132,8 @@ fi
 xcodegen generate >/dev/null
 log_ok "project.yml, Info.plist, and Ambrosia.xcodeproj updated to ${VERSION}."
 
-if [ "$DRY_RUN" -eq 0 ]; then
-  if [ -n "$(git status --porcelain project.yml Ambrosia/Resources/Info.plist Ambrosia.xcodeproj)" ]; then
-    log_info "Committing version bump to ${VERSION}..."
-    git add project.yml Ambrosia/Resources/Info.plist
-    git add -f Ambrosia.xcodeproj/project.pbxproj
-    git commit -m "chore(release): bump version to ${VERSION}"
-    git push origin main
-    log_ok "Pushed release commit to origin/main."
-  else
-    log_ok "Working copy version already matches ${VERSION}."
-  fi
-else
-  log_warn "Dry run mode: skipping git commit and push."
-fi
+# The version-bump commit is created and pushed in section 7, only after the build
+# and packaging have succeeded, so a failed build never leaves a release commit on main.
 
 # ------------------------------------------------------------------------------
 # 4. Release Build (Universal: ARM64 + x86_64)
@@ -154,8 +142,13 @@ BUILD_DIR="${TMPDIR:-/tmp}/ambrosia-release-build"
 rm -rf "$BUILD_DIR"
 mkdir -p "$BUILD_DIR"
 
+# Kept outside BUILD_DIR so the log survives cleanup and failed runs.
+LOG_DIR="${TMPDIR:-/tmp}/ambrosia-release-logs"
+mkdir -p "$LOG_DIR"
+BUILD_LOG="$LOG_DIR/xcodebuild-${TAG}.log"
+
 log_info "Building Ambrosia in Release configuration (Universal: ARM64 + x86_64)..."
-xcodebuild \
+if ! xcodebuild \
   -project Ambrosia.xcodeproj \
   -scheme Ambrosia \
   -configuration Release \
@@ -165,7 +158,13 @@ xcodebuild \
   CODE_SIGNING_ALLOWED=NO \
   CODE_SIGNING_REQUIRED=NO \
   CODE_SIGN_IDENTITY="" \
-  build >/dev/null
+  build >"$BUILD_LOG" 2>&1; then
+  log_err "xcodebuild failed. Compiler errors:"
+  { grep -E "error:" "$BUILD_LOG" | sort -u | head -30; } >&2 || true
+  log_err "Full log: $BUILD_LOG"
+  log_err "Nothing was committed or pushed. To revert the local version bump: git checkout project.yml Ambrosia/Resources/Info.plist"
+  exit 1
+fi
 
 APP_PATH=$(find "$BUILD_DIR/Build/Products/Release" -maxdepth 1 -name "*.app" -print -quit)
 if [ -z "$APP_PATH" ] || [ ! -d "$APP_PATH" ]; then
@@ -226,10 +225,23 @@ rm -rf "$BUILD_DIR" "$STAGING_DIR"
 # 7. GitHub Release Publishing & Homebrew Cask Dispatch
 # ------------------------------------------------------------------------------
 if [ "$DRY_RUN" -eq 1 ]; then
+  log_warn "Dry run mode: skipped git commit, push, and publish."
   log_ok "Dry run complete! Release assets available at:"
   echo "    DMG:    $DMG_PATH"
   echo "    SHA256: $SHA_PATH"
   exit 0
+fi
+
+# Commit and push the version bump before publishing, so the release tag points at it.
+if [ -n "$(git status --porcelain project.yml Ambrosia/Resources/Info.plist Ambrosia.xcodeproj)" ]; then
+  log_info "Committing version bump to ${VERSION}..."
+  git add project.yml Ambrosia/Resources/Info.plist
+  git add -f Ambrosia.xcodeproj/project.pbxproj
+  git commit -m "chore(release): bump version to ${VERSION}"
+  git push origin main
+  log_ok "Pushed release commit to origin/main."
+else
+  log_ok "Working copy version already matches ${VERSION}."
 fi
 
 log_info "Publishing GitHub Release ${TAG}..."
