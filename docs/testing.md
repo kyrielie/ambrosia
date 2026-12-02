@@ -245,7 +245,7 @@ the reference that the exclusion was meant to keep out.
 
 ## CI test-completeness gap
 
-CI's `macos-tests` job (`.github/workflows/tests.yml`) runs `xcodebuild test`
+The manually dispatched `macos-tests` job (`.github/workflows/tests.yml`, no push/PR trigger) runs `xcodebuild test`
 and uploads the `.xcresult` bundle on failure, but nothing currently parses
 that bundle to confirm every `.swift` file under `AmbrosiaTests/` that
 defines an `XCTestCase` subclass actually produced a result. The "sanity
@@ -268,7 +268,7 @@ Releases are built, signed, packaged, and published **directly on the local Appl
 ./scripts/release-local.sh 0.2.0 --dry-run
 ```
 
-GitHub Actions automated test runs on push/PR are disabled due to macOS runner queue capacity constraints and runner timeouts. The local release script provides instant execution (~40s), builds a universal (arm64 + x86_64) binary and verifies both slices with `lipo`, ad-hoc signs for Gatekeeper, generates compressed UDZO DMGs, publishes to GitHub Releases, and dispatches the cask update event to `kyrielie/homebrew-yggdrasil`.
+`.github/workflows/tests.yml` is `workflow_dispatch` only (no push/PR trigger) due to macOS runner queue capacity constraints and runner timeouts, so pushing to `main` never queues a macOS job. `build-dmg.yml` and `build-release.yml` are manual fallbacks that also need a macOS runner; the normal release path does not use GitHub runners. The local release script provides instant execution (~40s), builds a universal (arm64 + x86_64) binary and verifies both slices with `lipo`, ad-hoc signs for Gatekeeper, generates compressed UDZO DMGs, publishes to GitHub Releases, and dispatches the cask update event to `kyrielie/homebrew-yggdrasil`.
 
 The script writes the full `xcodebuild` output to `${TMPDIR:-/tmp}/ambrosia-release-logs/xcodebuild-<tag>.log` and prints the unique `error:` lines on failure. It commits and pushes the version bump only after the build and DMG packaging succeed (just before `gh release`), so a failed build never leaves a release commit on `origin/main`; the local `project.yml`/`Info.plist` bump is left uncommitted and can be reverted with `git checkout`.
 
