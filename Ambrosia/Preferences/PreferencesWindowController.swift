@@ -39,13 +39,20 @@ final class PreferencesWindowController: NSWindowController {
         tabVC.tabStyle = .toolbar
 
         let tabs: [(id: PrefTab, label: String, icon: String, view: AnyView)] = [
-            (.reader, "Reader", "text.book.closed", AnyView(ReaderTab().environment(session).frame(width: 720).preventInitialButtonFocus())),
-            (.appearance, "Appearance", "paintpalette", AnyView(AppearanceSettingsTab().environment(session).frame(width: 720).preventInitialButtonFocus())),
-            (.library, "Library", "books.vertical", AnyView(LibraryTab().environment(session).frame(width: 720).preventInitialButtonFocus())),
-            (.data, "Data", "externaldrive", AnyView(DataTab().environment(session).frame(width: 720).preventInitialButtonFocus())),
-            (.rss, "RSS", "dot.radiowaves.left.and.right", AnyView(RSSTab().environment(session).frame(width: 720).preventInitialButtonFocus())),
-            (.shortcuts, "Shortcuts", "keyboard", AnyView(ShortcutsTab().environment(session).frame(width: 720).preventInitialButtonFocus())),
-            (.docs, "Documentation", "book.pages", AnyView(DocsTab().environment(session).frame(width: 720).preventInitialButtonFocus()))
+            (.reader, "Reader", "text.book.closed",
+             AnyView(ReaderTab().environment(session).frame(minWidth: 720, maxWidth: .infinity).preventInitialButtonFocus())),
+            (.appearance, "Appearance", "paintpalette",
+             AnyView(AppearanceSettingsTab().environment(session).frame(minWidth: 720, maxWidth: .infinity).preventInitialButtonFocus())),
+            (.library, "Library", "books.vertical",
+             AnyView(LibraryTab().environment(session).frame(minWidth: 720, maxWidth: .infinity).preventInitialButtonFocus())),
+            (.data, "Data", "externaldrive",
+             AnyView(DataTab().environment(session).frame(minWidth: 720, maxWidth: .infinity).preventInitialButtonFocus())),
+            (.rss, "RSS", "dot.radiowaves.left.and.right",
+             AnyView(RSSTab().environment(session).frame(minWidth: 720, maxWidth: .infinity).preventInitialButtonFocus())),
+            (.shortcuts, "Shortcuts", "keyboard",
+             AnyView(ShortcutsTab().environment(session).frame(minWidth: 720, maxWidth: .infinity).preventInitialButtonFocus())),
+            (.docs, "Documentation", "book.pages",
+             AnyView(DocsTab().environment(session).frame(minWidth: 720, maxWidth: .infinity).preventInitialButtonFocus()))
         ]
 
         let defaultContentSize = NSSize(width: 720, height: 640)
@@ -245,9 +252,15 @@ private struct ReaderTab: View {
                     .onChange(of: readerBgColor) { _, newColor in
                         if let hex = newColor.hexString { prefs.readerBackgroundColor = hex }
                     }
+                    .onChange(of: prefs.readerBackgroundColor) { _, newHex in
+                        if let color = Color(hex: newHex) { readerBgColor = color }
+                    }
                 ColorPicker("Text", selection: $readerTextColor, supportsOpacity: false)
                     .onChange(of: readerTextColor) { _, newColor in
                         if let hex = newColor.hexString { prefs.readerTextColor = hex }
+                    }
+                    .onChange(of: prefs.readerTextColor) { _, newHex in
+                        if let color = Color(hex: newHex) { readerTextColor = color }
                     }
                 themePresetRow(
                     onPick: { bg, fg in
@@ -1332,7 +1345,30 @@ private struct DataTab: View {
             Task { await reloadSemanticStatus() }
             Task { await reloadPassageStatus() }
             Task { await reloadStorageBreakdown() }
-            scheduleObservingExtraction()
+            if session.extractionProgress.isRunning {
+                ao3ExtractionStatus = .running(
+                    completed: session.extractionProgress.completed,
+                    total: session.extractionProgress.total
+                )
+            }
+        }
+        .onChange(of: session.extractionProgress.isRunning) { _, running in
+            if running {
+                ao3ExtractionStatus = .running(
+                    completed: session.extractionProgress.completed,
+                    total: session.extractionProgress.total
+                )
+            } else {
+                Task { await reloadAO3ExtractionStatus() }
+            }
+        }
+        .onChange(of: session.extractionProgress.completed) { _, completed in
+            if session.extractionProgress.isRunning {
+                ao3ExtractionStatus = .running(
+                    completed: completed,
+                    total: session.extractionProgress.total
+                )
+            }
         }
         .onChange(of: session.activePath) { _, newPath in
             if newPath != nil {
@@ -1932,26 +1968,6 @@ private struct DataTab: View {
     /// `extractionProgress` after every change so the status row updates
     /// live while a run is in progress, rather than only refreshing on tab
     /// re-open.
-    private func scheduleObservingExtraction() {
-        withObservationTracking {
-            _ = session.extractionProgress.completed
-            _ = session.extractionProgress.total
-            _ = session.extractionProgress.isRunning
-        } onChange: {
-            Task { @MainActor in
-                if session.extractionProgress.isRunning {
-                    ao3ExtractionStatus = .running(
-                        completed: session.extractionProgress.completed,
-                        total: session.extractionProgress.total
-                    )
-                } else {
-                    await reloadAO3ExtractionStatus()
-                }
-                scheduleObservingExtraction()
-            }
-        }
-    }
-
     private func confirmReextract() {
         let alert = NSAlert()
         alert.messageText = "Re-extract AO3 Metadata?"
@@ -1959,8 +1975,14 @@ private struct DataTab: View {
         alert.alertStyle = .warning
         alert.addButton(withTitle: "Re-extract")
         alert.addButton(withTitle: "Cancel")
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        AppDelegate.shared?.session?.reextractAO3Metadata()
+        if let window = NSApp.keyWindow {
+            alert.beginSheetModal(for: window) { response in
+                guard response == .alertFirstButtonReturn else { return }
+                AppDelegate.shared?.session?.reextractAO3Metadata()
+            }
+        } else if alert.runModal() == .alertFirstButtonReturn {
+            AppDelegate.shared?.session?.reextractAO3Metadata()
+        }
     }
 
     private func reloadSemanticStatus() async {
@@ -1984,31 +2006,42 @@ private struct DataTab: View {
                 kind: .semanticIndexing,
                 detail: url.lastPathComponent
             ) {
-                let emptyQuery = SearchQuery(tagTerms: [], authorTerms: [], titleTerms: [], seriesTerms: [], plainTerms: [])
-                let books = await library.fetchAllMatchingBooks(ids: nil, query: emptyQuery, sort: .title, ascending: true)
-                let engine = session.semanticEngine ?? SemanticSearchEngine(storageURL: url)
+                let allIDs = await library.allBookIDs()
+                let engine = await session.ensureSemanticEngineLoaded() ?? SemanticSearchEngine(storageURL: url)
                 let alreadyIndexed = incremental ? await engine.indexedIDSet() : []
-                let booksToIndex = incremental ? books.filter { !alreadyIndexed.contains($0.id) } : books
+                let idsToIndex = incremental ? allIDs.filter { !alreadyIndexed.contains($0) } : allIDs
 
-                guard !booksToIndex.isEmpty else {
+                guard !idsToIndex.isEmpty else {
                     isIndexingSemantic = false
-                    semanticIndexMessage = "All \(books.count) works already indexed."
+                    semanticIndexMessage = "All \(allIDs.count) works already indexed."
                     await reloadSemanticStatus()
                     return
                 }
 
                 semanticProgressCompleted = 0
-                semanticProgressTotal = booksToIndex.count
+                semanticProgressTotal = idsToIndex.count
 
                 let metaDB = session.metaDB
-                let ao3Map = (try? await metaDB?.ao3Metadata(for: booksToIndex.map(\.id))) ?? [:]
+                let batchSize = 500
                 var docs: [(id: Int, text: String)] = []
-                docs.reserveCapacity(booksToIndex.count)
+                docs.reserveCapacity(idsToIndex.count)
 
-                for book in booksToIndex {
-                    let ao3 = ao3Map[book.id]
-                    let doc = WorkEmbeddingSynthesizer.synthesize(book: book, ao3: ao3)
-                    docs.append((id: book.id, text: doc))
+                for start in stride(from: 0, to: idsToIndex.count, by: batchSize) {
+                    if Task.isCancelled { break }
+                    let batchIDs = Array(idsToIndex[start..<min(start + batchSize, idsToIndex.count)])
+                    let batchBooks = await library.booksForIDs(batchIDs)
+                    let batchAO3 = (try? await metaDB?.ao3Metadata(for: batchIDs)) ?? [:]
+                    let batchDocs = await Task.detached(priority: .userInitiated) {
+                        batchBooks.map { book in
+                            (id: book.id, text: WorkEmbeddingSynthesizer.synthesize(book: book, ao3: batchAO3[book.id]))
+                        }
+                    }.value
+                    docs.append(contentsOf: batchDocs)
+                }
+
+                guard !Task.isCancelled else {
+                    isIndexingSemantic = false
+                    return
                 }
 
                 await engine.index(documents: docs, incremental: incremental) { completed, total in
@@ -2081,19 +2114,27 @@ private struct DataTab: View {
         panel.allowedContentTypes = [UTType(filenameExtension: "db") ?? .data]
         if panel.runModal() == .OK, let sourceURL = panel.url {
             let destURL = targetDir.appendingPathComponent("ambrosia_semantic_passages.db")
-            do {
-                if FileManager.default.fileExists(atPath: destURL.path) {
-                    try FileManager.default.removeItem(at: destURL)
+            Task {
+                await DatabaseMaintenanceCoordinator.shared.withMaintenance(
+                    kind: .semanticIndexing,
+                    detail: "Import \(targetDir.lastPathComponent)"
+                ) {
+                    await session.detachPassageDB()
+                    do {
+                        try await Task.detached(priority: .userInitiated) {
+                            if FileManager.default.fileExists(atPath: destURL.path) {
+                                try FileManager.default.removeItem(at: destURL)
+                            }
+                            try FileManager.default.copyItem(at: sourceURL, to: destURL)
+                        }.value
+                        passageActionMessage = "Successfully imported semantic passage database."
+                        session.reloadPassageDB()
+                        await reloadPassageStatus()
+                        await reloadStorageBreakdown()
+                    } catch {
+                        passageActionMessage = "Failed to import database: \(error.localizedDescription)"
+                    }
                 }
-                try FileManager.default.copyItem(at: sourceURL, to: destURL)
-                passageActionMessage = "Successfully imported semantic passage database."
-                session.reloadPassageDB()
-                Task {
-                    await reloadPassageStatus()
-                    await reloadStorageBreakdown()
-                }
-            } catch {
-                passageActionMessage = "Failed to import database: \(error.localizedDescription)"
             }
         }
     }
@@ -2299,7 +2340,7 @@ private struct AO3ExtractionDiagnosticsSheet: View {
             }
             diagnostics = items.sorted { $0.calibreID < $1.calibreID }
             if let library = session.library {
-                let books = await library.booksForIDs(diagnostics.map(\.calibreID))
+                let books = await library.bookSummaries(for: diagnostics.map(\.calibreID))
                 var map: [Int: (title: String, authors: String)] = [:]
                 for book in books {
                     map[book.id] = (title: book.title, authors: book.authors.joined(separator: ", "))
@@ -2316,6 +2357,7 @@ private struct AO3ExtractionDiagnosticsSheet: View {
 // ─────────────────────────────────────────────────────────────────────────────
 
 private struct RSSTab: View {
+    @Environment(LibrarySession.self) private var session
     @Bindable private var prefs = ReaderPreferences.shared
     @State private var rssCollections: [(id: String, name: String)] = []
 
@@ -2372,10 +2414,16 @@ private struct RSSTab: View {
         .onAppear {
             loadRSSCollections()
         }
+        .onChange(of: session.activePath) { _, _ in
+            loadRSSCollections()
+        }
     }
 
     private func loadRSSCollections() {
-        guard let store = AppDelegate.shared?.session?.collectionStore else { return }
+        guard let store = session.collectionStore else {
+            rssCollections = []
+            return
+        }
         Task { @MainActor in
             let rows = (try? await store.collections()) ?? []
             rssCollections = rows.map { ($0.id, $0.name) }

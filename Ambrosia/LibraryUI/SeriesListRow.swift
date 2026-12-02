@@ -295,20 +295,24 @@ struct SeriesListRow: View, Equatable {
 
         panel.begin { response in
             guard response == .OK, let url = panel.url else { return }
+            let seriesSnapshot = series
             Task {
                 var metaByID: [Int: AO3MetadataRecord] = [:]
                 if let metaDB = session.metaDB {
-                    metaByID = (try? await metaDB.ao3Metadata(for: series.works.map(\.id))) ?? [:]
+                    metaByID = (try? await metaDB.ao3Metadata(for: seriesSnapshot.works.map(\.id))) ?? [:]
                 }
                 do {
-                    try AO3OmnibusBuilder.buildOmnibus(
-                        series: series,
-                        libraryRoot: libraryRoot,
-                        metadataByID: metaByID,
-                        incompletePolicy: .includeWithPlaceholders,
-                        unfinishedPolicy: .tagAsWIP,
-                        destinationEPUB: url
-                    )
+                    let metaSnapshot = metaByID
+                    try await Task.detached(priority: .userInitiated) {
+                        try AO3OmnibusBuilder.buildOmnibus(
+                            series: seriesSnapshot,
+                            libraryRoot: libraryRoot,
+                            metadataByID: metaSnapshot,
+                            incompletePolicy: .includeWithPlaceholders,
+                            unfinishedPolicy: .tagAsWIP,
+                            destinationEPUB: url
+                        )
+                    }.value
                 } catch {
                     await MainActor.run {
                         let alert = NSAlert()
