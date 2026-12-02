@@ -160,13 +160,11 @@ final class PaginationEngine: NSObject {
         case .forward:  webView?.evaluateJavaScript("window.ambrosiaNextPage();", completionHandler: nil)
         case .backward: webView?.evaluateJavaScript("window.ambrosiaPrevPage();", completionHandler: nil)
         }
-        queryProgress { _, _, _ in }
     }
 
     func scrollToColumn(_ column: Int) {
         guard isReady else { return }
         webView?.evaluateJavaScript("window.ambrosiaScrollToColumn(\(column));", completionHandler: nil)
-        queryProgress { _, _, _ in }
     }
 
     func scrollToFraction(_ fraction: Double) {

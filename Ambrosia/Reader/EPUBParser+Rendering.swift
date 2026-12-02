@@ -530,7 +530,7 @@ extension EPUBParser {
 
         case .titleFirst:
             removePrefaceHeaderElements(from: preface)
-            let titleText = extractedTitle ?? "Work"
+            let titleText = xmlEscape(extractedTitle ?? "Work")
             let bylineHTML = extractedBylineHTML ?? ""
             let titleBlock = """
             <div class="ao3-title-page ao3-title-first-header">
@@ -593,7 +593,7 @@ extension EPUBParser {
         // scene break. Requiring both title and byline inside the explicit
         // #preface container avoids replacing a chapter's entire body.
         guard let titleEl = try? preface.select("h1").first() else { return false }
-        let titleText = (try? titleEl.text()) ?? ""
+        let titleText = xmlEscape((try? titleEl.text()) ?? "")
         let bylineHTML = (try? byline.html()) ?? ""
 
         var summaryHTML: String?
@@ -732,13 +732,15 @@ extension EPUBParser {
     /// Appended after the last spine item when an AO3MetadataRecord is available.
     private static func buildAO3Endmatter(record: AO3MetadataRecord, workURL: String) -> String {
         var lines: [String] = ["<section class=\"ao3-endmatter\">"]
-        let commentsURL = "\(workURL)?show_comments=true#comments"
-        lines.append("<p><a href=\"\(workURL)\">Read on AO3</a> • <a href=\"\(commentsURL)\">Comment On AO3</a></p>")
+        let escapedWorkURL = xmlEscape(workURL)
+        let escapedCommentsURL = xmlEscape("\(workURL)?show_comments=true#comments")
+        lines.append("<p><a href=\"\(escapedWorkURL)\">Read on AO3</a> • <a href=\"\(escapedCommentsURL)\">Comment On AO3</a></p>")
 
         for entry in record.series {
             guard let ao3ID = entry.ao3ID else { continue }
-            let seriesURL = "https://archiveofourown.org/series/\(ao3ID)"
-            lines.append("<p>Part \(entry.index) of <a href=\"\(seriesURL)\">\(entry.name)</a></p>")
+            let seriesURL = xmlEscape("https://archiveofourown.org/series/\(ao3ID)")
+            let seriesName = xmlEscape(entry.name)
+            lines.append("<p>Part \(entry.index) of <a href=\"\(seriesURL)\">\(seriesName)</a></p>")
         }
 
         lines.append("</section>")

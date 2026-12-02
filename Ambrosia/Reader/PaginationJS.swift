@@ -289,7 +289,8 @@ private let _pjsNavigateAndHighlight: String = #"""
     range.insertNode(marker);
     var docX = marker.getBoundingClientRect().left + window.scrollX;
     marker.parentNode.removeChild(marker);
-    var col = _colAndGap > 0 ? Math.max(0, Math.floor(docX / _colAndGap)) : 0;
+    var padLeft = parseFloat(getComputedStyle(document.documentElement).paddingLeft) || 0;
+    var col = _colAndGap > 0 ? Math.max(0, Math.floor((docX - padLeft) / _colAndGap)) : 0;
     window.ambrosiaScrollToColumn(col);
     _postPositionUpdate();
     };
@@ -301,7 +302,8 @@ private let _pjsNavigateAndHighlight: String = #"""
     || document.querySelector('[name="' + id + '"]');
     if (!el) return;
     var docX = el.getBoundingClientRect().left + window.scrollX;
-    var col = _colAndGap > 0 ? Math.max(0, Math.floor(docX / _colAndGap)) : 0;
+    var padLeft = parseFloat(getComputedStyle(document.documentElement).paddingLeft) || 0;
+    var col = _colAndGap > 0 ? Math.max(0, Math.floor((docX - padLeft) / _colAndGap)) : 0;
     window.ambrosiaScrollToColumn(col);
     _postPositionUpdate();
     };

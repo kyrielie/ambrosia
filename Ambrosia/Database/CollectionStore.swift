@@ -296,11 +296,17 @@ actor CollectionStore {
         }
     }
 
-    func syncAutomatedCollection(collectionID: String, calibreID: Int, shouldBeMember: Bool) async throws {
+    @discardableResult
+    func syncAutomatedCollection(collectionID: String, calibreID: Int, shouldBeMember: Bool) async throws -> Bool {
+        let wasMember = (try? await db.scalar(
+            "SELECT 1 FROM collection_members WHERE collection_id = ? AND calibre_id = ? LIMIT 1",
+            [collectionID, calibreID]
+        ) as? Int64) != nil
+        guard wasMember != shouldBeMember else { return false }
         if shouldBeMember {
             try await db.run(
                 "INSERT OR IGNORE INTO collection_members VALUES (?, ?, ?)",
-                [collectionID, calibreID, ISO8601DateFormatter().string(from: Date())]
+                [collectionID, calibreID, Date.ISO8601FormatStyle().format(Date())]
             )
         } else {
             try await db.run(
@@ -308,6 +314,7 @@ actor CollectionStore {
                 [collectionID, calibreID]
             )
         }
+        return true
     }
 
     func members(of collectionID: String) async throws -> [Int] {

@@ -225,7 +225,11 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
     // MARK: - Private: persistence
 
     private var saveTimer: Timer?
+    private let autoSaveDebouncer = DebounceTimer(delay: 2.0)
+    private var dirtyWorkIDs: Set<Int> = []
+    private var loadTask: Task<Void, Never>?
     private var readingHistorySessionID: Int64?
+    private var readingHistoryCalibreID: Int?
     private var bookStates: [Int: BookState] = [:]
     /// The calibreID of whichever work currently owns `currentSpineIndex`.
     /// Falls back to the reading target's primary book before spineMap is
@@ -423,8 +427,9 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
         currentMode = ReaderPreferences.shared.defaultReadingMode
         subscribeToPreferences()
 
-        Task.detached(priority: .userInitiated) { [weak self] in
-            guard let self else { return }
+        loadTask?.cancel()
+        loadTask = Task.detached(priority: .userInitiated) { [weak self] in
+            guard let self, !Task.isCancelled else { return }
             await self.loadEPUB()
         }
     }
@@ -617,6 +622,9 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
 
     override func viewWillDisappear() {
         super.viewWillDisappear()
+        loadTask?.cancel()
+        loadTask = nil
+        autoSaveDebouncer.cancel()
         removeScrollWheelMonitor()
         removeKeyDownMonitor()
         saveTimer?.invalidate()
@@ -628,6 +636,17 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
         notePopover?.close()
         hideFindBar()
         flushPosition(final: true)
+        webView.stopLoading()
+    }
+
+    /// Releases WebKit script message handlers and loaded document memory when the reader is torn down.
+    func teardownWebView() {
+        loadTask?.cancel()
+        loadTask = nil
+        autoSaveDebouncer.cancel()
+        webView.stopLoading()
+        webView.configuration.userContentController.removeAllScriptMessageHandlers()
+        webView.loadHTMLString("", baseURL: nil)
     }
 
     // MARK: - EPUB loading
@@ -715,6 +734,7 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
             var imageBases: [URL] = []
             var records: [AO3MetadataRecord?] = []
             for work in series.works {
+                try Task.checkCancellation()
                 guard let epubURL = work.epubURL(libraryRoot: libraryRoot),
                       FileManager.default.fileExists(atPath: epubURL.path) else {
                     throw NSError(domain: "Ambrosia.Reader", code: 2, userInfo: [NSLocalizedDescriptionKey: "EPUB file not found: \(work.displayTitle)"])
@@ -1058,6 +1078,7 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
     // MARK: - WKNavigationDelegate
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        #if DEBUG
         let consoleBridgeJS = """
         (function() {
           if (window.__ambrosiaConsoleBridgeInstalled) return;
@@ -1070,6 +1091,7 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
         })();
         """
         webView.evaluateJavaScript(consoleBridgeJS, completionHandler: nil)
+        #endif
 
         if currentMode == .paginated {
             // CSS was pre-loaded. Just inject JS and restore position.
@@ -1410,21 +1432,37 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
         Task {
             guard let metaDB = AppDelegate.shared?.session.metaDB else { return }
             for item in report.reanchored {
-                try? await metaDB.reanchorAnnotation(
-                    id: item.id,
-                    update: .init(
-                        spineIndex: spineIndex,
-                        spineHref: spineHref,
-                        startChar: item.startChar,
-                        endChar: item.endChar,
-                        quotePrefix: item.quotePrefix,
-                        quoteSuffix: item.quoteSuffix,
-                        chapterTitle: nil
+                do {
+                    try await metaDB.reanchorAnnotation(
+                        id: item.id,
+                        update: .init(
+                            spineIndex: spineIndex,
+                            spineHref: spineHref,
+                            startChar: item.startChar,
+                            endChar: item.endChar,
+                            quotePrefix: item.quotePrefix,
+                            quoteSuffix: item.quoteSuffix,
+                            chapterTitle: nil
+                        )
                     )
-                )
+                } catch {
+                    try? await metaDB.logError(
+                        subsystem: "Reader",
+                        operation: "reanchorAnnotation",
+                        message: error.localizedDescription
+                    )
+                }
             }
             for orphanID in report.orphanedIDs {
-                try? await metaDB.markAnnotationOrphaned(id: orphanID)
+                do {
+                    try await metaDB.markAnnotationOrphaned(id: orphanID)
+                } catch {
+                    try? await metaDB.logError(
+                        subsystem: "Reader",
+                        operation: "markAnnotationOrphaned",
+                        message: error.localizedDescription
+                    )
+                }
             }
         }
     }
@@ -1570,6 +1608,7 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
                 state.totalReadPercent = fraction
             }
             self.bookStates[calibreID] = state
+            self.markWorkDirty(calibreID)
             self.onReadingProgressChanged?()
         }
     }
@@ -1588,33 +1627,48 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
                 var bestSection = document.querySelector('section[data-spine-index="' + spine.spineIndex + '"]');
                 var workRoot = ambrosiaWorkRootFor(bestSection || document.body);
                 var walker = document.createTreeWalker(workRoot, NodeFilter.SHOW_TEXT, null);
+                var nodes = [];
+                var cumStarts = [];
                 var cumulative = 0, node;
-                function bottomFor(n, lo) {
-                    var r = document.createRange();
-                    r.setStart(n, Math.max(0, Math.min(lo, n.length)));
-                    r.collapse(true);
-                    var m = document.createElement('span');
-                    m.style.cssText = 'display:inline-block;width:0;height:1em;line-height:1;vertical-align:baseline;padding:0;margin:0;border:0;';
-                    r.insertNode(m);
-                    var rect = m.getBoundingClientRect();
-                    var b = rect.bottom + window.scrollY;
-                    m.parentNode.removeChild(m);
-                    return b;
-                }
                 while ((node = walker.nextNode()) !== null) {
                     if (node.length === 0) continue;
-                    var endBottom = bottomFor(node, node.length);
-                    if (endBottom >= targetY) {
-                        var lo = 0, hi = node.length;
-                        while (lo < hi) {
-                            var mid = Math.floor((lo + hi) / 2);
-                            if (bottomFor(node, mid) < targetY) lo = mid + 1; else hi = mid;
-                        }
-                        return { spineIndex: spine.spineIndex, fraction: spine.fraction, charOffset: cumulative + lo };
-                    }
+                    nodes.push(node);
+                    cumStarts.push(cumulative);
                     cumulative += node.length;
                 }
-                return { spineIndex: spine.spineIndex, fraction: spine.fraction, charOffset: cumulative };
+                if (nodes.length === 0) {
+                    return { spineIndex: spine.spineIndex, fraction: spine.fraction, charOffset: 0 };
+                }
+                function nodeBottom(n) {
+                    var r = document.createRange();
+                    r.selectNodeContents(n);
+                    var rect = r.getBoundingClientRect();
+                    return rect.bottom + window.scrollY;
+                }
+                function offsetBottom(n, lo) {
+                    var r = document.createRange();
+                    var clamped = Math.max(0, Math.min(lo, n.length));
+                    r.setStart(n, clamped);
+                    r.setEnd(n, clamped);
+                    var rect = r.getBoundingClientRect();
+                    return rect.bottom + window.scrollY;
+                }
+                var nLo = 0, nHi = nodes.length - 1;
+                while (nLo < nHi) {
+                    var nMid = Math.floor((nLo + nHi) / 2);
+                    if (nodeBottom(nodes[nMid]) < targetY) nLo = nMid + 1; else nHi = nMid;
+                }
+                var targetNode = nodes[nLo];
+                var baseCum = cumStarts[nLo];
+                if (nodeBottom(targetNode) < targetY) {
+                    return { spineIndex: spine.spineIndex, fraction: spine.fraction, charOffset: cumulative };
+                }
+                var lo = 0, hi = targetNode.length;
+                while (lo < hi) {
+                    var mid = Math.floor((lo + hi) / 2);
+                    if (offsetBottom(targetNode, mid) < targetY) lo = mid + 1; else hi = mid;
+                }
+                return { spineIndex: spine.spineIndex, fraction: spine.fraction, charOffset: baseCum + lo };
             })();
             """
             webView.evaluateJavaScript(js) { [weak self] result, _ in
@@ -1632,6 +1686,7 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
                     state.lastScrollOffset    = min(max(fraction, 0), 1)
                     state.lastCharacterOffset = charOffset
                     self.bookStates[calibreID] = state
+                    self.markWorkDirty(calibreID)
                 }
                 completion()
             }
@@ -1663,6 +1718,7 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
     /// sync with the position just reported. See Task 2c.
     private func applySpineProgress(globalIndex: Int, fraction: Double, totalPercent: Double?) {
         guard let ref = spineMap.ref(atGlobalIndex: globalIndex) else { return }
+        let previousCalibreID = readingHistoryCalibreID
         currentSpineIndex = globalIndex
         let calibreID = spineMap.workIDs[ref.workIndex]
         var state = bookState(for: calibreID)
@@ -1672,28 +1728,54 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
             state.totalReadPercent = min(max(totalPercent, 0), 1)
         }
         bookStates[calibreID] = state
+        markWorkDirty(calibreID)
+        if let previousCalibreID, previousCalibreID != calibreID {
+            rolloverReadingHistory(to: calibreID, percentStart: state.totalReadPercent)
+        }
     }
 
-    private func startAutoSave() {
-        saveTimer?.invalidate()
-        saveTimer = Timer.scheduledTimer(withTimeInterval: 5.0, repeats: true) { [weak self] _ in
+    private func markWorkDirty(_ calibreID: Int) {
+        dirtyWorkIDs.insert(calibreID)
+        autoSaveDebouncer.schedule { [weak self] in
             self?.flushPosition()
         }
     }
 
+    private func startAutoSave() {
+        saveTimer?.invalidate()
+        saveTimer = nil
+    }
+
     private func flushPosition(final: Bool = false) {
-        let statesToSave = Array(bookStates.values)
+        let idsToSave = dirtyWorkIDs
+        guard !idsToSave.isEmpty else {
+            if final {
+                updateReadingHistory(final: true)
+            }
+            return
+        }
+        dirtyWorkIDs.removeAll()
+        let statesToSave = idsToSave.compactMap { bookStates[$0] }
         guard !statesToSave.isEmpty else { return }
         Task {
             if let metaDB = await MainActor.run(body: { AppDelegate.shared?.session.metaDB }) {
                 for state in statesToSave {
-                    try? await metaDB.updateReadingPosition(
-                        calibreID: state.calibreID,
-                        spineIndex: state.lastSpineIndex,
-                        characterOffset: state.lastCharacterOffset,
-                        scrollOffset: state.lastScrollOffset,
-                        readPercent: state.totalReadPercent
-                    )
+                    do {
+                        try await metaDB.updateReadingPosition(
+                            calibreID: state.calibreID,
+                            spineIndex: state.lastSpineIndex,
+                            characterOffset: state.lastCharacterOffset,
+                            scrollOffset: state.lastScrollOffset,
+                            readPercent: state.totalReadPercent
+                        )
+                    } catch {
+                        try? await metaDB.logError(
+                            subsystem: "Reader",
+                            operation: "updateReadingPosition",
+                            message: error.localizedDescription,
+                            calibreID: state.calibreID
+                        )
+                    }
                 }
             }
         }
@@ -1710,14 +1792,8 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
 
     private func startReadingHistoryIfNeeded() {
         guard readingHistorySessionID == nil else { return }
-        // Uses whichever work is active at session start. If the read later
-        // crosses into a different work (Task 2b), updateReadingHistory
-        // below still reports against bookState.calibreID (the *current*
-        // active work), which will disagree with the calibreID this session
-        // was opened under — reading_history has no notion of "session
-        // spans multiple works." Out of scope for ambrosia_series_fix_plan.md;
-        // noting it here rather than silently accepting a wrong session id.
         let calibreID = activeCalibreID
+        readingHistoryCalibreID = calibreID
         let percentStart = bookState.map { min(max($0.totalReadPercent, 0), 1) }
         Task {
             do {
@@ -1735,10 +1811,39 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
         }
     }
 
+    private func rolloverReadingHistory(to newCalibreID: Int, percentStart: Double) {
+        let oldSessionID = readingHistorySessionID
+        let oldCalibreID = readingHistoryCalibreID
+        let oldPercent = oldCalibreID.flatMap { bookStates[$0]?.totalReadPercent } ?? 0
+        readingHistorySessionID = nil
+        readingHistoryCalibreID = newCalibreID
+        Task {
+            guard let metaDB = await MainActor.run(body: { AppDelegate.shared?.session.metaDB }) else { return }
+            if let oldSessionID, let oldCalibreID {
+                try? await metaDB.updateReadingSession(
+                    id: oldSessionID,
+                    calibreID: oldCalibreID,
+                    percentEnd: min(max(oldPercent, 0), 1)
+                )
+            }
+            try? await metaDB.closeZombieReadingSessions(calibreID: newCalibreID)
+            if let newID = try? await metaDB.startReadingSession(
+                calibreID: newCalibreID,
+                percentStart: min(max(percentStart, 0), 1)
+            ) {
+                await MainActor.run {
+                    if self.readingHistoryCalibreID == newCalibreID {
+                        self.readingHistorySessionID = newID
+                    }
+                }
+            }
+        }
+    }
+
     private func updateReadingHistory(final: Bool = false) {
         guard let sessionID = readingHistorySessionID,
-              let state = bookState else { return }
-        let calibreID = state.calibreID
+              let calibreID = readingHistoryCalibreID ?? bookState?.calibreID,
+              let state = bookStates[calibreID] ?? bookState else { return }
         let percent = min(max(state.totalReadPercent, 0), 1)
         Task {
             do {
@@ -1750,26 +1855,29 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
                 }
                 guard let metaDB = dependencies.metaDB else { return }
                 try await metaDB.updateReadingSession(id: sessionID, calibreID: calibreID, percentEnd: percent)
+                var collectionChanged = false
                 if percent >= 1.0 {
-                    try await dependencies.collectionStore?.syncAutomatedCollection(
+                    if try await dependencies.collectionStore?.syncAutomatedCollection(
                         collectionID: SystemCollectionID.finished,
                         calibreID: calibreID,
                         shouldBeMember: true
-                    )
-                    try await dependencies.collectionStore?.syncAutomatedCollection(
+                    ) == true { collectionChanged = true }
+                    if try await dependencies.collectionStore?.syncAutomatedCollection(
                         collectionID: SystemCollectionID.inProgress,
                         calibreID: calibreID,
                         shouldBeMember: false
-                    )
+                    ) == true { collectionChanged = true }
                 } else if percent > 0 {
-                    try await dependencies.collectionStore?.syncAutomatedCollection(
+                    if try await dependencies.collectionStore?.syncAutomatedCollection(
                         collectionID: SystemCollectionID.inProgress,
                         calibreID: calibreID,
                         shouldBeMember: true
-                    )
+                    ) == true { collectionChanged = true }
                 }
-                await MainActor.run {
-                    AppDelegate.shared?.session.bumpCollectionVersion()
+                if collectionChanged {
+                    await MainActor.run {
+                        AppDelegate.shared?.session.bumpCollectionVersion()
+                    }
                 }
             } catch {
                 #if DEBUG
@@ -2249,20 +2357,28 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
 
                 Task {
                     guard let metaDB = AppDelegate.shared?.session.metaDB else { return }
-                    try? await metaDB.updateAnnotationDetails(
-                        id: annotation.id,
-                        update: .init(
-                            note: payload.note,
-                            colorKey: payload.colorKey,
-                            colorHex: payload.colorHex,
-                            hasHighlight: payload.hasHighlight,
-                            originalText: payload.replacementText != nil ? annotation.selectedText : nil,
-                            replacementText: payload.replacementText
+                    do {
+                        try await metaDB.updateAnnotationDetails(
+                            id: annotation.id,
+                            update: .init(
+                                note: payload.note,
+                                colorKey: payload.colorKey,
+                                colorHex: payload.colorHex,
+                                hasHighlight: payload.hasHighlight,
+                                originalText: payload.replacementText != nil ? annotation.selectedText : nil,
+                                replacementText: payload.replacementText
+                            )
                         )
-                    )
-                    if !shifts.isEmpty {
-                        try? await metaDB.shiftAnnotationOffsets(
-                            shifts.map { ($0.id, $0.startChar, $0.endChar, nil, nil) }
+                        if !shifts.isEmpty {
+                            try await metaDB.shiftAnnotationOffsets(
+                                shifts.map { ($0.id, $0.startChar, $0.endChar, nil, nil) }
+                            )
+                        }
+                    } catch {
+                        try? await metaDB.logError(
+                            subsystem: "Reader",
+                            operation: "updateAnnotationDetails",
+                            message: error.localizedDescription
                         )
                     }
                 }
@@ -2363,7 +2479,7 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
         let targetSpine = passage.spineIndex
         let offset = passage.startOffset
         let length = passage.charLength
-        let escapedAnchor = passage.anchorPhrase.replacingOccurrences(of: "'", with: "\\'")
+        let anchorLiteral = Self.jsStringLiteral(passage.anchorPhrase)
 
         if currentMode == .paginated {
             if targetSpine != currentSpineIndex {
@@ -2374,14 +2490,14 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
 
             let js = """
             if (window.ambrosiaNavigateToOffset) { window.ambrosiaNavigateToOffset(\(offset)); }
-            if (window.ambrosiaGlowPassage) { window.ambrosiaGlowPassage(\(offset), \(length), '\(escapedAnchor)'); }
+            if (window.ambrosiaGlowPassage) { window.ambrosiaGlowPassage(\(offset), \(length), \(anchorLiteral)); }
             """
             webView.evaluateJavaScript(js, completionHandler: nil)
             savePaginatedProgress()
         } else {
             scrollToCharOffset(offset)
             let js = """
-            if (window.ambrosiaGlowPassage) { window.ambrosiaGlowPassage(\(offset), \(length), '\(escapedAnchor)'); }
+            if (window.ambrosiaGlowPassage) { window.ambrosiaGlowPassage(\(offset), \(length), \(anchorLiteral)); }
             """
             webView.evaluateJavaScript(js, completionHandler: nil)
         }
@@ -2410,12 +2526,10 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
             let totalSpines = max(1, spineMap.count)
             let targetSpine = min(totalSpines - 1, max(0, Int((Double(totalSpines) * fraction).rounded(.down))))
             if targetSpine != currentSpineIndex {
-                loadSpineItem(index: targetSpine, restorePosition: .start)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
-                    if !term.isEmpty {
-                        self?.performFindAndJump(term)
-                    }
+                if !term.isEmpty {
+                    pendingSearchTerm = term
                 }
+                loadSpineItem(index: targetSpine, restorePosition: .start)
             } else if !term.isEmpty {
                 performFindAndJump(term)
                 snapFoundSelectionToColumn()
@@ -3057,10 +3171,12 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
             // Scroll mode
             self.currentSpineIndex = entry.spineIndex
             if let fragment = entry.fragment {
+                let fragmentLiteral = Self.jsStringLiteral(fragment)
                 let js = """
                 (function() {
-                    var el = document.getElementById('\(fragment)') ||
-                             document.querySelector('[name=\"\(fragment)\"]') ||
+                    var frag = \(fragmentLiteral);
+                    var el = document.getElementById(frag) ||
+                             document.getElementsByName(frag)[0] ||
                              document.querySelector('[data-spine-index=\"\(entry.spineIndex)\"]');
                     if (el) {
                         el.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -3115,9 +3231,10 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
 
     @MainActor
     private func showError(_ message: String) {
+        let escaped = xmlEscape(message)
         let html = """
         <html><body style="font-family:system-ui;color:#999;padding:40px;text-align:center">
-        <p style="font-size:48px">📖</p><p>\(message)</p>
+        <p style="font-size:48px">📖</p><p>\(escaped)</p>
         </body></html>
         """
         webView.loadHTMLString(html, baseURL: nil)
@@ -3334,10 +3451,16 @@ extension ReaderViewController: SearchBarDelegate {
 
     private func performAsyncWorkSearch(for query: String, bar: SearchBarViewController) {
         let titleMap = Dictionary(uniqueKeysWithValues: globalTOC.map { ($0.spineIndex, $0.title) })
+        let parsersSnapshot = workParsers
+        let spineMapSnapshot = spineMap
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self, weak bar] in
-            guard let self else { return }
-            let results = self.collectWorkSearchResults(for: query, limit: 250)
+            let results = Self.collectWorkSearchResults(
+                for: query,
+                limit: 250,
+                parsers: parsersSnapshot,
+                spineMap: spineMapSnapshot
+            )
 
             DispatchQueue.main.async { [weak self, weak bar] in
                 guard let self, let bar, self.pendingSearchTerm == query else { return }
@@ -3353,9 +3476,14 @@ extension ReaderViewController: SearchBarDelegate {
         }
     }
 
-    private func collectWorkSearchResults(for query: String, limit: Int) -> [BookSearchResult] {
+    private static func collectWorkSearchResults(
+        for query: String,
+        limit: Int,
+        parsers: [EPUBParser],
+        spineMap: SeriesSpineMap
+    ) -> [BookSearchResult] {
         var results: [BookSearchResult] = []
-        for (workIndex, parser) in workParsers.enumerated() {
+        for (workIndex, parser) in parsers.enumerated() {
             for item in parser.spine {
                 guard let globalIdx = spineMap.globalIndex(workIndex: workIndex, localIndex: item.index),
                       let text = try? parser.plainText(for: item) else { continue }
