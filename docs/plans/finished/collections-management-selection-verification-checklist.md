@@ -1,6 +1,12 @@
-# Library row selection — manual verification checklist
+# Superseded: Library row selection checklist
 
-Companion to collections-management-plan.md §6b/§6c. Both items are
+Archived historical checklist. Do not use it as a description of current
+selection behavior. It was written for `List(items, selection:)` in
+`LibraryRootView`; the current library list is a `ScrollView`/`VStack`, and
+selection is handled separately by `LibraryDisplayController` and the Email
+sidebar's `NSTableView`. See `docs/library-ui.md` for current behavior.
+
+Originally a companion to `collections-management-plan.md` §6b/§6c. Both items were
 verification passes against already-correct-by-construction mechanisms
 (`List(items, selection: $selectedItemIDs)`), not implementation tasks — per
 the plan, code should only be added here if manual testing finds an actual

@@ -1,16 +1,21 @@
-# Features to adopt from Nectar and Honeycrisp
+# Nectar and Honeycrisp Feature Adoption Plan
+
+Status: Proposed. Recheck claims about current Ambrosia behavior against the
+reader and system topic docs before implementation.
 
 This document compares Nectar's and Honeycrisp's documented reading-theme and
 reader features with Ambrosia's product shape, and proposes a scoped adoption
 order. It is a planning document, not a commitment to reproduce Nectar's RSS,
 iOS, or AO3 account workflows, or Honeycrisp's standalone-reader scope.
 
-Nectar reference docs live in `../nectar/docs/`: `theme-system.md`,
+Nectar reference docs live in the adjacent Nectar checkout at
+`../../nectar/docs/`: `theme-system.md`,
 `nnwtheme-format.md`, `creating-a-theme.md`, `theme-gallery.md`,
 `theme-anatomy.html`, `reading-progress.md`, `reading-stats.md`,
 `reading-time.md`, `backup-restore.md`, and `annotations.md`.
 
-Honeycrisp references are in `../honeycrisp/`: `README.md`,
+Honeycrisp references are in the adjacent Honeycrisp checkout at
+`../../honeycrisp/`: `README.md`,
 `ARCHITECTURE.md`, `AUDIT.md`, and `docs/honeycrisp-settings-window-plan.md`.
 
 ## Product fit
@@ -36,7 +41,7 @@ switches and other structural changes.
 
 This follows Nectar's separation between shared structural CSS and theme CSS,
 while addressing a performance and interaction issue already documented in
-`reader.md`. Preserve the current publisher CSS/script stripping and user
+`../reader.md`. Preserve the current publisher CSS/script stripping and user
 control over presentation.
 
 ### 2. Define a stable reader theme layer

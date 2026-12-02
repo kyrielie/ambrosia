@@ -1,8 +1,8 @@
 # Calibre full-text search (FTS5) integration
 
-Status: Full-text search (FTS5) is completely implemented and verified on macOS 15.
-All 627 unit tests pass (including `FTSMultiSnippetTests`, `FTSTypographicCardTests`, `CalibreTokenizerTests`, `CalibreFTSLibraryTests`).
-Ambrosia includes a dedicated full-text search window (⌘⇧F), typographic search cards with high-signal AO3 badges,
+Status: Full-text search (FTS5) is implemented. Its test coverage includes
+`FTSMultiSnippetTests`, `FTSTypographicCardTests`, `CalibreTokenizerTests`, and `CalibreFTSLibraryTests`.
+Ambrosia includes a dedicated full-text search window (⌘⇧F), typographic search cards with AO3 badges,
 multi-snippet extraction (up to 5 occurrences per book with reading percentages), and in-reader passage jumping.
 
 ## Modes (D7)

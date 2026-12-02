@@ -1,6 +1,6 @@
 # SwiftData Store (Deprecated & Consolidated into SQLite)
 
-Scope: Historical record of the legacy `BookState`/`ReadingGoal` SwiftData container and its consolidation into `ambrosia_meta.db`. For the current unified persistence architecture, see `metadb-and-migrations.md`.
+Scope: Historical record of the legacy `BookState`/`ReadingGoal` SwiftData container and its consolidation into `ambrosia_meta.db`. For the current unified persistence architecture, see `../metadb-and-migrations.md`.
 
 ---
 

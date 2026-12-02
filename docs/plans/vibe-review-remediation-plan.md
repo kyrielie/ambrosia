@@ -39,7 +39,7 @@ The app is in better shape than its origin suggests. The vibecoding damage is co
 | Plan | Landed | Outstanding |
 |---|---|---|
 | `codebase-cleanup-plan.md` Pass 1 (dead code, `SortField` cases, `resolvedQuery`) | All named symbols return zero hits in `Ambrosia/` and `AmbrosiaTests/`. | Plan header still says "Proposed". |
-| Same, Pass 2 (legacy migrations, error-log prune) | Migration symbols gone. `pruneErrorLog` now called from `LibrarySession` ~700 with `AmbrosiaMetaDB.errorLogRetention`. | Confirm `docs/metadb-and-migrations.md` and `docs/swiftdata-store.md` were updated (not checked). |
+| Same, Pass 2 (legacy migrations, error-log prune) | Migration symbols gone. `pruneErrorLog` now called from `LibrarySession` ~700 with `AmbrosiaMetaDB.errorLogRetention`. | Confirm `docs/metadb-and-migrations.md` and `docs/guides/swiftdata-migration-history.md` were updated (not checked). |
 | Same, Pass 3 (doc drift), Pass 4 (placeholders), "Later" flag removal | `upsertPlaceholder` is gone (grep 0). `IncrementalFilterFlag` still present (owner gate G3). | Pass 3 status unknown. Run the checker from R5 to find out. |
 | `test-gap-closure-plan.md` T2 (relevance planner), T4 (`testCurrentExactWordCountIsLowerBound`), T5 (facets) | Files present. | Plan README still lists it Active. |
 | Same, T1 (suggestion tests), T3 (`FanfictionFrontmatterParserTests`), T7.2 (`scripts/check_docs.py`) | None present. `XCTExpectFailure` has 0 uses. | Still open. Do them as written there. This plan does not restate them. |
@@ -217,7 +217,7 @@ Docs to update: everything touched below. Prerequisite: test-gap plan T7.2 (`scr
 
 1. `docs/testing.md`: remove hard-coded file and test counts and per-file LOC (they rot); point to the checker or to R0 numbers with a date. Fix the stale "feed output untested" line; keep `TransferDatabaseBuilder` until R4 lands. Replace the "Verified 2026-10-17" header with a real date.
 2. `docs/overview.md`: stack versions and Invariant 14 (coordinate with R1).
-3. Reword "Swift 6" claims where they mean the Swift 5 language mode with targeted checking, in `CLAUDE.md` (routing line), `docs/concurrency-invariants.md`, `docs/roadmap.md` Phase 4. Do not claim full Swift 6 until R0 step 4 shows zero warnings in `complete` mode.
+3. Reword "Swift 6" claims where they mean the Swift 5 language mode with targeted checking, in `CLAUDE.md` (routing line), `docs/concurrency-invariants.md`, `docs/plans/roadmap.md` Phase 4. Do not claim full Swift 6 until R0 step 4 shows zero warnings in `complete` mode.
 4. `docs/plans/README.md`: set the cleanup plan and test-gap plan statuses per section 2; add this plan; keep gated items open.
 5. Comments: for each of the 14 plan citations, fold the one-sentence decision into the nearest living doc and cite that doc (or an `Invariant N`), or delete the comment. Sample 20 of the ~65 history-narrating comments, remove the ones that describe what the code used to do, keep the ones that explain why the current code is shaped this way. Report counts removed and kept.
 6. Extend the checker with: no Swift comment may cite `docs/plans` or `*-plan.md`/`*_plan.md`; no `print(` outside `#if DEBUG` (Invariant 13). Run it in advisory mode first.

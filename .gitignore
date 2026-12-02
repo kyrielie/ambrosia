@@ -114,7 +114,19 @@ _site/
 # Local test / dev artifacts
 testresults.txt
 samples/
-docs/plans/
+docs/plans/*
+!docs/plans/README.md
+!docs/plans/reader-energy-memory-and-progress-plan.md
+!docs/plans/roadmap.md
+!docs/plans/not-yet-built.md
+!docs/plans/nectar-feature-adoption-plan.md
+!docs/plans/grouped-series-reader-display-fixes-plan.md
+!docs/plans/finished/
+docs/plans/finished/*
+!docs/plans/finished/collections-management-selection-verification-checklist.md
+!docs/plans/finished/filter-ribbon-toolbar-and-tag-order-narrative-plan.md
+!docs/plans/finished/tag-order-relevance-fixes-plan.md
+!docs/plans/finished/ui-hig-and-usability-remediation-plan.md
 
 
 # Developer identity, local signing & personal settings

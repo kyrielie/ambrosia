@@ -19,7 +19,7 @@ Ambrosia is a native macOS EPUB reader for AO3-heavy Calibre libraries.
 - App-owned state is stored outside the Calibre library.
 - Publisher CSS/scripts are stripped; reader styling is app/user controlled.
 - Reader is custom `WKWebView` plus injected JavaScript. No Readium.
-- No sandboxing, cloud sync, OPDS, or packaged release flow.
+- No sandboxing, cloud sync, or OPDS server.
 
 
 ---

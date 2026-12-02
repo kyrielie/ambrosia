@@ -175,7 +175,7 @@ No behavior change. Items:
 3. Code comments and tests: replace "primary pairings", "protagonists", "Primary relationship" in `RelevanceOrdering.swift` and `RelevanceOrderingTests.swift` with first-listed wording.
 4. `docs/plans/filter-ribbon-toolbar-and-tag-order-narrative-plan.md`: fix section 0 ("nothing in this plan exists in the code") to match the Shipped status; replace the "Unverified premise" and B1 gate with the owner decision from section 0 of this plan; link to this plan.
 5. `docs/testing.md`: rows for new test files (Pass 1 to 4), per the repo rule on test wiring.
-6. `docs/not-yet-built.md` and `docs/roadmap.md`: no change expected; confirm by grep that neither lists relevance tag order as pending.
+6. `docs/plans/not-yet-built.md` and `docs/plans/roadmap.md`: no change expected; confirm by grep that neither lists relevance tag order as pending.
 
 ---
 

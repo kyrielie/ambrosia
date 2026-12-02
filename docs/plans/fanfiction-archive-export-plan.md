@@ -316,5 +316,5 @@ On completion:
 ### Phase 5: Verification, Documentation & Polish
 - Update docs per `CLAUDE.md`:
   - `docs/overview.md` (add Archive Export capability)
-  - `docs/roadmap.md` (mark feature milestone)
+  - `docs/plans/roadmap.md` (mark feature milestone)
 - Run `./test.sh` to ensure **0 SwiftLint violations** and **all existing + new tests pass**.
