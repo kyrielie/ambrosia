@@ -24,12 +24,20 @@ struct FlowLayout: Layout {
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
         let maxWidth = proposal.width ?? 800
-        refreshSubviewSizes(in: &cache, subviews: subviews)
+        if cache.subviewSizes.count != subviews.count {
+            cache.subviewSizes = subviews.map { $0.sizeThatFits(.unspecified) }
+            cache.lastWidth = -1
+        }
         rebuildRows(in: &cache, maxWidth: maxWidth)
         return CGSize(width: maxWidth, height: cache.totalHeight)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
+        if cache.subviewSizes.count != subviews.count {
+            cache.subviewSizes = subviews.map { $0.sizeThatFits(.unspecified) }
+            cache.lastWidth = -1
+        }
+        rebuildRows(in: &cache, maxWidth: bounds.width)
         var rowIdx = 0
         var x = bounds.minX
 
@@ -45,13 +53,6 @@ struct FlowLayout: Layout {
             sub.place(at: CGPoint(x: x, y: currentRowY + yOffset), proposal: .unspecified)
             x += size.width + spacing
         }
-    }
-
-    private func refreshSubviewSizes(in cache: inout Cache, subviews: Subviews) {
-        let measured = subviews.map { $0.sizeThatFits(.unspecified) }
-        guard measured != cache.subviewSizes else { return }
-        cache.subviewSizes = measured
-        cache.lastWidth = -1
     }
 
     private func rebuildRows(in cache: inout Cache, maxWidth: CGFloat) {

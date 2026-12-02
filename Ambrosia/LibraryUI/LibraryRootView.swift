@@ -326,20 +326,15 @@ struct LibraryRootView: View {
             activeCollectionID: activeCollectionID,
             onRemoveFromCollection: { collectionName in
                 removeFromCollection(named: collectionName, calibreIDs: [book.id])
-            }
+            },
+            displayModel: displayController.displayModel(for: book, hideFanworksTagPill: prefs.hideFanworksTagPill)
         )
         .equatable()
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .background(rowCardBackground)
-        .clipShape(RoundedRectangle(cornerRadius: themeStore.useInsetCards ? themeStore.cardCornerStyle.cornerRadius : 0))
-        .overlay {
-            if themeStore.useInsetCards {
-                RoundedRectangle(cornerRadius: themeStore.cardCornerStyle.cornerRadius)
-                    .stroke(Color(nsColor: .separatorColor).opacity(0.6), lineWidth: 0.5)
-            }
-        }
-        .padding(.horizontal, themeStore.useInsetCards ? 12 : 0)
+        .modifier(RowCardStyleModifier(
+            useInsetCards: themeStore.useInsetCards,
+            cornerRadius: themeStore.cardCornerStyle.cornerRadius,
+            background: rowCardBackground
+        ))
     }
 
     private func seriesRow(_ series: SeriesGroup, id: String) -> some View {
@@ -367,24 +362,14 @@ struct LibraryRootView: View {
                 removeFromCollection(named: collectionName, calibreIDs: series.works.map(\.id))
             },
             isSelected: false,
-            displayModel: SeriesRowDisplayModel.build(
-                series: series,
-                hideFanworksTagPill: prefs.hideFanworksTagPill,
-                formatDate: SeriesListRow.formatDate
-            )
+            displayModel: displayController.displayModel(for: series, hideFanworksTagPill: prefs.hideFanworksTagPill)
         )
         .equatable()
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .background(rowCardBackground)
-        .clipShape(RoundedRectangle(cornerRadius: themeStore.useInsetCards ? themeStore.cardCornerStyle.cornerRadius : 0))
-        .overlay {
-            if themeStore.useInsetCards {
-                RoundedRectangle(cornerRadius: themeStore.cardCornerStyle.cornerRadius)
-                    .stroke(Color(nsColor: .separatorColor).opacity(0.6), lineWidth: 0.5)
-            }
-        }
-        .padding(.horizontal, themeStore.useInsetCards ? 12 : 0)
+        .modifier(RowCardStyleModifier(
+            useInsetCards: themeStore.useInsetCards,
+            cornerRadius: themeStore.cardCornerStyle.cornerRadius,
+            background: rowCardBackground
+        ))
     }
 
     private func addTagPillRule(tag: String, field: FilterField) {
@@ -822,5 +807,30 @@ struct LibraryRootView: View {
                     }
                 }
             }
+    }
+}
+
+private struct RowCardStyleModifier: ViewModifier {
+    let useInsetCards: Bool
+    let cornerRadius: CGFloat
+    let background: Color
+
+    func body(content: Content) -> some View {
+        let base = content
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(background)
+
+        if useInsetCards {
+            base
+                .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
+                .overlay {
+                    RoundedRectangle(cornerRadius: cornerRadius)
+                        .stroke(Color(nsColor: .separatorColor).opacity(0.6), lineWidth: 0.5)
+                }
+                .padding(.horizontal, 12)
+        } else {
+            base
+        }
     }
 }

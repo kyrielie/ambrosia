@@ -180,7 +180,8 @@ struct BookListRow: View, Equatable {
          onResetProgress: @escaping () -> Void,
          onCollectionChanged: @escaping () -> Void,
          activeCollectionID: String?,
-         onRemoveFromCollection: @escaping (String) -> Void) {
+         onRemoveFromCollection: @escaping (String) -> Void,
+         displayModel: BookRowDisplayModel? = nil) {
         self.book         = book
         self.bookState    = bookState
         self.ao3Metadata  = ao3Metadata
@@ -202,7 +203,7 @@ struct BookListRow: View, Equatable {
         self.onCollectionChanged = onCollectionChanged
         self.activeCollectionID = activeCollectionID
         self.onRemoveFromCollection = onRemoveFromCollection
-        self.displayModel = BookRowDisplayModel.build(
+        self.displayModel = displayModel ?? BookRowDisplayModel.build(
             book: book,
             ao3Metadata: ao3Metadata,
             hideFanworksTagPill: hideFanworksTagPill
@@ -369,14 +370,13 @@ struct BookListRow: View, Equatable {
         if !displayModel.cappedPills.isEmpty {
             FlowLayout(spacing: 4) {
                 ForEach(displayModel.cappedPills) { pill in
-                    Button {
-                        guard RowClickPolicy.shouldHandleCurrentClick else { return }
-                        onTagTap(pill.label, pill.field)
-                    } label: {
-                        tagPill(pill, isSelected: false)
-                    }
-                    .buttonStyle(.plain)
-                    .help("Filter by \(pill.label)")
+                    tagPill(pill, isSelected: false)
+                        .contentShape(Capsule())
+                        .onTapGesture {
+                            guard RowClickPolicy.shouldHandleCurrentClick else { return }
+                            onTagTap(pill.label, pill.field)
+                        }
+                        .accessibilityAddTraits(.isButton)
                 }
                 if displayModel.hiddenPillCount > 0 {
                     tagPill("+\(displayModel.hiddenPillCount)", color: nil, isSelected: false)

@@ -190,14 +190,13 @@ struct SeriesListRow: View, Equatable {
         if !displayModel.cappedPills.isEmpty {
             FlowLayout(spacing: 4) {
                 ForEach(displayModel.cappedPills) { pill in
-                    Button {
-                        guard RowClickPolicy.shouldHandleCurrentClick else { return }
-                        onTagTap(pill.label, pill.field)
-                    } label: {
-                        tagPill(pill.label, role: pill.role, isSelected: isSelected)
-                    }
-                    .buttonStyle(.plain)
-                        .help("Filter by \(pill.label)")
+                    tagPill(pill.label, role: pill.role, isSelected: isSelected)
+                        .contentShape(Capsule())
+                        .onTapGesture {
+                            guard RowClickPolicy.shouldHandleCurrentClick else { return }
+                            onTagTap(pill.label, pill.field)
+                        }
+                        .accessibilityAddTraits(.isButton)
                 }
                 if displayModel.hiddenPillCount > 0 {
                     tagPill("+\(displayModel.hiddenPillCount)", role: .regular, isSelected: isSelected)

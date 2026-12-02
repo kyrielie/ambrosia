@@ -32,6 +32,9 @@ final class LibraryDisplayController {
     private(set) var ao3Metadata: [Int: AO3MetadataRecord] = [:]
     private(set) var ao3ExtractionDiagnostics: [Int: AO3ExtractionDiagnostic] = [:]
     private(set) var singletonSeriesWarnings: [Int: [SingletonSeriesWarning]] = [:]
+    private(set) var bookDisplayModels: [Int: BookRowDisplayModel] = [:]
+    private(set) var seriesDisplayModels: [String: SeriesRowDisplayModel] = [:]
+    private var displayModelsHideFanworks: Bool = ReaderPreferences.shared.hideFanworksTagPill
 
     // MARK: - Selection State (Used prominently in Email / Split mode)
 
@@ -844,6 +847,8 @@ final class LibraryDisplayController {
         guard let library = session.library else {
             books = []
             items = []
+            bookDisplayModels = [:]
+            seriesDisplayModels = [:]
             isLoading = false
             return
         }
@@ -1131,6 +1136,7 @@ final class LibraryDisplayController {
             rebuildTask?.cancel()
             items = books.map { .book($0) }
             rebuildDegraded = false
+            rebuildDisplayModels()
             return
         }
 
@@ -1203,6 +1209,7 @@ final class LibraryDisplayController {
                 self.ao3ExtractionDiagnostics = pageDiagnostics
                 self.singletonSeriesWarnings = warnings
                 self.rebuildDegraded = degraded
+                self.rebuildDisplayModels()
             } else {
                 guard !Task.isCancelled else { return }
                 self.items = pageBooks.map { .book($0) }
@@ -1210,6 +1217,7 @@ final class LibraryDisplayController {
                 self.ao3ExtractionDiagnostics = pageDiagnostics
                 self.singletonSeriesWarnings = self.enrichWarnings(rawWarnings, books: pageBooks)
                 self.rebuildDegraded = degraded
+                self.rebuildDisplayModels()
             }
         }
     }
@@ -1246,7 +1254,59 @@ final class LibraryDisplayController {
             guard !Task.isCancelled else { return }
             self.ao3Metadata.merge(meta) { _, new in new }
             self.ao3ExtractionDiagnostics.merge(diags) { _, new in new }
+            self.rebuildDisplayModels()
         }
+    }
+
+    /// Precomputes row display models once per page/metadata update so SwiftUI
+    /// list rows do not rebuild tag pills or strip HTML during scroll.
+    private func rebuildDisplayModels() {
+        let hideFanworks = ReaderPreferences.shared.hideFanworksTagPill
+        displayModelsHideFanworks = hideFanworks
+        var nextBooks: [Int: BookRowDisplayModel] = [:]
+        var nextSeries: [String: SeriesRowDisplayModel] = [:]
+        nextBooks.reserveCapacity(items.count)
+
+        for item in items {
+            switch item {
+            case .book(let book), .orphanedSeriesEntry(let book, _):
+                nextBooks[book.id] = BookRowDisplayModel.build(
+                    book: book,
+                    ao3Metadata: ao3Metadata[book.id],
+                    hideFanworksTagPill: hideFanworks
+                )
+            case .series(let series):
+                nextSeries[series.seriesKey] = SeriesRowDisplayModel.build(
+                    series: series,
+                    hideFanworksTagPill: hideFanworks,
+                    formatDate: SeriesListRow.formatDate
+                )
+            }
+        }
+        bookDisplayModels = nextBooks
+        seriesDisplayModels = nextSeries
+    }
+
+    func displayModel(for book: CalibreBook, hideFanworksTagPill: Bool) -> BookRowDisplayModel {
+        if displayModelsHideFanworks == hideFanworksTagPill, let cached = bookDisplayModels[book.id] {
+            return cached
+        }
+        return BookRowDisplayModel.build(
+            book: book,
+            ao3Metadata: ao3Metadata[book.id],
+            hideFanworksTagPill: hideFanworksTagPill
+        )
+    }
+
+    func displayModel(for series: SeriesGroup, hideFanworksTagPill: Bool) -> SeriesRowDisplayModel {
+        if displayModelsHideFanworks == hideFanworksTagPill, let cached = seriesDisplayModels[series.seriesKey] {
+            return cached
+        }
+        return SeriesRowDisplayModel.build(
+            series: series,
+            hideFanworksTagPill: hideFanworksTagPill,
+            formatDate: SeriesListRow.formatDate
+        )
     }
 
     private func loadBookStatesForCurrentPage() {
