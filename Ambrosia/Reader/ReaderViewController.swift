@@ -516,6 +516,7 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
         saveTimer?.invalidate()
         saveTimer = nil
         removeReaderWindowObservers()
+        removeTOCWindowObservers()
         sidebarPanel?.close()
         tocPanel?.close()
         annotationPopover?.close()

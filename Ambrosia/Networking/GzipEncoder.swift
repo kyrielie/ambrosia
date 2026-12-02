@@ -1,5 +1,6 @@
 import Foundation
 import Compression
+import zlib
 
 // MARK: - GzipEncoder
 //
@@ -43,16 +44,18 @@ enum GzipEncoder {
     // MARK: - Raw deflate via Compression framework
 
     private static func rawDeflate(_ data: Data) throws -> Data {
-        // Destination buffer: deflate can theoretically expand incompressible
-        // input slightly; +512 headroom covers that for any realistic feed
-        // payload size without a resize/retry loop.
-        let dstCapacity = data.count + 512
-        var dst = [UInt8](repeating: 0, count: dstCapacity)
+        if data.isEmpty {
+            // Empty stored/final raw deflate block (BFINAL=1, BTYPE=01 fixed Huffman, EOB)
+            return Data([0x03, 0x00])
+        }
+        // Deflate worst-case expansion is ~5 bytes per 16 KB block + framing.
+        let dstCapacity = data.count + max(512, (data.count / 16_384 + 2) * 16)
+        var dst = Data(count: dstCapacity)
 
         let writtenCount: Int = data.withUnsafeBytes { (srcPtr: UnsafeRawBufferPointer) -> Int in
             guard let srcBase = srcPtr.bindMemory(to: UInt8.self).baseAddress else { return 0 }
-            return dst.withUnsafeMutableBufferPointer { dstPtr -> Int in
-                guard let dstBase = dstPtr.baseAddress else { return 0 }
+            return dst.withUnsafeMutableBytes { (dstPtr: UnsafeMutableRawBufferPointer) -> Int in
+                guard let dstBase = dstPtr.bindMemory(to: UInt8.self).baseAddress else { return 0 }
                 return compression_encode_buffer(
                     dstBase, dstCapacity,
                     srcBase, data.count,
@@ -62,28 +65,25 @@ enum GzipEncoder {
             }
         }
         guard writtenCount > 0 else { throw GzipError.deflateFailed }
-        return Data(dst[0..<writtenCount])
+        dst.count = writtenCount
+        return dst
     }
 
-    // MARK: - CRC-32 (standard gzip polynomial 0xEDB88320)
-
-    private static let crcTable: [UInt32] = {
-        (0...255).map { byteValue -> UInt32 in
-            var crc = UInt32(byteValue)
-            for _ in 0..<8 {
-                crc = (crc & 1 != 0) ? (0xEDB88320 ^ (crc >> 1)) : (crc >> 1)
-            }
-            return crc
-        }
-    }()
+    // MARK: - CRC-32 (hardware-accelerated via zlib)
 
     private static func crc32(_ data: Data) -> UInt32 {
-        var crc: UInt32 = 0xFFFFFFFF
-        for byte in data {
-            let index = Int((crc ^ UInt32(byte)) & 0xFF)
-            crc = crcTable[index] ^ (crc >> 8)
+        data.withUnsafeBytes { rawBuf in
+            guard let base = rawBuf.bindMemory(to: Bytef.self).baseAddress else { return 0 }
+            var crc: uLong = zlib.crc32(0, nil, 0)
+            var offset = 0
+            let maxChunk = Int(uInt.max)
+            while offset < rawBuf.count {
+                let len = min(maxChunk, rawBuf.count - offset)
+                crc = zlib.crc32(crc, base.advanced(by: offset), uInt(len))
+                offset += len
+            }
+            return UInt32(truncatingIfNeeded: crc)
         }
-        return crc ^ 0xFFFFFFFF
     }
 
     private static func uint32LE(_ value: UInt32) -> Data {

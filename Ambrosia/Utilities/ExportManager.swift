@@ -309,14 +309,15 @@ struct ExportManager {
         private let lock = NSLock()
         private var reservedPaths = Set<String>()
 
-        func uniqueDestination(for filename: String, in directory: URL) -> URL {
+        func uniqueDestination(for filename: String, in directory: URL, allowOverwriteExisting: Bool = false) -> URL {
             lock.lock()
             defer { lock.unlock() }
             let ext  = (filename as NSString).pathExtension
             let stem = (filename as NSString).deletingPathExtension
             var candidate = directory.appendingPathComponent(filename)
             var suffix = 2
-            while FileManager.default.fileExists(atPath: candidate.path) || reservedPaths.contains(candidate.path) {
+            while (!allowOverwriteExisting && FileManager.default.fileExists(atPath: candidate.path))
+                || reservedPaths.contains(candidate.path) {
                 let newName = ext.isEmpty ? "\(stem)-\(suffix)" : "\(stem)-\(suffix).\(ext)"
                 candidate = directory.appendingPathComponent(newName)
                 suffix += 1
@@ -390,9 +391,11 @@ struct ExportManager {
                             seriesIndexPrefix: targetFolder.seriesIndex
                         )
                         try? FileManager.default.createDirectory(at: targetFolder.url, withIntermediateDirectories: true)
-                        let dest = options.overwriteExisting
-                            ? targetFolder.url.appendingPathComponent(filename)
-                            : planner.uniqueDestination(for: filename, in: targetFolder.url)
+                        let dest = planner.uniqueDestination(
+                            for: filename,
+                            in: targetFolder.url,
+                            allowOverwriteExisting: options.overwriteExisting
+                        )
 
                         let isSameFile = (source.standardizedFileURL.path == dest.standardizedFileURL.path)
                         if isSameFile {

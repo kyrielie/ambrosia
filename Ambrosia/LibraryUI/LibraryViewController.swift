@@ -58,6 +58,7 @@ class LibraryViewController: NSViewController {
     }
 
     private var dropOverlayHost: NSHostingView<AnyView>?
+    private var dropTargetView: EPUBDropTargetView?
 
     private func installDropTargetOverlay() {
         let dropView = EPUBDropTargetView { [weak self] urls in
@@ -69,6 +70,7 @@ class LibraryViewController: NSViewController {
         }
         dropView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(dropView, positioned: .above, relativeTo: nil)
+        dropTargetView = dropView
         NSLayoutConstraint.activate([
             dropView.topAnchor.constraint(equalTo: view.topAnchor),
             dropView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
@@ -153,7 +155,6 @@ class LibraryViewController: NSViewController {
             rankingVC?.view.isHidden = true
             if let hv = listHostingView {
                 hv.isHidden = false
-                view.addSubview(hv)
             } else {
                 let root = AnyView(
                     LibraryRootView()
@@ -165,7 +166,7 @@ class LibraryViewController: NSViewController {
                 hv.sizingOptions = []
                 hv.appearance = ReaderPreferences.shared.resolvedLibraryNSAppearance
                 hv.translatesAutoresizingMaskIntoConstraints = false
-                view.addSubview(hv)
+                view.addSubview(hv, positioned: .below, relativeTo: dropTargetView)
                 NSLayoutConstraint.activate([
                     hv.topAnchor.constraint(equalTo: view.topAnchor),
                     hv.bottomAnchor.constraint(equalTo: view.bottomAnchor),
@@ -180,7 +181,6 @@ class LibraryViewController: NSViewController {
             rankingVC?.view.isHidden = true
             if let evc = emailVC {
                 evc.view.isHidden = false
-                view.addSubview(evc.view)
             } else {
                 let childVC = EmailLibraryViewController(
                     session: session,
@@ -190,7 +190,7 @@ class LibraryViewController: NSViewController {
                 addChild(childVC)
                 childVC.view.appearance = ReaderPreferences.shared.resolvedLibraryNSAppearance
                 childVC.view.translatesAutoresizingMaskIntoConstraints = false
-                view.addSubview(childVC.view)
+                view.addSubview(childVC.view, positioned: .below, relativeTo: dropTargetView)
                 NSLayoutConstraint.activate([
                     childVC.view.topAnchor.constraint(equalTo: view.topAnchor),
                     childVC.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
@@ -205,7 +205,6 @@ class LibraryViewController: NSViewController {
             emailVC?.view.isHidden = true
             if let rvc = rankingVC {
                 rvc.view.isHidden = false
-                view.addSubview(rvc.view)
             } else {
                 let placeholder = AnyView(
                     ActivityFeedView(session: session)
@@ -216,7 +215,7 @@ class LibraryViewController: NSViewController {
                 addChild(childVC)
                 childVC.view.appearance = ReaderPreferences.shared.resolvedLibraryNSAppearance
                 childVC.view.translatesAutoresizingMaskIntoConstraints = false
-                view.addSubview(childVC.view)
+                view.addSubview(childVC.view, positioned: .below, relativeTo: dropTargetView)
                 NSLayoutConstraint.activate([
                     childVC.view.topAnchor.constraint(equalTo: view.topAnchor),
                     childVC.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),

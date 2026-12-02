@@ -821,14 +821,14 @@ final class EmailBookCellView: NSTableCellView {
     @objc private func toggleLiked() {
         guard !representedContextBooks.isEmpty else { return }
         isLocallyLiked.toggle()
-        updateLikeButtonVisuals(state: isLocallyLiked ? .none : .full)
+        updateLikeButtonVisuals(state: isLocallyLiked ? .full : .none)
         if let representedItem { onToggleLiked?(representedItem) }
     }
 
     @objc private func toggleReadLaterAction() {
         guard !representedContextBooks.isEmpty else { return }
         isLocallyReadLater.toggle()
-        updateReadLaterButtonVisuals(state: isLocallyReadLater ? .none : .full)
+        updateReadLaterButtonVisuals(state: isLocallyReadLater ? .full : .none)
         if let representedItem { onToggleReadLater?(representedItem) }
     }
 

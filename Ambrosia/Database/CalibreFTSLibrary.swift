@@ -62,6 +62,7 @@ actor CalibreFTSLibrary {
 
     /// Releases SQLite connection handle before deleting or vacuuming `full-text-search.db`.
     func close() {
+        control.swap(handle: nil)
         if let dummy = try? Connection(.inMemory) {
             db = dummy
         }
@@ -95,7 +96,8 @@ actor CalibreFTSLibrary {
                 do {
                     conn = try Connection(ftsURL.path, readonly: true)
                 } catch {
-                    conn = recovered
+                    log("could not reopen full-text-search.db read-only after recovery: \(error)")
+                    return nil
                 }
             } else {
                 log("could not open full-text-search.db read-only: \(error)")

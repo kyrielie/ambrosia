@@ -46,9 +46,26 @@ struct ShortcutRecorderView: NSViewRepresentable {
             title = binding?.displayString ?? "Click to set"
         }
 
+        private var mouseDownMonitor: Any?
+        private var windowResignObserver: NSObjectProtocol?
+        private var previousTitle: String = "Click to set"
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window == nil, isRecording {
+                stopRecording()
+            }
+        }
+
+        override func resignFirstResponder() -> Bool {
+            if isRecording { stopRecording() }
+            return super.resignFirstResponder()
+        }
+
         @objc private func startRecording() {
             guard !isRecording else { return }
             isRecording = true
+            previousTitle = title
             title = "Type shortcut…"
 
             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
@@ -67,6 +84,27 @@ struct ShortcutRecorderView: NSViewRepresentable {
 
                 return event
             }
+
+            mouseDownMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
+                guard let self, self.isRecording else { return event }
+                let point = self.convert(event.locationInWindow, from: nil)
+                if !self.bounds.contains(point) {
+                    self.stopRecording()
+                }
+                return event
+            }
+
+            if let window {
+                windowResignObserver = NotificationCenter.default.addObserver(
+                    forName: NSWindow.didResignKeyNotification,
+                    object: window,
+                    queue: .main
+                ) { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        self?.stopRecording()
+                    }
+                }
+            }
         }
 
         private func stopRecording() {
@@ -75,6 +113,15 @@ struct ShortcutRecorderView: NSViewRepresentable {
                 NSEvent.removeMonitor(monitor)
                 self.monitor = nil
             }
+            if let mouseDownMonitor {
+                NSEvent.removeMonitor(mouseDownMonitor)
+                self.mouseDownMonitor = nil
+            }
+            if let windowResignObserver {
+                NotificationCenter.default.removeObserver(windowResignObserver)
+                self.windowResignObserver = nil
+            }
+            title = previousTitle
         }
     }
 }

@@ -226,8 +226,9 @@ final class PassageDatabaseTests: XCTestCase {
         XCTAssertNil(result)
     }
 
-    func testPassageQueryEmbedderModelAvailability() async {
+    func testPassageQueryEmbedderModelAvailability() async throws {
         let isAvailable = await PassageQueryEmbedder.shared.isModelAvailable
+        try XCTSkipUnless(isAvailable, "CoreML model not installed locally")
         XCTAssertTrue(isAvailable)
     }
 

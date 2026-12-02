@@ -140,7 +140,12 @@ actor CalibreLibrary {
         ao3DateCache = dates
         crossoverIDCache = crossoverIDs
         ao3WorkIDCache = workIDs
-        duplicateLoserIDCache = DuplicateBookDetector.loserIDs(workIDs: workIDs, dates: dates)
+        duplicateLoserIDCache = DuplicateBookDetector.loserIDs(
+            workIDs: workIDs,
+            dates: dates,
+            anthologyIDs: anthologyBookIDs(),
+            wordCounts: wordCounts
+        )
         // §Phase3: word-count-sorted pages and any page/count keyed on this
         // library's AO3 fields are now stale. Same actor reaching into its own
         // state, no version plumbing needed (see LRUCache note above pageCache).

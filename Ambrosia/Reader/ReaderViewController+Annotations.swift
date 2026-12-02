@@ -375,8 +375,23 @@ extension ReaderViewController {
                   workParsers[ref.workIndex].spine.indices.contains(ref.localIndex) else { return nil }
             return workParsers[ref.workIndex].spine[ref.localIndex].href
         } ?? ""
-        HighlightBridge.restoreHighlights(ranged, into: webView) { [weak self] report in
-            self?.handleBatchRenderReport(report, spineIndex: targetSpine, spineHref: targetHref)
+        if currentMode == .scroll, spineMap.workIDs.count > 1 {
+            let grouped = Dictionary(grouping: ranged) { ann in
+                annotationCalibreID[ann.id] ?? book.id
+            }
+            for (workID, workAnnotations) in grouped {
+                HighlightBridge.restoreHighlights(
+                    workAnnotations,
+                    into: webView,
+                    workCalibreID: workID
+                ) { [weak self] report in
+                    self?.handleBatchRenderReport(report, spineIndex: targetSpine, spineHref: targetHref)
+                }
+            }
+        } else {
+            HighlightBridge.restoreHighlights(ranged, into: webView) { [weak self] report in
+                self?.handleBatchRenderReport(report, spineIndex: targetSpine, spineHref: targetHref)
+            }
         }
     }
 }

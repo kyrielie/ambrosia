@@ -31,9 +31,9 @@ extension ReaderViewController {
             webView.evaluateJavaScript(js, completionHandler: nil)
             savePaginatedProgress()
         } else {
-            scrollToCharOffset(offset)
+            scrollToCharOffset(offset, spineIndex: targetSpine)
             let js = """
-            if (window.ambrosiaGlowPassage) { window.ambrosiaGlowPassage(\(offset), \(length), \(anchorLiteral)); }
+            if (window.ambrosiaGlowPassage) { window.ambrosiaGlowPassage(\(offset), \(length), \(anchorLiteral), \(targetSpine)); }
             """
             webView.evaluateJavaScript(js, completionHandler: nil)
         }
@@ -125,10 +125,15 @@ extension ReaderViewController {
     ///   document. Falls back to document.body when nil or not found
     ///   (single-book read), reproducing the offset exactly as before this
     ///   fix. See ambrosia_series_fix_plan.md Task 2c.
-    func scrollToCharOffset(_ offset: Int, workCalibreID: Int? = nil) {
-        let workRootJS = workCalibreID.map {
-            "document.querySelector('[data-work-calibre-id=\"\($0)\"]') || document.body"
-        } ?? "document.body"
+    func scrollToCharOffset(_ offset: Int, workCalibreID: Int? = nil, spineIndex: Int? = nil) {
+        let workRootJS: String
+        if let spineIndex {
+            workRootJS = "document.querySelector('section[data-spine-index=\"\(spineIndex)\"]') || document.body"
+        } else if let workCalibreID {
+            workRootJS = "document.querySelector('[data-work-calibre-id=\"\(workCalibreID)\"]') || document.body"
+        } else {
+            workRootJS = "document.body"
+        }
         let js = """
         (function() {
             var target = \(offset);
@@ -367,7 +372,7 @@ extension ReaderViewController: SearchBarDelegate {
     }
 
     private func performAsyncWorkSearch(for query: String, bar: SearchBarViewController) {
-        let titleMap = Dictionary(uniqueKeysWithValues: globalTOC.map { ($0.spineIndex, $0.title) })
+        let titleMap = Dictionary(globalTOC.map { ($0.spineIndex, $0.title) }, uniquingKeysWith: { first, _ in first })
         let parsersSnapshot = workParsers
         let spineMapSnapshot = spineMap
 

@@ -45,11 +45,13 @@ enum HighlightBridge {
 
     private struct BatchRenderPayload: Encodable {
         let annotations: [BatchRenderItem]
+        let workCalibreID: Int?
     }
 
     static func restoreHighlights(
         _ annotations: [Annotation],
         into webView: WKWebView,
+        workCalibreID: Int? = nil,
         completion: ((BatchRenderReport?) -> Void)? = nil
     ) {
         guard !annotations.isEmpty else {
@@ -71,7 +73,7 @@ enum HighlightBridge {
                 needsReanchor: ann.needsReanchor
             )
         }
-        guard let encoded = try? JSONEncoder().encode(BatchRenderPayload(annotations: items)) else {
+        guard let encoded = try? JSONEncoder().encode(BatchRenderPayload(annotations: items, workCalibreID: workCalibreID)) else {
             completion?(nil)
             return
         }

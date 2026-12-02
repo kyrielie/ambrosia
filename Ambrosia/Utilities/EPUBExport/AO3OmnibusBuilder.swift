@@ -129,20 +129,13 @@ enum AO3OmnibusBuilder {
 
                 guard let archive = try? Archive(url: epubURL, accessMode: .read, pathEncoding: nil) else { continue }
 
-                // Extract images
-                for entry in archive {
-                    let ext = (entry.path as NSString).pathExtension.lowercased()
-                    if let mediaType = imageExtensions[ext] {
-                        var imgData = Data()
-                        _ = try? archive.extract(entry) { chunk in
-                            imgData.append(chunk)
-                        }
-                        if !imgData.isEmpty {
-                            let filename = (entry.path as NSString).lastPathComponent
-                            allImageEntries.append(("images/part\(partIndex)_\(filename)", imgData, mediaType))
-                        }
-                    }
-                }
+                // Extract images with per-part deduplicated filenames
+                let (partImages, partImageNameMap) = extractImages(
+                    from: archive,
+                    partIndex: partIndex,
+                    imageExtensions: imageExtensions
+                )
+                allImageEntries.append(contentsOf: partImages)
 
                 // Extract chapters
                 var chapters: [AO3EPUB3Builder.ChapterItem] = []
@@ -160,6 +153,7 @@ enum AO3OmnibusBuilder {
                         ?? String(data: entryData, encoding: .isoLatin1)
                         ?? ""
                     let doc = try SwiftSoup.parse(rawHTML)
+                    _ = doc.outputSettings().syntax(syntax: .xml)
                     let text = (try? doc.text()) ?? ""
                     if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { continue }
 
@@ -180,9 +174,11 @@ enum AO3OmnibusBuilder {
                         return "Chapter \(chapterNum)"
                     }()
                     if let headingID = try? headingEl?.attr("id"), !headingID.isEmpty {
-                        _ = try? headingEl?.before("<span id=\"\(headingID)\"></span>")
+                        let escapedID = xmlEscapeIncludingApostrophe(headingID)
+                        _ = try? headingEl?.before("<span id=\"\(escapedID)\"></span>")
                     }
                     _ = try? headingEl?.remove()
+                    rewriteImageSources(in: doc, partIndex: partIndex, nameMap: partImageNameMap)
                     let bodyHTML = (try? doc.body()?.html()) ?? ""
 
                     chapters.append(AO3EPUB3Builder.ChapterItem(
@@ -197,7 +193,7 @@ enum AO3OmnibusBuilder {
                     chapters.append(AO3EPUB3Builder.ChapterItem(
                         id: "part\(partIndex)_chap1",
                         title: book.displayTitle,
-                        htmlBody: "<p>\(book.displayTitle)</p>"
+                        htmlBody: "<p>\(xmlEscapeIncludingApostrophe(book.displayTitle))</p>"
                     ))
                 }
 
@@ -357,24 +353,34 @@ enum AO3OmnibusBuilder {
         let authorEntries = series.allAuthors.map {
             AO3AuthorEntry(username: $0, pseud: nil, profileURL: nil, source: .calibre)
         }
+        let seriesIdentifierURL = report.ao3SeriesID.map { "https://archiveofourown.org/series/\($0)" }
         let opfContent = AO3EPUB3Builder.buildPackageOPF(options: AO3EPUB3Builder.PackageOPFOptions(
             title: omnibusTitle,
-            workID: report.ao3SeriesID,
+            workID: nil,
             authors: authorEntries,
             metadata: nil,
             language: language,
             chapters: allChapters,
             hasPreface: false,
             hasAfterword: true,
-            additionalManifestItems: additionalManifestItems
+            additionalManifestItems: additionalManifestItems,
+            identifierURLOverride: seriesIdentifierURL
         ))
+        let ncxContent = AO3EPUB3Builder.buildNCX(
+            title: omnibusTitle,
+            chapters: allChapters,
+            workID: nil,
+            hasImprint: true,
+            hasPreface: false,
+            identifierURLOverride: seriesIdentifierURL
+        )
 
-        // 8. Package with ZIPFoundation
-        if FileManager.default.fileExists(atPath: destinationEPUB.path) {
-            try? FileManager.default.removeItem(at: destinationEPUB)
-        }
+        // 8. Package atomically via temp file with ZIPFoundation
+        let tempEPUB = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ambrosia-omnibus-\(UUID().uuidString).epub")
+        defer { try? FileManager.default.removeItem(at: tempEPUB) }
 
-        guard let destArchive = try? Archive(url: destinationEPUB, accessMode: .create, pathEncoding: nil) else {
+        guard let destArchive = try? Archive(url: tempEPUB, accessMode: .create, pathEncoding: nil) else {
             throw OmnibusError.buildFailed("Failed to create destination archive.")
         }
 
@@ -420,6 +426,17 @@ enum AO3OmnibusBuilder {
             compressionMethod: .deflate
         ) { pos, size in
             tocData.subdata(in: Int(pos)..<(Int(pos) + size))
+        }
+
+        // NCX
+        let ncxData = Data(ncxContent.utf8)
+        try destArchive.addEntry(
+            with: "EPUB/toc.ncx",
+            type: .file,
+            uncompressedSize: Int64(ncxData.count),
+            compressionMethod: .deflate
+        ) { pos, size in
+            ncxData.subdata(in: Int(pos)..<(Int(pos) + size))
         }
 
         // Stylesheet
@@ -490,6 +507,58 @@ enum AO3OmnibusBuilder {
             ) { pos, size in
                 img.data.subdata(in: Int(pos)..<(Int(pos) + size))
             }
+        }
+
+        if FileManager.default.fileExists(atPath: destinationEPUB.path) {
+            _ = try FileManager.default.replaceItemAt(destinationEPUB, withItemAt: tempEPUB)
+        } else {
+            try FileManager.default.moveItem(at: tempEPUB, to: destinationEPUB)
+        }
+    }
+
+    private static func extractImages(
+        from archive: Archive,
+        partIndex: Int,
+        imageExtensions: [String: String]
+    ) -> (entries: [(path: String, data: Data, mediaType: String)], nameMap: [String: String]) {
+        var entries: [(path: String, data: Data, mediaType: String)] = []
+        var usedNames: Set<String> = []
+        var nameMap: [String: String] = [:]
+        for entry in archive {
+            let ext = (entry.path as NSString).pathExtension.lowercased()
+            guard let mediaType = imageExtensions[ext] else { continue }
+            var imgData = Data()
+            _ = try? archive.extract(entry) { chunk in imgData.append(chunk) }
+            guard !imgData.isEmpty else { continue }
+            let baseName = (entry.path as NSString).lastPathComponent
+            var uniqueName = baseName
+            var suffix = 2
+            while usedNames.contains(uniqueName) {
+                let stem = (baseName as NSString).deletingPathExtension
+                uniqueName = ext.isEmpty ? "\(stem)_\(suffix)" : "\(stem)_\(suffix).\(ext)"
+                suffix += 1
+            }
+            usedNames.insert(uniqueName)
+            let prefixedName = "part\(partIndex)_\(uniqueName)"
+            nameMap[entry.path] = prefixedName
+            nameMap[baseName] = nameMap[baseName] ?? prefixedName
+            entries.append(("images/\(prefixedName)", imgData, mediaType))
+        }
+        return (entries, nameMap)
+    }
+
+    private static func rewriteImageSources(
+        in doc: SwiftSoup.Document,
+        partIndex: Int,
+        nameMap: [String: String]
+    ) {
+        guard let images = try? doc.getElementsByTag("img") else { return }
+        for img in images {
+            guard let src = try? img.attr("src"), !src.isEmpty else { continue }
+            if src.contains("://") || src.hasPrefix("data:") { continue }
+            let filename = (src as NSString).lastPathComponent
+            let mapped = nameMap[filename] ?? "part\(partIndex)_\(filename)"
+            _ = try? img.attr("src", "../images/\(mapped)")
         }
     }
 

@@ -433,7 +433,7 @@
             var pageEnd = window._ambrosiaPageEnd || Number.MAX_SAFE_INTEGER;
             var root = document.body;
             if (payload.workCalibreID !== undefined && payload.workCalibreID !== null) {
-                var scoped = document.querySelector('.ambrosia-work[data-calibre-id="' + payload.workCalibreID + '"]');
+                var scoped = document.querySelector('.ambrosia-work[data-work-calibre-id="' + payload.workCalibreID + '"]');
                 if (scoped) root = scoped;
             }
 

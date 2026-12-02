@@ -288,6 +288,11 @@ final class LibraryDisplayController {
     }
 
     private func startObservingPreferences() {
+        observeShowSkippedPreference()
+        startObservingVisibilityPreferences()
+    }
+
+    private func observeShowSkippedPreference() {
         withObservationTracking {
             _ = ReaderPreferences.shared.showSkippedCollection
         } onChange: { [weak self] in
@@ -299,19 +304,7 @@ final class LibraryDisplayController {
                 } else {
                     self.scheduleLoadPage()
                 }
-                self.startObservingPreferences()
-            }
-        }
-
-        withObservationTracking {
-            _ = ReaderPreferences.shared.hideNonAO3PublisherBooks
-            _ = ReaderPreferences.shared.hideAnthologyBooks
-            _ = ReaderPreferences.shared.hideDuplicateBooks
-        } onChange: { [weak self] in
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                await self.refreshVisibilitySnapshots()
-                self.startObservingVisibilityPreferences()
+                self.observeShowSkippedPreference()
             }
         }
     }

@@ -46,7 +46,7 @@ enum SeriesGapManifestBuilder {
             let words = item.wordCount.map { "\($0) words" } ?? "—"
             let linkHTML: String
             if let url = item.url {
-                linkHTML = "<a href=\"\(url.absoluteString)\" target=\"_blank\" class=\"btn link-btn\">View on AO3</a>"
+                linkHTML = "<a href=\"\(xmlEscape(url.absoluteString))\" target=\"_blank\" class=\"btn link-btn\">View on AO3</a>"
             } else {
                 linkHTML = "<span class=\"muted\">No Link</span>"
             }

@@ -345,21 +345,17 @@ final class EmailLibraryViewController: NSViewController {
     // MARK: - Preferences Observation
 
     private func startObservingPreferences() {
+        observeAppearancePreference()
+        startObservingEmailPillsPreference()
+    }
+
+    private func observeAppearancePreference() {
         withObservationTracking {
             _ = ReaderPreferences.shared.libraryAppearanceMode
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 self?.applyLibraryAppearance()
-                self?.startObservingPreferences()
-            }
-        }
-
-        withObservationTracking {
-            _ = ReaderPreferences.shared.emailPillsShowCollections
-        } onChange: { [weak self] in
-            Task { @MainActor [weak self] in
-                self?.sidebarVC?.reloadAppearance()
-                self?.startObservingEmailPillsPreference()
+                self?.observeAppearancePreference()
             }
         }
     }

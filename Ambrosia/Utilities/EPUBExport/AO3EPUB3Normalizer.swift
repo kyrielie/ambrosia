@@ -80,6 +80,8 @@ enum AO3EPUB3Normalizer {
             "webp": "image/webp"
         ]
 
+        var usedImageNames: Set<String> = []
+        var imageNameByEntryPath: [String: String] = [:]
         for entry in sourceArchive {
             let ext = (entry.path as NSString).pathExtension.lowercased()
             if let mediaType = imageExtensions[ext] {
@@ -88,8 +90,18 @@ enum AO3EPUB3Normalizer {
                     imgData.append(chunk)
                 }
                 if !imgData.isEmpty {
-                    let filename = (entry.path as NSString).lastPathComponent
-                    imageEntries.append(("images/\(filename)", imgData, mediaType))
+                    let baseName = (entry.path as NSString).lastPathComponent
+                    var uniqueName = baseName
+                    var suffix = 2
+                    while usedImageNames.contains(uniqueName) {
+                        let stem = (baseName as NSString).deletingPathExtension
+                        uniqueName = ext.isEmpty ? "\(stem)_\(suffix)" : "\(stem)_\(suffix).\(ext)"
+                        suffix += 1
+                    }
+                    usedImageNames.insert(uniqueName)
+                    imageNameByEntryPath[entry.path] = uniqueName
+                    imageNameByEntryPath[baseName] = imageNameByEntryPath[baseName] ?? uniqueName
+                    imageEntries.append(("images/\(uniqueName)", imgData, mediaType))
                 }
             }
         }
@@ -184,7 +196,8 @@ enum AO3EPUB3Normalizer {
 
                 // If the heading had an anchor id, preserve it as an anchor span before removing the heading element
                 if let headingID = try? headingEl?.attr("id"), !headingID.isEmpty {
-                    _ = try? headingEl?.before("<span id=\"\(headingID)\"></span>")
+                    let escapedID = xmlEscapeIncludingApostrophe(headingID)
+                    _ = try? headingEl?.before("<span id=\"\(escapedID)\"></span>")
                 }
 
                 // Remove extracted heading from document body so chapter headings are not duplicated
@@ -246,7 +259,8 @@ enum AO3EPUB3Normalizer {
                     guard let src = try? img.attr("src"), !src.isEmpty else { continue }
                     if src.contains("://") || src.hasPrefix("data:") { continue }
                     let filename = (src as NSString).lastPathComponent
-                    _ = try? img.attr("src", "../images/\(filename)")
+                    let mapped = imageNameByEntryPath[filename] ?? filename
+                    _ = try? img.attr("src", "../images/\(mapped)")
                 }
             }
 
@@ -267,7 +281,7 @@ enum AO3EPUB3Normalizer {
             chapters.append(AO3EPUB3Builder.ChapterItem(
                 id: "chapter_1",
                 title: title,
-                htmlBody: "<p>\(title)</p>"
+                htmlBody: "<p>\(xmlEscapeIncludingApostrophe(title))</p>"
             ))
         }
 

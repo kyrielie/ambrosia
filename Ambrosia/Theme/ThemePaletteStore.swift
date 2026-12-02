@@ -378,6 +378,13 @@ private struct AppAccentTintModifier: ViewModifier {
 final class AccentIndeterminateBarView: NSView {
     private let thumbLayer = CALayer()
     private var isAnimating = false
+    nonisolated(unsafe) private var observerTokens: [NSObjectProtocol] = []
+
+    deinit {
+        for token in observerTokens {
+            NotificationCenter.default.removeObserver(token)
+        }
+    }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -400,7 +407,7 @@ final class AccentIndeterminateBarView: NSView {
         updateAccentColor()
 
         for name in [Notification.Name.appAccentDidChange, NSColor.systemColorsDidChangeNotification] {
-            NotificationCenter.default.addObserver(
+            let token = NotificationCenter.default.addObserver(
                 forName: name,
                 object: nil,
                 queue: .main
@@ -409,6 +416,7 @@ final class AccentIndeterminateBarView: NSView {
                     self?.updateAccentColor()
                 }
             }
+            observerTokens.append(token)
         }
     }
 

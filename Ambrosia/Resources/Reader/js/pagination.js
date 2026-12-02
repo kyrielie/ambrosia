@@ -245,11 +245,12 @@
     if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
     }
 
-    function _renderOverlayFlash(id, startOffset, endOffset, rectStyle, holdMs, fadeMs) {
+    function _renderOverlayFlash(id, startOffset, endOffset, rectStyle, holdMs, fadeMs, root) {
     _clearOverlay(id);
-    var total = _countAllChars();
-    var pos = _nodeAtChar(Math.max(0, Math.min(startOffset, total)));
-    var endPos = _nodeAtChar(Math.max(0, Math.min(endOffset, total)));
+    var scope = root || document.body;
+    var total = _countAllChars(scope);
+    var pos = _nodeAtChar(Math.max(0, Math.min(startOffset, total)), scope);
+    var endPos = _nodeAtChar(Math.max(0, Math.min(endOffset, total)), scope);
     if (!pos || !endPos) return false;
     var range = document.createRange();
     range.setStart(pos.node, pos.localOffset);
@@ -294,16 +295,20 @@
     );
     };
 
-    window.ambrosiaGlowPassage = function (offset, length, anchorPhrase) {
+    window.ambrosiaGlowPassage = function (offset, length, anchorPhrase, spineIndex) {
+    var root = (spineIndex !== undefined && spineIndex !== null)
+    ? (document.querySelector('section[data-spine-index="' + spineIndex + '"]') || document.body)
+    : document.body;
     var targetLength = (length > 0) ? Math.min(length, 300) : 100;
-    var endOffset = Math.min(offset + targetLength, _countAllChars());
+    var endOffset = Math.min(offset + targetLength, _countAllChars(root));
     if (!_renderOverlayFlash(
     '__ambrosia_passage_glow__',
     offset,
     endOffset,
     'background-color:rgba(255,200,0,0.35);box-shadow:0 0 8px rgba(255,200,0,0.45);border-radius:4px;',
     1500,
-    2000
+    2000,
+    root
     )) {
     window.ambrosiaHighlight(offset);
     }
@@ -340,15 +345,15 @@
     );
     }
 
-    function _countAllChars() {
-    var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
+    function _countAllChars(root) {
+    var walker = document.createTreeWalker(root || document.body, NodeFilter.SHOW_TEXT, null);
     var n, total = 0;
     while ((n = walker.nextNode()) !== null) total += n.length;
     return total;
     }
 
-    function _nodeAtChar(globalOffset) {
-    var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
+    function _nodeAtChar(globalOffset, root) {
+    var walker = document.createTreeWalker(root || document.body, NodeFilter.SHOW_TEXT, null);
     var rem = globalOffset, n;
     while ((n = walker.nextNode()) !== null) {
     if (rem <= n.length) return { node: n, localOffset: rem };

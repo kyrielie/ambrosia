@@ -73,7 +73,8 @@ enum RSSFeedBuilder {
             xml += "\n      <pubDate>\(pubDateStr)</pubDate>"
         }
         if !contentEncoded.isEmpty {
-            xml += "\n      <content:encoded><![CDATA[\(contentEncoded)]]></content:encoded>"
+            let safeCDATA = contentEncoded.replacingOccurrences(of: "]]>", with: "]]]]><![CDATA[>")
+            xml += "\n      <content:encoded><![CDATA[\(safeCDATA)]]></content:encoded>"
         }
         if let workID = ao3?.workID, !workID.isEmpty {
             xml += "\n      <ambrosia:workID>\(xmlEscape(workID))</ambrosia:workID>"
@@ -121,7 +122,8 @@ enum RSSFeedBuilder {
             xml += "\n      <pubDate>\(FeedDateFormatter.rfc822Date(from: latest))</pubDate>"
         }
         if !contentEncoded.isEmpty {
-            xml += "\n      <content:encoded><![CDATA[\(contentEncoded)]]></content:encoded>"
+            let safeCDATA = contentEncoded.replacingOccurrences(of: "]]>", with: "]]]]><![CDATA[>")
+            xml += "\n      <content:encoded><![CDATA[\(safeCDATA)]]></content:encoded>"
         }
         xml += "\n    </item>"
         return xml
@@ -130,7 +132,7 @@ enum RSSFeedBuilder {
     static func buildStatsLine(book: CalibreBook, ao3: AO3MetadataRecord?) -> String {
         var parts: [String] = []
         if let wordCount = ao3?.wordCount ?? book.wordCount, wordCount > 0 {
-            parts.append(book.displayWordCount)
+            parts.append(WordCountFormatting.label(wordCount))
         }
         if let fandoms = ao3?.fandoms, !fandoms.isEmpty {
             parts.append(fandoms.prefix(3).joined(separator: ", "))

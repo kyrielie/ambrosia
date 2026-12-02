@@ -121,7 +121,7 @@ final class CollectionAssignmentTests: XCTestCase {
         let persistedIDs = Set(try await store.likedIDs())
         XCTAssertFalse(persistedIDs.contains(1_101))
         XCTAssertTrue(persistedIDs.contains(1_102))
-        XCTAssertEqual(refreshCount, 1)
+        XCTAssertEqual(refreshCount, 2)
     }
 
     func testLikeToggleBumpsCollectionVersionWithoutChangingVisibilityVersion() async throws {

@@ -6,6 +6,7 @@ final class ReaderPreferencesTests: XCTestCase {
 
     override func tearDown() {
         ReaderPreferences.shared.resetReaderToDefaults()
+        ReaderPreferences.shared.enableAdvancedEPUBExport = ReaderPreferences.Defaults.enableAdvancedEPUBExport
         super.tearDown()
     }
 
@@ -286,15 +287,15 @@ final class ReaderPreferencesTests: XCTestCase {
 
     func testEnableAdvancedEPUBExportDefaultAndPersistence() {
         let prefs = ReaderPreferences.shared
-        XCTAssertTrue(prefs.enableAdvancedEPUBExport, "Defaults to true")
-
-        prefs.enableAdvancedEPUBExport = false
-        XCTAssertFalse(prefs.enableAdvancedEPUBExport)
-        XCTAssertEqual(prefs.userDefaults.bool(forKey: "rp.enableAdvancedEPUBExport"), false)
+        XCTAssertFalse(ReaderPreferences.Defaults.enableAdvancedEPUBExport, "Defaults to false")
 
         prefs.enableAdvancedEPUBExport = true
         XCTAssertTrue(prefs.enableAdvancedEPUBExport)
         XCTAssertEqual(prefs.userDefaults.bool(forKey: "rp.enableAdvancedEPUBExport"), true)
+
+        prefs.enableAdvancedEPUBExport = false
+        XCTAssertFalse(prefs.enableAdvancedEPUBExport)
+        XCTAssertEqual(prefs.userDefaults.bool(forKey: "rp.enableAdvancedEPUBExport"), false)
     }
 
     func testReaderPreferencesUsesIsolatedSuiteDuringTests() {

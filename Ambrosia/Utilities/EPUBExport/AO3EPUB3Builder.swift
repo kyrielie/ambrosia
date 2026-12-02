@@ -46,6 +46,7 @@ enum AO3EPUB3Builder {
         var hasAfterword: Bool
         var primarySeries: (name: String, index: Int)?
         var additionalManifestItems: [(id: String, href: String, mediaType: String, properties: String?)]
+        var identifierURLOverride: String?
 
         init(
             title: String,
@@ -58,7 +59,8 @@ enum AO3EPUB3Builder {
             hasPreface: Bool = false,
             hasAfterword: Bool = false,
             primarySeries: (name: String, index: Int)? = nil,
-            additionalManifestItems: [(id: String, href: String, mediaType: String, properties: String?)] = []
+            additionalManifestItems: [(id: String, href: String, mediaType: String, properties: String?)] = [],
+            identifierURLOverride: String? = nil
         ) {
             self.title = title
             self.workID = workID
@@ -71,12 +73,14 @@ enum AO3EPUB3Builder {
             self.hasAfterword = hasAfterword
             self.primarySeries = primarySeries
             self.additionalManifestItems = additionalManifestItems
+            self.identifierURLOverride = identifierURLOverride
         }
     }
 
     static func buildPackageOPF(options: PackageOPFOptions) -> String {
         let bcp47 = AO3LanguageMap.bcp47Tag(for: options.language)
-        let identifierURL = options.workID.map { "https://archiveofourown.org/works/\($0)" }
+        let identifierURL = options.identifierURLOverride
+            ?? options.workID.map { "https://archiveofourown.org/works/\($0)" }
             ?? "urn:uuid:\(UUID().uuidString)"
 
         let publishedDate = options.metadata?.publishedDate ?? String(ISO8601DateFormatter().string(from: Date()).prefix(10))
@@ -277,9 +281,11 @@ enum AO3EPUB3Builder {
         chapters: [ChapterItem],
         workID: String?,
         hasImprint: Bool = true,
-        hasPreface: Bool = false
+        hasPreface: Bool = false,
+        identifierURLOverride: String? = nil
     ) -> String {
-        let identifierURL = workID.map { "https://archiveofourown.org/works/\($0)" }
+        let identifierURL = identifierURLOverride
+            ?? workID.map { "https://archiveofourown.org/works/\($0)" }
             ?? "urn:uuid:\(UUID().uuidString)"
         var navPoints: [String] = []
         var order = 1

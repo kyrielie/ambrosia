@@ -16,12 +16,31 @@ enum CollectionAssignment {
     private static var likedDebounceTask: Task<Void, Never>?
     private static var pendingReadLaterIDs: Set<Int> = []
     private static var pendingLikedIDs: Set<Int> = []
-    private static var pendingReadLaterRefresh: (() async -> Void)?
-    private static var pendingLikedRefresh: (() async -> Void)?
+    private static var pendingReadLaterRefreshes: [() async -> Void] = []
+    private static var pendingLikedRefreshes: [() async -> Void] = []
     private static var pendingSeriesActions: [String: [SeriesPressAction]] = [:]
-    private static var pendingSeriesRefresh: [String: (() async -> Void)] = [:]
+    private static var pendingSeriesRefreshes: [String: [() async -> Void]] = [:]
     private static var seriesActionTasks: [String: Task<Void, Never>] = [:]
     private(set) static var inFlightSeriesFlagKeys: Set<String> = []
+
+    /// Cancels pending debounced writes and clears state when closing or switching libraries.
+    static func flushAndReset(for session: LibrarySession) {
+        readLaterDebounceTask?.cancel()
+        readLaterDebounceTask = nil
+        likedDebounceTask?.cancel()
+        likedDebounceTask = nil
+        for task in seriesActionTasks.values { task.cancel() }
+        seriesActionTasks.removeAll()
+        pendingReadLaterIDs.removeAll()
+        pendingLikedIDs.removeAll()
+        inFlightReadLaterIDs.removeAll()
+        inFlightLikedIDs.removeAll()
+        pendingReadLaterRefreshes.removeAll()
+        pendingLikedRefreshes.removeAll()
+        pendingSeriesActions.removeAll()
+        pendingSeriesRefreshes.removeAll()
+        inFlightSeriesFlagKeys.removeAll()
+    }
 
     static func inFlightSeriesIDs(collectionID: String) -> Set<Int> {
         Set(inFlightSeriesFlagKeys.compactMap { key in
@@ -145,21 +164,22 @@ enum CollectionAssignment {
 
         pendingLikedIDs.formUnion(calibreIDs)
         inFlightLikedIDs.formUnion(calibreIDs)
-        if let onRefresh { pendingLikedRefresh = onRefresh }
+        if let onRefresh { pendingLikedRefreshes.append(onRefresh) }
+        let targetStore = session.collectionStore
         likedDebounceTask?.cancel()
         likedDebounceTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 200_000_000)
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, session.collectionStore === targetStore else { return }
 
             let ids = pendingLikedIDs
             pendingLikedIDs.subtract(ids)
-            let refresh = pendingLikedRefresh
-            pendingLikedRefresh = nil
+            let refreshes = pendingLikedRefreshes
+            pendingLikedRefreshes.removeAll()
             let states = Dictionary(uniqueKeysWithValues: ids.map { ($0, session.effectiveLikedIDs.contains($0)) })
-            _ = try? await session.collectionStore?.setWorkFlags(collectionID: SystemCollectionID.liked, desired: states)
+            _ = try? await targetStore?.setWorkFlags(collectionID: SystemCollectionID.liked, desired: states)
             session.noteCollectionMutationPersisted()
             inFlightLikedIDs.subtract(ids.subtracting(pendingLikedIDs))
-            await refresh?()
+            for refresh in refreshes { await refresh() }
         }
     }
 
@@ -184,21 +204,22 @@ enum CollectionAssignment {
 
         pendingReadLaterIDs.formUnion(calibreIDs)
         inFlightReadLaterIDs.formUnion(calibreIDs)
-        if let onRefresh { pendingReadLaterRefresh = onRefresh }
+        if let onRefresh { pendingReadLaterRefreshes.append(onRefresh) }
+        let targetStore = session.collectionStore
         readLaterDebounceTask?.cancel()
         readLaterDebounceTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 200_000_000)
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, session.collectionStore === targetStore else { return }
 
             let ids = pendingReadLaterIDs
             pendingReadLaterIDs.subtract(ids)
-            let refresh = pendingReadLaterRefresh
-            pendingReadLaterRefresh = nil
+            let refreshes = pendingReadLaterRefreshes
+            pendingReadLaterRefreshes.removeAll()
             let states = Dictionary(uniqueKeysWithValues: ids.map { ($0, session.effectiveReadLaterIDs.contains($0)) })
-            _ = try? await session.collectionStore?.setWorkFlags(collectionID: SystemCollectionID.readLater, desired: states)
+            _ = try? await targetStore?.setWorkFlags(collectionID: SystemCollectionID.readLater, desired: states)
             session.noteCollectionMutationPersisted()
             inFlightReadLaterIDs.subtract(ids.subtracting(pendingReadLaterIDs))
-            await refresh?()
+            for refresh in refreshes { await refresh() }
         }
     }
 
@@ -267,22 +288,23 @@ enum CollectionAssignment {
         let queueKey = "\(collectionID)|\(seriesID)"
         pendingSeriesActions[queueKey, default: []].append(contentsOf: plan.actions)
         inFlightSeriesFlagKeys.insert(queueKey)
-        if let onRefresh { pendingSeriesRefresh[queueKey] = onRefresh }
+        if let onRefresh { pendingSeriesRefreshes[queueKey, default: []].append(onRefresh) }
         guard seriesActionTasks[queueKey] == nil else { return }
+        let targetStore = session.collectionStore
         seriesActionTasks[queueKey] = Task { @MainActor in
-            while !Task.isCancelled {
+            while !Task.isCancelled, session.collectionStore === targetStore {
                 await Task.yield()
                 let actions = pendingSeriesActions.removeValue(forKey: queueKey) ?? []
                 if actions.isEmpty { break }
-                let refresh = pendingSeriesRefresh[queueKey]
-                _ = try? await session.collectionStore?.applySeriesActions(
+                let refreshes = pendingSeriesRefreshes.removeValue(forKey: queueKey) ?? []
+                _ = try? await targetStore?.applySeriesActions(
                     collectionID: collectionID, seriesID: seriesID, actions: actions
                 )
                 session.noteCollectionMutationPersisted()
-                await refresh?()
+                for refresh in refreshes { await refresh() }
             }
             seriesActionTasks[queueKey] = nil
-            pendingSeriesRefresh[queueKey] = nil
+            pendingSeriesRefreshes[queueKey] = nil
             inFlightSeriesFlagKeys.remove(queueKey)
         }
     }

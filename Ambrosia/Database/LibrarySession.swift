@@ -821,6 +821,7 @@ final class LibrarySession {
     }
 
     func close() {
+        CollectionAssignment.flushAndReset(for: self)
         snapshotsReady = false
         restoredLastView = nil
         knownFingerprint = nil
