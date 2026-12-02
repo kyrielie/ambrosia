@@ -36,7 +36,28 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
 
     @MainActor
     static func openBookIDs() -> Set<Int> {
-        Set(openWindows.values.compactMap { $0.readerViewController?.activeCalibreID })
+        Set(openWindows.values.flatMap { $0.target.workIDs })
+    }
+
+    @MainActor
+    static func closeAllWindows() {
+        for wc in Array(openWindows.values) {
+            wc.close()
+        }
+    }
+
+    @MainActor
+    static func flushAllOpenReaders() async {
+        let windows = Array(openWindows.values)
+        for wc in windows {
+            await wc.readerViewController?.flushPositionAndWait()
+            let elapsed = Date().timeIntervalSince(wc.sessionStartDate)
+            wc.sessionStartDate = Date()
+            if elapsed > 1, let metaDB = AppDelegate.shared?.session.metaDB {
+                let calibreID = wc.readerViewController?.activeCalibreID ?? wc.book.id
+                try? await metaDB.addReadingTime(calibreID: calibreID, seconds: elapsed)
+            }
+        }
     }
     /// The size the user last resized a reader window to, shared across all
     /// books for the lifetime of the app process. Deliberately in-memory only

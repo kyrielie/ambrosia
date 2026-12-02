@@ -80,4 +80,32 @@ final class AnnotationMetaDBCRUDTests: XCTestCase {
         XCTAssertEqual(forBook20.count, 1)
         XCTAssertEqual(forBook20.first?.id, a2.id)
     }
+
+    func testTextEditUpdatePreservesDownstreamCanonicalOffsets() async throws {
+        let edited = Annotation(
+            spineIndex: 0, startChar: 10, endChar: 15,
+            selectedText: "hello", colorHex: "#FFD60A",
+            originalText: "hello", replacementText: "hello world"
+        )
+        let downstream = Annotation(
+            spineIndex: 0, startChar: 50, endChar: 60,
+            selectedText: "downstream", colorHex: "#FFD60A"
+        )
+        try await metaDB.insertAnnotation(edited, calibreID: 77)
+        try await metaDB.insertAnnotation(downstream, calibreID: 77)
+
+        try await metaDB.updateAnnotationDetails(
+            id: edited.id,
+            update: .init(
+                note: nil, colorKey: edited.colorKey, colorHex: edited.colorHex,
+                hasHighlight: false, originalText: "hello", replacementText: "hi"
+            )
+        )
+
+        let fetched = try await metaDB.annotations(for: 77)
+        let fetchedDownstream = fetched.first(where: { $0.id == downstream.id })
+        XCTAssertEqual(fetchedDownstream?.startChar, 50)
+        XCTAssertEqual(fetchedDownstream?.endChar, 60)
+        XCTAssertNil(fetched.first(where: { $0.id == edited.id })?.orphanedAt)
+    }
 }

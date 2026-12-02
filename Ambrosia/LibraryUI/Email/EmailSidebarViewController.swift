@@ -19,7 +19,7 @@ final class EmailSidebarViewController: NSViewController,
 
     // MARK: - Callbacks (set by parent before viewDidLoad)
 
-    var onSelect: ((CalibreBook?) -> Void)?
+    var onSelect: ((ReadingTarget?) -> Void)?
     var onOpen: ((ReadingTarget) -> Void)?
     var onLoadMore: (() -> Void)?
     var onEditFilter: (() -> Void)?
@@ -263,18 +263,26 @@ final class EmailSidebarViewController: NSViewController,
             cell = EmailBookCellView()
             cell.identifier = id
         }
+        let item = items[row]
+        let readPercent: Double
+        if case .series(let series) = item, !series.works.isEmpty {
+            let total = series.works.reduce(0.0) { $0 + (bookStates[$1.id]?.totalReadPercent ?? 0) }
+            readPercent = total / Double(series.works.count)
+        } else {
+            readPercent = bookStates[item.primaryBook.id]?.totalReadPercent ?? 0
+        }
         cell.configure(
             content: EmailBookCellView.RowContent(
-                item: items[row],
-                readPercent: bookStates[items[row].primaryBook.id]?.totalReadPercent ?? 0,
-                ao3Metadata: ao3Metadata[items[row].primaryBook.id],
-                isLiked: likedIDs.contains(items[row].primaryBook.id),
-                isInReadLater: readLaterIDs.contains(items[row].primaryBook.id),
-                collectionPills: manualCollectionPills(for: items[row]),
+                item: item,
+                readPercent: readPercent,
+                ao3Metadata: ao3Metadata[item.primaryBook.id],
+                isLiked: likedIDs.contains(item.primaryBook.id),
+                isInReadLater: readLaterIDs.contains(item.primaryBook.id),
+                collectionPills: manualCollectionPills(for: item),
                 showCollectionPills: ReaderPreferences.shared.emailPillsShowCollections,
-                searchBadge: searchMatchBadges[items[row].primaryBook.id],
-                likeState: seriesState(items[row], flags: likedSeriesFlags, effectiveIDs: likedIDs),
-                readLaterState: seriesState(items[row], flags: readLaterSeriesFlags, effectiveIDs: readLaterIDs)
+                searchBadge: searchMatchBadges[item.primaryBook.id],
+                likeState: seriesState(item, flags: likedSeriesFlags, effectiveIDs: likedIDs),
+                readLaterState: seriesState(item, flags: readLaterSeriesFlags, effectiveIDs: readLaterIDs)
             ),
             onToggleLiked: { [weak self] item in
                 if case .series(let series) = item {
@@ -322,7 +330,7 @@ final class EmailSidebarViewController: NSViewController,
 
     func tableViewSelectionDidChange(_ notification: Notification) {
         guard !isRestoringSelection else { return }
-        onSelect?(singleSelectedBook())
+        onSelect?(singleSelectedTarget())
     }
 
     @objc private func handleDoubleClick() {
@@ -520,15 +528,15 @@ final class EmailSidebarViewController: NSViewController,
         }
         isRestoringSelection = false
 
-        onSelect?(singleSelectedBook())
+        onSelect?(singleSelectedTarget())
     }
 
-    private func singleSelectedBook() -> CalibreBook? {
+    private func singleSelectedTarget() -> ReadingTarget? {
         let indexes = tableView.selectedRowIndexes
         guard indexes.count == 1, let row = indexes.first, row >= 0, row < items.count else {
             return nil
         }
-        return items[row].primaryBook
+        return items[row].readingTarget
     }
 
     private func reloadVisibleRows() {
@@ -951,21 +959,27 @@ final class EmailBookCellView: NSTableCellView {
     }
 
     private static func seriesLine(for series: SeriesGroup) -> NSAttributedString {
+        let authorsRaw = series.displayAuthors
+        let truncatedAuthors = authorsRaw.count > 24 ? String(authorsRaw.prefix(23)) + "…" : authorsRaw
         let result = NSMutableAttributedString(
-            string: series.displayAuthors,
+            string: truncatedAuthors,
             attributes: [
                 .font: NSFont.systemFont(ofSize: 11),
                 .foregroundColor: NSColor.secondaryLabelColor
             ]
         )
+        let status = series.isComplete
+            ? AO3CompletionStatus.complete.rawValue
+            : AO3CompletionStatus.workInProgress.rawValue
         let details = [
             "\(series.works.count) works",
             series.displayWordCount.isEmpty ? nil : series.displayWordCount,
-            series.displayChapterCount.isEmpty ? nil : series.displayChapterCount
+            series.displayChapterCount.isEmpty ? nil : series.displayChapterCount,
+            status
         ].compactMap { $0 }
         if !details.isEmpty {
             result.append(NSAttributedString(
-                string: "  \(details.joined(separator: "  "))",
+                string: "  ·  \(details.joined(separator: "  ·  "))",
                 attributes: [
                     .font: NSFont.systemFont(ofSize: 10),
                     .foregroundColor: NSColor.tertiaryLabelColor

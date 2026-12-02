@@ -141,6 +141,11 @@ final class LibraryToolbarState {
     func resetForNewLibrary() {
         stopRecordingLastView()
         searchText = ""
+        sortField = .title
+        ascending = true
+        previousSortFieldBeforeRelevance = .title
+        previousAscendingBeforeRelevance = true
+        previousAscendingBeforeNumeric = true
         filterExpression = FilterExpression()
         activeFilterResult = nil
         pendingFullTextSearch = nil
@@ -180,6 +185,13 @@ final class LibraryToolbarState {
 
     func stopRecordingLastView() {
         beginRecordingLastView(libraryHash: nil)
+    }
+
+    func flushPendingLastView() {
+        guard let hash = lastViewLibraryHash else { return }
+        lastViewDebounce.cancel()
+        let state = LastViewValidator.validate(currentLastViewState, collectionNames: nil).state
+        LastViewStore().save(state, libraryHash: hash)
     }
 
     private func lastViewDidChange() {

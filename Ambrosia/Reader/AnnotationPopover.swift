@@ -37,6 +37,8 @@ struct AnnotationPopover: View {
     @State private var hasHighlight: Bool
     @State private var replacementText: String
     @State private var showTextEditor: Bool
+    @State private var userExplicitlyToggledHighlight = false
+    private let isEditingExistingAnnotation: Bool
 
     private var palette: HighlightPalette { ReaderPreferences.shared.highlightPalette }
     private var isDark: Bool { ReaderPreferences.shared.effectiveIsDark }
@@ -48,11 +50,13 @@ struct AnnotationPopover: View {
         initialHasHighlight: Bool = true,
         initialReplacementText: String? = nil,
         allowTextEdit: Bool = true,
+        isExisting: Bool = false,
         onSave: @escaping (SavePayload) -> Void,
         onCancel: @escaping () -> Void
     ) {
         self.selectedText = selectedText
         self.allowTextEdit = allowTextEdit
+        self.isEditingExistingAnnotation = isExisting
         self.onSave = onSave
         self.onCancel = onCancel
         _noteText = State(initialValue: initialNote ?? "")
@@ -144,13 +148,29 @@ struct AnnotationPopover: View {
                         TextField("Replacement text", text: $replacementText, axis: .vertical)
                             .textFieldStyle(.roundedBorder)
                             .lineLimit(2...4)
-                        Toggle("Keep highlight", isOn: $hasHighlight)
-                            .font(.caption)
+                        Toggle("Keep highlight", isOn: Binding(
+                            get: { hasHighlight },
+                            set: { newValue in
+                                userExplicitlyToggledHighlight = true
+                                hasHighlight = newValue
+                            }
+                        ))
+                        .font(.caption)
                     }
                     .padding(.top, 4)
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
+                .onChange(of: showTextEditor) { _, isExpanded in
+                    if isExpanded && !isEditingExistingAnnotation && !userExplicitlyToggledHighlight {
+                        hasHighlight = false
+                    }
+                }
+                .onChange(of: replacementText) { _, newValue in
+                    if !isEditingExistingAnnotation && !userExplicitlyToggledHighlight && newValue != selectedText {
+                        hasHighlight = false
+                    }
+                }
             }
 
             // Cancel / Save

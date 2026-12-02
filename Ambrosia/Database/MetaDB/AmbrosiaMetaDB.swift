@@ -61,7 +61,7 @@ actor AmbrosiaMetaDB {
     /// cache keys, so cached tag results do not survive an extraction pass that
     /// changed the tags they were computed from.
     var bookTagsRevision: Int = 0
-    var lastSyncedTagCanonicalRevision: Int = -1
+    var lastSyncedTagCanonicalRevision: Int = 0
     var ao3DiagnosticsCache = LRUCache<Int, AO3ExtractionDiagnostic>(limit: 250)
     var seriesEntriesCache = LRUCache<Int, [SeriesCacheEntry]>(limit: 500)
     var seriesEntriesByKeyCache = LRUCache<String, [SeriesCacheEntry]>(limit: 250)
@@ -170,7 +170,14 @@ actor AmbrosiaMetaDB {
                 let pathVal = (try? db.scalar("SELECT value FROM library_state WHERE key = 'library_path'")) as? String
                 if let pathVal {
                     let libURL = URL(fileURLWithPath: pathVal)
-                    if AppEnvironment.isTestLibraryURL(libURL) || !fm.fileExists(atPath: libURL.path) {
+                    if AppEnvironment.isTestLibraryURL(libURL) {
+                        return true
+                    }
+                    // Never prune registered user libraries or disconnected external volumes
+                    if pathVal.hasPrefix("/Volumes/") || isRegistered {
+                        return false
+                    }
+                    if !fm.fileExists(atPath: libURL.path) {
                         return true
                     }
                 } else if !isRegistered {

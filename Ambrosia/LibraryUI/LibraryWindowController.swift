@@ -1467,13 +1467,15 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
             label = "All books"
         }
         let ids: [Int]
-        if let result = toolbarState?.activeFilterResult, !result.calibreIDs.isEmpty {
-            ids = result.calibreIDs
-        } else if let result = toolbarState?.activeFilterResult, result.isSQLBacked {
-            let searchQuery = toolbarState?.searchText.isEmpty == false
-                ? SearchQueryParser.parse(toolbarState?.searchText ?? "")
-                : SearchQuery(tagTerms: [], authorTerms: [], titleTerms: [], plainTerms: [])
-            ids = await session.library?.fetchAllMatchingIDs(query: searchQuery, filter: toolbarState?.filterExpression, restrictIDs: nil) ?? []
+        if let result = toolbarState?.activeFilterResult {
+            if result.isSQLBacked {
+                let searchQuery = toolbarState?.searchText.isEmpty == false
+                    ? SearchQueryParser.parse(toolbarState?.searchText ?? "")
+                    : SearchQuery(tagTerms: [], authorTerms: [], titleTerms: [], plainTerms: [])
+                ids = await session.library?.fetchAllMatchingIDs(query: searchQuery, filter: toolbarState?.filterExpression, restrictIDs: nil) ?? []
+            } else {
+                ids = result.calibreIDs
+            }
         } else {
             let searchQuery = toolbarState?.searchText.isEmpty == false
                 ? SearchQueryParser.parse(toolbarState?.searchText ?? "")

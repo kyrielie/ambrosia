@@ -76,12 +76,29 @@ actor CalibreLibrary {
     /// In-memory cache for fast, nonisolated autocomplete suggestions across tags, authors, and series.
     nonisolated let suggestionStore = SuggestionStore()
 
-    /// §6: Seeded random sort seed. Stable within a session; refreshed on library open
-    /// or when the user explicitly requests a new shuffle.
-    private(set) var randomSeed: UInt64 = UInt64.random(in: 0 ... UInt64.max)
+    /// §6: Seeded random sort seed. Persisted per library so sort order stays
+    /// stable across relaunches until the user explicitly requests a reshuffle.
+    private(set) var randomSeed: UInt64
+    private let userDefaults: UserDefaults
 
-    init(root: URL) throws {
+    private static func randomSeedKey(for root: URL) -> String {
+        "randomSortSeed.\(libraryHash(for: root))"
+    }
+
+    init(root: URL, userDefaults: UserDefaults? = nil) throws {
         self.root = root
+        let ud = userDefaults ?? (AppEnvironment.isRunningTests
+            ? (UserDefaults(suiteName: "com.ambrosia.test-calibre-library") ?? .standard)
+            : .standard)
+        self.userDefaults = ud
+        let key = Self.randomSeedKey(for: root)
+        if let stored = ud.string(forKey: key).flatMap(UInt64.init), stored > 0 {
+            self.randomSeed = stored
+        } else {
+            let initial = UInt64.random(in: 1 ... UInt64.max)
+            self.randomSeed = initial
+            ud.set(String(initial), forKey: key)
+        }
         let dbPath = root.appendingPathComponent("metadata.db").path
         dbIdentity = CalibreFileIdentity.of(path: dbPath)
         db = try Self.openConnection(path: dbPath)
@@ -390,7 +407,9 @@ actor CalibreLibrary {
 
     /// Replace the current random seed, producing a new shuffle order.
     func reshuffleRandom() {
-        randomSeed = UInt64.random(in: 0 ... UInt64.max)
+        let next = UInt64.random(in: 1 ... UInt64.max)
+        randomSeed = next
+        userDefaults.set(String(next), forKey: Self.randomSeedKey(for: root))
     }
 
     /// Sort an array of calibre IDs using a stable seeded shuffle (Xorshift64 + Fisher-Yates).
@@ -465,6 +484,15 @@ actor CalibreLibrary {
     // When no Calibre custom column for word count is configured, this bulk-fetches
     // ao3_metadata.word_count values via the cached ao3WordCountCache, which
     // is bulk-fetched by AmbrosiaMetaDB and pushed in by LibrarySession.
+    func fallbackWordCounts(ids: [Int]) -> [Int: Int] {
+        guard !ids.isEmpty else { return [:] }
+        if let label = CustomColumnConfig.shared.wordCountLabel,
+           let tbl = customColumnTableName(label: label) {
+            return bulkCustomColumnInts(table: tbl, ids: ids)
+        }
+        return ao3WordCounts(ids: ids)
+    }
+
     func ao3WordCounts(ids: [Int]) -> [Int: Int] {
         guard !ids.isEmpty else { return [:] }
         var result: [Int: Int] = [:]

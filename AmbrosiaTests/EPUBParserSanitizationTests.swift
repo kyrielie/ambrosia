@@ -275,13 +275,13 @@ final class EPUBParserSanitizationTests: XCTestCase {
         let result = EPUBParser.extractBodyContent(
             from: spacerFixture, isFirstSpineItem: false, collapseSpacerParagraphs: true)
 
-        // nbsp-only (keeps its publisher class), whitespace-only, br-only, mixed nbsp and br.
-        XCTAssertEqual(spacerParagraphCount(in: result), 4)
+        // nbsp-only (keeps its publisher class), whitespace-only, br-only, mixed nbsp and br, and empty <p></p>.
+        XCTAssertEqual(spacerParagraphCount(in: result), 5)
         XCTAssertTrue(result.contains("calibre7"), "Existing class must be kept")
         XCTAssertTrue(result.contains("<p>Real text</p>"))
-        XCTAssertTrue(result.contains("<p><em>styled</em></p>"), "A paragraph with an inline element is not a spacer")
-        XCTAssertTrue(result.contains("<p></p>"), "A childless paragraph is not tagged")
-        XCTAssertFalse(result.contains("<div class=\"ambrosia-spacer"), "Only paragraphs are tagged")
+        XCTAssertTrue(result.contains("<p><em>styled</em></p>"), "A paragraph with styled non-whitespace text is not a spacer")
+        XCTAssertTrue(result.contains("<p class=\"ambrosia-spacer\"></p>"), "A childless <p></p> is tagged")
+        XCTAssertTrue(result.contains("<div class=\"ambrosia-spacer\">"), "Leaf spacer <div> is also tagged")
     }
 
     func testSpacerParagraphsAreUntouchedWhenDisabled() {
@@ -306,7 +306,7 @@ final class EPUBParserSanitizationTests: XCTestCase {
     func testSanitiseTagsSpacersForPaginatedPath() {
         let result = EPUBParser.sanitise(
             spacerFixture, userCSS: "", spineIndex: 2, collapseSpacerParagraphs: true)
-        XCTAssertEqual(spacerParagraphCount(in: result), 4)
+        XCTAssertEqual(spacerParagraphCount(in: result), 5)
     }
 
     // MARK: - Trim leading whitespace
@@ -328,5 +328,25 @@ final class EPUBParserSanitizationTests: XCTestCase {
         XCTAssertEqual(spacerParagraphCount(in: on), 1, "Blank paragraph must survive trimming so it can still be a spacer")
         XCTAssertTrue(on.contains("<p><em>Styled</em></p>"))
         XCTAssertTrue(on.contains("<p>Keep  inner"), "Only the leading run is trimmed")
+    }
+
+    func testSpacerCollapseHandlesEmptyPInlineWrappersAndLeafDivs() {
+        let html = """
+        <html><body>
+          <p></p>
+          <p>&nbsp;</p>
+          <p><span>&nbsp;</span></p>
+          <p><em><br/></em></p>
+          <div>&nbsp;</div>
+          <p>Hello</p>
+          <p><img src="a.jpg"/></p>
+          <div class="ao3-title-divider"></div>
+        </body></html>
+        """
+        let on = EPUBParser.extractBodyContent(from: html, isFirstSpineItem: false, collapseSpacerParagraphs: true)
+        XCTAssertEqual(spacerParagraphCount(in: on), 4)
+        XCTAssertTrue(on.contains("<div class=\"ambrosia-spacer\">"))
+        XCTAssertFalse(on.contains("<p class=\"ambrosia-spacer\">Hello"))
+        XCTAssertFalse(on.contains("ao3-title-divider ambrosia-spacer"))
     }
 }

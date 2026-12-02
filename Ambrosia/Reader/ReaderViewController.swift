@@ -212,6 +212,7 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
     var searchBarVC: SearchBarViewController?
     var searchDebounceTimer: Timer?
     var pendingSearchTerm: String?
+    var pendingSearchOffset: Int?
 
     // Preferences subscription
     var prefsCancellables: Set<AnyCancellable> = []
@@ -383,6 +384,10 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
                 self.pendingLinkFragment = nil
                 self.paginationEngine?.scrollToAnchor(fragment)
             }
+            if let offset = self.pendingSearchOffset {
+                self.pendingSearchOffset = nil
+                self.paginationEngine?.scrollToOffset(offset)
+            }
             if let query = self.pendingSearchTerm, !query.isEmpty {
                 let config = WKFindConfiguration()
                 config.caseSensitive = false
@@ -443,7 +448,6 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
 
     override func viewDidAppear() {
         super.viewDidAppear()
-        startReadingHistoryIfNeeded()
         inputMonitor.install(
             in: view,
             isPaginated: { [weak self] in self?.currentMode == .paginated },
@@ -832,12 +836,7 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
     // MARK: - Responder-chain actions
 
     @objc func toggleReadingMode(_ sender: Any?) {
-        switch currentMode {
-        case .scroll:
-            switchToPaginatedMode()
-        case .paginated:
-            switchToScrollMode()
-        }
+        setReadingMode(currentMode == .scroll ? .paginated : .scroll)
     }
 
     @objc func addAnnotation(_ sender: Any?) { savePointAnnotationAtCurrentPosition() }

@@ -26,20 +26,35 @@ final class FTSSearchResultsWindowController: NSWindowController, NSWindowDelega
 
         super.init(window: window)
         window.delegate = self
+        applyAppearance()
+        NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification,
+            object: ReaderPreferences.shared.userDefaults,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.applyAppearance()
+            }
+        }
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
+    func applyAppearance() {
+        window?.appearance = ReaderPreferences.shared.resolvedLibraryNSAppearance
+    }
+
     func windowWillClose(_ notification: Notification) {
-        window?.contentView = nil
+        window?.contentViewController = nil
     }
 
     @MainActor
     static func show() {
-        if shared.window?.contentView == nil {
-            shared.window?.contentView = NSHostingView(rootView: FTSSearchResultsView())
+        if shared.window?.contentViewController == nil {
+            shared.window?.contentViewController = NSHostingController(rootView: FTSSearchResultsView())
         }
+        shared.applyAppearance()
         shared.showWindow(nil)
         shared.window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)

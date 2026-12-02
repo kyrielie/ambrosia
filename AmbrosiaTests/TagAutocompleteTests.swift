@@ -102,5 +102,25 @@ final class TagAutocompleteTests: XCTestCase {
         let authors = await db.searchTags(query: "Ali", field: .author, fandomContext: [], limit: 10)
         XCTAssertEqual(authors.count, 1)
         XCTAssertEqual(authors.first?.name, "Alice")
+
+        // 5. Escapes LIKE wildcards (% and _) literally
+        try await db.insert(AO3MetadataRecord(
+            storyURL: nil,
+            workID: nil,
+            authors: [AO3AuthorEntry(username: "100%Author", pseud: nil, profileURL: nil, source: .byline)],
+            kudosCount: 1,
+            wordCount: 100,
+            chapterCurrent: 1, chapterTotal: 1, isComplete: true, language: "English",
+            publishedDate: nil, updatedDate: nil, fandoms: ["100%_Fandom"],
+            relationships: [], characters: ["Normal_Char"], additionalTags: [],
+            categories: [], ao3Collections: [], series: [], rating: nil, warnings: [],
+            extractedAt: "2026-01-01T00:00:00Z"
+        ), calibreID: 99)
+
+        let percentFandoms = await db.searchTags(query: "%_", field: .fandom, fandomContext: [], limit: 10)
+        XCTAssertEqual(percentFandoms.map(\.name), ["100%_Fandom"])
+
+        let percentAuthors = await db.searchTags(query: "%", field: .author, fandomContext: [], limit: 10)
+        XCTAssertEqual(percentAuthors.map(\.name), ["100%Author"])
     }
 }

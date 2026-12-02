@@ -609,6 +609,15 @@ final class LibrarySession {
     func open(url: URL) async {
         let openSignpost = LaunchSignposts.begin("LibrarySession.open")
         defer { LaunchSignposts.end("LibrarySession.open", openSignpost) }
+        if let prevPath = activePath, prevPath != url.path {
+            ReaderWindowController.closeAllWindows()
+            AppDelegate.shared?.libraryWindowController?.libraryViewController?.activeEmailVC?.clearSelectionForLibrarySwitch()
+            await CollectionAssignment.flushAndResetAndWait(for: self)
+            SearchActivityLog.shared.clear(libraryHash: Ambrosia.libraryHash(for: URL(fileURLWithPath: prevPath)))
+            cancelBackgroundTasks()
+            await detachFTSLibrary()
+            await detachPassageDB()
+        }
         lastError = nil
         isVolumeDisconnected = false
         disconnectedVolumeName = nil
@@ -1236,6 +1245,8 @@ final class LibrarySession {
         guard let path = activePath, URL(fileURLWithPath: path).isInsideVolume(volumeURL) else { return }
         isVolumeDisconnected = true
         disconnectedVolumeName = volumeURL.lastPathComponent
+        ReaderWindowController.closeAllWindows()
+        CollectionAssignment.flushAndReset(for: self)
         cancelBackgroundTasks()
         let server = feedServer
         feedServer = nil
@@ -1244,6 +1255,7 @@ final class LibrarySession {
         ftsLibrary = nil
         passageDB = nil
         semanticEngine = nil
+        collectionStore = nil
         metaDB = nil
         snapshotsReady = false
         NotificationCenter.default.post(name: .libraryVolumeDidDisconnect, object: nil)

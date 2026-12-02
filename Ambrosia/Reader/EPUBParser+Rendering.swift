@@ -444,20 +444,31 @@ extension EPUBParser {
     /// `ReaderPreferences.css(paginated:)`.
     static let spacerParagraphClass = "ambrosia-spacer"
 
-    /// True when `element` has at least one child and every child is either a
-    /// whitespace-only text node (`&nbsp;` counts, it is category Zs) or a
-    /// `<br>`. An element with no children at all is not blank, matching
-    /// Honeycrisp's `ChapterTransforms.applySpacerParagraphs`.
+    private static let blankInlineWrappers: Set<String> = [
+        "span", "em", "i", "strong", "b", "u", "s", "small", "sub", "sup", "font", "a"
+    ]
+
+    /// True when `element` is empty `<p></p>` or contains only whitespace-only text nodes
+    /// (`&nbsp;` counts, it is category Zs), `<br>`, or inline wrappers around those.
     static func isBlankBlock(_ element: Element) -> Bool {
         let nodes = element.getChildNodes()
-        guard !nodes.isEmpty else { return false }
+        if nodes.isEmpty {
+            return element.tagName().lowercased() == "p"
+        }
         for node in nodes {
             if let textNode = node as? TextNode {
                 if !textNode.getWholeText().trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     return false
                 }
-            } else if let child = node as? Element, child.tagName().lowercased() == "br" {
-                continue
+            } else if let child = node as? Element {
+                let tag = child.tagName().lowercased()
+                if tag == "br" {
+                    continue
+                }
+                if blankInlineWrappers.contains(tag) && isBlankInlineElement(child) {
+                    continue
+                }
+                return false
             } else {
                 return false
             }
@@ -465,12 +476,50 @@ extension EPUBParser {
         return true
     }
 
-    /// Adds `spacerParagraphClass` to every blank `<p>`. Ported from
-    /// Honeycrisp `ChapterTransforms.applySpacerParagraphs`.
+    private static func isBlankInlineElement(_ element: Element) -> Bool {
+        for node in element.getChildNodes() {
+            if let textNode = node as? TextNode {
+                if !textNode.getWholeText().trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    return false
+                }
+            } else if let child = node as? Element {
+                let tag = child.tagName().lowercased()
+                if tag == "br" {
+                    continue
+                }
+                if blankInlineWrappers.contains(tag) && isBlankInlineElement(child) {
+                    continue
+                }
+                return false
+            } else {
+                return false
+            }
+        }
+        return true
+    }
+
+    /// Adds `spacerParagraphClass` to every blank `<p>` and non-structural leaf spacer `<div>`.
     private static func markSpacerParagraphsDOM(in doc: Document) {
-        guard let paragraphs = try? doc.select("p") else { return }
-        for paragraph in paragraphs where isBlankBlock(paragraph) {
-            _ = try? paragraph.addClass(spacerParagraphClass)
+        if let paragraphs = try? doc.select("p") {
+            for paragraph in paragraphs where isBlankBlock(paragraph) {
+                _ = try? paragraph.addClass(spacerParagraphClass)
+            }
+        }
+        let blockChildSelector = "p, div, h1, h2, h3, h4, h5, h6, blockquote, ul, ol, li, table, hr, section, article"
+        if let divs = try? doc.select("div") {
+            for div in divs {
+                let divID = div.id()
+                if divID == "preface" || divID == "afterword" { continue }
+                if div.hasClass("ambrosia-series-break") || div.hasClass("ao3-title-divider") { continue }
+                guard !div.getChildNodes().isEmpty else { continue }
+                if let blockChildren = try? div.select(blockChildSelector),
+                   blockChildren.array().contains(where: { $0 !== div }) {
+                    continue
+                }
+                if isBlankBlock(div) {
+                    _ = try? div.addClass(spacerParagraphClass)
+                }
+            }
         }
     }
 

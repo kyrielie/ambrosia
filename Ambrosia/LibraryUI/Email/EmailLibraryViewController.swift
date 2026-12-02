@@ -46,7 +46,8 @@ final class EmailLibraryViewController: NSViewController {
 
     // MARK: - Reader State
 
-    private(set) var selectedBook: CalibreBook?
+    private(set) var selectedTarget: ReadingTarget?
+    var selectedBook: CalibreBook? { selectedTarget?.primaryBook }
     private(set) weak var currentReaderVC: ReaderViewController? {
         didSet {
             AppDelegate.shared?.updateReaderMenuState()
@@ -119,7 +120,7 @@ final class EmailLibraryViewController: NSViewController {
         NotificationCenter.default.publisher(for: .librarySnapshotsDidBecomeReady)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
-                self?.setSelectedBook(nil)
+                self?.setSelectedTarget(nil)
             }
             .store(in: &preferenceCancellables)
     }
@@ -129,7 +130,7 @@ final class EmailLibraryViewController: NSViewController {
     private func buildSplitView() {
         sidebarVC = EmailSidebarViewController()
         sidebarVC.toolbarState = toolbarState
-        sidebarVC.onSelect = { [weak self] book in self?.setSelectedBook(book) }
+        sidebarVC.onSelect = { [weak self] target in self?.setSelectedTarget(target) }
         sidebarVC.onOpen = { target in
             AppDelegate.shared?.openReaderWindow(target: target)
         }
@@ -461,15 +462,22 @@ final class EmailLibraryViewController: NSViewController {
 
     // MARK: - Inline Reader Pane
 
-    private func setSelectedBook(_ book: CalibreBook?) {
-        if selectedBook == nil, book == nil { return }
-        if let selectedBook, let book,
-           selectedBook.id == book.id,
+    func clearSelectionForLibrarySwitch() {
+        selectedTarget = nil
+        updateReaderPane()
+    }
+
+    private func setSelectedTarget(_ target: ReadingTarget?) {
+        if selectedTarget == nil, target == nil { return }
+        if let selectedTarget, let target,
+           selectedTarget.primaryBook.id == target.primaryBook.id,
+           selectedTarget.workIDs == target.workIDs,
            let currentReaderVC,
-           currentReaderVC.book.id == book.id {
+           currentReaderVC.target.primaryBook.id == target.primaryBook.id,
+           currentReaderVC.target.workIDs == target.workIDs {
             return
         }
-        selectedBook = book
+        selectedTarget = target
         updateReaderPane()
     }
 
@@ -485,8 +493,8 @@ final class EmailLibraryViewController: NSViewController {
     }
 
     private func makeRightVC() -> NSViewController {
-        guard let book = selectedBook else { return makePlaceholderVC() }
-        let rvc = ReaderViewController(book: book)
+        guard let target = selectedTarget else { return makePlaceholderVC() }
+        let rvc = ReaderViewController(target: target)
         currentReaderVC = rvc
         rvc.view.appearance = ReaderPreferences.shared.resolvedLibraryNSAppearance
         rvc.onReadingProgressChanged = { [weak self] in
@@ -519,7 +527,7 @@ final class EmailLibraryViewController: NSViewController {
             }
         }
         readerLocalFindState = rvc.currentLocalFindState()
-        let cid = book.id
+        let cid = target.primaryBook.id
         Task {
             if let metaDB = session.metaDB {
                 try? await metaDB.markBookOpened(calibreID: cid)
@@ -542,6 +550,10 @@ final class EmailLibraryViewController: NSViewController {
         item.canCollapse = false
         readerPaneItem = item
         splitVC.addSplitViewItem(item)
+        if let oldReader = oldVC as? ReaderViewController {
+            oldReader.teardownWebView()
+            oldReader.sessionState.currentHTML = ""
+        }
         oldVC?.removeFromParent()
         restoreSidebarThickness(sidebarThickness)
     }

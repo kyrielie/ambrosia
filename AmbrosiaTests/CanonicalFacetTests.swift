@@ -305,4 +305,18 @@ final class CanonicalFacetTests: XCTestCase {
         XCTAssertTrue(names.contains("SynonymA"))
         XCTAssertTrue(names.contains("SynonymB"))
     }
+
+    func testFreshlyOpenedMetaDBSkipsRedundantTagCanonicalSync() async throws {
+        guard let db = metaDB, let tempDir else { return }
+        let seedURL = try makeSyntheticSeed(canonicals: [
+            ("Thor/Loki", "relationship", ["Thorki"])
+        ])
+        try await insertTestMetadata(id: 1, relationships: ["Thorki"])
+        let initialChanged = try await db.syncTagCanonicalMapIfNeeded(seedURL: seedURL)
+        XCTAssertTrue(initialChanged)
+
+        let reopened = try AmbrosiaMetaDB(libraryURL: tempDir)
+        let reopenedChanged = try await reopened.syncTagCanonicalMapIfNeeded(seedURL: seedURL)
+        XCTAssertFalse(reopenedChanged)
+    }
 }

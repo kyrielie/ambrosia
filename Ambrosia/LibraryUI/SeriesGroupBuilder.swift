@@ -35,7 +35,8 @@ func buildSeriesGroups(
     seriesMetadata: [Int: AO3MetadataRecord],
     seriesDiagnostics: [Int: AO3ExtractionDiagnostic] = [:],
     anthologyIDs: Set<Int> = [],
-    duplicateLoserIDs: Set<Int> = []
+    duplicateLoserIDs: Set<Int> = [],
+    fallbackWordCounts: [Int: Int] = [:]
 ) -> [String: SeriesGroup] {
     let entriesBySeries = Dictionary(
         grouping: allEntries.filter { !anthologyIDs.contains($0.calibreID) && !duplicateLoserIDs.contains($0.calibreID) },
@@ -100,7 +101,7 @@ func buildSeriesGroups(
             allAuthors: authors,
             allDescriptions: descriptions,
             totalWordCount: works.reduce(0) { total, work in
-                total + (seriesMetadata[work.id]?.wordCount ?? work.wordCount ?? 0)
+                total + (seriesMetadata[work.id]?.wordCount ?? work.wordCount ?? fallbackWordCounts[work.id] ?? 0)
             },
             chapterCurrentTotal: chapterRecords.isEmpty ? nil : knownChapterCurrentTotal,
             chapterTotalTotal: chapterTotalKnownForAll
@@ -110,7 +111,7 @@ func buildSeriesGroups(
             latestUpdated: metadata.compactMap { parseISODate($0.updatedDate) }.max(),
             workIndices: indices,
             missingIndices: missing,
-            isComplete: !metadata.isEmpty && metadata.allSatisfy(\.isComplete)
+            isComplete: !works.isEmpty && metadata.count == works.count && metadata.allSatisfy(\.isComplete)
         )
     }
     return seriesByKey

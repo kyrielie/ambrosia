@@ -152,6 +152,7 @@ final class ReaderPreferences: ObservableObject {
     /// this so cosmetic changes can take the live CSS-variable path
     /// instead of a full reload.
     let preferenceChangeKind = PassthroughSubject<PreferenceChangeKind, Never>()
+    let readingModeDidChange = PassthroughSubject<ReadingMode, Never>()
 
     // MARK: - Reader appearance
 
@@ -170,6 +171,12 @@ final class ReaderPreferences: ObservableObject {
     var lineHeight: Double {
         didSet {
             userDefaults.set(lineHeight, forKey: Keys.lineHeight)
+            preferenceChangeKind.send(.cosmetic)
+        }
+    }
+    var paragraphSpacing: Double {
+        didSet {
+            userDefaults.set(paragraphSpacing, forKey: Keys.paragraphSpacing)
             preferenceChangeKind.send(.cosmetic)
         }
     }
@@ -554,7 +561,7 @@ final class ReaderPreferences: ObservableObject {
     var defaultReadingMode: ReadingMode {
         didSet {
             userDefaults.set(defaultReadingMode.rawValue, forKey: Keys.defaultReadingMode)
-            preferenceChangeKind.send(.structural)
+            readingModeDidChange.send(defaultReadingMode)
         }
     }
 
@@ -617,6 +624,7 @@ final class ReaderPreferences: ObservableObject {
         static let fontFamily                  = "\"Iowan Old Style\", Georgia, serif"
         static let fontSize                    = 18
         static let lineHeight                  = 1.7
+        static let paragraphSpacing            = 0.8
         static let maxWidth                    = 680
         static let readerBackgroundColor       = "#FFFDF6"
         static let readerTextColor             = "#1A1A1A"
@@ -685,6 +693,7 @@ final class ReaderPreferences: ObservableObject {
         static let fontFamily                  = "rp.fontFamily"
         static let fontSize                    = "rp.fontSize"
         static let lineHeight                  = "rp.lineHeight"
+        static let paragraphSpacing            = "rp.paragraphSpacing"
         static let maxWidth                    = "rp.maxWidth"
         static let readerBackgroundColor       = "rp.readerBackgroundColor"
         static let readerTextColor             = "rp.readerTextColor"
@@ -745,9 +754,12 @@ final class ReaderPreferences: ObservableObject {
         fontFamily   = ud.string(forKey: Keys.fontFamily)  ?? Defaults.fontFamily
         fontSize     = ud.integer(forKey: Keys.fontSize).nonZero  ?? Defaults.fontSize
         lineHeight   = ud.double(forKey: Keys.lineHeight).nonZero  ?? Defaults.lineHeight
+        paragraphSpacing = ud.object(forKey: Keys.paragraphSpacing) != nil
+            ? ud.double(forKey: Keys.paragraphSpacing)
+            : Defaults.paragraphSpacing
         maxWidth     = ud.integer(forKey: Keys.maxWidth).nonZero   ?? Defaults.maxWidth
-        paddingH     = ud.integer(forKey: Keys.paddingH).nonZero   ?? Defaults.paddingH
-        paddingV     = ud.integer(forKey: Keys.paddingV).nonZero   ?? Defaults.paddingV
+        paddingH     = ud.object(forKey: Keys.paddingH) != nil ? ud.integer(forKey: Keys.paddingH) : Defaults.paddingH
+        paddingV     = ud.object(forKey: Keys.paddingV) != nil ? ud.integer(forKey: Keys.paddingV) : Defaults.paddingV
         allowReaderLinkClicks = ud.object(forKey: Keys.allowReaderLinkClicks) != nil
             ? ud.bool(forKey: Keys.allowReaderLinkClicks)
             : Defaults.allowReaderLinkClicks
@@ -934,6 +946,7 @@ final class ReaderPreferences: ObservableObject {
         --ambrosia-font-family: \(fontFamily);
         --ambrosia-font-size: \(fontSize)px;
         --ambrosia-line-height: \(lineHeight);
+        --ambrosia-paragraph-spacing: \(paragraphSpacing)em;
         --ambrosia-bg: \(readerBackgroundColor);
         --ambrosia-text: \(readerTextColor);
         --ambrosia-text-align: \(textAlignment.cssValue);
@@ -998,12 +1011,23 @@ final class ReaderPreferences: ObservableObject {
             word-wrap: break-word;
         }
         img  { max-width: 100%; height: auto; display: block; margin: 1em auto; }
-        p    {
-            margin-bottom: 0.8em;
+        p {
+            margin-top: 0;
+            margin-bottom: var(--ambrosia-paragraph-spacing);
             \(textAlignRule)
             \(textIndentRule)
         }
-        p.ambrosia-spacer { margin-top: 0 !important; margin-bottom: 0 !important; height: 0; overflow: hidden; }
+        p.ambrosia-spacer, div.ambrosia-spacer {
+            margin-top: 0 !important;
+            margin-bottom: 0 !important;
+            padding-top: 0 !important;
+            padding-bottom: 0 !important;
+            height: 0 !important;
+            min-height: 0 !important;
+            line-height: 0 !important;
+            font-size: 0 !important;
+            overflow: hidden !important;
+        }
         a    { color: inherit; text-decoration: underline; pointer-events: var(--ambrosia-link-pointer-events); cursor: pointer; }
         em, i { font-style: italic; }
         strong, b { font-weight: bold; }
@@ -1063,7 +1087,6 @@ final class ReaderPreferences: ObservableObject {
         }
         span.ambrosia-edit-only {
             cursor: pointer;
-            border-bottom: 1px dotted currentColor;
         }
         h1 { font-size: 1.6em; } h2 { font-size: 1.4em; } h3 { font-size: 1.2em; }
         table { border-collapse: collapse; width: 100%; margin: 1em 0; }
@@ -1460,6 +1483,7 @@ final class ReaderPreferences: ObservableObject {
         fontFamily != Defaults.fontFamily
             || fontSize != Defaults.fontSize
             || lineHeight != Defaults.lineHeight
+            || paragraphSpacing != Defaults.paragraphSpacing
             || maxWidth != Defaults.maxWidth
             || readerBackgroundColor != Defaults.readerBackgroundColor
             || readerTextColor != Defaults.readerTextColor
@@ -1479,6 +1503,7 @@ final class ReaderPreferences: ObservableObject {
             || selectedTheme != Defaults.selectedTheme
             || textAlignment != Defaults.textAlignment
             || paragraphIndent != Defaults.paragraphIndent
+            || highlightPalette != Defaults.highlightPalette
             || keyBindings != Defaults.keyBindings
     }
 
@@ -1498,12 +1523,16 @@ final class ReaderPreferences: ObservableObject {
             || groupBySeries != Defaults.groupBySeries
             || enableFullTextSearch != Defaults.enableFullTextSearch
             || enableSemanticSearch != Defaults.enableSemanticSearch
+            || correctCalibreAmpEntities != Defaults.correctCalibreAmpEntities
+            || defaultSearchSortToRelevance != Defaults.defaultSearchSortToRelevance
+            || enableAdvancedEPUBExport != Defaults.enableAdvancedEPUBExport
     }
 
     func resetReaderToDefaults() {
         fontFamily            = Defaults.fontFamily
         fontSize              = Defaults.fontSize
         lineHeight            = Defaults.lineHeight
+        paragraphSpacing      = Defaults.paragraphSpacing
         maxWidth              = Defaults.maxWidth
         readerBackgroundColor = Defaults.readerBackgroundColor
         readerTextColor       = Defaults.readerTextColor
@@ -1523,6 +1552,7 @@ final class ReaderPreferences: ObservableObject {
         selectedTheme         = Defaults.selectedTheme
         textAlignment         = Defaults.textAlignment
         paragraphIndent       = Defaults.paragraphIndent
+        highlightPalette      = Defaults.highlightPalette
         keyBindings           = Defaults.keyBindings
     }
 
@@ -1541,6 +1571,7 @@ final class ReaderPreferences: ObservableObject {
 
     public static var defaultFontSize: Int { Defaults.fontSize }
     public static var defaultLineHeight: Double { Defaults.lineHeight }
+    public static var defaultParagraphSpacing: Double { Defaults.paragraphSpacing }
     public static var defaultParagraphIndent: Double { 1.5 }
     public static var defaultMaxWidth: Int { Defaults.maxWidth }
     public static var defaultPaddingH: Int { Defaults.paddingH }
@@ -1562,6 +1593,9 @@ final class ReaderPreferences: ObservableObject {
         groupBySeries               = Defaults.groupBySeries
         enableFullTextSearch        = Defaults.enableFullTextSearch
         enableSemanticSearch        = Defaults.enableSemanticSearch
+        correctCalibreAmpEntities   = Defaults.correctCalibreAmpEntities
+        defaultSearchSortToRelevance = Defaults.defaultSearchSortToRelevance
+        enableAdvancedEPUBExport    = Defaults.enableAdvancedEPUBExport
     }
 }
 

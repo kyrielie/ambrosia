@@ -5,12 +5,10 @@ struct ReaderAppearancePopoverView: View {
     @Bindable private var prefs = ReaderPreferences.shared
     weak var readerVC: ReaderViewController?
     var onClose: (() -> Void)?
-    @State private var selectedMode: ReadingMode
 
     init(readerVC: ReaderViewController?, onClose: (() -> Void)? = nil) {
         self.readerVC = readerVC
         self.onClose = onClose
-        self._selectedMode = State(initialValue: readerVC?.currentMode ?? ReaderPreferences.shared.defaultReadingMode)
     }
 
     var body: some View {
@@ -21,10 +19,13 @@ struct ReaderAppearancePopoverView: View {
                     .font(.headline)
                 Spacer()
                 Picker("Mode", selection: Binding(
-                    get: { selectedMode },
+                    get: { prefs.defaultReadingMode },
                     set: { newMode in
-                        selectedMode = newMode
-                        readerVC?.setReadingMode(newMode)
+                        if let readerVC {
+                            readerVC.setReadingMode(newMode)
+                        } else {
+                            prefs.defaultReadingMode = newMode
+                        }
                     }
                 )) {
                     Label("Paged", systemImage: "book.pages").tag(ReadingMode.paginated)
@@ -150,6 +151,19 @@ struct ReaderAppearancePopoverView: View {
                         .frame(width: 24, alignment: .trailing)
                 }
 
+                HStack {
+                    Text("Paragraph Spacing")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Slider(value: $prefs.paragraphSpacing, in: 0.0...2.5, step: 0.1)
+                        .frame(width: 130)
+                    Text(String(format: "%.1fem", prefs.paragraphSpacing))
+                        .font(.system(size: 11).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .frame(width: 34, alignment: .trailing)
+                }
+
                 // Alignment (Left, Justify, Default)
                 HStack {
                     Text("Alignment")
@@ -191,7 +205,7 @@ struct ReaderAppearancePopoverView: View {
                     }
                 }
 
-                if selectedMode == .paginated {
+                if prefs.defaultReadingMode == .paginated {
                     HStack {
                         Text("Columns")
                             .font(.caption)

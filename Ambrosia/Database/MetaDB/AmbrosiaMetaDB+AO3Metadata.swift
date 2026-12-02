@@ -133,6 +133,32 @@ extension AmbrosiaMetaDB {
             }
         }
 
+        if case .equals = op, terms.count > 1 {
+            return try bookTagMatchIDsBatch(op: op, terms: terms, tagType: tagType, restrictedTo: restrictedTo)
+        }
+        if case .notEquals = op, terms.count > 1 {
+            return try bookTagMatchIDsBatch(op: op, terms: terms, tagType: tagType, restrictedTo: restrictedTo)
+        }
+
+        let chunkSize = 400
+        if terms.count <= chunkSize {
+            return try bookTagMatchIDsBatch(op: op, terms: terms, tagType: tagType, restrictedTo: restrictedTo)
+        }
+        var combined = Set<Int>()
+        for start in stride(from: 0, to: terms.count, by: chunkSize) {
+            let chunk = Array(terms[start..<min(start + chunkSize, terms.count)])
+            let batchIDs = try bookTagMatchIDsBatch(op: op, terms: chunk, tagType: tagType, restrictedTo: restrictedTo)
+            combined.formUnion(batchIDs)
+        }
+        return combined
+    }
+
+    private func bookTagMatchIDsBatch(
+        op: FilterOperator,
+        terms: [String],
+        tagType: String?,
+        restrictedTo: [Int]?
+    ) throws -> Set<Int> {
         let matcher: String
         let args: [Binding?]
         switch op {
@@ -143,8 +169,15 @@ extension AmbrosiaMetaDB {
             matcher = terms.map { _ in "tag_name LIKE ? ESCAPE '\\'" }.joined(separator: " OR ")
             args = terms.map { "\(LibraryQueryHelpers.escapeLikePattern($0))%" as Binding? }
         case .equals, .notEquals:
-            matcher = terms.map { _ in "tag_name = ?" }.joined(separator: " OR ")
-            args = terms.map { $0 as Binding? }
+            if terms.count > 1,
+               let jsonData = try? JSONSerialization.data(withJSONObject: terms),
+               let json = String(data: jsonData, encoding: .utf8) {
+                matcher = "tag_name IN (SELECT value FROM json_each(?))"
+                args = [json as Binding?]
+            } else {
+                matcher = terms.map { _ in "tag_name = ?" }.joined(separator: " OR ")
+                args = terms.map { $0 as Binding? }
+            }
         case .matchesWord:
             let escaped = terms.map { NSRegularExpression.escapedPattern(for: $0) }
             matcher = escaped.map { _ in "tag_name REGEXP ?" }.joined(separator: " OR ")
@@ -236,6 +269,7 @@ extension AmbrosiaMetaDB {
             DELETE FROM ao3_extraction_diagnostics
             WHERE calibre_id IN (SELECT calibre_id FROM ao3_metadata);
             """)
+        ao3DiagnosticsCache.removeAll()
     }
 
     /// Fetches all stored extraction diagnostics, optionally filtering to failures only.

@@ -282,4 +282,35 @@ final class StandaloneCalibreTests: XCTestCase {
             chapterXML.subdata(in: position..<(position + size))
         }
     }
+
+    func testRandomSortSeedPersistsAcrossInstancesUntilReshuffled() async throws {
+        let suiteName = "com.ambrosia.test-random-seed-\(UUID().uuidString)"
+        guard let ud = UserDefaults(suiteName: suiteName) else {
+            return XCTFail("Failed to create UserDefaults suite")
+        }
+        defer { ud.removePersistentDomain(forName: suiteName) }
+
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("StandaloneCalibreRandomSeed-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        try CalibreLibraryCreator.createEmptyLibrary(at: tempDir)
+        let ids = Array(1...30)
+
+        let lib1 = try CalibreLibrary(root: tempDir, userDefaults: ud)
+        let order1 = await lib1.sortedRandomly(ids)
+
+        let lib2 = try CalibreLibrary(root: tempDir, userDefaults: ud)
+        let order2 = await lib2.sortedRandomly(ids)
+        XCTAssertEqual(order1, order2)
+
+        await lib2.reshuffleRandom()
+        let orderAfterReshuffle = await lib2.sortedRandomly(ids)
+        XCTAssertNotEqual(order1, orderAfterReshuffle)
+
+        let lib3 = try CalibreLibrary(root: tempDir, userDefaults: ud)
+        let order3 = await lib3.sortedRandomly(ids)
+        XCTAssertEqual(orderAfterReshuffle, order3)
+    }
 }

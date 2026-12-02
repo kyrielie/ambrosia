@@ -67,6 +67,14 @@ struct ReaderTab: View {
                     unit: "em",
                     defaultValue: ReaderPreferences.defaultLineHeight
                 )
+                sliderRow(
+                    "Paragraph spacing",
+                    dbl: $prefs.paragraphSpacing,
+                    range: 0.0...2.5,
+                    step: 0.1,
+                    unit: "em",
+                    defaultValue: ReaderPreferences.defaultParagraphSpacing
+                )
                 Picker("Text alignment", selection: $prefs.textAlignment) {
                     ForEach(ThemeTextAlignment.allCases) { align in
                         Text(align.label).tag(align)

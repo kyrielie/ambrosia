@@ -42,4 +42,10 @@ final class FTSTypographicCardTests: XCTestCase {
         }
         XCTAssertEqual(highlightedWords, ["First", "Second"])
     }
+
+    func testFormattedPercentMapsUnitFractionToPercentage() {
+        XCTAssertEqual(FTSTypographicCardView.formattedPercent(0.0), 0)
+        XCTAssertEqual(FTSTypographicCardView.formattedPercent(0.42), 42)
+        XCTAssertEqual(FTSTypographicCardView.formattedPercent(1.0), 100)
+    }
 }

@@ -44,7 +44,15 @@ extension ReaderViewController {
                 var maxScroll = Math.max(1, doc.scrollHeight - window.innerHeight);
                 var globalPercent = Math.max(0, Math.min(1, window.scrollY / maxScroll));
                 var spine = ambrosiaSpineFraction(window.scrollY);
-                var percentInt = Math.round(globalPercent * 100);
+                var bestSection = document.querySelector('section[data-spine-index="' + spine.spineIndex + '"]');
+                var workEl = bestSection ? bestSection.closest('.ambrosia-work') : null;
+                var reportedPercent = globalPercent;
+                if (workEl) {
+                    var workTop = workEl.offsetTop;
+                    var workMax = Math.max(1, workEl.offsetHeight - window.innerHeight);
+                    reportedPercent = Math.max(0, Math.min(1, (window.scrollY - workTop) / workMax));
+                }
+                var percentInt = Math.round(reportedPercent * 100);
                 var now = Date.now();
                 if (!force && spine.spineIndex === lastSpine && percentInt === lastPercentInt && (now - lastSentAt) < 200) {
                     return;
@@ -55,7 +63,7 @@ extension ReaderViewController {
                 window.webkit.messageHandlers.positionUpdate.postMessage(
                     JSON.stringify({
                         scrollY: window.scrollY,
-                        percent: globalPercent,
+                        percent: reportedPercent,
                         spineIndex: spine.spineIndex,
                         fraction: spine.fraction
                     })
@@ -300,14 +308,26 @@ extension ReaderViewController {
         loadSpineItem(index: currentSpineIndex - 1, restorePosition: .end)
     }
 
-    func savePaginatedProgress() {
-        guard currentMode == .paginated else { return }
-        paginationEngine?.queryProgress { [weak self] fraction, col, total in
-            guard let self else { return }
+    func savePaginatedProgress(completion: (() -> Void)? = nil) {
+        guard currentMode == .paginated, let engine = paginationEngine else {
+            completion?()
+            return
+        }
+        engine.queryProgress { [weak self] fraction, col, total in
+            guard let self else {
+                completion?()
+                return
+            }
             // total==1 with col==0 means ambrosiaSetup hasn't run yet — don't
             // write 100% progress from a spurious 1.0 fraction.
-            guard total > 1 || col > 0 else { return }
-            guard let ref = self.spineMap.ref(atGlobalIndex: self.currentSpineIndex) else { return }
+            guard total > 1 || col > 0 else {
+                completion?()
+                return
+            }
+            guard let ref = self.spineMap.ref(atGlobalIndex: self.currentSpineIndex) else {
+                completion?()
+                return
+            }
             let calibreID = self.spineMap.workIDs[ref.workIndex]
             var state = self.bookState(for: calibreID)
             state.lastSpineIndex = ref.localIndex
@@ -338,14 +358,14 @@ extension ReaderViewController {
             self.bookStates[calibreID] = state
             self.markWorkDirty(calibreID)
             self.onReadingProgressChanged?()
+            completion?()
         }
     }
 
     /// In scroll mode it fires an evaluateJavaScript call.
     func saveCurrentPositionSync(completion: @escaping () -> Void) {
         if currentMode == .paginated {
-            saveCurrentPage()
-            completion()
+            savePaginatedProgress(completion: completion)
         } else {
             let js = """
             (function() {
@@ -516,6 +536,42 @@ extension ReaderViewController {
             )
         }
         onReadingProgressChanged?()
+    }
+
+    /// Awaits persistence of any dirty reading positions and closes out the
+    /// active reading history session (used during clean app termination).
+    func flushPositionAndWait() async {
+        let idsToSave = dirtyWorkIDs
+        dirtyWorkIDs.removeAll()
+        let statesToSave = idsToSave.compactMap { bookStates[$0] }
+        let metaDB = AppDelegate.shared?.session.metaDB
+        if let metaDB {
+            for state in statesToSave {
+                do {
+                    try await metaDB.updateReadingPosition(
+                        calibreID: state.calibreID,
+                        spineIndex: state.lastSpineIndex,
+                        characterOffset: state.lastCharacterOffset,
+                        scrollOffset: state.lastScrollOffset,
+                        readPercent: state.totalReadPercent
+                    )
+                } catch {
+                    try? await metaDB.logError(
+                        subsystem: "Reader",
+                        operation: "updateReadingPosition",
+                        message: error.localizedDescription,
+                        calibreID: state.calibreID
+                    )
+                }
+            }
+        }
+        if let sessionID = readingHistorySessionID, let metaDB {
+            let cid = readingHistoryCalibreID ?? activeCalibreID
+            let percentEnd = bookStates[cid].map { min(max($0.totalReadPercent, 0), 1) }
+            readingHistorySessionID = nil
+            readingHistoryCalibreID = nil
+            try? await metaDB.updateReadingSession(id: sessionID, calibreID: cid, percentEnd: percentEnd)
+        }
     }
 
     func startReadingHistoryIfNeeded() {

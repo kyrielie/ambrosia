@@ -23,8 +23,35 @@ enum CollectionAssignment {
     private static var seriesActionTasks: [String: Task<Void, Never>] = [:]
     private(set) static var inFlightSeriesFlagKeys: Set<String> = []
 
-    /// Cancels pending debounced writes and clears state when closing or switching libraries.
-    static func flushAndReset(for session: LibrarySession) {
+    private struct FlushedBatch {
+        let targetStore: CollectionStore?
+        let likedDesired: [Int: Bool]
+        let readLaterDesired: [Int: Bool]
+        let seriesActions: [(collectionID: String, seriesID: Int, actions: [SeriesPressAction])]
+
+        var isEmpty: Bool {
+            likedDesired.isEmpty && readLaterDesired.isEmpty && seriesActions.isEmpty
+        }
+    }
+
+    private static func drainPendingToFlush(for session: LibrarySession) -> FlushedBatch {
+        let targetStore = session.collectionStore
+        let likedDesired = Dictionary(
+            pendingLikedIDs.map { ($0, session.effectiveLikedIDs.contains($0)) },
+            uniquingKeysWith: { _, latest in latest }
+        )
+        let readLaterDesired = Dictionary(
+            pendingReadLaterIDs.map { ($0, session.effectiveReadLaterIDs.contains($0)) },
+            uniquingKeysWith: { _, latest in latest }
+        )
+        let seriesActions: [(collectionID: String, seriesID: Int, actions: [SeriesPressAction])] =
+            pendingSeriesActions.compactMap { key, actions in
+                guard !actions.isEmpty else { return nil }
+                let parts = key.split(separator: "|", maxSplits: 1)
+                guard parts.count == 2, let seriesID = Int(parts[1]) else { return nil }
+                return (String(parts[0]), seriesID, actions)
+            }
+
         readLaterDebounceTask?.cancel()
         readLaterDebounceTask = nil
         likedDebounceTask?.cancel()
@@ -40,6 +67,46 @@ enum CollectionAssignment {
         pendingSeriesActions.removeAll()
         pendingSeriesRefreshes.removeAll()
         inFlightSeriesFlagKeys.removeAll()
+
+        return FlushedBatch(
+            targetStore: targetStore,
+            likedDesired: likedDesired,
+            readLaterDesired: readLaterDesired,
+            seriesActions: seriesActions
+        )
+    }
+
+    private static func persistFlushedBatch(_ batch: FlushedBatch) async {
+        guard let store = batch.targetStore, !batch.isEmpty else { return }
+        if !batch.likedDesired.isEmpty {
+            _ = try? await store.setWorkFlags(collectionID: SystemCollectionID.liked, desired: batch.likedDesired)
+        }
+        if !batch.readLaterDesired.isEmpty {
+            _ = try? await store.setWorkFlags(collectionID: SystemCollectionID.readLater, desired: batch.readLaterDesired)
+        }
+        for item in batch.seriesActions {
+            _ = try? await store.applySeriesActions(
+                collectionID: item.collectionID,
+                seriesID: item.seriesID,
+                actions: item.actions
+            )
+        }
+    }
+
+    /// Flushes any pending debounced writes in the background and resets in-memory state
+    /// when closing or switching libraries.
+    static func flushAndReset(for session: LibrarySession) {
+        let batch = drainPendingToFlush(for: session)
+        guard !batch.isEmpty, batch.targetStore != nil else { return }
+        Task { @MainActor in
+            await persistFlushedBatch(batch)
+        }
+    }
+
+    /// Awaits persistence of any pending debounced writes and resets in-memory state.
+    static func flushAndResetAndWait(for session: LibrarySession) async {
+        let batch = drainPendingToFlush(for: session)
+        await persistFlushedBatch(batch)
     }
 
     static func inFlightSeriesIDs(collectionID: String) -> Set<Int> {
@@ -63,13 +130,16 @@ enum CollectionAssignment {
         session: LibrarySession,
         onFinished: @escaping () -> Void
     ) {
+        let targetStore = session.collectionStore
         Task { @MainActor in
             if let metaDB = session.metaDB {
                 for calibreID in calibreIDs {
                     try? await metaDB.markBookRead(calibreID: calibreID)
                 }
             }
+            guard session.collectionStore === targetStore else { return }
             await syncReadingCollections(calibreIDs: calibreIDs, session: session, isFinished: true)
+            guard session.collectionStore === targetStore else { return }
             session.bumpCollectionVersion()
             onFinished()
         }
@@ -83,13 +153,16 @@ enum CollectionAssignment {
         session: LibrarySession,
         onFinished: @escaping () -> Void
     ) {
+        let targetStore = session.collectionStore
         Task { @MainActor in
             if let metaDB = session.metaDB {
                 for calibreID in calibreIDs {
                     try? await metaDB.resetReadingProgress(calibreID: calibreID)
                 }
             }
+            guard session.collectionStore === targetStore else { return }
             await syncReadingCollections(calibreIDs: calibreIDs, session: session, isFinished: false)
+            guard session.collectionStore === targetStore else { return }
             session.bumpCollectionVersion()
             onFinished()
         }
@@ -105,17 +178,21 @@ enum CollectionAssignment {
         session: LibrarySession,
         onRefresh: @escaping () async -> Void
     ) {
+        let targetStore = session.collectionStore
         Task { @MainActor in
-            guard let collections = try? await session.collectionStore?.collections(),
+            guard let collections = try? await targetStore?.collections(),
                   let match = collections.first(where: { $0.name == collectionName }) else { return }
+            guard session.collectionStore === targetStore else { return }
             if match.id == SystemCollectionID.liked || match.id == SystemCollectionID.readLater {
-                _ = try? await session.collectionStore?.setWorkFlags(
+                let desired = Dictionary(calibreIDs.map { ($0, false) }, uniquingKeysWith: { first, _ in first })
+                _ = try? await targetStore?.setWorkFlags(
                     collectionID: match.id,
-                    desired: Dictionary(uniqueKeysWithValues: calibreIDs.map { ($0, false) })
+                    desired: desired
                 )
             } else {
-                try? await session.collectionStore?.bulkRemove(calibreIDs: calibreIDs, from: match.id)
+                try? await targetStore?.bulkRemove(calibreIDs: calibreIDs, from: match.id)
             }
+            guard session.collectionStore === targetStore else { return }
             didAssign(session: session) {
                 Task { await onRefresh() }
             }
@@ -155,9 +232,29 @@ enum CollectionAssignment {
             if shouldLike {
                 if !session.effectiveLikedIDs.contains(id) { session.explicitLikedIDs.insert(id) }
                 session.effectiveLikedIDs.insert(id)
+                for (seriesID, flag) in session.likedSeriesFlags where flag.exclusions.contains(id) {
+                    var updatedExclusions = flag.exclusions
+                    updatedExclusions.remove(id)
+                    session.likedSeriesFlags[seriesID] = SeriesCollectionFlag(
+                        seriesID: seriesID,
+                        seriesName: flag.seriesName,
+                        memberIDs: flag.memberIDs,
+                        exclusions: updatedExclusions
+                    )
+                }
             } else {
                 session.explicitLikedIDs.remove(id)
                 session.effectiveLikedIDs.remove(id)
+                for (seriesID, flag) in session.likedSeriesFlags where flag.memberIDs.contains(id) {
+                    var updatedExclusions = flag.exclusions
+                    updatedExclusions.insert(id)
+                    session.likedSeriesFlags[seriesID] = SeriesCollectionFlag(
+                        seriesID: seriesID,
+                        seriesName: flag.seriesName,
+                        memberIDs: flag.memberIDs,
+                        exclusions: updatedExclusions
+                    )
+                }
             }
         }
         session.noteOptimisticCollectionMutation()
@@ -177,6 +274,7 @@ enum CollectionAssignment {
             pendingLikedRefreshes.removeAll()
             let states = Dictionary(uniqueKeysWithValues: ids.map { ($0, session.effectiveLikedIDs.contains($0)) })
             _ = try? await targetStore?.setWorkFlags(collectionID: SystemCollectionID.liked, desired: states)
+            guard session.collectionStore === targetStore else { return }
             session.noteCollectionMutationPersisted()
             inFlightLikedIDs.subtract(ids.subtracting(pendingLikedIDs))
             for refresh in refreshes { await refresh() }
@@ -195,9 +293,29 @@ enum CollectionAssignment {
             if shouldAdd {
                 if !session.effectiveReadLaterIDs.contains(id) { session.explicitReadLaterIDs.insert(id) }
                 session.effectiveReadLaterIDs.insert(id)
+                for (seriesID, flag) in session.readLaterSeriesFlags where flag.exclusions.contains(id) {
+                    var updatedExclusions = flag.exclusions
+                    updatedExclusions.remove(id)
+                    session.readLaterSeriesFlags[seriesID] = SeriesCollectionFlag(
+                        seriesID: seriesID,
+                        seriesName: flag.seriesName,
+                        memberIDs: flag.memberIDs,
+                        exclusions: updatedExclusions
+                    )
+                }
             } else {
                 session.explicitReadLaterIDs.remove(id)
                 session.effectiveReadLaterIDs.remove(id)
+                for (seriesID, flag) in session.readLaterSeriesFlags where flag.memberIDs.contains(id) {
+                    var updatedExclusions = flag.exclusions
+                    updatedExclusions.insert(id)
+                    session.readLaterSeriesFlags[seriesID] = SeriesCollectionFlag(
+                        seriesID: seriesID,
+                        seriesName: flag.seriesName,
+                        memberIDs: flag.memberIDs,
+                        exclusions: updatedExclusions
+                    )
+                }
             }
         }
         session.noteOptimisticCollectionMutation()
@@ -217,6 +335,7 @@ enum CollectionAssignment {
             pendingReadLaterRefreshes.removeAll()
             let states = Dictionary(uniqueKeysWithValues: ids.map { ($0, session.effectiveReadLaterIDs.contains($0)) })
             _ = try? await targetStore?.setWorkFlags(collectionID: SystemCollectionID.readLater, desired: states)
+            guard session.collectionStore === targetStore else { return }
             session.noteCollectionMutationPersisted()
             inFlightReadLaterIDs.subtract(ids.subtracting(pendingReadLaterIDs))
             for refresh in refreshes { await refresh() }

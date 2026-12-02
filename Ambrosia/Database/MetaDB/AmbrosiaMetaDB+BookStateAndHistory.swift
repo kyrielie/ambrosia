@@ -11,14 +11,14 @@ extension AmbrosiaMetaDB {
     // Do not delete; do not treat as live code.
 
     func closeZombieReadingSessions(calibreID: Int, endedAt: Date = Date()) throws {
-        let end = isoFormatter.string(from: endedAt)
+        _ = endedAt
         try run(
             """
             UPDATE reading_history
-            SET session_end = ?
+            SET session_end = datetime(session_start, '+1 second')
             WHERE calibre_id = ? AND session_end = session_start
             """,
-            [end, calibreID]
+            [calibreID]
         )
     }
 
@@ -44,9 +44,10 @@ extension AmbrosiaMetaDB {
         if let percentEnd {
             let row = try db.prepare(
                 """
-                SELECT rh.percent_start, am.word_count
+                SELECT rh.percent_start, COALESCE(am.word_count, bi.word_count)
                 FROM reading_history rh
                 LEFT JOIN ao3_metadata am ON am.calibre_id = rh.calibre_id
+                LEFT JOIN book_index bi ON bi.calibre_id = rh.calibre_id
                 WHERE rh.id = ? AND rh.calibre_id = ?
                 """,
                 [id, calibreID]
@@ -380,8 +381,7 @@ extension AmbrosiaMetaDB {
         INSERT INTO book_state (calibre_id, last_opened_date, updated_at)
         VALUES (?, ?, strftime('%s', 'now'))
         ON CONFLICT(calibre_id) DO UPDATE SET
-            last_opened_date = excluded.last_opened_date,
-            updated_at = excluded.updated_at;
+            last_opened_date = excluded.last_opened_date;
         """
         try db.run(stmt, calibreID, date.timeIntervalSince1970)
         bookStateCache.removeValue(forKey: calibreID)
@@ -499,8 +499,8 @@ extension AmbrosiaMetaDB {
                 )
             }
 
-            // Migrate annotations
-            try db.run("UPDATE annotations SET calibre_id = ? WHERE calibre_id = ?", winnerID, loserID)
+            // Migrate annotations and flag for re-anchoring against winner EPUB
+            try db.run("UPDATE annotations SET calibre_id = ?, needs_reanchor = 1 WHERE calibre_id = ?", winnerID, loserID)
 
             // Migrate reading history
             try db.run("UPDATE reading_history SET calibre_id = ? WHERE calibre_id = ?", winnerID, loserID)
@@ -508,27 +508,51 @@ extension AmbrosiaMetaDB {
             // Migrate book opens
             try db.run("UPDATE book_opens SET calibre_id = ? WHERE calibre_id = ?", winnerID, loserID)
 
-            // Migrate manual collection memberships without duplicating
+            // Migrate user, liked, and readLater collection memberships; exclude automated/system collections
             let copyMemberships = """
             INSERT OR IGNORE INTO collection_members (collection_id, calibre_id, added_at)
             SELECT collection_id, ?, added_at
             FROM collection_members
             WHERE calibre_id = ?
+              AND collection_id NOT IN (?, ?, ?, ?, ?, ?)
             """
-            try db.run(copyMemberships, winnerID, loserID)
+            try db.run(
+                copyMemberships,
+                winnerID,
+                loserID,
+                SystemCollectionID.skipped,
+                SystemCollectionID.seriesOrMerged,
+                SystemCollectionID.failedExtraction,
+                SystemCollectionID.inProgress,
+                SystemCollectionID.finished,
+                SystemCollectionID.hasAnnotations
+            )
             try db.run("DELETE FROM collection_members WHERE calibre_id = ?", loserID)
 
-            // Migrate series collection exclusions
-            try db.run(
-                """
-                INSERT OR IGNORE INTO series_collection_exclusions (collection_id, series_id, calibre_id)
-                SELECT collection_id, series_id, ?
-                FROM series_collection_exclusions
-                WHERE calibre_id = ?
-                """,
-                winnerID,
-                loserID
-            )
+            // Recompute Finished / In Progress for winner from merged maxPercent
+            let mergedPercent = max(winnerState?.totalReadPercent ?? 0.0, loserState?.totalReadPercent ?? 0.0)
+            let nowISO = isoFormatter.string(from: Date())
+            if mergedPercent >= 1.0 {
+                try db.run(
+                    "INSERT OR IGNORE INTO collection_members VALUES (?, ?, ?)",
+                    [SystemCollectionID.finished, winnerID, nowISO]
+                )
+                try db.run(
+                    "DELETE FROM collection_members WHERE collection_id = ? AND calibre_id = ?",
+                    [SystemCollectionID.inProgress, winnerID]
+                )
+            } else if mergedPercent > 0 {
+                try db.run(
+                    "INSERT OR IGNORE INTO collection_members VALUES (?, ?, ?)",
+                    [SystemCollectionID.inProgress, winnerID, nowISO]
+                )
+                try db.run(
+                    "DELETE FROM collection_members WHERE collection_id = ? AND calibre_id = ?",
+                    [SystemCollectionID.finished, winnerID]
+                )
+            }
+
+            // Drop loser's series exclusions without applying them onto a winner that wasn't excluded
             try db.run("DELETE FROM series_collection_exclusions WHERE calibre_id = ?", loserID)
 
             // Ensure Has Annotations reflects migrated annotations on winner

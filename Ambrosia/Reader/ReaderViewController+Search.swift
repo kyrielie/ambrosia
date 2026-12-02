@@ -57,7 +57,9 @@ extension ReaderViewController {
             setLocalFindText(term)
         }
 
-        let fraction = min(max(snippet.approximatePercent / 100.0, 0.0), 1.0)
+        let rawPct = snippet.approximatePercent
+        let normalizedPct = rawPct > 1.0 ? rawPct / 100.0 : rawPct
+        let fraction = min(max(normalizedPct, 0.0), 1.0)
         if currentMode == .paginated {
             let totalSpines = max(1, spineMap.count)
             let targetSpine = min(totalSpines - 1, max(0, Int((Double(totalSpines) * fraction).rounded(.down))))
@@ -71,11 +73,11 @@ extension ReaderViewController {
                 snapFoundSelectionToColumn()
             }
         } else {
-            if !term.isEmpty {
-                performFindAndJump(term)
-            }
             let js = "window.scrollTo(0, document.body.scrollHeight * \(fraction));"
-            webView.evaluateJavaScript(js, completionHandler: nil)
+            webView.evaluateJavaScript(js) { [weak self] _, _ in
+                guard let self, !term.isEmpty else { return }
+                self.performFindAndJump(term)
+            }
         }
     }
 
@@ -184,9 +186,15 @@ extension ReaderViewController {
 
     func hideSearchBar() {
         guard let bar = searchBarVC else { return }
+        if let window = view.window,
+           let responder = window.firstResponder as? NSView,
+           responder.isDescendant(of: bar.view) {
+            window.makeFirstResponder(webView)
+        }
         bar.view.isHidden = true
         bar.clear()
         pendingSearchTerm = nil
+        pendingSearchOffset = nil
         if #available(macOS 13.0, *) {
             webView.find("", configuration: WKFindConfiguration()) { _ in }
         }
@@ -417,14 +425,13 @@ extension ReaderViewController: SearchBarDelegate {
                     let nextLocation = NSMaxRange(match)
                     searchRange = NSRange(location: nextLocation, length: nsText.length - nextLocation)
 
-                    let before = max(0, match.location - 45)
-                    let after = min(nsText.length, NSMaxRange(match) + 65)
-                    var excerpt = nsText.substring(with: NSRange(location: before, length: after - before))
-                        .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
-                        .trimmingCharacters(in: .whitespacesAndNewlines)
-                    if before > 0 { excerpt = "…" + excerpt }
-                    if after < nsText.length { excerpt += "…" }
-                    results.append(BookSearchResult(spineIndex: globalIdx, characterOffset: match.location, excerpt: excerpt))
+                    let built = ReaderSearchExcerpt.make(text: text, matchRange: match)
+                    results.append(BookSearchResult(
+                        spineIndex: globalIdx,
+                        characterOffset: match.location,
+                        excerpt: built.excerpt,
+                        matchRangeInExcerpt: built.matchRangeInExcerpt
+                    ))
                 }
                 if results.count >= limit { break }
             }
@@ -437,15 +444,19 @@ extension ReaderViewController: SearchBarDelegate {
         let query = bar.searchFieldValue
         if result.spineIndex != currentSpineIndex {
             if currentMode == .paginated {
+                pendingSearchOffset = result.characterOffset
                 pendingSearchTerm = query
                 loadSpineItem(index: result.spineIndex, restorePosition: .start)
             } else {
-                let js = "document.querySelector('[data-spine-index=\"\(result.spineIndex)\"]')?.scrollIntoView({block:'start'});"
-                webView.evaluateJavaScript(js) { [weak self] _, _ in
-                    self?.performFindAndJump(query)
-                }
+                scrollToCharOffset(result.characterOffset, spineIndex: result.spineIndex)
+                performFindAndJump(query)
             }
         } else {
+            if currentMode == .paginated {
+                paginationEngine?.scrollToOffset(result.characterOffset)
+            } else {
+                scrollToCharOffset(result.characterOffset, spineIndex: result.spineIndex)
+            }
             performFindAndJump(query)
             snapFoundSelectionToColumn()
         }
@@ -469,5 +480,74 @@ extension ReaderViewController: SearchBarDelegate {
 
     func searchBarDidDismiss(_ bar: SearchBarViewController) {
         hideSearchBar()
+    }
+}
+
+enum ReaderSearchExcerpt {
+    static func make(text: String, matchRange: NSRange) -> (excerpt: String, matchRangeInExcerpt: NSRange) {
+        let nsText = text as NSString
+        guard matchRange.location != NSNotFound, NSMaxRange(matchRange) <= nsText.length else {
+            return ("", NSRange(location: NSNotFound, length: 0))
+        }
+
+        var before = max(0, matchRange.location - 26)
+        if before > 0 {
+            let searchLimit = min(matchRange.location, before + 10)
+            var snapped = before
+            while snapped < searchLimit {
+                let scalar = nsText.character(at: snapped)
+                if let uni = UnicodeScalar(scalar), CharacterSet.whitespacesAndNewlines.contains(uni) {
+                    snapped += 1
+                    break
+                }
+                snapped += 1
+            }
+            if snapped < matchRange.location {
+                before = snapped
+            }
+        }
+
+        var after = min(nsText.length, NSMaxRange(matchRange) + 60)
+        if after < nsText.length {
+            let searchLimit = max(NSMaxRange(matchRange), after - 10)
+            var snapped = after
+            while snapped > searchLimit {
+                let scalar = nsText.character(at: snapped - 1)
+                if let uni = UnicodeScalar(scalar), CharacterSet.whitespacesAndNewlines.contains(uni) {
+                    snapped -= 1
+                    break
+                }
+                snapped -= 1
+            }
+            if snapped > NSMaxRange(matchRange) {
+                after = snapped
+            }
+        }
+
+        let prefixRaw = nsText.substring(with: NSRange(location: before, length: matchRange.location - before))
+        let matchRaw = nsText.substring(with: matchRange)
+        let suffixRaw = nsText.substring(with: NSRange(location: NSMaxRange(matchRange), length: after - NSMaxRange(matchRange)))
+
+        func collapseSpaces(_ text: String) -> String {
+            text.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+        }
+
+        var normalizedPrefix = collapseSpaces(prefixRaw)
+        normalizedPrefix = normalizedPrefix.replacingOccurrences(of: "^\\s+", with: "", options: .regularExpression)
+        if before > 0 {
+            normalizedPrefix = "…" + normalizedPrefix
+        }
+
+        let normalizedMatch = collapseSpaces(matchRaw)
+        var normalizedSuffix = collapseSpaces(suffixRaw)
+        normalizedSuffix = normalizedSuffix.replacingOccurrences(of: "\\s+$", with: "", options: .regularExpression)
+        if after < nsText.length {
+            normalizedSuffix += "…"
+        }
+
+        let finalExcerpt = normalizedPrefix + normalizedMatch + normalizedSuffix
+        let matchLoc = (normalizedPrefix as NSString).length
+        let matchLen = (normalizedMatch as NSString).length
+        return (finalExcerpt, NSRange(location: matchLoc, length: matchLen))
     }
 }

@@ -16,6 +16,11 @@ struct FTSTypographicCardView: View {
     let onSelectInLibrary: () -> Void
     let onJumpToSnippet: (FTSOccurrenceSnippet) -> Void
 
+    @Environment(\.colorScheme) private var colorScheme
+    private var isDark: Bool { colorScheme == .dark }
+    private var cardRadius: CGFloat { ThemePaletteStore.shared.cardCornerStyle.cornerRadius }
+    private var accentColor: Color { ThemePaletteStore.shared.appAccentPalette.primaryColor }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             headerSection
@@ -24,11 +29,11 @@ struct FTSTypographicCardView: View {
         }
         .padding(14)
         .background(
-            RoundedRectangle(cornerRadius: 8)
-                .fill(Color(nsColor: .controlBackgroundColor))
+            RoundedRectangle(cornerRadius: cardRadius)
+                .fill(ThemePaletteStore.shared.resolvedCardBackground(isDark: isDark))
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 8)
+            RoundedRectangle(cornerRadius: cardRadius)
                 .stroke(Color(nsColor: .separatorColor).opacity(0.35), lineWidth: 1)
         )
         .contentShape(Rectangle())
@@ -90,39 +95,27 @@ struct FTSTypographicCardView: View {
     // MARK: - Rating Badge
 
     private var ratingBadge: some View {
-        let (ratingLabel, ratingColor) = resolvedRating
+        let store = ThemePaletteStore.shared
+        let ratingLabel = resolvedRatingLabel
+        let resolved = BadgeColorTable.colors(
+            for: ratingLabel,
+            role: .rating,
+            palette: store.badgeColorPalette,
+            accent: store.appAccentPalette
+        )
         return Text(ratingLabel)
             .font(.caption2.weight(.medium))
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
-            .background(
-                RoundedRectangle(cornerRadius: 4)
-                    .fill(ratingColor.opacity(0.12))
-            )
-            .foregroundColor(ratingColor)
+            .background(resolved.background, in: RoundedRectangle(cornerRadius: 4))
+            .foregroundColor(resolved.foreground)
     }
 
-    private var resolvedRating: (String, Color) {
+    private var resolvedRatingLabel: String {
         let rawRating = ao3Metadata?.rating
         let rating = rawRating.flatMap { AO3Rating(rawValue: $0) }
             ?? AO3Rating.highest(among: book.tags)
-
-        guard let rating else {
-            return ("Not Rated", Color.secondary.opacity(0.7))
-        }
-
-        switch rating {
-        case .explicit:
-            return ("Explicit", Color.red)
-        case .mature:
-            return ("Mature", Color.orange)
-        case .teenAndUp:
-            return ("Teen And Up", Color.yellow)
-        case .generalAudiences:
-            return ("General Audiences", Color.green)
-        case .notRated:
-            return ("Not Rated", Color.secondary.opacity(0.7))
-        }
+        return rating?.rawValue ?? "Not Rated"
     }
 
     // MARK: - Match Count Badge
@@ -135,9 +128,9 @@ struct FTSTypographicCardView: View {
             .padding(.vertical, 3)
             .background(
                 Capsule()
-                    .fill(ThemePaletteStore.shared.appAccentPalette.primaryColor.opacity(0.12))
+                    .fill(accentColor.opacity(0.12))
             )
-            .foregroundColor(.accentColor)
+            .foregroundColor(accentColor)
     }
 
     // MARK: - Metadata Badges Section
@@ -150,43 +143,45 @@ struct FTSTypographicCardView: View {
             // High-signal AO3 badges: Fandoms (first 1-2)
             let fandoms = ao3Metadata?.fandoms ?? []
             ForEach(fandoms.prefix(2), id: \.self) { fandom in
-                badgePill(label: fandom, color: .purple)
+                badgePill(label: fandom, role: .fandom)
             }
 
             // Primary Relationship (italicized)
             if let relationship = ao3Metadata?.relationships.first, !relationship.isEmpty {
-                badgePill(label: relationship, color: .pink, isItalic: true)
+                badgePill(label: relationship, role: .relationship, isItalic: true)
             }
 
             // Word Count
             let wordCount = ao3Metadata?.wordCount ?? book.wordCount
             if let wc = wordCount, wc > 0 {
-                badgePill(label: WordCountFormatting.label(wc), color: .secondary)
+                badgePill(label: WordCountFormatting.label(wc), role: .regular)
             }
 
             // Completion Status
             if let ao3 = ao3Metadata {
                 let statusLabel = ao3.isComplete ? "✓ Complete" : "In Progress"
-                let statusColor = ao3.isComplete ? Color.green : Color.secondary
-                badgePill(label: statusLabel, color: statusColor)
+                badgePill(label: statusLabel, role: .regular)
             }
 
             Spacer(minLength: 0)
         }
     }
 
-    private func badgePill(label: String, color: Color, isItalic: Bool = false) -> some View {
-        let text = Text(label)
-            .font(.caption2)
+    private func badgePill(label: String, role: TagPillDisplay.Role, isItalic: Bool = false) -> some View {
+        let store = ThemePaletteStore.shared
+        let resolved = BadgeColorTable.colors(
+            for: label,
+            role: role,
+            palette: store.badgeColorPalette,
+            accent: store.appAccentPalette
+        )
+        let text = Text(label).font(.caption2)
         return (isItalic ? text.italic() : text)
             .lineLimit(1)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
-            .background(
-                RoundedRectangle(cornerRadius: 4)
-                    .fill(color.opacity(0.12))
-            )
-            .foregroundColor(color)
+            .background(resolved.background, in: RoundedRectangle(cornerRadius: 4))
+            .foregroundColor(resolved.foreground)
     }
 
     // MARK: - Snippets Section
@@ -220,7 +215,7 @@ struct FTSTypographicCardView: View {
     private func snippetRow(_ snippet: FTSOccurrenceSnippet) -> some View {
         HStack(alignment: .top, spacing: 10) {
             // Snippet text with highlighted terms
-            Text(Self.makeAttributedString(from: snippet.text))
+            Text(Self.makeAttributedString(from: snippet.text, highlightColor: accentColor))
                 .font(.system(size: 12))
                 .lineSpacing(3)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -237,7 +232,7 @@ struct FTSTypographicCardView: View {
                 .font(.caption2.weight(.medium))
             }
             .buttonStyle(.borderless)
-            .foregroundColor(.accentColor)
+            .foregroundColor(accentColor)
             .padding(.top, 1)
         }
         .padding(.horizontal, 10)
@@ -266,13 +261,18 @@ struct FTSTypographicCardView: View {
 
         for (index, snippet) in result.snippets.enumerated() {
             let cleanText = snippet.text.replacingOccurrences(of: "\u{1D}", with: "")
-            let pct = Int(snippet.approximatePercent.rounded())
+            let pct = Self.formattedPercent(snippet.approximatePercent)
             lines.append("[\(index + 1)] [\(pct)%] \"\(cleanText)\"")
         }
 
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString(lines.joined(separator: "\n"), forType: .string)
+    }
+
+    /// Formats a `0.0...1.0` progress fraction as an integer percentage (`0...100`).
+    static func formattedPercent(_ approximatePercent: Double) -> Int {
+        Int((approximatePercent * 100.0).rounded())
     }
 
     /// Converts snippet text containing `\u{1D}` highlight delimiters into an `AttributedString`

@@ -175,13 +175,13 @@ final class SeriesGroupBuilderTests: XCTestCase {
         )
     }
 
-    private func makeBook(id: Int, tags: [String], comment: String? = nil) -> CalibreBook {
+    private func makeBook(id: Int, tags: [String], comment: String? = nil, wordCount: Int? = 1000) -> CalibreBook {
         var book = CalibreBook(
             id: id,
             title: "Book \(id)",
             series: "Test Series",
             seriesIndex: Double(id),
-            wordCount: 1000,
+            wordCount: wordCount,
             kudos: nil,
             publishedDate: nil,
             publisher: nil,
@@ -221,5 +221,24 @@ final class SeriesGroupBuilderTests: XCTestCase {
             warnings: [],
             extractedAt: "2024-01-01T00:00:00Z"
         )
+    }
+
+    func testFallbackWordCountsAndPartialMetadataIsCompleteFalse() {
+        let b1 = makeBook(id: 1, tags: [], wordCount: nil)
+        let b2 = makeBook(id: 2, tags: [], wordCount: nil)
+        let entries = [
+            makeEntry(calibreID: 1, seriesIndex: 1),
+            makeEntry(calibreID: 2, seriesIndex: 2)
+        ]
+        let meta = [1: makeMetadata(chapterCurrent: 5, chapterTotal: 5)]
+        let groups = buildSeriesGroups(
+            allEntries: entries,
+            byID: [1: b1, 2: b2],
+            seriesMetadata: meta,
+            fallbackWordCounts: [1: 1500, 2: 2500]
+        )
+        let group = groups["ao3:12345"]
+        XCTAssertEqual(group?.totalWordCount, 4000)
+        XCTAssertEqual(group?.isComplete, false)
     }
 }

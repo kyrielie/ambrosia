@@ -185,23 +185,26 @@ extension AmbrosiaMetaDB {
     func shiftAnnotationOffsets(
         _ shifts: [(id: UUID, startChar: Int, endChar: Int, quotePrefix: String?, quoteSuffix: String?)]
     ) throws {
+        guard !shifts.isEmpty else { return }
         let now = Date.ISO8601FormatStyle().format(Date())
-        for shift in shifts {
-            try run(
-                """
-                UPDATE annotations
-                SET start_char = ?, end_char = ?,
-                    quote_prefix = COALESCE(?, quote_prefix),
-                    quote_suffix = COALESCE(?, quote_suffix),
-                    updated_at = ?
-                WHERE id = ?
-                """,
-                [
-                    shift.startChar, shift.endChar,
-                    shift.quotePrefix, shift.quoteSuffix,
-                    now, shift.id.uuidString
-                ]
-            )
+        try db.transaction {
+            for shift in shifts {
+                try run(
+                    """
+                    UPDATE annotations
+                    SET start_char = ?, end_char = ?,
+                        quote_prefix = COALESCE(?, quote_prefix),
+                        quote_suffix = COALESCE(?, quote_suffix),
+                        updated_at = ?
+                    WHERE id = ?
+                    """,
+                    [
+                        shift.startChar, shift.endChar,
+                        shift.quotePrefix, shift.quoteSuffix,
+                        now, shift.id.uuidString
+                    ]
+                )
+            }
         }
     }
 

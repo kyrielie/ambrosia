@@ -97,12 +97,16 @@ enum HighlightBridge {
     static func capturePointContext(
         offset: Int,
         in webView: WKWebView,
+        workCalibreID: Int? = nil,
         completion: @escaping (_ quotePrefix: String, _ quoteSuffix: String, _ chapterTitle: String?) -> Void
     ) {
+        let workIDLiteral = workCalibreID.map(String.init) ?? "null"
         let js = """
         \(AnnotationEngineJS.script)
         (function() {
-            var idx = window.ambrosiaAnnotationEngine.buildTextIndex(document.body);
+            var workID = \(workIDLiteral);
+            var root = (workID !== null ? document.querySelector('.ambrosia-work[data-work-calibre-id="' + workID + '"]') : null) || document.body;
+            var idx = window.ambrosiaAnnotationEngine.buildTextIndex(root);
             var pageStart = window._ambrosiaPageStart || 0;
             var localOffset = Math.max(0, Math.min(idx.length, \(offset) - pageStart));
             var ctx = window.ambrosiaAnnotationEngine.extractContext(idx.fullText, localOffset, localOffset);

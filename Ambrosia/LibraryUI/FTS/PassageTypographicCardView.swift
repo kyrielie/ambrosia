@@ -16,6 +16,11 @@ struct PassageTypographicCardView: View {
     let onSelectInLibrary: () -> Void
     let onJumpToPassage: (SemanticPassageMatch) -> Void
 
+    @Environment(\.colorScheme) private var colorScheme
+    private var isDark: Bool { colorScheme == .dark }
+    private var cardRadius: CGFloat { ThemePaletteStore.shared.cardCornerStyle.cornerRadius }
+    private var accentColor: Color { ThemePaletteStore.shared.appAccentPalette.primaryColor }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             headerSection
@@ -24,11 +29,11 @@ struct PassageTypographicCardView: View {
         }
         .padding(14)
         .background(
-            RoundedRectangle(cornerRadius: 8)
-                .fill(Color(nsColor: .controlBackgroundColor))
+            RoundedRectangle(cornerRadius: cardRadius)
+                .fill(ThemePaletteStore.shared.resolvedCardBackground(isDark: isDark))
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 8)
+            RoundedRectangle(cornerRadius: cardRadius)
                 .stroke(Color(nsColor: .separatorColor).opacity(0.35), lineWidth: 1)
         )
         .contentShape(Rectangle())
@@ -89,7 +94,7 @@ struct PassageTypographicCardView: View {
 
     private func similarityBadge(percentage: Int) -> some View {
         let label = "\(percentage)% Match"
-        let badgeColor: Color = percentage >= 85 ? .green : (percentage >= 70 ? .accentColor : .secondary)
+        let badgeColor: Color = percentage >= 85 ? .green : (percentage >= 70 ? accentColor : .secondary)
 
         return Text(label)
             .font(.caption2.weight(.semibold))
@@ -110,22 +115,21 @@ struct PassageTypographicCardView: View {
 
             let fandoms = ao3Metadata?.fandoms ?? []
             ForEach(fandoms.prefix(2), id: \.self) { fandom in
-                badgePill(label: fandom, color: .purple)
+                badgePill(label: fandom, role: .fandom)
             }
 
             if let relationship = ao3Metadata?.relationships.first, !relationship.isEmpty {
-                badgePill(label: relationship, color: .pink, isItalic: true)
+                badgePill(label: relationship, role: .relationship, isItalic: true)
             }
 
             let wordCount = ao3Metadata?.wordCount ?? book.wordCount
             if let count = wordCount, count > 0 {
-                badgePill(label: WordCountFormatting.label(count), color: .secondary)
+                badgePill(label: WordCountFormatting.label(count), role: .regular)
             }
 
             if let ao3 = ao3Metadata {
                 let statusLabel = ao3.isComplete ? "✓ Complete" : "In Progress"
-                let statusColor = ao3.isComplete ? Color.green : Color.secondary
-                badgePill(label: statusLabel, color: statusColor)
+                badgePill(label: statusLabel, role: .regular)
             }
 
             Spacer(minLength: 0)
@@ -133,39 +137,44 @@ struct PassageTypographicCardView: View {
     }
 
     private var ratingBadge: some View {
-        let (ratingLabel, ratingColor) = resolvedRating
+        let store = ThemePaletteStore.shared
+        let ratingLabel = resolvedRatingLabel
+        let resolved = BadgeColorTable.colors(
+            for: ratingLabel,
+            role: .rating,
+            palette: store.badgeColorPalette,
+            accent: store.appAccentPalette
+        )
         return Text(ratingLabel)
             .font(.caption2.weight(.medium))
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
-            .background(
-                RoundedRectangle(cornerRadius: 4)
-                    .fill(ratingColor.opacity(0.12))
-            )
-            .foregroundColor(ratingColor)
+            .background(resolved.background, in: RoundedRectangle(cornerRadius: 4))
+            .foregroundColor(resolved.foreground)
     }
 
-    private var resolvedRating: (String, Color) {
+    private var resolvedRatingLabel: String {
         let rawRating = ao3Metadata?.rating
         let rating = rawRating.flatMap { AO3Rating(rawValue: $0) }
             ?? AO3Rating.highest(among: book.tags)
+        return rating?.rawValue ?? "Not Rated"
+    }
 
-        guard let rating else {
-            return ("Not Rated", Color.secondary.opacity(0.7))
-        }
-
-        switch rating {
-        case .explicit:
-            return ("Explicit", Color.red)
-        case .mature:
-            return ("Mature", Color.orange)
-        case .teenAndUp:
-            return ("Teen And Up", Color.yellow)
-        case .generalAudiences:
-            return ("General Audiences", Color.green)
-        case .notRated:
-            return ("Not Rated", Color.secondary.opacity(0.7))
-        }
+    private func badgePill(label: String, role: TagPillDisplay.Role, isItalic: Bool = false) -> some View {
+        let store = ThemePaletteStore.shared
+        let resolved = BadgeColorTable.colors(
+            for: label,
+            role: role,
+            palette: store.badgeColorPalette,
+            accent: store.appAccentPalette
+        )
+        let text = Text(label).font(.caption2)
+        return (isItalic ? text.italic() : text)
+            .lineLimit(1)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(resolved.background, in: RoundedRectangle(cornerRadius: 4))
+            .foregroundColor(resolved.foreground)
     }
 
     private func badgePill(label: String, color: Color, isItalic: Bool = false) -> some View {

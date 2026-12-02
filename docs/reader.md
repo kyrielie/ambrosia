@@ -86,8 +86,9 @@ Paginated mode uses one visible `WKWebView` with CSS multi-column layout. One co
 
 **CSS pipeline:** `ReaderPreferences.css(paginated:)` builds the user stylesheet, which `EPUBParser` injects into every document (`mergedHTML` in scroll mode, `sanitise` in paginated mode). Style preferences are CSS custom properties (`--ambrosia-*`) declared in `:root` by `ReaderPreferences.cssVariableDeclarations`. `ReaderPreferences.preferenceChangeKind` classifies each change:
 
-- `.cosmetic` (fonts, colors, spacing, theme, alignment, paragraph indent): `ReaderViewController.applyCosmeticCSSUpdate()` rewrites a `<style id="ambrosia-vars">` element with the current `:root` declarations. No reload.
-- `.structural` (reading mode, columns, AO3 layout order, and the content toggles `removeParagraphIndents` and `collapseSpacerParagraphs`, which change the built HTML): debounced `reloadHTML()`.
+- `.cosmetic` (fonts, colors, spacing including `paragraphSpacing`, theme, alignment, paragraph indent): `ReaderViewController.applyCosmeticCSSUpdate()` rewrites a `<style id="ambrosia-vars">` element with the current `:root` declarations. No reload.
+- `.structural` (columns, AO3 layout order, and the content toggles `removeParagraphIndents` and `collapseSpacerParagraphs`, which change the built HTML): debounced `reloadHTML()`.
+- Reading mode (`defaultReadingMode`): `ReaderPreferences.readingModeDidChange` broadcasts mode changes globally to all open `ReaderViewController` instances via `applyReadingModeLocally(_:)`.
 
 Two rules are emitted only when the preference is non-default at build time: `p { text-align }` (`textAlignment != .book`) and `p { text-indent }` (`paragraphIndent != nil`). The live path can change the variables they read but cannot create a rule that was never built. `ReaderPreferences.CSSRuleGate` records which of the two rules a document was built with; `ReaderViewController.builtCSSRuleGate` stores it at each build, and the cosmetic sink schedules a reload when the current gate differs. Moving between two non-default values (indent 1.5em to 2em, Left to Justified) stays live.
 

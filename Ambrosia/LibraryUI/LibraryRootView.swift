@@ -203,7 +203,7 @@ struct LibraryRootView: View {
                 }
                 .buttonStyle(.borderless)
             }
-            FlowLayout(spacing: 4) {
+            let flowContent = FlowLayout(spacing: 4) {
                 ForEach(completeRules) { rule in
                     FilterRulePillView(
                         rule: rule,
@@ -230,6 +230,14 @@ struct LibraryRootView: View {
                         onCancel: { displayController.cancelPendingFullText() }
                     )
                 }
+            }
+            ViewThatFits(in: .vertical) {
+                flowContent
+                    .fixedSize(horizontal: false, vertical: true)
+                ScrollView(.vertical, showsIndicators: true) {
+                    flowContent
+                }
+                .frame(maxHeight: 82)
             }
         }
         .padding(.horizontal, 16).padding(.vertical, 8)

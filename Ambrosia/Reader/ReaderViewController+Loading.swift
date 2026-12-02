@@ -33,6 +33,7 @@ extension ReaderViewController {
                 for (cid, st) in fetchedStates {
                     self.bookStates[cid] = st
                 }
+                self.startReadingHistoryIfNeeded()
                 self.ao3Record         = record
                 self.workParsers       = loaded.parsers
                 self.workImageBaseURLs = loaded.imageBaseURLs
@@ -367,6 +368,13 @@ extension ReaderViewController {
                 }
             }
             .store(in: &prefsCancellables)
+
+        ReaderPreferences.shared.readingModeDidChange
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] newMode in
+                self?.applyReadingModeLocally(newMode)
+            }
+            .store(in: &prefsCancellables)
     }
 
     /// Applies a cosmetic-only preference change (see `PreferenceChangeKind`)
@@ -396,6 +404,14 @@ extension ReaderViewController {
     // MARK: - Mode switching
 
     func setReadingMode(_ mode: ReadingMode) {
+        if ReaderPreferences.shared.defaultReadingMode != mode {
+            ReaderPreferences.shared.defaultReadingMode = mode
+        } else {
+            applyReadingModeLocally(mode)
+        }
+    }
+
+    func applyReadingModeLocally(_ mode: ReadingMode) {
         guard mode != currentMode else { return }
         switch mode {
         case .scroll: switchToScrollMode()

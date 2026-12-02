@@ -122,7 +122,7 @@ extension AmbrosiaMetaDB {
             JOIN book_tags bt ON bt.calibre_id = j.value AND bt.tag_type = ?
             LEFT JOIN tag_canonical_map m ON m.tag_name = bt.tag_name
             GROUP BY name
-            ORDER BY cnt DESC
+            ORDER BY cnt DESC, name COLLATE NOCASE ASC
             LIMIT ?
             """
         let bindings: [Binding?] = [SQLIDList.binding(ids), tagType as Binding?, limit as Binding?]
@@ -153,7 +153,7 @@ extension AmbrosiaMetaDB {
             LEFT JOIN tag_canonical_map m ON m.tag_name = bt.tag_name
             WHERE bt.tag_type = ?
             GROUP BY name
-            ORDER BY cnt DESC
+            ORDER BY cnt DESC, name COLLATE NOCASE ASC
             LIMIT ?
             """
         let bindings: [Binding?] = [tagType as Binding?, limit as Binding?]
@@ -526,8 +526,8 @@ extension AmbrosiaMetaDB {
                 var conditions: [String] = []
                 var bindings: [Binding?] = []
                 if !trimmed.isEmpty {
-                    conditions.append("name LIKE ?")
-                    bindings.append("%\(trimmed)%")
+                    conditions.append("name LIKE ? ESCAPE '\\'")
+                    bindings.append("%\(LibraryQueryHelpers.escapeLikePattern(trimmed))%")
                 }
                 if !fandomContext.isEmpty {
                     let placeholders = fandomContext.map { _ in "?" }.joined(separator: ", ")
@@ -564,12 +564,12 @@ extension AmbrosiaMetaDB {
                 SELECT je.value AS name, COUNT(*) AS cnt
                 FROM ao3_metadata,
                      json_each(CASE WHEN json_valid(ao3_metadata.author_names_json) THEN ao3_metadata.author_names_json ELSE '[]' END) AS je
-                WHERE je.value LIKE ?
+                WHERE je.value LIKE ? ESCAPE '\\'
                 GROUP BY je.value
                 ORDER BY cnt DESC, je.value COLLATE NOCASE ASC
                 LIMIT ?
                 """
-            let jsonBindings: [Binding?] = ["%\(trimmed)%", limit as Binding?]
+            let jsonBindings: [Binding?] = ["%\(LibraryQueryHelpers.escapeLikePattern(trimmed))%", limit as Binding?]
             guard let rows = try? readDB.prepare(jsonSQL, jsonBindings).map({ $0 }) else { return [] }
             return rows.compactMap { row in
                 guard let name = row[0] as? String else { return nil }
@@ -581,7 +581,7 @@ extension AmbrosiaMetaDB {
         let hasBookTags = (try? readDB.scalar("SELECT 1 FROM book_tags LIMIT 1") as? Int64) != nil
         if hasBookTags {
             var conditions: [String] = ["bt.tag_type = ?"]
-            var bindings: [Binding?] = [field.rawValue]
+            var bindings: [Binding?] = [field.tagType ?? field.rawValue]
             if !trimmed.isEmpty {
                 let entities = (field == .relationship) ? RelationshipQuery.splitEntities(trimmed) : [trimmed]
                 for entity in entities where !entity.isEmpty {
@@ -628,12 +628,12 @@ extension AmbrosiaMetaDB {
             SELECT je.value AS name, COUNT(*) AS cnt
             FROM ao3_metadata,
                  json_each(CASE WHEN json_valid(ao3_metadata.\(field.jsonColumn)) THEN ao3_metadata.\(field.jsonColumn) ELSE '[]' END) AS je
-            WHERE je.value LIKE ?
+            WHERE je.value LIKE ? ESCAPE '\\'
             GROUP BY je.value
             ORDER BY cnt DESC, je.value COLLATE NOCASE ASC
             LIMIT ?
             """
-        let jsonBindings: [Binding?] = ["%\(trimmed)%", limit as Binding?]
+        let jsonBindings: [Binding?] = ["%\(LibraryQueryHelpers.escapeLikePattern(trimmed))%", limit as Binding?]
         guard let rows = try? readDB.prepare(jsonSQL, jsonBindings).map({ $0 }) else { return [] }
         return rows.compactMap { row in
             guard let name = row[0] as? String else { return nil }

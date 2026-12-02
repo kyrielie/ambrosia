@@ -38,13 +38,18 @@ final class AO3TagSeedDatabaseConfig {
 
     private let readLock = NSRecursiveLock()
     private var cachedReadDB: (path: String, conn: Connection)?
+    @ObservationIgnored private var isInitializing = true
+    @ObservationIgnored private var lockedIsEnabled: Bool = false
+    @ObservationIgnored private var lockedDatabasePath: String?
     public let userDefaults: UserDefaults
 
     var isEnabled: Bool = false {
         didSet {
             readLock.lock()
+            lockedIsEnabled = isEnabled
             cachedReadDB = nil
             readLock.unlock()
+            guard !isInitializing else { return }
             userDefaults.set(isEnabled, forKey: Keys.enabled)
             refreshValidation()
         }
@@ -53,8 +58,10 @@ final class AO3TagSeedDatabaseConfig {
     var databasePath: String? {
         didSet {
             readLock.lock()
+            lockedDatabasePath = databasePath
             cachedReadDB = nil
             readLock.unlock()
+            guard !isInitializing else { return }
             if let databasePath, !databasePath.isEmpty {
                 userDefaults.set(databasePath, forKey: Keys.path)
             } else {
@@ -88,23 +95,16 @@ final class AO3TagSeedDatabaseConfig {
             : userDefaults.bool(forKey: Keys.enabled)
         let pathValue = userDefaults.string(forKey: Keys.path)
 
-        if Thread.isMainThread {
-            isEnabled = enabledValue
-            databasePath = pathValue
-            refreshValidation()
-        } else {
-            // .shared may be first touched from a background actor (e.g.
-            // AmbrosiaMetaDB). @Published setters publish unconditionally,
-            // even during init, so these writes must happen on the main
-            // thread regardless of which thread constructs the singleton.
-            // All stored properties already have inline defaults, so self
-            // is fully initialized by the time this method runs and is
-            // safe to capture in the closure below.
-            DispatchQueue.main.sync {
-                self.isEnabled = enabledValue
-                self.databasePath = pathValue
-                self.refreshValidation()
+        isEnabled = enabledValue
+        databasePath = pathValue
+        isInitializing = false
+
+        if enabledValue {
+            Task.detached(priority: .utility) { [weak self] in
+                self?.refreshValidation()
             }
+        } else {
+            setValidationStatus(.disabled)
         }
     }
 
@@ -119,12 +119,18 @@ final class AO3TagSeedDatabaseConfig {
     }
 
     func refreshValidation() {
+        readLock.lock()
+        let enabled = lockedIsEnabled
+        let path = lockedDatabasePath
+        readLock.unlock()
+
         let newStatus: ValidationStatus
-        if !isEnabled {
+        if !enabled {
             newStatus = .disabled
-        } else if let databaseURL {
+        } else if let path, !path.isEmpty {
+            let url = URL(fileURLWithPath: path)
             do {
-                let counts = try Self.counts(url: databaseURL)
+                let counts = try Self.counts(url: url)
                 newStatus = .valid(counts)
             } catch {
                 newStatus = .invalid(error.localizedDescription)
@@ -146,10 +152,16 @@ final class AO3TagSeedDatabaseConfig {
     }
 
     func validDatabaseURLIfEnabled() -> URL? {
-        guard isEnabled, let databaseURL else { return nil }
+        readLock.lock()
+        let enabled = lockedIsEnabled
+        let path = lockedDatabasePath
+        readLock.unlock()
+
+        guard enabled, let path, !path.isEmpty else { return nil }
+        let url = URL(fileURLWithPath: path)
         do {
-            try Self.validate(url: databaseURL)
-            return databaseURL
+            try Self.validate(url: url)
+            return url
         } catch {
             refreshValidation()
             return nil
@@ -159,7 +171,7 @@ final class AO3TagSeedDatabaseConfig {
     /// Returns the fingerprint identity of the currently active seed database,
     /// or `"off"` if seeds are disabled or invalid.
     func currentSeedIdentity() -> String {
-        guard isEnabled, let url = validDatabaseURLIfEnabled(),
+        guard let url = validDatabaseURLIfEnabled(),
               let seedID = try? Self.identity(for: url) else {
             return "off"
         }
@@ -211,12 +223,20 @@ final class AO3TagSeedDatabaseConfig {
     private func readConnection() -> Connection? {
         readLock.lock()
         defer { readLock.unlock() }
-        guard let url = validDatabaseURLIfEnabled() else {
+        guard lockedIsEnabled, let path = lockedDatabasePath, !path.isEmpty else {
             cachedReadDB = nil
             return nil
         }
+        let url = URL(fileURLWithPath: path)
         if let cached = cachedReadDB, cached.path == url.path {
             return cached.conn
+        }
+        do {
+            try Self.validate(url: url)
+        } catch {
+            cachedReadDB = nil
+            refreshValidation()
+            return nil
         }
         guard let conn = try? Connection(url.path, readonly: true) else {
             cachedReadDB = nil
@@ -283,43 +303,49 @@ final class AO3TagSeedDatabaseConfig {
             return LibraryQueryHelpers.indexed(tags.map { ($0, [$0]) })
         }
 
-        let placeholders = tags.map { _ in "?" }.joined(separator: ", ")
-        let lowerBindings: [Binding?] = tags.map { $0.lowercased() as Binding? }
-
-        let rootSQL = """
-            SELECT LOWER(name) AS matched_term, id, name
-            FROM canonical_tags
-            WHERE LOWER(name) IN (\(placeholders))
-            UNION ALL
-            SELECT LOWER(s.synonym) AS matched_term, c.id, c.name
-            FROM tag_synonyms s
-            JOIN canonical_tags c ON c.id = s.canonical_id
-            WHERE LOWER(s.synonym) IN (\(placeholders))
-            """
-        guard let rootRows = try? db.prepare(rootSQL, lowerBindings + lowerBindings).map({ $0 }) else {
-            return LibraryQueryHelpers.indexed(tags.map { ($0, [$0]) })
-        }
-
         var rootIDsByMatchedTerm: [String: Set<Int64>] = [:]
         var canonicalNameByRootID: [Int64: String] = [:]
-        for row in rootRows {
-            guard let matchedTerm = row[0] as? String,
-                  let rootID = (row[1] as? Int64) ?? (row[1] as? Int).map(Int64.init),
-                  let canonicalName = row[2] as? String else { continue }
-            rootIDsByMatchedTerm[matchedTerm, default: []].insert(rootID)
-            canonicalNameByRootID[rootID] = canonicalName
+        let tagChunkSize = 400
+        for start in stride(from: 0, to: tags.count, by: tagChunkSize) {
+            let chunk = Array(tags[start..<min(start + tagChunkSize, tags.count)])
+            let placeholders = chunk.map { _ in "?" }.joined(separator: ", ")
+            let lowerBindings: [Binding?] = chunk.map { $0.lowercased() as Binding? }
+
+            let rootSQL = """
+                SELECT LOWER(name) AS matched_term, id, name
+                FROM canonical_tags
+                WHERE LOWER(name) IN (\(placeholders))
+                UNION ALL
+                SELECT LOWER(s.synonym) AS matched_term, c.id, c.name
+                FROM tag_synonyms s
+                JOIN canonical_tags c ON c.id = s.canonical_id
+                WHERE LOWER(s.synonym) IN (\(placeholders))
+                """
+            guard let rootRows = try? db.prepare(rootSQL, lowerBindings + lowerBindings).map({ $0 }) else {
+                return LibraryQueryHelpers.indexed(tags.map { ($0, [$0]) })
+            }
+
+            for row in rootRows {
+                guard let matchedTerm = row[0] as? String,
+                      let rootID = (row[1] as? Int64) ?? (row[1] as? Int).map(Int64.init),
+                      let canonicalName = row[2] as? String else { continue }
+                rootIDsByMatchedTerm[matchedTerm, default: []].insert(rootID)
+                canonicalNameByRootID[rootID] = canonicalName
+            }
         }
 
         let allRootIDs = Array(Set(canonicalNameByRootID.keys))
         var synonymsByRootID: [Int64: [String]] = [:]
-        if !allRootIDs.isEmpty {
-            let idPlaceholders = allRootIDs.map { _ in "?" }.joined(separator: ", ")
+        let idChunkSize = 900
+        for start in stride(from: 0, to: allRootIDs.count, by: idChunkSize) {
+            let chunk = Array(allRootIDs[start..<min(start + idChunkSize, allRootIDs.count)])
+            let idPlaceholders = chunk.map { _ in "?" }.joined(separator: ", ")
             let synonymSQL = """
                 SELECT canonical_id, synonym
                 FROM tag_synonyms
                 WHERE canonical_id IN (\(idPlaceholders))
                 """
-            let idBindings: [Binding?] = allRootIDs.map { $0 as Binding? }
+            let idBindings: [Binding?] = chunk.map { $0 as Binding? }
             if let synonymRows = try? db.prepare(synonymSQL, idBindings).map({ $0 }) {
                 for row in synonymRows {
                     guard let rootID = (row[0] as? Int64) ?? (row[0] as? Int).map(Int64.init),

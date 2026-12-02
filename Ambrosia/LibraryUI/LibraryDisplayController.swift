@@ -73,6 +73,7 @@ final class LibraryDisplayController {
     private var filterCountTask: Task<Void, Never>?
     private var fullTextTask: Task<Void, Never>?
     private var rebuildTask: Task<Void, Never>?
+    private var bookStatesTask: Task<Void, Never>?
     private var groupAwareCountTask: Task<Void, Never>?
     private var cancellables: Set<AnyCancellable> = []
     private let debouncer = DebounceTimer(delay: 0.4)
@@ -384,6 +385,23 @@ final class LibraryDisplayController {
                 self.lastObservedLibraryHash = currentHash
 
                 if isNewLibrary {
+                    self.loadPageTask?.cancel()
+                    self.filterComputeTask?.cancel()
+                    self.filterCountTask?.cancel()
+                    self.fullTextTask?.cancel()
+                    self.rebuildTask?.cancel()
+                    self.bookStatesTask?.cancel()
+                    self.groupAwareCountTask?.cancel()
+                    self.debouncer.cancel()
+                    self.cachedAO3FacetController = nil
+                    self.cachedAO3FilterPopupState = nil
+                    self.resolvedTagExpansions = [:]
+                    self.cachedFilterTagExpansions = [:]
+                    self.searchMatchBadges = [:]
+                    self.bookDisplayModels = [:]
+                    self.seriesDisplayModels = [:]
+                    self.selectedItemID = nil
+                    self.selectedBook = nil
                     self.toolbarState.resetForNewLibrary()
                     self.offsetState.resetForNewFilter()
                 }
@@ -1045,7 +1063,6 @@ final class LibraryDisplayController {
 
         rebuildItems()
         assignPrecisionBadgesForLoadedBooks(query: query, books: loadedPageBooks)
-        loadAO3MetadataForCurrentPage()
         loadBookStatesForCurrentPage()
         scheduleGroupAwareCountIfNeeded()
     }
@@ -1143,7 +1160,7 @@ final class LibraryDisplayController {
         let pageBooks = books
         rebuildTask?.cancel()
         rebuildTask = Task {
-            let degraded = false
+            var degraded = false
             let pageIDs = pageBooks.map(\.id)
             let rebuildSignpost = LaunchSignposts.begin("page.rebuildMetadata")
             defer { LaunchSignposts.end("page.rebuildMetadata", rebuildSignpost) }
@@ -1153,9 +1170,21 @@ final class LibraryDisplayController {
             async let entriesTask = metaDB.seriesEntries(for: pageIDs)
             async let singletonWarningsTask = metaDB.singletonNonLeadingSeriesEntries(for: pageIDs)
 
-            let pageMetadata = (try? await pageMetadataTask) ?? [:]
+            let pageMetadata: [Int: AO3MetadataRecord]
+            do {
+                pageMetadata = try await pageMetadataTask
+            } catch {
+                degraded = true
+                pageMetadata = [:]
+            }
             let pageDiagnostics = (try? await pageDiagnosticsTask) ?? [:]
-            let entries = (try? await entriesTask) ?? []
+            let entries: [SeriesCacheEntry]
+            do {
+                entries = try await entriesTask
+            } catch {
+                degraded = true
+                entries = []
+            }
             let rawWarnings = (try? await singletonWarningsTask) ?? [:]
 
             if shouldGroupSeriesRows {
@@ -1167,16 +1196,30 @@ final class LibraryDisplayController {
 
                 async let allEntriesTask = metaDB.seriesEntries(keys: seriesKeys)
 
-                let allEntries = (try? await allEntriesTask) ?? []
+                let allEntries: [SeriesCacheEntry]
+                do {
+                    allEntries = try await allEntriesTask
+                } catch {
+                    degraded = true
+                    allEntries = []
+                }
                 let allIDs = Array(Set(allEntries.map(\.calibreID)))
 
                 async let allBooksTask = library.booksForIDs(allIDs)
                 async let seriesMetadataTask = metaDB.ao3Metadata(for: allIDs)
                 async let seriesDiagnosticsTask = metaDB.ao3ExtractionDiagnostics(for: allIDs)
+                async let fallbackWordCountsTask = library.fallbackWordCounts(ids: allIDs)
 
                 let allBooks = await allBooksTask
-                let seriesMetadata = (try? await seriesMetadataTask) ?? [:]
+                let seriesMetadata: [Int: AO3MetadataRecord]
+                do {
+                    seriesMetadata = try await seriesMetadataTask
+                } catch {
+                    degraded = true
+                    seriesMetadata = [:]
+                }
                 let seriesDiagnostics = (try? await seriesDiagnosticsTask) ?? [:]
+                let fallbackWordCounts = await fallbackWordCountsTask
 
                 let warnings = self.enrichWarnings(rawWarnings, books: pageBooks)
                 let byID = LibraryQueryHelpers.indexed(allBooks.map { ($0.id, $0) })
@@ -1186,7 +1229,8 @@ final class LibraryDisplayController {
                     seriesMetadata: seriesMetadata,
                     seriesDiagnostics: seriesDiagnostics,
                     anthologyIDs: session.cachedAnthologyIDs,
-                    duplicateLoserIDs: session.cachedDuplicateLoserIDs
+                    duplicateLoserIDs: session.cachedDuplicateLoserIDs,
+                    fallbackWordCounts: fallbackWordCounts
                 )
 
                 var collapsedIDs = Set<Int>()
@@ -1210,6 +1254,7 @@ final class LibraryDisplayController {
                 self.singletonSeriesWarnings = warnings
                 self.rebuildDegraded = degraded
                 self.rebuildDisplayModels()
+                self.loadBookStatesForCurrentPage()
             } else {
                 guard !Task.isCancelled else { return }
                 self.items = pageBooks.map { .book($0) }
@@ -1241,22 +1286,6 @@ final class LibraryDisplayController {
     }
 
     // MARK: - Metadata Batch Hydration
-
-    private func loadAO3MetadataForCurrentPage() {
-        guard let metaDB = session.metaDB else { return }
-        let ids = books.map(\.id)
-        guard !ids.isEmpty else { return }
-        Task {
-            async let metaTask = metaDB.ao3Metadata(for: ids)
-            async let diagTask = metaDB.ao3ExtractionDiagnostics(for: ids)
-            let meta = (try? await metaTask) ?? [:]
-            let diags = (try? await diagTask) ?? [:]
-            guard !Task.isCancelled else { return }
-            self.ao3Metadata.merge(meta) { _, new in new }
-            self.ao3ExtractionDiagnostics.merge(diags) { _, new in new }
-            self.rebuildDisplayModels()
-        }
-    }
 
     /// Precomputes row display models once per page/metadata update so SwiftUI
     /// list rows do not rebuild tag pills or strip HTML during scroll.
@@ -1310,10 +1339,17 @@ final class LibraryDisplayController {
     }
 
     private func loadBookStatesForCurrentPage() {
+        bookStatesTask?.cancel()
         guard let metaDB = session.metaDB else { return }
-        let ids = books.map(\.id)
+        var idSet = Set(books.map(\.id))
+        for item in items {
+            if case .series(let series) = item {
+                idSet.formUnion(series.works.map(\.id))
+            }
+        }
+        let ids = Array(idSet)
         guard !ids.isEmpty else { return }
-        Task {
+        bookStatesTask = Task {
             let states = await metaDB.bookStates(for: ids)
             guard !Task.isCancelled else { return }
             self.bookStates = states
@@ -1342,6 +1378,7 @@ final class LibraryDisplayController {
                     isSQLBacked: true,
                     filterSignature: filterSignature
                 )
+                lastHandledReloadToken = updated.reloadToken
                 toolbarState.activeFilterResult = updated
                 filteredCount = count
                 commitSearchActivityLogEntry(resultCount: count)
@@ -1359,13 +1396,13 @@ final class LibraryDisplayController {
         let version = session.visibilityVersion
         let pinnedCollectionVersion = self.pinnedCollectionVersion
         let filterForSQL = toolbarState.activeFilterResult?.isSQLBacked == true ? toolbarState.filterExpression : nil
-        let emptyQuery = SearchQuery(tagTerms: [], authorTerms: [], titleTerms: [], plainTerms: [])
-        let restrictIDs = resolveRestrictIDs(query: emptyQuery)
+        let query = queryWithCachedFullText(SearchQueryParser.parse(toolbarState.searchText))
+        let restrictIDs = resolveRestrictIDs(query: query)
         let tagExpansions = cachedFilterTagExpansions
 
         groupAwareCountTask = Task {
             let count = await library.visibleBookCount(CalibreLibrary.PageQuery(
-                query: emptyQuery,
+                query: query,
                 filter: filterForSQL,
                 restrictIDs: restrictIDs,
                 visibility: policy,

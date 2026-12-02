@@ -10,8 +10,7 @@ actor AnnotationBackupManager {
     private var debounceTasks: [String: (id: UUID, task: Task<Void, Never>)] = [:]
 
     static func libraryIdentifier(for libraryURL: URL) -> String {
-        let digest = SHA256.hash(data: Data(libraryURL.standardizedFileURL.path.utf8))
-        return digest.prefix(8).map { String(format: "%02x", $0) }.joined()
+        Ambrosia.libraryHash(for: libraryURL)
     }
 
     static func backupDirectory(libraryID: String, baseDirectory: URL? = nil) -> URL {

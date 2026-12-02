@@ -97,11 +97,14 @@ final class FTSSearchViewModel {
             resetSearchState()
         }
         if !isModeAvailable(mode) {
-            if mode == .lexical && isSemanticAvailable {
-                mode = .semantic
-            } else if mode == .semantic && isLexicalAvailable {
+            if mode == .semantic {
                 mode = .lexical
+            } else if mode == .lexical && isSemanticAvailable {
+                mode = .semantic
             }
+        }
+        if !isSemanticAvailable && mode == .semantic {
+            mode = .lexical
         }
     }
 
@@ -281,7 +284,7 @@ final class FTSSearchViewModel {
             return
         }
 
-        guard let passageDB = session.passageDB else {
+        guard let passageDB = session.ensurePassageDBLoaded() else {
             errorMessage = "Semantic passage database (ambrosia_semantic_passages.db) not found for this library. "
                 + "Generate it using scripts/ambrosia_embed_cli.py or copy it into the library folder."
             return
@@ -393,19 +396,19 @@ final class FTSSearchViewModel {
               let lvc = lwc.contentViewController as? LibraryViewController else {
             return nil
         }
-        if let activeResult = lvc.toolbarState.activeFilterResult, !activeResult.calibreIDs.isEmpty {
+        if let activeResult = lvc.toolbarState.activeFilterResult {
+            if activeResult.isSQLBacked {
+                let searchQuery = !lvc.toolbarState.searchText.isEmpty
+                    ? SearchQueryParser.parse(lvc.toolbarState.searchText)
+                    : SearchQuery(tagTerms: [], authorTerms: [], titleTerms: [], plainTerms: [])
+                let ids = await AppDelegate.shared?.session.library?.fetchAllMatchingIDs(
+                    query: searchQuery,
+                    filter: lvc.toolbarState.filterExpression,
+                    restrictIDs: nil
+                ) ?? []
+                return Set(ids)
+            }
             return Set(activeResult.calibreIDs)
-        }
-        if let activeResult = lvc.toolbarState.activeFilterResult, activeResult.isSQLBacked {
-            let searchQuery = !lvc.toolbarState.searchText.isEmpty
-                ? SearchQueryParser.parse(lvc.toolbarState.searchText)
-                : SearchQuery(tagTerms: [], authorTerms: [], titleTerms: [], plainTerms: [])
-            let ids = await AppDelegate.shared?.session.library?.fetchAllMatchingIDs(
-                query: searchQuery,
-                filter: lvc.toolbarState.filterExpression,
-                restrictIDs: nil
-            ) ?? []
-            return Set(ids)
         }
         if !lvc.toolbarState.searchText.isEmpty {
             let searchQuery = SearchQueryParser.parse(lvc.toolbarState.searchText)
@@ -423,6 +426,7 @@ final class FTSSearchViewModel {
 // MARK: - Search Results View
 
 struct FTSSearchResultsView: View {
+    @Environment(\.colorScheme) private var colorScheme
     @State private var viewModel = FTSSearchViewModel()
     @State private var readLaterIDs: Set<Int> = AppDelegate.shared?.session.effectiveReadLaterIDs ?? []
 
@@ -435,6 +439,7 @@ struct FTSSearchResultsView: View {
             contentArea
         }
         .frame(minWidth: 550, minHeight: 450)
+        .preferredColorScheme(ReaderPreferences.shared.resolvedLibraryColorScheme)
         .surfaceBackground(.window, fallback: Color(nsColor: .windowBackgroundColor))
         .appAccentTint()
         .preventInitialButtonFocus()
@@ -465,17 +470,23 @@ struct FTSSearchResultsView: View {
     // MARK: - Top Control Bar
 
     private var topControlBar: some View {
-        HStack(spacing: 10) {
-            Picker("Mode", selection: $viewModel.mode) {
-                ForEach(FTSSearchMode.allCases) { searchMode in
-                    Text(searchMode.rawValue).tag(searchMode)
+        let isDark = colorScheme == .dark
+        let searchFieldFill = ThemePaletteStore.shared.resolvedSurfaceHexSet(isDark: isDark)
+            .flatMap { Color(hex: $0.searchFieldBackground) }
+            ?? Color(nsColor: .controlBackgroundColor)
+        return HStack(spacing: 10) {
+            if viewModel.isSemanticAvailable {
+                Picker("Mode", selection: $viewModel.mode) {
+                    ForEach(FTSSearchMode.allCases) { searchMode in
+                        Text(searchMode.rawValue).tag(searchMode)
+                    }
                 }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
-            .onChange(of: viewModel.mode) { _, _ in
-                viewModel.handleModeChange()
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+                .onChange(of: viewModel.mode) { _, _ in
+                    viewModel.handleModeChange()
+                }
             }
 
             HStack(spacing: 6) {
@@ -502,7 +513,7 @@ struct FTSSearchResultsView: View {
             .padding(7)
             .background(
                 RoundedRectangle(cornerRadius: 6)
-                    .fill(Color(nsColor: .controlBackgroundColor))
+                    .fill(searchFieldFill)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 6)
@@ -666,6 +677,7 @@ struct FTSSearchResultsView: View {
                 }
                 .padding(14)
             }
+            .surfaceBackground(.list, fallback: Color(nsColor: .windowBackgroundColor))
         }
     }
 
@@ -711,6 +723,7 @@ struct FTSSearchResultsView: View {
                 }
                 .padding(14)
             }
+            .surfaceBackground(.list, fallback: Color(nsColor: .windowBackgroundColor))
         }
     }
 

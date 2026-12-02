@@ -246,4 +246,82 @@ final class BookStateMetaDBTests: XCTestCase {
         XCTAssertEqual(remaining.count, 1)
         XCTAssertEqual(remaining.first?.calibreID, 102)
     }
+
+    func testTransferBookStateExcludesSystemCollectionsAndFlagsAnnotationsForReanchor() async throws {
+        try await metaDB.insertAnnotation(
+            Annotation(spineIndex: 0, startChar: 0, endChar: 5, selectedText: "hello", colorHex: "#FFD60A"),
+            calibreID: 201
+        )
+        let nowISO = ISO8601DateFormatter().string(from: Date())
+        try await metaDB.run("INSERT OR IGNORE INTO collection_members VALUES (?, ?, ?)", [SystemCollectionID.skipped, 201, nowISO])
+        try await metaDB.run("INSERT OR IGNORE INTO collection_members VALUES (?, ?, ?)", [SystemCollectionID.failedExtraction, 201, nowISO])
+        try await metaDB.run("INSERT OR IGNORE INTO collection_members VALUES (?, ?, ?)", [SystemCollectionID.liked, 201, nowISO])
+
+        try await metaDB.transferBookState(fromLoserID: 201, toWinnerID: 202)
+
+        let anns = try await metaDB.annotations(for: 202)
+        XCTAssertEqual(anns.count, 1)
+        XCTAssertTrue(anns[0].needsReanchor)
+
+        let skipped = try await metaDB.scalar(
+            "SELECT COUNT(*) FROM collection_members WHERE collection_id = ? AND calibre_id = 202",
+            [SystemCollectionID.skipped]
+        ) as? Int64
+        let failed = try await metaDB.scalar(
+            "SELECT COUNT(*) FROM collection_members WHERE collection_id = ? AND calibre_id = 202",
+            [SystemCollectionID.failedExtraction]
+        ) as? Int64
+        let liked = try await metaDB.scalar(
+            "SELECT COUNT(*) FROM collection_members WHERE collection_id = ? AND calibre_id = 202",
+            [SystemCollectionID.liked]
+        ) as? Int64
+        XCTAssertEqual(skipped, 0)
+        XCTAssertEqual(failed, 0)
+        XCTAssertEqual(liked, 1)
+    }
+
+    func testMarkBookOpenedDoesNotInflateCompletedBooksCountInNextPeriod() async throws {
+        try await metaDB.markBookRead(calibreID: 301)
+
+        try await Task.sleep(nanoseconds: 1_100_000_000)
+        let period2Start = Date()
+        let period2End = period2Start.addingTimeInterval(3600)
+
+        try await metaDB.markBookOpened(calibreID: 301, date: Date())
+        let count = try await metaDB.completedBooksCount(start: period2Start, end: period2End)
+        XCTAssertEqual(count, 0)
+    }
+
+    func testCloseZombieReadingSessionsDoesNotInflateDuration() async throws {
+        let sevenDaysAgo = Date().addingTimeInterval(-7 * 24 * 3600)
+        _ = try await metaDB.startReadingSession(calibreID: 401, percentStart: 0.1, startedAt: sevenDaysAgo)
+        try await metaDB.closeZombieReadingSessions(calibreID: 401, endedAt: Date())
+
+        let insights = try await metaDB.readingStatsInsights(
+            start: sevenDaysAgo.addingTimeInterval(-60),
+            end: Date().addingTimeInterval(60)
+        )
+        XCTAssertLessThan(insights.activeSeconds, 10)
+    }
+
+    func testUpdateReadingSessionUsesBookIndexWordCountFallback() async throws {
+        try await metaDB.run(
+            "INSERT INTO book_index (calibre_id, title, word_count, indexed_at) VALUES (?, ?, ?, ?)",
+            [501, "Non AO3 Book", 10_000, "2026-01-01T00:00:00Z"]
+        )
+        let sessionID = try await metaDB.startReadingSession(calibreID: 501, percentStart: 0.0)
+        try await metaDB.updateReadingSession(id: sessionID, calibreID: 501, percentEnd: 0.25)
+
+        let wordsRead = try await metaDB.scalar(
+            "SELECT words_read FROM reading_history WHERE id = ?",
+            [sessionID]
+        ) as? Int64
+        XCTAssertEqual(wordsRead, 2500)
+    }
+
+    func testBookTagMatchIDsHandlesOver1200Terms() async throws {
+        let terms = (0..<1200).map { "Term\($0)" }
+        let ids = try await metaDB.bookTagMatchIDs(op: .equals, terms: terms, tagType: "fandom")
+        XCTAssertTrue(ids.isEmpty)
+    }
 }

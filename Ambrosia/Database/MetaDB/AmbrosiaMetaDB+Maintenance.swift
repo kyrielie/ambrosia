@@ -222,6 +222,7 @@ extension AmbrosiaMetaDB {
         listedRoleCoverageCache.removeAll()
         rawRelationshipCountsCache = nil
         variantRelationshipCountsCache = nil
+        invalidateSeriesFlagsCache()
     }
 
     /// Purges orphaned derived and user-state rows after book IDs are removed from `metadata.db`.
@@ -272,5 +273,6 @@ extension AmbrosiaMetaDB {
         listedRoleCoverageCache.removeAll()
         rawRelationshipCountsCache = nil
         variantRelationshipCountsCache = nil
+        invalidateSeriesFlagsCache()
     }
 }

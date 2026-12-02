@@ -77,7 +77,12 @@ extension ReaderViewController {
                 return spine.indices.contains(spineIndex) ? spine[spineIndex].href : ""
             }()
 
-            HighlightBridge.capturePointContext(offset: offset, in: self.webView) { [weak self] quotePrefix, quoteSuffix, chapterTitle in
+            let workCalibreID = self.spineMap.workIDs.count > 1 ? calibreID : nil
+            HighlightBridge.capturePointContext(
+                offset: offset,
+                in: self.webView,
+                workCalibreID: workCalibreID
+            ) { [weak self] quotePrefix, quoteSuffix, chapterTitle in
                 guard let self else { return }
                 let annotation = Annotation(
                     spineIndex: spineIndex,
@@ -168,6 +173,16 @@ extension ReaderViewController {
                 final.colorHex = payload.colorHex
                 final.hasHighlight = payload.hasHighlight
                 if let repl = payload.replacementText {
+                    if TextReplacementOffsetShift.hasOverlap(
+                        startChar: pending.startChar,
+                        endChar: pending.endChar,
+                        spineIndex: localSpineIndex,
+                        annotations: self.annotations,
+                        excludingID: final.id
+                    ) {
+                        self.showHUD("Remove overlapping annotation before editing text")
+                        return
+                    }
                     final.originalText = final.selectedText
                     final.replacementText = repl
                 }
@@ -191,9 +206,13 @@ extension ReaderViewController {
                 self.refreshSidebarIfVisible()
 
                 if !final.isPointAnnotation {
-                    HighlightBridge.clearHighlights(from: self.webView) { [weak self] in
-                        guard let self else { return }
-                        self.restoreVisibleHighlights(from: existing)
+                    if final.replacementText != nil {
+                        self.reloadAfterTextEditMutation()
+                    } else {
+                        HighlightBridge.clearHighlights(from: self.webView) { [weak self] in
+                            guard let self else { return }
+                            self.restoreVisibleHighlights(from: existing)
+                        }
                     }
                 }
                 self.showHUD("Annotation saved")
@@ -229,35 +248,25 @@ extension ReaderViewController {
             initialHasHighlight: annotation.hasHighlight,
             initialReplacementText: annotation.replacementText,
             allowTextEdit: !annotation.isPointAnnotation,
+            isExisting: true,
             onSave: { [weak self] payload in
                 guard let self else { return }
                 self.annotationPopover?.close()
                 self.annotationPopover = nil
 
                 guard let idx = self.annotations.firstIndex(where: { $0.id == annotation.id }) else { return }
-                let oldText = annotation.replacementText ?? annotation.selectedText
-                let newText = payload.replacementText ?? annotation.selectedText
-                let delta = newText.utf16.count - oldText.utf16.count
-
-                if delta != 0, TextReplacementOffsetShift.hasOverlap(
+                if payload.replacementText != nil, TextReplacementOffsetShift.hasOverlap(
                     startChar: annotation.startChar,
                     endChar: annotation.endChar,
                     spineIndex: annotation.spineIndex,
                     annotations: self.annotations,
                     excludingID: annotation.id
                 ) {
-                    self.showHUD("Remove overlapping annotation before resizing text")
+                    self.showHUD("Remove overlapping annotation before editing text")
                     return
                 }
 
-                let shifts = TextReplacementOffsetShift.downstreamShifts(
-                    editEnd: annotation.endChar,
-                    delta: delta,
-                    spineIndex: annotation.spineIndex,
-                    annotations: self.annotations,
-                    excludingID: annotation.id
-                )
-
+                let didChangeText = (annotation.replacementText != payload.replacementText)
                 self.annotations[idx].note = payload.note
                 self.annotations[idx].colorKey = payload.colorKey
                 self.annotations[idx].colorHex = payload.colorHex
@@ -266,18 +275,15 @@ extension ReaderViewController {
                 self.annotations[idx].replacementText = payload.replacementText
                 self.annotations[idx].updatedAt = Date()
 
-                for shift in shifts {
-                    if let sIdx = self.annotations.firstIndex(where: { $0.id == shift.id }) {
-                        self.annotations[sIdx].startChar = shift.startChar
-                        self.annotations[sIdx].endChar = shift.endChar
-                    }
-                }
-
                 self.onAnnotationsChanged?(self.annotations)
                 self.refreshSidebarIfVisible()
-                HighlightBridge.clearHighlights(from: self.webView) { [weak self] in
-                    guard let self else { return }
-                    self.restoreVisibleHighlights(from: self.annotations)
+                if didChangeText {
+                    self.reloadAfterTextEditMutation()
+                } else {
+                    HighlightBridge.clearHighlights(from: self.webView) { [weak self] in
+                        guard let self else { return }
+                        self.restoreVisibleHighlights(from: self.annotations)
+                    }
                 }
 
                 Task {
@@ -294,11 +300,6 @@ extension ReaderViewController {
                                 replacementText: payload.replacementText
                             )
                         )
-                        if !shifts.isEmpty {
-                            try await metaDB.shiftAnnotationOffsets(
-                                shifts.map { ($0.id, $0.startChar, $0.endChar, nil, nil) }
-                            )
-                        }
                     } catch {
                         try? await metaDB.logError(
                             subsystem: "Reader",
@@ -321,6 +322,18 @@ extension ReaderViewController {
         annotationPopover = popover
         let anchor = webViewAnchorRect(clientX: clientX, clientY: clientY)
         popover.show(relativeTo: anchor, of: webView, preferredEdge: .minY)
+    }
+
+    private func reloadAfterTextEditMutation() {
+        saveCurrentPositionSync { [weak self] in
+            guard let self else { return }
+            if self.currentMode == .paginated {
+                let fraction = self.bookState(for: self.activeCalibreID).lastScrollOffset
+                self.loadSpineItem(index: self.currentSpineIndex, restorePosition: .fraction(fraction))
+            } else {
+                self.reloadHTML()
+            }
+        }
     }
 
     func webViewAnchorRect(clientX: CGFloat, clientY: CGFloat) -> CGRect {

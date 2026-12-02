@@ -414,4 +414,21 @@ final class CollectionAssignmentTests: XCTestCase {
         try await Task.sleep(nanoseconds: 300_000_000)
         XCTAssertFalse(refreshed)
     }
+
+    func testRemoveFromCollectionHandlesDuplicateCalibreIDs() async throws {
+        guard let store = session.collectionStore else {
+            XCTFail("CollectionStore was nil")
+            return
+        }
+        _ = try await store.setWorkFlags(collectionID: SystemCollectionID.liked, desired: [1: true, 2: true])
+        var refreshed = false
+        CollectionAssignment.removeFromCollection(
+            named: "Liked", calibreIDs: [1, 1, 2], session: session
+        ) { refreshed = true }
+        try await waitUntil { refreshed }
+
+        let after = try await store.members(of: SystemCollectionID.liked)
+        XCTAssertFalse(after.contains(1))
+        XCTAssertFalse(after.contains(2))
+    }
 }

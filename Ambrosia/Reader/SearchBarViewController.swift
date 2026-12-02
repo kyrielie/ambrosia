@@ -7,6 +7,19 @@ struct BookSearchResult: Equatable, Identifiable {
     let spineIndex: Int
     let characterOffset: Int
     let excerpt: String
+    let matchRangeInExcerpt: NSRange
+
+    init(
+        spineIndex: Int,
+        characterOffset: Int,
+        excerpt: String,
+        matchRangeInExcerpt: NSRange = NSRange(location: NSNotFound, length: 0)
+    ) {
+        self.spineIndex = spineIndex
+        self.characterOffset = characterOffset
+        self.excerpt = excerpt
+        self.matchRangeInExcerpt = matchRangeInExcerpt
+    }
 }
 
 // MARK: - SearchBarDelegate
@@ -95,7 +108,7 @@ final class SearchBarViewController: NSViewController {
         col.title = "Results"
         let table = NSTableView()
         table.headerView = nil
-        table.rowHeight = 44
+        table.rowHeight = 50
         table.addTableColumn(col)
         table.dataSource = self
         table.delegate = self
@@ -307,26 +320,63 @@ extension SearchBarViewController: NSTableViewDataSource, NSTableViewDelegate {
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         guard results.indices.contains(row) else { return nil }
         let cellID = NSUserInterfaceItemIdentifier("SearchExcerptCell")
-        let cell = (tableView.makeView(withIdentifier: cellID, owner: self) as? NSTableCellView)
-            ?? {
-                let view = NSTableCellView()
-                view.identifier = cellID
-                let label = NSTextField(wrappingLabelWithString: "")
-                label.translatesAutoresizingMaskIntoConstraints = false
-                label.maximumNumberOfLines = 2
-                view.addSubview(label)
-                view.textField = label
-                NSLayoutConstraint.activate([
-                    label.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 6),
-                    label.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -6),
-                    label.centerYAnchor.constraint(equalTo: view.centerYAnchor)
-                ])
-                return view
-            }()
+        let cell: NSTableCellView
+        if let reused = tableView.makeView(withIdentifier: cellID, owner: self) as? NSTableCellView {
+            cell = reused
+        } else {
+            let view = NSTableCellView()
+            view.identifier = cellID
+            let chapterLabel = NSTextField(labelWithString: "")
+            chapterLabel.translatesAutoresizingMaskIntoConstraints = false
+            chapterLabel.font = NSFont.systemFont(ofSize: 10)
+            chapterLabel.textColor = .secondaryLabelColor
+            chapterLabel.lineBreakMode = .byTruncatingTail
+            chapterLabel.maximumNumberOfLines = 1
+            chapterLabel.identifier = NSUserInterfaceItemIdentifier("chapterLabel")
+
+            let excerptLabel = NSTextField(wrappingLabelWithString: "")
+            excerptLabel.translatesAutoresizingMaskIntoConstraints = false
+            excerptLabel.font = NSFont.systemFont(ofSize: 11.5)
+            excerptLabel.textColor = .labelColor
+            excerptLabel.maximumNumberOfLines = 2
+            excerptLabel.lineBreakMode = .byTruncatingTail
+
+            let stack = NSStackView(views: [chapterLabel, excerptLabel])
+            stack.translatesAutoresizingMaskIntoConstraints = false
+            stack.orientation = .vertical
+            stack.alignment = .leading
+            stack.spacing = 2
+
+            view.addSubview(stack)
+            view.textField = excerptLabel
+            NSLayoutConstraint.activate([
+                stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 6),
+                stack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -6),
+                stack.centerYAnchor.constraint(equalTo: view.centerYAnchor)
+            ])
+            cell = view
+        }
         let result = results[row]
         let chapter = chapterTitles[result.spineIndex] ?? "Chapter \(result.spineIndex + 1)"
-        cell.textField?.stringValue = "\(chapter)  ·  \(result.excerpt)"
-        cell.textField?.font = NSFont.systemFont(ofSize: 11)
+        if let stack = cell.subviews.first as? NSStackView,
+           let chapterLabel = stack.arrangedSubviews.first as? NSTextField {
+            chapterLabel.stringValue = chapter
+        }
+        let attributed = NSMutableAttributedString(
+            string: result.excerpt,
+            attributes: [
+                .font: NSFont.systemFont(ofSize: 11.5),
+                .foregroundColor: NSColor.labelColor
+            ]
+        )
+        let range = result.matchRangeInExcerpt
+        if range.location != NSNotFound, NSMaxRange(range) <= attributed.length {
+            attributed.addAttributes([
+                .font: NSFont.boldSystemFont(ofSize: 11.5),
+                .foregroundColor: ThemePaletteStore.shared.appAccentPalette.nsPrimaryColor
+            ], range: range)
+        }
+        cell.textField?.attributedStringValue = attributed
         return cell
     }
 

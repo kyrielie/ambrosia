@@ -140,4 +140,14 @@ final class LibraryDisplayControllerTests: XCTestCase {
         try? await Task.sleep(nanoseconds: 50_000_000)
         XCTAssertEqual(controller.bookStates[42]?.totalReadPercent, 0.45)
     }
+
+    func testToolbarStateResetForNewLibraryRestoresIsAtDefaultView() {
+        toolbarState.sortField = .wordCount
+        toolbarState.ascending = false
+        controller.addOrReplaceRule(FilterRule(field: .authorName, op: .equals, value: "Jane Austen"))
+        XCTAssertFalse(toolbarState.isAtDefaultView)
+
+        toolbarState.resetForNewLibrary()
+        XCTAssertTrue(toolbarState.isAtDefaultView)
+    }
 }

@@ -150,10 +150,16 @@ extension AmbrosiaMetaDB {
             ("replacement_text", "TEXT"),
             ("updated_at", "TEXT NOT NULL DEFAULT ''")
         ]
+        var addedUpdatedAt = false
         for (column, definition) in newColumns where try !columnExists("annotations", column, db: db) {
             try db.execute("ALTER TABLE annotations ADD COLUMN \(column) \(definition)")
+            if column == "updated_at" {
+                addedUpdatedAt = true
+            }
         }
-        try db.execute("UPDATE annotations SET updated_at = created_at WHERE updated_at = ''")
+        if addedUpdatedAt {
+            try db.execute("UPDATE annotations SET updated_at = created_at WHERE updated_at = ''")
+        }
 
         let ftsExists = try db.scalar(
             "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'annotations_fts'"

@@ -33,18 +33,24 @@ actor CollectionStore {
 
     func createCollection(name: String, calibreIDs: [Int] = []) async throws -> CollectionRow {
         let id = UUID().uuidString
+        let order = try await nextSortOrder()
         let now = ISO8601DateFormatter().string(from: Date())
-        try await db.run(
-            """
-            INSERT INTO collections (id, name, kind, is_system, created_at, sort_order)
-            VALUES (?, ?, 'manual', 0, ?, ?)
-            """,
-            [id, name, now, try await nextSortOrder()]
-        )
-        if !calibreIDs.isEmpty {
-            try await bulkAdd(calibreIDs: calibreIDs, to: id)
+        try await db.transaction { db in
+            try db.run(
+                """
+                INSERT INTO collections (id, name, kind, is_system, created_at, sort_order)
+                VALUES (?, ?, 'manual', 0, ?, ?)
+                """,
+                [id, name, now, order]
+            )
+            for calibreID in calibreIDs {
+                try db.run(
+                    "INSERT OR IGNORE INTO collection_members VALUES (?, ?, ?)",
+                    [id, calibreID, now]
+                )
+            }
         }
-        return CollectionRow(id: id, name: name, kind: "manual", isSystem: false, createdAt: now, sortOrder: 0)
+        return CollectionRow(id: id, name: name, kind: "manual", isSystem: false, createdAt: now, sortOrder: order)
     }
 
     func renameCollection(id: String, name: String) async throws {
@@ -56,9 +62,14 @@ actor CollectionStore {
 
     func deleteCollection(id: String) async throws {
         try await db.transaction { db in
+            let isCustom = ((try? db.scalar(
+                "SELECT 1 FROM collections WHERE id = ? AND is_system = 0 LIMIT 1", [id]
+            )) as? Int64) != nil
+            guard isCustom else { return }
             try db.run("DELETE FROM collection_members WHERE collection_id = ?", [id])
             try db.run("DELETE FROM collections WHERE id = ? AND is_system = 0", [id])
         }
+        await db.invalidateSeriesFlagsCache()
     }
 
     func remove(calibreID: Int, from collectionID: String) async throws {
@@ -131,6 +142,10 @@ actor CollectionStore {
                     let currentlyMember = before.contains(calibreID)
                     guard currentlyMember != shouldBeMember else { continue }
                     if shouldBeMember {
+                        try db.run(
+                            "DELETE FROM series_collection_exclusions WHERE collection_id = ? AND calibre_id = ?",
+                            [collectionID, calibreID]
+                        )
                         try db.run("INSERT OR IGNORE INTO collection_members VALUES (?, ?, ?)",
                                    [collectionID, calibreID, ISO8601DateFormatter().string(from: Date())])
                     } else {

@@ -203,4 +203,15 @@ final class AO3TagSeedDatabaseConfigInstanceTests: XCTestCase {
                        "UserDefaults.standard must not be modified by AO3TagSeedDatabaseConfig in tests")
         config.databasePath = savedDatabasePath
     }
+
+    func testExpandedTermsBatchOver600TagsDoesNotHitSQLiteVariableLimit() throws {
+        let url = try makeValidDatabase()
+        AO3TagSeedDatabaseConfig.shared.chooseDatabase(url: url)
+
+        let tags = (0..<600).map { "Tag \($0)" } + ["Harry Potter"]
+        let result = AO3TagSeedDatabaseConfig.shared.expandedTermsBatch(for: tags)
+        XCTAssertEqual(result.count, 601)
+        XCTAssertEqual(result["Harry Potter"], ["Harry Potter"])
+        XCTAssertEqual(result["Tag 599"], ["Tag 599"])
+    }
 }

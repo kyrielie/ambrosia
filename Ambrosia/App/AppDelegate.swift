@@ -381,6 +381,38 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
+        libraryWindowController?.toolbarStateForCommands?.flushPendingLastView()
+        session?.cancelExtractionTaskIfRunning()
+
+        let hasOpenReaders = ReaderWindowController.hasOpenWindows || libraryWindowController?.currentReaderVC != nil
+        let hasFeedServer = session?.feedServer != nil
+        if hasOpenReaders || hasFeedServer {
+            Task { @MainActor in
+                var didReply = false
+                let replyOnce: () -> Void = {
+                    guard !didReply else { return }
+                    didReply = true
+                    NSApp.reply(toApplicationShouldTerminate: true)
+                }
+
+                let timeoutTask = Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 2_000_000_000)
+                    replyOnce()
+                }
+
+                await ReaderWindowController.flushAllOpenReaders()
+                await self.libraryWindowController?.currentReaderVC?.flushPositionAndWait()
+                if let session = self.session {
+                    await CollectionAssignment.flushAndResetAndWait(for: session)
+                    await session.feedServer?.stop()
+                }
+
+                timeoutTask.cancel()
+                replyOnce()
+            }
+            return .terminateLater
+        }
+
         return .terminateNow
     }
 

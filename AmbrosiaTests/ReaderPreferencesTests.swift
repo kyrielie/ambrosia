@@ -183,8 +183,9 @@ final class ReaderPreferencesTests: XCTestCase {
 
         // The collapse rule is always present; the class decides what it hits.
         let css = prefs.css(paginated: false)
-        XCTAssertTrue(css.contains("p.ambrosia-spacer { margin-top: 0 !important; margin-bottom: 0 !important; height: 0; overflow: hidden; }"))
-        XCTAssertTrue(prefs.css(paginated: true).contains("p.ambrosia-spacer {"))
+        XCTAssertTrue(css.contains("p.ambrosia-spacer, div.ambrosia-spacer {"))
+        XCTAssertTrue(css.contains("margin-bottom: 0 !important;"))
+        XCTAssertTrue(prefs.css(paginated: true).contains("p.ambrosia-spacer, div.ambrosia-spacer {"))
 
         prefs.resetReaderToDefaults()
         XCTAssertFalse(prefs.collapseSpacerParagraphs)
@@ -307,6 +308,77 @@ final class ReaderPreferencesTests: XCTestCase {
         XCTAssertEqual(UserDefaults.standard.object(forKey: "rp.fontSize") as? Int, standardFont as? Int,
                        "UserDefaults.standard must not be modified by ReaderPreferences in tests")
         prefs.resetReaderToDefaults()
+    }
+
+    func testZeroPaddingPersistsAcrossReinitializationAndHighlightPaletteResets() {
+        let suiteName = "com.ambrosia.test-prefs-\(UUID().uuidString)"
+        guard let ud = UserDefaults(suiteName: suiteName) else {
+            return XCTFail("Failed to create test UserDefaults suite")
+        }
+        defer { ud.removePersistentDomain(forName: suiteName) }
+
+        let prefs = ReaderPreferences(userDefaults: ud)
+        prefs.paddingH = 0
+        prefs.paddingV = 0
+        if let alternatePalette = HighlightPalette.allCases.last {
+            prefs.highlightPalette = alternatePalette
+        }
+
+        let reloaded = ReaderPreferences(userDefaults: ud)
+        XCTAssertEqual(reloaded.paddingH, 0)
+        XCTAssertEqual(reloaded.paddingV, 0)
+
+        reloaded.resetReaderToDefaults()
+        XCTAssertEqual(reloaded.highlightPalette, .default)
+    }
+
+    func testParagraphSpacingDefaultsPersistsZeroEmitsCosmeticAndResets() {
+        let suiteName = "com.ambrosia.test-prefs-\(UUID().uuidString)"
+        guard let ud = UserDefaults(suiteName: suiteName) else {
+            return XCTFail("Failed to create test UserDefaults suite")
+        }
+        defer { ud.removePersistentDomain(forName: suiteName) }
+
+        let prefs = ReaderPreferences(userDefaults: ud)
+        XCTAssertEqual(prefs.paragraphSpacing, 0.8)
+
+        var kinds: [PreferenceChangeKind] = []
+        let cancellable = prefs.preferenceChangeKind.sink { kinds.append($0) }
+
+        prefs.paragraphSpacing = 0.0
+        XCTAssertEqual(kinds, [.cosmetic])
+        XCTAssertTrue(prefs.cssVariableDeclarations.contains("--ambrosia-paragraph-spacing: 0.0em;"))
+        XCTAssertTrue(prefs.css(paginated: false).contains("margin-bottom: var(--ambrosia-paragraph-spacing);"))
+
+        let reloaded = ReaderPreferences(userDefaults: ud)
+        XCTAssertEqual(reloaded.paragraphSpacing, 0.0)
+
+        reloaded.resetReaderToDefaults()
+        XCTAssertEqual(reloaded.paragraphSpacing, 0.8)
+        cancellable.cancel()
+    }
+
+    func testDefaultReadingModePublishesOnReadingModeDidChangeWithoutStructuralAndEditOnlyHasNoUnderline() {
+        let suiteName = "com.ambrosia.test-prefs-\(UUID().uuidString)"
+        guard let ud = UserDefaults(suiteName: suiteName) else {
+            return XCTFail("Failed to create test UserDefaults suite")
+        }
+        defer { ud.removePersistentDomain(forName: suiteName) }
+
+        let prefs = ReaderPreferences(userDefaults: ud)
+        var kinds: [PreferenceChangeKind] = []
+        var modes: [ReadingMode] = []
+        let c1 = prefs.preferenceChangeKind.sink { kinds.append($0) }
+        let c2 = prefs.readingModeDidChange.sink { modes.append($0) }
+
+        prefs.defaultReadingMode = prefs.defaultReadingMode == .scroll ? .paginated : .scroll
+        XCTAssertTrue(kinds.isEmpty)
+        XCTAssertEqual(modes, [prefs.defaultReadingMode])
+
+        let css = prefs.css(paginated: false)
+        XCTAssertFalse(css.contains("border-bottom: 1px dotted currentColor;"))
+        c1.cancel()
+        c2.cancel()
     }
 
 }

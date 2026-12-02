@@ -280,6 +280,11 @@ extension AmbrosiaMetaDB {
         guard !entries.isEmpty else { return }
         try transaction {
             for entry in entries {
+                let alreadyHasSeries = (try? db.scalar(
+                    "SELECT 1 FROM series_cache WHERE calibre_id = ? LIMIT 1",
+                    [entry.calibreID]
+                )) != nil
+                guard !alreadyHasSeries else { continue }
                 let seriesID = try resolveSeriesID(name: entry.seriesName,
                                                    ao3ID: entry.ao3SeriesID,
                                                    calibreSeriesID: entry.calibreSeriesID)
@@ -287,17 +292,13 @@ extension AmbrosiaMetaDB {
                     """
                     INSERT INTO series_cache
                     (calibre_id, series_id, series_index, is_anthology)
-                    SELECT ?, ?, ?, ?
-                    WHERE NOT EXISTS (
-                        SELECT 1 FROM series_cache WHERE calibre_id = ?
-                    )
+                    VALUES (?, ?, ?, ?)
                     """,
                     [
                         entry.calibreID,
                         seriesID,
                         entry.seriesIndex,
-                        entry.isAnthology ? 1 : 0,
-                        entry.calibreID
+                        entry.isAnthology ? 1 : 0
                     ]
                 )
             }

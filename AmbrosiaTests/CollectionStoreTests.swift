@@ -177,4 +177,35 @@ final class CollectionStoreTests: XCTestCase {
             XCTAssertTrue(error.localizedDescription.contains("Name-only"))
         }
     }
+
+    func testDeleteSystemCollectionLeavesMembersUntouched() async throws {
+        _ = try await store.setWorkFlags(collectionID: SystemCollectionID.liked, desired: [42: true])
+        try await store.deleteCollection(id: SystemCollectionID.liked)
+        let members = try await store.members(of: SystemCollectionID.liked)
+        XCTAssertEqual(members, [42])
+    }
+
+    func testReLikingExcludedWorkClearsSeriesExclusion() async throws {
+        try await metaDB.run("""
+            INSERT INTO series (series_id, series_key, name, calibre_series_id, created_at)
+            VALUES (11, 'calibre:100', 'TwoWorkSeries', 100, '2026-01-01T00:00:00Z')
+            """)
+        try await metaDB.run("INSERT INTO series_cache (calibre_id, series_id, series_index) VALUES (101, 11, 1), (102, 11, 2)")
+        _ = try await store.applySeriesActions(collectionID: SystemCollectionID.liked, seriesID: 11, actions: [.setFlag])
+        _ = try await store.setWorkFlags(collectionID: SystemCollectionID.liked, desired: [101: false])
+
+        let snapshotBefore = try await store.seriesFlagSnapshot(collectionID: SystemCollectionID.liked)
+        XCTAssertEqual(snapshotBefore[11]?.exclusions, [101])
+
+        _ = try await store.setWorkFlags(collectionID: SystemCollectionID.liked, desired: [101: true])
+        let snapshotAfter = try await store.seriesFlagSnapshot(collectionID: SystemCollectionID.liked)
+        XCTAssertEqual(snapshotAfter[11]?.exclusions, [])
+    }
+
+    func testCreateCollectionReturnsRealSortOrder() async throws {
+        let first = try await store.createCollection(name: "First")
+        let second = try await store.createCollection(name: "Second")
+        XCTAssertGreaterThan(first.sortOrder, 0)
+        XCTAssertGreaterThan(second.sortOrder, first.sortOrder)
+    }
 }
