@@ -53,7 +53,7 @@ actor AmbrosiaMetaDB {
     // hit. Every write site that touches ao3_metadata,
     // ao3_extraction_diagnostics, or series_cache must
     // evict the corresponding entries below.
-    private var ao3MetadataCache: [Int: AO3MetadataRecord] = [:]
+    private var ao3MetadataCache = LRUCache<Int, AO3MetadataRecord>(limit: 2_000)
 
     /// Incremented every time `book_tags` is rewritten for a book. `writeBookTags`
     /// is the only writer of that table. Part of the filter-result and rule-match
@@ -61,18 +61,12 @@ actor AmbrosiaMetaDB {
     /// changed the tags they were computed from.
     private(set) var bookTagsRevision: Int = 0
     private var lastSyncedTagCanonicalRevision: Int = -1
-    private var ao3DiagnosticsCache: [Int: AO3ExtractionDiagnostic] = [:]
-    private var seriesEntriesCache: [Int: [SeriesCacheEntry]] = [:]
-    private var seriesEntriesByKeyCache: [String: [SeriesCacheEntry]] = [:]
-    private var singletonWarningsCache: [Int: [SingletonSeriesWarning]] = [:]
+    private var ao3DiagnosticsCache = LRUCache<Int, AO3ExtractionDiagnostic>(limit: 1_000)
+    private var seriesEntriesCache = LRUCache<Int, [SeriesCacheEntry]>(limit: 4_000)
+    private var seriesEntriesByKeyCache = LRUCache<String, [SeriesCacheEntry]>(limit: 1_000)
+    private var singletonWarningsCache = LRUCache<Int, [SingletonSeriesWarning]>(limit: 4_000)
     private var hasSeriesFlagsCache: Bool?
-    /// §7.3 (Phase 6): no reader caches book_index rows yet (§7.4 — the table
-    /// isn't wired into any filter/sort/UI surface in this phase), but this
-    /// exists now and is invalidated on every write so a future reader can
-    /// adopt the same pattern the other per-book caches above use, without a
-    /// second migration to add cache invalidation retroactively.
-    private var bookIndexCache: [Int: BookIndexRecord] = [:]
-    private var bookStateCache: [Int: BookState] = [:]
+    private var bookStateCache = LRUCache<Int, BookState>(limit: 2_000)
 
     init(libraryURL: URL) throws {
         self.libraryHash = Ambrosia.libraryHash(for: libraryURL)
@@ -1889,7 +1883,7 @@ actor AmbrosiaMetaDB {
         let missing = calibreIDs.filter { ao3DiagnosticsCache[$0] == nil }
         if !missing.isEmpty {
             let fetched = try fetchAO3ExtractionDiagnostics(for: missing)
-            for (id, diagnostic) in fetched { ao3DiagnosticsCache[id] = diagnostic }
+            for (id, diagnostic) in fetched { ao3DiagnosticsCache.set(diagnostic, for: id) }
         }
         var result: [Int: AO3ExtractionDiagnostic] = [:]
         for id in calibreIDs {
@@ -1965,7 +1959,7 @@ actor AmbrosiaMetaDB {
         let missing = calibreIDs.filter { ao3MetadataCache[$0] == nil }
         if !missing.isEmpty {
             let fetched = try fetchAO3Metadata(for: missing)
-            for (id, record) in fetched { ao3MetadataCache[id] = record }
+            for (id, record) in fetched { ao3MetadataCache.set(record, for: id) }
         }
         var result: [Int: AO3MetadataRecord] = [:]
         for id in calibreIDs {
@@ -2100,7 +2094,7 @@ actor AmbrosiaMetaDB {
 
         try run("DELETE FROM series_cache WHERE calibre_id = ?", [calibreID])
         try run("DELETE FROM ao3_extraction_diagnostics WHERE calibre_id = ?", [calibreID])
-        ao3DiagnosticsCache[calibreID] = nil
+        ao3DiagnosticsCache.removeValue(forKey: calibreID)
         try invalidateSeriesSeedMarker()
         for entry in metadata.series where !entry.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             let seriesID = try resolveSeriesID(name: entry.name, ao3ID: entry.ao3ID, calibreSeriesID: nil)
@@ -2164,19 +2158,19 @@ actor AmbrosiaMetaDB {
     }
 
     private func invalidateAO3MetadataCaches(for calibreID: Int) {
-        ao3MetadataCache[calibreID] = nil
+        ao3MetadataCache.removeValue(forKey: calibreID)
         // series_cache rows for this calibreID were replaced wholesale above
         // (by-key and singleton-warning entries derived from them may now be
         // stale for series this book participates in), so drop all series
         // caches rather than try to reconstruct exactly which keys changed.
-        seriesEntriesCache[calibreID] = nil
+        seriesEntriesCache.removeValue(forKey: calibreID)
         seriesEntriesByKeyCache.removeAll()
         singletonWarningsCache.removeAll()
     }
 
     func insert(_ diagnostic: AO3ExtractionDiagnostic) throws {
         try writeAO3Diagnostic(diagnostic)
-        ao3DiagnosticsCache[diagnostic.calibreID] = nil
+        ao3DiagnosticsCache.removeValue(forKey: diagnostic.calibreID)
     }
 
     /// Writes one `ao3_extraction_diagnostics` row without opening its own
@@ -2225,7 +2219,7 @@ actor AmbrosiaMetaDB {
     }
 
     private func invalidateBookIndexCaches(for calibreID: Int) {
-        bookIndexCache[calibreID] = nil
+        _ = calibreID
     }
 
     /// Flush a batch of extraction results in a single transaction.
@@ -2259,7 +2253,7 @@ actor AmbrosiaMetaDB {
             invalidateAO3MetadataCaches(for: calibreID)
         }
         for diagnostic in diagnostics {
-            ao3DiagnosticsCache[diagnostic.calibreID] = nil
+            ao3DiagnosticsCache.removeValue(forKey: diagnostic.calibreID)
         }
         for (_, calibreID) in indexed {
             invalidateBookIndexCaches(for: calibreID)
@@ -2324,7 +2318,7 @@ actor AmbrosiaMetaDB {
             // so a book with no series membership isn't re-queried on every call.
             var byID: [Int: [SeriesCacheEntry]] = Dictionary(grouping: fetched, by: { $0.calibreID })
             for id in missing where byID[id] == nil { byID[id] = [] }
-            for (id, entries) in byID { seriesEntriesCache[id] = entries }
+            for (id, entries) in byID { seriesEntriesCache.set(entries, for: id) }
         }
         var result: [SeriesCacheEntry] = []
         for id in calibreIDs {
@@ -2369,7 +2363,7 @@ actor AmbrosiaMetaDB {
                 byKey[entry.seriesKey, default: []].append(entry)
             }
             for key in missing where byKey[key] == nil { byKey[key] = [] }
-            for (key, entries) in byKey { seriesEntriesByKeyCache[key] = entries }
+            for (key, entries) in byKey { seriesEntriesByKeyCache.set(entries, for: key) }
         }
         var result: [SeriesCacheEntry] = []
         for key in keys {
@@ -2502,7 +2496,7 @@ actor AmbrosiaMetaDB {
         let missing = calibreIDs.filter { singletonWarningsCache[$0] == nil }
         if !missing.isEmpty {
             let fetched = try fetchSingletonNonLeadingSeriesEntries(for: missing)
-            for id in missing { singletonWarningsCache[id] = fetched[id] ?? [] }
+            for id in missing { singletonWarningsCache.set(fetched[id] ?? [], for: id) }
         }
         var result: [Int: [SingletonSeriesWarning]] = [:]
         for id in calibreIDs {
@@ -2580,7 +2574,7 @@ actor AmbrosiaMetaDB {
         // Both the insert and the backfill above only ever touch rows for
         // calibreIDs present in `entries`; conservatively evict all of them
         // along with the by-key/singleton caches they can affect.
-        for entry in entries { seriesEntriesCache[entry.calibreID] = nil }
+        for entry in entries { seriesEntriesCache.removeValue(forKey: entry.calibreID) }
         seriesEntriesByKeyCache.removeAll()
         singletonWarningsCache.removeAll()
     }
@@ -3467,7 +3461,7 @@ actor AmbrosiaMetaDB {
     public func bookState(for calibreID: Int) -> BookState {
         if let cached = bookStateCache[calibreID] { return cached }
         let state = fetchBookState(for: calibreID) ?? BookState(calibreID: calibreID)
-        bookStateCache[calibreID] = state
+        bookStateCache.set(state, for: calibreID)
         return state
     }
 
@@ -3488,7 +3482,7 @@ actor AmbrosiaMetaDB {
             let fetched = fetchBookStatesBatch(for: missingIDs)
             for id in missingIDs {
                 let state = fetched[id] ?? BookState(calibreID: id)
-                bookStateCache[id] = state
+                bookStateCache.set(state, for: id)
                 result[id] = state
             }
         }
@@ -3963,7 +3957,7 @@ actor AmbrosiaMetaDB {
         }
         bookTagsRevision &+= 1
         invalidateAO3MetadataCaches(for: calibreID)
-        ao3DiagnosticsCache[calibreID] = nil
+        ao3DiagnosticsCache.removeValue(forKey: calibreID)
         invalidateBookIndexCaches(for: calibreID)
         listedNameIndices.removeAll()
         listedRoleCoverageCache.removeAll()
@@ -4012,7 +4006,6 @@ actor AmbrosiaMetaDB {
             ao3MetadataCache.removeValue(forKey: calibreID)
             ao3DiagnosticsCache.removeValue(forKey: calibreID)
             seriesEntriesCache.removeValue(forKey: calibreID)
-            bookIndexCache.removeValue(forKey: calibreID)
         }
         seriesEntriesByKeyCache.removeAll()
         singletonWarningsCache.removeAll()
@@ -4020,6 +4013,31 @@ actor AmbrosiaMetaDB {
         listedRoleCoverageCache.removeAll()
         rawRelationshipCountsCache = nil
         variantRelationshipCountsCache = nil
+    }
+
+    /// Trims in-memory LRU caches and SQLite page caches in response to system memory pressure.
+    func trimCaches(aggressive: Bool) {
+        if aggressive {
+            ao3MetadataCache.removeAll()
+            ao3DiagnosticsCache.removeAll()
+            seriesEntriesCache.removeAll()
+            seriesEntriesByKeyCache.removeAll()
+            singletonWarningsCache.removeAll()
+            bookStateCache.removeAll()
+            listedNameIndices.removeAll()
+            listedRoleCoverageCache.removeAll()
+            rawRelationshipCountsCache = nil
+            variantRelationshipCountsCache = nil
+        } else {
+            ao3MetadataCache.trim(toFraction: 0.5)
+            ao3DiagnosticsCache.trim(toFraction: 0.5)
+            seriesEntriesCache.trim(toFraction: 0.5)
+            seriesEntriesByKeyCache.trim(toFraction: 0.5)
+            singletonWarningsCache.trim(toFraction: 0.5)
+            bookStateCache.trim(toFraction: 0.5)
+        }
+        _ = try? db.execute("PRAGMA shrink_memory;")
+        _ = try? readDB.execute("PRAGMA shrink_memory;")
     }
 }
 

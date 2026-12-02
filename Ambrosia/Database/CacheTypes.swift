@@ -281,6 +281,20 @@ struct LRUCache<Key: Hashable, Value> {
         order.append(key)
     }
 
+    mutating func removeValue(forKey key: Key) {
+        if store.removeValue(forKey: key) != nil {
+            order.removeAll { $0 == key }
+        }
+    }
+
+    mutating func trim(toFraction fraction: Double) {
+        let target = max(0, Int(Double(limit) * min(max(fraction, 0), 1)))
+        while store.count > target, !order.isEmpty {
+            let oldest = order.removeFirst()
+            store.removeValue(forKey: oldest)
+        }
+    }
+
     mutating func removeAll() {
         store.removeAll()
         order.removeAll()

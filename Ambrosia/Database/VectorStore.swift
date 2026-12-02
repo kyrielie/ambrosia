@@ -6,12 +6,71 @@ import Foundation
 public struct EmbeddingMatrix: Sendable, Equatable {
     public let rows: Int
     public let dimension: Int
-    public let values: [Float]
+    private let backingValues: [Float]?
+    private let mappedData: Data?
+    private let mappedOffset: Int
+
+    public var values: [Float] {
+        if let backingValues { return backingValues }
+        guard let mappedData, rows > 0, dimension > 0 else { return [] }
+        let count = rows * dimension
+        return mappedData.withUnsafeBytes { raw in
+            var result = [Float](repeating: 0, count: count)
+            result.withUnsafeMutableBytes { dst in
+                dst.copyMemory(from: UnsafeRawBufferPointer(rebasing: raw[mappedOffset..<raw.count]))
+            }
+            return result
+        }
+    }
 
     public init(rows: Int, dimension: Int, values: [Float]) {
         self.rows = rows
         self.dimension = dimension
-        self.values = values
+        self.backingValues = values
+        self.mappedData = nil
+        self.mappedOffset = 0
+    }
+
+    fileprivate init(rows: Int, dimension: Int, mappedData: Data, offset: Int) {
+        self.rows = rows
+        self.dimension = dimension
+        self.backingValues = nil
+        self.mappedData = mappedData
+        self.mappedOffset = offset
+    }
+
+    fileprivate func withFloatPointer<R>(_ body: (UnsafePointer<Float>) -> R) -> R {
+        if let backingValues {
+            return backingValues.withUnsafeBufferPointer { buf in
+                guard let base = buf.baseAddress else {
+                    var empty: Float = 0
+                    return body(&empty)
+                }
+                return body(base)
+            }
+        }
+        if let mappedData {
+            return mappedData.withUnsafeBytes { raw in
+                let slice = UnsafeRawBufferPointer(rebasing: raw[mappedOffset..<raw.count])
+                if let base = slice.baseAddress, Int(bitPattern: base) % MemoryLayout<Float>.alignment == 0 {
+                    return body(base.assumingMemoryBound(to: Float.self))
+                }
+                let fallback = values
+                return fallback.withUnsafeBufferPointer { buf in
+                    guard let base = buf.baseAddress else {
+                        var empty: Float = 0
+                        return body(&empty)
+                    }
+                    return body(base)
+                }
+            }
+        }
+        var empty: Float = 0
+        return body(&empty)
+    }
+
+    public static func == (lhs: EmbeddingMatrix, rhs: EmbeddingMatrix) -> Bool {
+        lhs.rows == rhs.rows && lhs.dimension == rhs.dimension && lhs.values == rhs.values
     }
 }
 
@@ -21,17 +80,21 @@ public enum VectorStore {
 
     public static func read(from url: URL) -> EmbeddingMatrix? {
         guard let data = try? Data(contentsOf: url, options: .mappedIfSafe), data.count >= 12 else { return nil }
-        return data.withUnsafeBytes { raw -> EmbeddingMatrix? in
-            let fileMagic = raw.loadUnaligned(fromByteOffset: 0, as: UInt32.self)
-            let rows = Int(raw.loadUnaligned(fromByteOffset: 4, as: UInt32.self))
-            let dimension = Int(raw.loadUnaligned(fromByteOffset: 8, as: UInt32.self))
-            guard fileMagic == magic, data.count == 12 + rows * dimension * MemoryLayout<Float>.size else { return nil }
-            let values = [Float](unsafeUninitializedCapacity: rows * dimension) { buffer, count in
-                UnsafeMutableRawBufferPointer(buffer).copyMemory(from: UnsafeRawBufferPointer(rebasing: raw[12...]))
-                count = rows * dimension
-            }
-            return EmbeddingMatrix(rows: rows, dimension: dimension, values: values)
+        let header: (fileMagic: UInt32, rows: Int, dimension: Int) = data.withUnsafeBytes { raw in
+            (
+                raw.loadUnaligned(fromByteOffset: 0, as: UInt32.self),
+                Int(raw.loadUnaligned(fromByteOffset: 4, as: UInt32.self)),
+                Int(raw.loadUnaligned(fromByteOffset: 8, as: UInt32.self))
+            )
         }
+        guard header.fileMagic == magic else { return nil }
+        let (elemCount, ov1) = header.rows.multipliedReportingOverflow(by: header.dimension)
+        guard !ov1 else { return nil }
+        let (payloadBytes, ov2) = elemCount.multipliedReportingOverflow(by: MemoryLayout<Float>.size)
+        guard !ov2 else { return nil }
+        let (expectedCount, ov3) = payloadBytes.addingReportingOverflow(12)
+        guard !ov3, data.count == expectedCount else { return nil }
+        return EmbeddingMatrix(rows: header.rows, dimension: header.dimension, mappedData: data, offset: 12)
     }
 
     public static func write(_ matrix: EmbeddingMatrix, to url: URL) throws {
@@ -53,12 +116,14 @@ public enum VectorStore {
     public static func cosineSimilarities(matrix: EmbeddingMatrix, query: [Float]) -> [Float] {
         guard matrix.rows > 0, matrix.dimension == query.count else { return [] }
         var scores = [Float](repeating: 0, count: matrix.rows)
-        vDSP_mmul(
-            matrix.values, 1,
-            query, 1,
-            &scores, 1,
-            vDSP_Length(matrix.rows), 1, vDSP_Length(matrix.dimension)
-        )
+        matrix.withFloatPointer { matrixPtr in
+            vDSP_mmul(
+                matrixPtr, 1,
+                query, 1,
+                &scores, 1,
+                vDSP_Length(matrix.rows), 1, vDSP_Length(matrix.dimension)
+            )
+        }
         return scores
     }
 }

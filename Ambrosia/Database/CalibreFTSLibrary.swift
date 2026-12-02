@@ -60,6 +60,13 @@ actor CalibreFTSLibrary {
         self.control = SearchControl(handle: opened.conn.handle)
     }
 
+    /// Releases SQLite connection handle before deleting or vacuuming `full-text-search.db`.
+    func close() {
+        if let dummy = try? Connection(.inMemory) {
+            db = dummy
+        }
+    }
+
     /// Steps 1 to 6 of the open sequence. Returns nil when the file is missing, cannot be
     /// opened, or does not have the `books_text` table this code needs.
     private static func openConnection(ftsURL: URL) -> Opened? {

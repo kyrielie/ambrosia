@@ -1628,10 +1628,16 @@ private struct DataTab: View {
                 detail: url.lastPathComponent
             ) {
                 let beforeBreakdown = await LibraryStorageCalculator.calculate(libraryURL: url)
+                await session.detachFTSLibrary()
+                await session.detachPassageDB()
                 _ = try? await Task.detached(priority: .userInitiated) {
                     try CalibreFTSWriter.compactAndVacuum(libraryURL: url)
                     try PassageDatabase.compactAndVacuum(libraryURL: url)
                 }.value
+                session.reloadFTSLibrary()
+                if ReaderPreferences.shared.enableSemanticSearch {
+                    session.reloadPassageDB()
+                }
                 if let metaDB = session.metaDB {
                     try? await metaDB.vacuumAndCheckpoint()
                 }
@@ -1649,15 +1655,16 @@ private struct DataTab: View {
 
     private func clearFTSIndex() {
         guard let url = session.activeURL else { return }
-        let ftsFile = url.appendingPathComponent("full-text-search.db")
-        let walFile = url.appendingPathComponent("full-text-search.db-wal")
-        let shmFile = url.appendingPathComponent("full-text-search.db-shm")
-        try? FileManager.default.removeItem(at: ftsFile)
-        try? FileManager.default.removeItem(at: walFile)
-        try? FileManager.default.removeItem(at: shmFile)
-        ftsActionMessage = "Full-text search index cleared."
         Task {
-            await session.open(url: url)
+            await session.detachFTSLibrary()
+            let ftsFile = url.appendingPathComponent("full-text-search.db")
+            let walFile = url.appendingPathComponent("full-text-search.db-wal")
+            let shmFile = url.appendingPathComponent("full-text-search.db-shm")
+            try? FileManager.default.removeItem(at: ftsFile)
+            try? FileManager.default.removeItem(at: walFile)
+            try? FileManager.default.removeItem(at: shmFile)
+            session.reloadFTSLibrary()
+            ftsActionMessage = "Full-text search index cleared."
             await reloadStorageBreakdown()
         }
     }
@@ -2093,15 +2100,16 @@ private struct DataTab: View {
 
     private func clearPassageDatabase() {
         guard let url = session.activeURL else { return }
-        let dbFile = url.appendingPathComponent("ambrosia_semantic_passages.db")
-        let walFile = url.appendingPathComponent("ambrosia_semantic_passages.db-wal")
-        let shmFile = url.appendingPathComponent("ambrosia_semantic_passages.db-shm")
-        try? FileManager.default.removeItem(at: dbFile)
-        try? FileManager.default.removeItem(at: walFile)
-        try? FileManager.default.removeItem(at: shmFile)
-        passageActionMessage = "Semantic passage database deleted."
-        session.reloadPassageDB()
         Task {
+            await session.detachPassageDB()
+            let dbFile = url.appendingPathComponent("ambrosia_semantic_passages.db")
+            let walFile = url.appendingPathComponent("ambrosia_semantic_passages.db-wal")
+            let shmFile = url.appendingPathComponent("ambrosia_semantic_passages.db-shm")
+            try? FileManager.default.removeItem(at: dbFile)
+            try? FileManager.default.removeItem(at: walFile)
+            try? FileManager.default.removeItem(at: shmFile)
+            passageActionMessage = "Semantic passage database deleted."
+            session.reloadPassageDB()
             await reloadPassageStatus()
             await reloadStorageBreakdown()
         }

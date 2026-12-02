@@ -379,6 +379,39 @@ static int ct_tokenize_block(calibre_tokenizer *t, int32_t block_start, int32_t 
     return rc;
 }
 
+static void ct_shrink_u16(UChar **buf, int32_t *cap, int32_t max_elems, int32_t target_elems) {
+    if (*cap > max_elems && *buf) {
+        UChar *p = (UChar *)realloc(*buf, (size_t)target_elems * sizeof(UChar));
+        if (p) {
+            *buf = p;
+            *cap = target_elems;
+        }
+    }
+}
+
+static void ct_shrink_buffers(calibre_tokenizer *t) {
+    /* 256 KB threshold -> shrink to 16 KB baseline */
+    const int32_t max_u16 = (256 * 1024) / (int32_t)sizeof(UChar);
+    const int32_t base_u16 = (16 * 1024) / (int32_t)sizeof(UChar);
+    if (t->u16_cap > max_u16 && t->u16) {
+        UChar *p = (UChar *)realloc(t->u16, (size_t)base_u16 * sizeof(UChar));
+        if (p) { t->u16 = p; }
+        int32_t *bo = (int32_t *)realloc(t->byte_off, (size_t)base_u16 * sizeof(int32_t));
+        if (bo) { t->byte_off = bo; }
+        if (p && bo) { t->u16_cap = base_u16; }
+    }
+    ct_shrink_u16(&t->fold_buf, &t->fold_cap, max_u16, base_u16);
+    ct_shrink_u16(&t->scratch1, &t->scratch1_cap, max_u16, base_u16);
+    ct_shrink_u16(&t->scratch2, &t->scratch2_cap, max_u16, base_u16);
+    if (t->utf8_cap > 256 * 1024 && t->utf8_buf) {
+        char *p = (char *)realloc(t->utf8_buf, 16 * 1024);
+        if (p) {
+            t->utf8_buf = p;
+            t->utf8_cap = 16 * 1024;
+        }
+    }
+}
+
 int calibre_tokenizer_tokenize(calibre_tokenizer *t, int fts5_flags, const char *utf8, int nbytes,
                                calibre_token_cb cb, void *ctx) {
     if (!t || !cb) return CALIBRE_TOKENIZER_ERROR;
@@ -401,7 +434,10 @@ int calibre_tokenizer_tokenize(calibre_tokenizer *t, int fts5_flags, const char 
         if (ct_at_script_boundary(&st, ch)) {
             if (offset > block_start) {
                 rc = ct_tokenize_block(t, block_start, offset, block_lang, for_qa);
-                if (rc != 0) return rc;
+                if (rc != 0) {
+                    ct_shrink_buffers(t);
+                    return rc;
+                }
             }
             block_start = offset;
             block_lang = st.language;
@@ -409,5 +445,6 @@ int calibre_tokenizer_tokenize(calibre_tokenizer *t, int fts5_flags, const char 
         offset = next;
     }
     if (offset > block_start) rc = ct_tokenize_block(t, block_start, offset, block_lang, for_qa);
+    ct_shrink_buffers(t);
     return rc;
 }

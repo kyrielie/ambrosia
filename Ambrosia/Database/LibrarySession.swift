@@ -383,8 +383,35 @@ final class LibrarySession {
         return FileManager.default.fileExists(atPath: binPath)
     }
 
-    /// Whether this library has an active semantic passage database.
-    var hasPassageIndex: Bool { passageDB != nil }
+    /// Whether this library has an active or on-disk semantic passage database.
+    var hasPassageIndex: Bool {
+        if passageDB != nil { return true }
+        guard let url = activeURL else { return false }
+        return FileManager.default.fileExists(atPath: url.appendingPathComponent("ambrosia_semantic_passages.db").path)
+    }
+
+    /// Detaches and closes `ftsLibrary` before deleting or vacuuming `full-text-search.db`.
+    func detachFTSLibrary() async {
+        let fts = ftsLibrary
+        ftsLibrary = nil
+        await fts?.close()
+    }
+
+    /// Reconnects `ftsLibrary` for the active library.
+    func reloadFTSLibrary() {
+        guard let url = activeURL else {
+            ftsLibrary = nil
+            return
+        }
+        ftsLibrary = CalibreFTSLibrary(libraryURL: url)
+    }
+
+    /// Detaches and closes `passageDB` before deleting or vacuuming `ambrosia_semantic_passages.db`.
+    func detachPassageDB() async {
+        let db = passageDB
+        passageDB = nil
+        await db?.close()
+    }
 
     /// Re-evaluates presence of `ambrosia_semantic_passages.db` and reconnects `passageDB`.
     func reloadPassageDB() {
@@ -398,6 +425,25 @@ final class LibrarySession {
         } else {
             passageDB = nil
         }
+    }
+
+    /// Lazily opens `passageDB` when semantic search is enabled and queried.
+    func ensurePassageDBLoaded() -> PassageDatabase? {
+        if let passageDB { return passageDB }
+        reloadPassageDB()
+        return passageDB
+    }
+
+    /// Lazily creates and loads `semanticEngine` when semantic search is enabled and queried.
+    func ensureSemanticEngineLoaded() async -> SemanticSearchEngine? {
+        if let semanticEngine { return semanticEngine }
+        guard let url = activeURL else { return nil }
+        let engine = SemanticSearchEngine(storageURL: url)
+        _ = await engine.load(from: url)
+        if activeURL == url {
+            semanticEngine = engine
+        }
+        return semanticEngine
     }
 
     // §7: True LRU cache for FilterResult (limit 8).
@@ -557,12 +603,18 @@ final class LibrarySession {
             activePath = url.path
             totalCount = await newLibrary.bookCount()
             ftsLibrary = CalibreFTSLibrary(libraryURL: url)
-            passageDB = PassageDatabase(databaseURL: url.appendingPathComponent("ambrosia_semantic_passages.db"))
-            let newSemanticEngine = SemanticSearchEngine(storageURL: url)
-            semanticEngine = newSemanticEngine
-            Task {
-                _ = await newSemanticEngine.load(from: url)
+            if ReaderPreferences.shared.enableSemanticSearch {
+                passageDB = PassageDatabase(databaseURL: url.appendingPathComponent("ambrosia_semantic_passages.db"))
+                let newSemanticEngine = SemanticSearchEngine(storageURL: url)
+                semanticEngine = newSemanticEngine
+                Task {
+                    _ = await newSemanticEngine.load(from: url)
+                }
+            } else {
+                passageDB = nil
+                semanticEngine = nil
             }
+            registerCachePressureHandlerIfNeeded()
             resolvedFulltextCache.removeAll()
             resolvedFulltextCacheOrder.removeAll()           // §7
             fulltextIndexStamp = nil
@@ -880,8 +932,34 @@ final class LibrarySession {
 
     /// Searches the local semantic index for works matching the given natural language query.
     func semanticSearch(query: String, minSimilarity: Double = 0.2, topK: Int = 100) async -> [(id: Int, score: Double)] {
-        guard ReaderPreferences.shared.enableSemanticSearch, let semanticEngine else { return [] }
-        return await semanticEngine.search(query: query, minSimilarity: minSimilarity, topK: topK)
+        let isEnabled = ReaderPreferences.shared.enableSemanticSearch
+        guard isEnabled, let engine = await ensureSemanticEngineLoaded() else { return [] }
+        return await engine.search(query: query, isEnabled: isEnabled, minSimilarity: minSimilarity, topK: topK)
+    }
+
+    private var cacheRegistryToken: UUID?
+
+    private func registerCachePressureHandlerIfNeeded() {
+        guard cacheRegistryToken == nil else { return }
+        cacheRegistryToken = CacheRegistry.shared.register(name: "LibrarySession") { [weak self] level in
+            await self?.trimCaches(level: level)
+        }
+    }
+
+    func trimCaches(level: CacheRegistry.MemoryPressureLevel) async {
+        await feedServer?.trimCaches(level: level)
+        await library?.trimCaches(level: level)
+        await metaDB?.trimCaches(aggressive: level == .critical)
+        await passageDB?.shrinkMemory()
+        if level == .critical {
+            filterResultCache.removeAll()
+            ruleMatchCache.removeAll()
+            wholeLibraryFacetCache.removeAll()
+            wholeLibraryRatingCache = nil
+            resolvedFulltextCache.removeAll()
+            resolvedFulltextCacheOrder.removeAll()
+            await semanticEngine?.unloadInMemoryState()
+        }
     }
 
     private func rememberResolvedFulltext(ids: [Int], key: String) {

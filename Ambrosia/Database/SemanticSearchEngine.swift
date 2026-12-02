@@ -21,12 +21,10 @@ public actor SemanticSearchEngine {
     private var embedding: NLEmbedding?
     private var matrix: EmbeddingMatrix?
     private var indexedIDs: [Int] = []
-    private var idToIndex: [Int: Int] = [:]
     private let storageURL: URL?
 
     public init(storageURL: URL? = nil) {
         self.storageURL = storageURL
-        self.embedding = NLEmbedding.sentenceEmbedding(for: .english)
     }
 
     /// Unit normalizes a vector.
@@ -97,7 +95,6 @@ public actor SemanticSearchEngine {
         let matrix = EmbeddingMatrix(rows: combinedIDs.count, dimension: dimension, values: combinedValues)
         self.matrix = matrix
         self.indexedIDs = combinedIDs
-        self.idToIndex = Dictionary(uniqueKeysWithValues: combinedIDs.enumerated().map { ($1, $0) })
 
         if let storageURL {
             try? save(to: storageURL)
@@ -134,8 +131,8 @@ public actor SemanticSearchEngine {
     }
 
     /// Searches for works semantically relevant to the query string.
-    public func search(query: String, minSimilarity: Double = 0.2, topK: Int = 100) -> [(id: Int, score: Double)] {
-        guard ReaderPreferences.shared.enableSemanticSearch else { return [] }
+    public func search(query: String, isEnabled: Bool = true, minSimilarity: Double = 0.2, topK: Int = 100) -> [(id: Int, score: Double)] {
+        guard isEnabled else { return [] }
         guard let matrix, !indexedIDs.isEmpty,
               let queryVec = embed(text: query), queryVec.count == matrix.dimension else {
             return []
@@ -181,7 +178,6 @@ public actor SemanticSearchEngine {
         }
         self.matrix = matrix
         self.indexedIDs = ids
-        self.idToIndex = Dictionary(uniqueKeysWithValues: ids.enumerated().map { ($1, $0) })
         return true
     }
 
@@ -189,10 +185,16 @@ public actor SemanticSearchEngine {
         indexedIDs.count
     }
 
+    /// Unloads in-memory embedding and matrix on memory pressure without deleting files on disk.
+    public func unloadInMemoryState() {
+        embedding = nil
+        matrix = nil
+        indexedIDs.removeAll()
+    }
+
     /// Clears memory and cached vector files from disk.
     public func clear(in directory: URL? = nil) {
         indexedIDs.removeAll()
-        idToIndex.removeAll()
         matrix = nil
         if let dir = directory ?? storageURL {
             let binURL = dir.appendingPathComponent("semantic_vectors.bin")

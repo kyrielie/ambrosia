@@ -53,7 +53,6 @@ public actor PassageDatabase {
         // Optimize SQLite for memory-mapped read-only scanning
         Self.executePragma(handle, "PRAGMA query_only = 1;")
         Self.executePragma(handle, "PRAGMA mmap_size = 2147483648;") // 2 GB
-        Self.executePragma(handle, "PRAGMA page_size = 16384;")
         Self.executePragma(handle, "PRAGMA cache_size = -65536;")    // 64 MB cache
         Self.executePragma(handle, "PRAGMA temp_store = MEMORY;")
 
@@ -271,6 +270,22 @@ public actor PassageDatabase {
     }
 
     // MARK: - Maintenance & Compaction
+
+    /// Closes the SQLite handle before deleting or vacuuming the backing file.
+    public func close() {
+        if let handle = dbHandle {
+            sqlite3_close_v2(handle)
+            dbHandle = nil
+            isLoaded = false
+        }
+    }
+
+    /// Releases SQLite page cache memory under memory pressure.
+    public func shrinkMemory() {
+        if let handle = dbHandle {
+            Self.executePragma(handle, "PRAGMA shrink_memory;")
+        }
+    }
 
     /// Checkpoints the WAL and vacuums `ambrosia_semantic_passages.db` if it exists.
     @discardableResult

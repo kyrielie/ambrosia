@@ -1,6 +1,7 @@
-import Foundation
+import CryptoKit
 import Darwin
 import FlyingFox
+import Foundation
 
 // MARK: - §9 / §4: LocalFeedServer
 //
@@ -102,33 +103,51 @@ actor EPUBParseGovernor {
 
     private let maxConcurrent: Int
     private var inFlight = 0
-    private var waiters: [CheckedContinuation<Void, Never>] = []
+    private var waiters: [(id: UUID, continuation: CheckedContinuation<Bool, Never>)] = []
 
     init(maxConcurrent: Int) {
         self.maxConcurrent = maxConcurrent
     }
 
-    func acquire() async {
+    func acquire() async -> Bool {
+        if Task.isCancelled { return false }
         if inFlight < maxConcurrent {
             inFlight += 1
-            return
+            return true
         }
-        await withCheckedContinuation { continuation in
-            waiters.append(continuation)
+        let waiterID = UUID()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                if Task.isCancelled {
+                    continuation.resume(returning: false)
+                    return
+                }
+                waiters.append((id: waiterID, continuation: continuation))
+            }
+        } onCancel: {
+            Task { await self.cancelWaiter(id: waiterID) }
+        }
+    }
+
+    private func cancelWaiter(id: UUID) {
+        if let idx = waiters.firstIndex(where: { $0.id == id }) {
+            let entry = waiters.remove(at: idx)
+            entry.continuation.resume(returning: false)
         }
     }
 
     func release() {
-        if waiters.isEmpty {
-            inFlight -= 1
-        } else {
-            waiters.removeFirst().resume()
+        while !waiters.isEmpty {
+            let next = waiters.removeFirst()
+            next.continuation.resume(returning: true)
+            return
         }
+        inFlight = max(0, inFlight - 1)
     }
 
-    /// Runs `work` under the governor's shared concurrency budget.
-    func run<T>(_ work: () async -> T) async -> T {
-        await acquire()
+    /// Runs `work` under the governor's shared concurrency budget, returning `nil` if cancelled while waiting.
+    func run<T>(_ work: () async -> T) async -> T? {
+        guard await acquire() else { return nil }
         defer { release() }
         return await work()
     }
@@ -152,7 +171,8 @@ actor LocalFeedServer {
     private var htmlCache: [HTMLCacheKey: String] = [:]
     private var htmlCacheOrder: [HTMLCacheKey] = []       // oldest first, for eviction
     private var htmlCacheTotalBytes: Int = 0
-    private let htmlCacheMaxBytes = 2_000_000_000          // ~2GB budget
+    private let htmlCacheMaxBytes = 128_000_000            // 128 MB budget
+    private var htmlInFlight: [HTMLCacheKey: Task<String?, Never>] = [:]
 
     /// Calibre's null-pubdate sentinel: 2000-12-31 00:00:00 UTC.
     /// `CalibreLibrary.parseDate` parses this successfully into a `Date`, so any
@@ -506,10 +526,12 @@ actor LocalFeedServer {
         case .sqlite:
             let baseURL = localNetworkURLSync ?? "http://localhost:\(_port)"
             let page = request.query["page"].flatMap { Int($0) } ?? 1
+            let wireVersion = request.query["wire_version"].flatMap { Int32($0) }
             return try await buildSQLiteTransferResponse(
                 calibreIDs: memberIDs,
                 feedURL: "\(baseURL)/feed/collection/\(collectionID).sqlite",
-                page: page
+                page: page,
+                wireVersion: wireVersion
             )
         }
     }
@@ -639,16 +661,22 @@ actor LocalFeedServer {
         let baseURL = localNetworkURLSync ?? "http://localhost:\(_port)"
         let feedURL = "\(baseURL)/feed/search.sqlite"
         let page = request.query["page"].flatMap { Int($0) } ?? 1
+        let wireVersion = request.query["wire_version"].flatMap { Int32($0) }
         guard let snapshot = CurrentSearchSnapshot.load(libraryHash: libraryNamespace) else {
-            return try await buildSQLiteTransferResponse(calibreIDs: [], feedURL: feedURL, page: page)
+            return try await buildSQLiteTransferResponse(
+                calibreIDs: [], feedURL: feedURL, page: page, wireVersion: wireVersion
+            )
         }
-        return try await buildSQLiteTransferResponse(calibreIDs: snapshot.calibreIDs, feedURL: feedURL, page: page)
+        return try await buildSQLiteTransferResponse(
+            calibreIDs: snapshot.calibreIDs, feedURL: feedURL, page: page, wireVersion: wireVersion
+        )
     }
 
     private func handleRandomDailySQLiteFeed(request: HTTPRequest) async throws -> HTTPResponse {
         let baseURL = localNetworkURLSync ?? "http://localhost:\(_port)"
         let feedURL = "\(baseURL)/feed/random-daily.sqlite"
         let page = request.query["page"].flatMap { Int($0) } ?? 1
+        let wireVersion = request.query["wire_version"].flatMap { Int32($0) }
         let ud = UserDefaults.standard
         let dailyEnabledKey = "rp.feedServerEnableDailyStory.\(libraryNamespace)"
         let dailyEnabled = ud.object(forKey: dailyEnabledKey).flatMap { _ in ud.bool(forKey: dailyEnabledKey) as Bool? } ?? false
@@ -660,7 +688,9 @@ actor LocalFeedServer {
         }
         let allIDs = await library.allBookIDs()
         guard !allIDs.isEmpty else {
-            return try await buildSQLiteTransferResponse(calibreIDs: [], feedURL: feedURL, page: page)
+            return try await buildSQLiteTransferResponse(
+                calibreIDs: [], feedURL: feedURL, page: page, wireVersion: wireVersion
+            )
         }
         // Same daily-seed derivation as handleRandomDailyFeed — kept in sync
         // by both reading from the day-index seed rather than a stored value,
@@ -668,7 +698,9 @@ actor LocalFeedServer {
         // UTC day always gets the same picked book from either.
         let seed = Int(Date().timeIntervalSince1970 / 86400)
         let picked = allIDs[seed % allIDs.count]
-        return try await buildSQLiteTransferResponse(calibreIDs: [picked], feedURL: feedURL, page: page)
+        return try await buildSQLiteTransferResponse(
+            calibreIDs: [picked], feedURL: feedURL, page: page, wireVersion: wireVersion
+        )
     }
     /// current-search snapshot feed when one has been published. The random
     /// daily feed is a permanent entry — it has no collection ID and is
@@ -984,7 +1016,9 @@ actor LocalFeedServer {
                 }
             }
         }
-        return "\"\(String(combined.hashValue, radix: 16))\""
+        let digest = SHA256.hash(data: Data(combined.utf8))
+        let hex = digest.prefix(8).map { String(format: "%02x", $0) }.joined()
+        return "\"\(hex)\""
     }
 
     private func ifNoneMatchHeader(_ request: HTTPRequest) -> String? {
@@ -1351,6 +1385,7 @@ actor LocalFeedServer {
     /// actively-progressing walk is never pruned out from under itself.
     private func pruneStaleFeedUnitsCacheEntries(now: Date) {
         feedUnitsCache = feedUnitsCache.filter { now.timeIntervalSince($0.value.lastAccessedAt) < Self.feedUnitsCacheTTL }
+        pruneOrphanedWalkAccumulators()
     }
 
     // MARK: - Phase 2: `.sqlite` route walk cache
@@ -1409,6 +1444,13 @@ actor LocalFeedServer {
 
     private func pruneStaleSQLiteWalkCacheEntries(now: Date) {
         sqliteWalkCache = sqliteWalkCache.filter { now.timeIntervalSince($0.value.lastAccessedAt) < Self.feedUnitsCacheTTL }
+        pruneOrphanedWalkAccumulators()
+    }
+
+    private func pruneOrphanedWalkAccumulators() {
+        feedWalkAccumulators = feedWalkAccumulators.filter { key, _ in
+            feedUnitsCache[key] != nil || sqliteWalkCache[key] != nil
+        }
     }
 
     /// Book-count-bounded pagination over a flat pair list — simpler than
@@ -1570,7 +1612,12 @@ actor LocalFeedServer {
     /// `buildRSSFeed`'s "no library open" handling: an empty-but-valid
     /// transfer DB rather than an error, so a client polling this route while
     /// no library is open gets a well-formed (empty) response, not a 5xx.
-    private func buildSQLiteTransferResponse(calibreIDs: [Int], feedURL: String, page: Int) async throws -> HTTPResponse {
+    private func buildSQLiteTransferResponse(
+        calibreIDs: [Int],
+        feedURL: String,
+        page: Int,
+        wireVersion requestedWireVersion: Int32? = nil
+    ) async throws -> HTTPResponse {
         let clampedPage = max(page, 1)
         let walkKey = feedWalkKey(for: feedURL)
 
@@ -1671,6 +1718,9 @@ actor LocalFeedServer {
             expectedTotalRowCount: allPairs.count
         )
         let wireVersion: Int32 = {
+            if let requestedWireVersion, requestedWireVersion >= 2 {
+                return requestedWireVersion
+            }
             guard let comps = URLComponents(string: feedURL),
                   let raw = comps.queryItems?.first(where: { $0.name == "wire_version" })?.value,
                   let parsedVersion = Int32(raw), parsedVersion >= 2 else {
@@ -1868,47 +1918,85 @@ actor LocalFeedServer {
     private func cachedMergedHTML(book: CalibreBook, library: CalibreLibrary) async -> String {
         guard let epubURL = book.epubURL(libraryRoot: library.root) else { return "" }
         let mtime = (try? epubURL.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? Date.distantPast
-        let removeParagraphIndents = ReaderPreferences.shared.removeParagraphIndents
-        let cacheKey = HTMLCacheKey(calibreID: book.id, epubMtime: mtime, removeParagraphIndents: removeParagraphIndents)
+        let prefsSnapshot = await MainActor.run {
+            (
+                removeParagraphIndents: ReaderPreferences.shared.removeParagraphIndents,
+                ao3Order: ReaderPreferences.shared.ao3WorkLayoutOrder
+            )
+        }
+        let cacheKey = HTMLCacheKey(
+            calibreID: book.id,
+            epubMtime: mtime,
+            removeParagraphIndents: prefsSnapshot.removeParagraphIndents
+        )
 
         if let cached = htmlCache[cacheKey] { return cached }
-
-        // Parse off-actor so we don't block the server task, and under the
-        // shared governor so this request's parses don't pile onto every
-        // other in-flight request's parses uncontrolled (see
-        // EPUBParseGovernor above `HTMLCacheKey`).
-        let html = await EPUBParseGovernor.shared.run {
-            await Task.detached(priority: .utility) {
-                do {
-                    var parser = EPUBParser(epubURL: epubURL)
-                    try parser.parse()
-                    // Publisher CSS is already stripped entirely in mergedHTML's
-                    // extraction step, so "remove paragraph indents" can't be
-                    // expressed as CSS here the way the in-app reader does it —
-                    // it has to strip the literal leading whitespace instead.
-                    // Feeds previously ignored this preference altogether.
-                    return try parser.mergedHTML(userCSS: "", removeParagraphIndents: removeParagraphIndents)
-                } catch {
-                    return ""
-                }
-            }.value
+        if let inFlightTask = htmlInFlight[cacheKey] {
+            return await inFlightTask.value ?? ""
         }
 
+        let parseTask = Task<String?, Never> {
+            let result = await EPUBParseGovernor.shared.run {
+                await Task.detached(priority: .utility) { () -> String? in
+                    do {
+                        var parser = EPUBParser(epubURL: epubURL)
+                        try parser.parse()
+                        return try parser.mergedHTML(
+                            userCSS: "",
+                            removeParagraphIndents: prefsSnapshot.removeParagraphIndents,
+                            ao3Order: prefsSnapshot.ao3Order
+                        )
+                    } catch {
+                        return nil
+                    }
+                }.value
+            }
+            return result.flatMap { $0 }
+        }
+        htmlInFlight[cacheKey] = parseTask
+        let parsedHTML = await parseTask.value
+        htmlInFlight.removeValue(forKey: cacheKey)
+
+        guard let html = parsedHTML else {
+            return ""
+        }
+
+        if let old = htmlCache.removeValue(forKey: cacheKey) {
+            htmlCacheTotalBytes = max(0, htmlCacheTotalBytes - old.utf8.count)
+            htmlCacheOrder.removeAll { $0 == cacheKey }
+        }
         htmlCache[cacheKey] = html
         htmlCacheOrder.append(cacheKey)
         htmlCacheTotalBytes += html.utf8.count
 
-        // Evict oldest entries until we're back under budget, so a long-running
-        // server (client stalls, retries, or an unusually large refresh) can't
-        // grow this cache without bound and starve SQLite's own page cache.
         while htmlCacheTotalBytes > htmlCacheMaxBytes, !htmlCacheOrder.isEmpty {
             let evictKey = htmlCacheOrder.removeFirst()
             if let evicted = htmlCache.removeValue(forKey: evictKey) {
-                htmlCacheTotalBytes -= evicted.utf8.count
+                htmlCacheTotalBytes = max(0, htmlCacheTotalBytes - evicted.utf8.count)
             }
         }
 
         return html
+    }
+
+    func trimCaches(level: CacheRegistry.MemoryPressureLevel) {
+        switch level {
+        case .warning:
+            let targetBytes = htmlCacheMaxBytes / 4
+            while htmlCacheTotalBytes > targetBytes, !htmlCacheOrder.isEmpty {
+                let evictKey = htmlCacheOrder.removeFirst()
+                if let evicted = htmlCache.removeValue(forKey: evictKey) {
+                    htmlCacheTotalBytes = max(0, htmlCacheTotalBytes - evicted.utf8.count)
+                }
+            }
+        case .critical:
+            htmlCache.removeAll()
+            htmlCacheOrder.removeAll()
+            htmlCacheTotalBytes = 0
+            feedUnitsCache.removeAll()
+            sqliteWalkCache.removeAll()
+            feedWalkAccumulators.removeAll()
+        }
     }
 
     // MARK: - UI helpers (called from LibraryWindowController)

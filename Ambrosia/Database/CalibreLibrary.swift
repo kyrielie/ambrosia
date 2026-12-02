@@ -198,6 +198,20 @@ actor CalibreLibrary {
     /// starting another full sort. `groupAwareTitleSortedPage` suspends mid
     /// computation, so without this two callers can both run the whole sort.
     private var sortedIDsInFlight: [SortedIDsCacheKey: Task<[Int], Never>] = [:]
+
+    func trimCaches(level: CacheRegistry.MemoryPressureLevel) {
+        switch level {
+        case .warning:
+            pageCache.removeAll()
+            sortedIDsCache.removeAll()
+        case .critical:
+            pageCache.removeAll()
+            countCache.removeAll()
+            groupAwareCountCache.removeAll()
+            sortedIDsCache.removeAll()
+        }
+        _ = try? db.execute("PRAGMA shrink_memory;")
+    }
     /// Bumped on invalidation. A sort that started before the bump must not
     /// store its (stale) result into the cache.
     private var sortedIDsGeneration = 0
