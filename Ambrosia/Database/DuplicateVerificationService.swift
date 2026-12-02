@@ -62,6 +62,10 @@ enum DuplicateVerificationService {
         guard let archive = try? Archive(url: url, accessMode: .read, pathEncoding: nil) else {
             return false
         }
+        return isAnthologyArchive(archive: archive)
+    }
+
+    static func isAnthologyArchive(archive: Archive) -> Bool {
         var hasPart1 = false
         var hasPart2 = false
         for entry in archive {

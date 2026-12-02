@@ -63,4 +63,9 @@ public final class SuggestionStore: Sendable {
     public var seriesSnapshot: SuggestionSnapshot? {
         lock.withLock { $0.series }
     }
+
+    /// Synchronously resolves tag roles from the in-memory tag snapshot.
+    public func tagRoles(for tagName: String) -> Set<SuggestionTagType> {
+        tagSnapshot?.tagRoles(for: tagName) ?? []
+    }
 }

@@ -2,6 +2,17 @@
 import AppKit
 import Combine
 
+extension URL {
+    /// Returns `true` when `self` equals `volumeURL` or resides strictly inside it
+    /// on a `/` path component boundary (so `/Volumes/Books` never matches `/Volumes/Books2`).
+    func isInsideVolume(_ volumeURL: URL) -> Bool {
+        let candidate = standardizedFileURL.path
+        let volume = volumeURL.standardizedFileURL.path
+        if volume == "/" { return candidate.hasPrefix("/") }
+        return candidate == volume || candidate.hasPrefix(volume + "/")
+    }
+}
+
 @MainActor
 final class VolumeMonitor {
     static let shared = VolumeMonitor()
@@ -49,8 +60,8 @@ final class VolumeMonitor {
         guard let session else { return }
 
         if session.isVolumeDisconnected, let path = LibraryRegistry.shared.activePath {
-            if path.hasPrefix(volumeURL.path) {
-                let libraryURL = URL(fileURLWithPath: path)
+            let libraryURL = URL(fileURLWithPath: path)
+            if libraryURL.isInsideVolume(volumeURL) {
                 let dbPath = libraryURL.appendingPathComponent("metadata.db").path
                 if FileManager.default.isReadableFile(atPath: dbPath) {
                     Task { await session.handleVolumeReconnected(libraryURL: libraryURL) }
@@ -61,7 +72,7 @@ final class VolumeMonitor {
 
         // Also check if any known library on this volume can now be resolved
         let entries = LibraryIndexManager.shared.entries()
-        for entry in entries where entry.lastKnownPath.hasPrefix(volumeURL.path) {
+        for entry in entries where URL(fileURLWithPath: entry.lastKnownPath).isInsideVolume(volumeURL) {
             if let resolved = LibraryIndexManager.shared.resolveURL(for: entry),
                entry.lastKnownPath == LibraryRegistry.shared.activePath {
                 Task { await session.handleVolumeReconnected(libraryURL: resolved) }

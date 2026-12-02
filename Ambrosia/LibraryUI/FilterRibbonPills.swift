@@ -5,7 +5,7 @@ import AppKit
 
 struct FilterRulePillView: View {
     let rule: FilterRule
-    var metaDB: AmbrosiaMetaDB?
+    var suggestionStore: SuggestionStore?
     let onRemove: () -> Void
     let onToggleNegation: () -> Void
     var onConvertToFirstRelationship: (() -> Void)?
@@ -15,7 +15,10 @@ struct FilterRulePillView: View {
     let onEditInDrawer: () -> Void
     let onClearAll: () -> Void
 
-    @State private var tagRoles: Set<SuggestionTagType> = []
+    private var tagRoles: Set<SuggestionTagType> {
+        guard rule.field == .tag else { return [] }
+        return suggestionStore?.tagRoles(for: rule.value) ?? []
+    }
 
     private var isNegated: Bool {
         rule.op == .notContains || rule.op == .notEquals
@@ -63,13 +66,6 @@ struct FilterRulePillView: View {
             .help("Remove filter")
         }
         .filterPillChrome(isNegated: isNegated)
-        .task(id: rule.value) {
-            if rule.field == .tag, let metaDB {
-                tagRoles = await metaDB.tagRoles(for: rule.value)
-            } else {
-                tagRoles = []
-            }
-        }
         .contextMenu {
             Button(role: .destructive) {
                 onRemove()
@@ -216,7 +212,6 @@ struct PendingFullTextPillView: View {
         return HStack(spacing: 3) {
             ProgressView()
                 .controlSize(.mini)
-                .scaleEffect(0.6)
             Text("Searching")
                 .font(.caption2)
                 .foregroundStyle(pillStyle.secondaryTextColor)

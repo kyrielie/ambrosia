@@ -14,8 +14,8 @@ struct LibraryIndexEntry: Codable, Identifiable, Equatable {
 final class LibraryIndexManager {
     static let shared = LibraryIndexManager()
 
-    private let iso = ISO8601DateFormatter()
     private let fm = FileManager.default
+    private let lock = NSRecursiveLock()
 
     /// Overrides `AmbrosiaMetaDB.librariesBaseDirectory()` for tests, so the
     /// real `index.json` under Application Support (and real library
@@ -46,6 +46,8 @@ final class LibraryIndexManager {
     }
 
     func entries() -> [LibraryIndexEntry] {
+        lock.lock()
+        defer { lock.unlock() }
         guard let data = try? Data(contentsOf: indexURL()) else { return [] }
         let all = (try? JSONDecoder().decode([LibraryIndexEntry].self, from: data)) ?? []
         if AppEnvironment.isRunningTests { return all }
@@ -70,6 +72,8 @@ final class LibraryIndexManager {
         if !AppEnvironment.isRunningTests && AppEnvironment.isTestLibraryURL(url) {
             return
         }
+        lock.lock()
+        defer { lock.unlock() }
         let hash = libraryHash(for: url)
         var current = entries()
         let bookmark = try? url.bookmarkData(
@@ -82,7 +86,7 @@ final class LibraryIndexManager {
             hash: hash,
             lastKnownPath: url.resolvingSymlinksInPath().path,
             displayName: url.lastPathComponent,
-            lastOpened: iso.string(from: Date()),
+            lastOpened: Date.ISO8601FormatStyle().format(Date()),
             bookmarkData: bookmark,
             calibreUUID: uuid
         )
@@ -96,6 +100,8 @@ final class LibraryIndexManager {
     }
 
     func update(oldHash: String, newHash: String, newURL: URL) {
+        lock.lock()
+        defer { lock.unlock() }
         var current = entries()
         let bookmark = try? newURL.bookmarkData(
             options: .suitableForBookmarkFile,
@@ -107,7 +113,7 @@ final class LibraryIndexManager {
             hash: newHash,
             lastKnownPath: newURL.resolvingSymlinksInPath().path,
             displayName: newURL.lastPathComponent,
-            lastOpened: iso.string(from: Date()),
+            lastOpened: Date.ISO8601FormatStyle().format(Date()),
             bookmarkData: bookmark,
             calibreUUID: uuid
         )
@@ -118,6 +124,8 @@ final class LibraryIndexManager {
     }
 
     func updateEntry(_ entry: LibraryIndexEntry) {
+        lock.lock()
+        defer { lock.unlock() }
         var current = entries()
         if let idx = current.firstIndex(where: { $0.hash == entry.hash }) {
             current[idx] = entry
@@ -128,6 +136,8 @@ final class LibraryIndexManager {
     /// Removes a library entry by hash from index.json.
     /// If `deleteAppSupportMetadata` is true, also deletes the cached metadata folder under Application Support/Ambrosia/libraries/<hash>.
     func remove(hash: String, deleteAppSupportMetadata: Bool = false) {
+        lock.lock()
+        defer { lock.unlock() }
         var current = entries()
         current.removeAll { $0.hash == hash }
         write(current)
@@ -228,15 +238,12 @@ final class LibraryIndexManager {
     }
 
     private func write(_ entries: [LibraryIndexEntry]) {
+        lock.lock()
+        defer { lock.unlock() }
         let url = indexURL()
-        let tmp = url.appendingPathExtension("tmp")
         do {
             let data = try JSONEncoder().encode(entries.sorted { $0.lastOpened > $1.lastOpened })
-            try data.write(to: tmp, options: .atomic)
-            if fm.fileExists(atPath: url.path) {
-                try fm.removeItem(at: url)
-            }
-            try fm.moveItem(at: tmp, to: url)
+            try data.write(to: url, options: .atomic)
         } catch {
             #if DEBUG
             print("[LibraryIndexManager] Write failed: \(error)")

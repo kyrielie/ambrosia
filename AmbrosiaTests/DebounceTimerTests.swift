@@ -7,10 +7,11 @@ import XCTest
 /// configured delay and an explicit background queue (the `queue:` init
 /// param defaults to `.main`, which would need extra ceremony to test from
 /// a synchronous XCTest method).
+@MainActor
 final class DebounceTimerTests: XCTestCase {
 
     private let delay: TimeInterval = 0.05
-    private let queue = DispatchQueue(label: "DebounceTimerTests")
+    private let queue = DispatchQueue.main
 
     func testSingleScheduleFiresOnce() {
         let timer = DebounceTimer(delay: delay, queue: queue)

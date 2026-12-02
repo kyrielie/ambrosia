@@ -1,14 +1,18 @@
 import AppKit
 import SwiftUI
 
+enum SheetSizingMode {
+    case intrinsic
+    case fixed(NSSize)
+    case resizable(min: NSSize?, initial: NSSize?)
+}
+
 /// Unified AppKit sheet presentation for SwiftUI views hosted inside `NSWindowController`s.
 extension NSWindowController {
     @MainActor
     func presentSwiftUISheet<Content: View>(
         _ content: Content,
-        size: NSSize? = nil,
-        minSize: NSSize? = nil,
-        resizable: Bool = false,
+        sizing: SheetSizingMode,
         onEnd: (() -> Void)? = nil
     ) {
         guard let window, window.attachedSheet == nil else { return }
@@ -17,19 +21,54 @@ extension NSWindowController {
             .appAccentTint()
             .preventInitialButtonFocus()
         let host = NSHostingController(rootView: wrapped)
+        switch sizing {
+        case .intrinsic:
+            host.sizingOptions = [.preferredContentSize]
+        case .fixed:
+            host.sizingOptions = []
+        case .resizable:
+            host.sizingOptions = [.minSize]
+        }
         let sheetWindow = NSWindow(contentViewController: host)
         sheetWindow.appearance = ReaderPreferences.shared.resolvedLibraryNSAppearance
-        sheetWindow.styleMask = resizable ? [.titled, .closable, .resizable] : [.titled, .closable]
-        if let size {
+        switch sizing {
+        case .intrinsic:
+            sheetWindow.styleMask = [.titled, .closable]
+        case .fixed(let size):
+            sheetWindow.styleMask = [.titled, .closable]
             sheetWindow.setContentSize(size)
-        }
-        if let minSize {
-            sheetWindow.minSize = minSize
+        case .resizable(let minSize, let initialSize):
+            sheetWindow.styleMask = [.titled, .closable, .resizable]
+            if let initialSize {
+                sheetWindow.setContentSize(initialSize)
+            }
+            if let minSize {
+                sheetWindow.minSize = minSize
+            }
         }
         sheetWindow.initialFirstResponder = nil
         window.beginSheet(sheetWindow) { _ in
             onEnd?()
         }
+    }
+
+    @MainActor
+    func presentSwiftUISheet<Content: View>(
+        _ content: Content,
+        size: NSSize? = nil,
+        minSize: NSSize? = nil,
+        resizable: Bool = false,
+        onEnd: (() -> Void)? = nil
+    ) {
+        let sizing: SheetSizingMode
+        if resizable {
+            sizing = .resizable(min: minSize, initial: size)
+        } else if let size {
+            sizing = .fixed(size)
+        } else {
+            sizing = .intrinsic
+        }
+        presentSwiftUISheet(content, sizing: sizing, onEnd: onEnd)
     }
 
     @MainActor
@@ -42,6 +81,9 @@ extension NSWindowController {
 /// Shared presenter for `BookInfoViewController` across Library and Reader windows.
 enum BookInfoPresenter {
     @MainActor
+    private static var inFlightTask: Task<Void, Never>?
+
+    @MainActor
     static func present(
         book: CalibreBook,
         ao3Record: AO3MetadataRecord?,
@@ -53,16 +95,20 @@ enum BookInfoPresenter {
         let epubURL = libraryRoot.flatMap { book.epubURL(libraryRoot: $0) }
 
         if let ao3Record {
+            inFlightTask?.cancel()
+            inFlightTask = nil
             let infoVC = BookInfoViewController(book: book, ao3: ao3Record, epubURL: epubURL)
             window.contentViewController?.presentAsSheet(infoVC)
             return
         }
 
-        Task { @MainActor [weak window] in
-            guard let window else { return }
+        inFlightTask?.cancel()
+        inFlightTask = Task { @MainActor [weak window] in
+            defer { inFlightTask = nil }
+            guard let window, !Task.isCancelled else { return }
             let metaDB = session?.metaDB
             let fetchedAO3 = (try? await metaDB?.ao3Metadata(for: [book.id]))?[book.id]
-            guard window.attachedSheet == nil else { return }
+            guard !Task.isCancelled, window.attachedSheet == nil else { return }
             let infoVC = BookInfoViewController(book: book, ao3: fetchedAO3, epubURL: epubURL)
             window.contentViewController?.presentAsSheet(infoVC)
         }

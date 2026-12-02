@@ -206,7 +206,7 @@ struct LibraryRootView: View {
                 ForEach(completeRules) { rule in
                     FilterRulePillView(
                         rule: rule,
-                        metaDB: session.metaDB,
+                        suggestionStore: session.library?.suggestionStore,
                         onRemove: { displayController.removeRule(id: rule.id) },
                         onToggleNegation: { displayController.toggleRuleNegation(id: rule.id) },
                         onConvertToFirstRelationship: { displayController.convertTagRule(id: rule.id, to: .firstRelationship) },

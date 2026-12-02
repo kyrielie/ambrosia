@@ -82,7 +82,7 @@ public final class DatabaseMaintenanceCoordinator {
     /// Registers the beginning of a maintenance operation and acquires a sleep prevention activity if needed.
     /// Returns a UUID token that must be passed to `endOperation(id:)`.
     @discardableResult
-    public func beginOperation(
+    private func beginOperation(
         kind: MaintenanceKind,
         detail: String = "",
         onCancel: (@Sendable () -> Void)? = nil
@@ -101,7 +101,7 @@ public final class DatabaseMaintenanceCoordinator {
     }
 
     /// Marks a maintenance operation as finished and releases the sleep activity if no operations remain.
-    public func endOperation(id: UUID) {
+    private func endOperation(id: UUID) {
         guard let op = activeOperations.removeValue(forKey: id) else { return }
         updateActivityState()
         let duration = String(format: "%.1fs", Date().timeIntervalSince(op.startedAt))

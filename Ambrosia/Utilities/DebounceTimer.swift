@@ -1,7 +1,8 @@
 import Foundation
 
-class DebounceTimer {
+final class DebounceTimer {
     private var workItem: DispatchWorkItem?
+    private let lock = NSLock()
     private let queue: DispatchQueue
     private let delay: TimeInterval
 
@@ -10,15 +11,26 @@ class DebounceTimer {
         self.queue = queue
     }
 
+    deinit {
+        lock.withLock {
+            workItem?.cancel()
+            workItem = nil
+        }
+    }
+
     func schedule(_ action: @escaping () -> Void) {
-        workItem?.cancel()
-        let item = DispatchWorkItem(block: action)
-        workItem = item
-        queue.asyncAfter(deadline: .now() + delay, execute: item)
+        lock.withLock {
+            workItem?.cancel()
+            let item = DispatchWorkItem(block: action)
+            workItem = item
+            queue.asyncAfter(deadline: .now() + delay, execute: item)
+        }
     }
 
     func cancel() {
-        workItem?.cancel()
-        workItem = nil
+        lock.withLock {
+            workItem?.cancel()
+            workItem = nil
+        }
     }
 }

@@ -353,8 +353,34 @@ final class LibrarySession {
     private(set) var lastSearchError: String?
 
     private var extractionTask: Task<Void, Never>?
+    private var backgroundTasks: [Task<Void, Never>] = []
     private var resolvedFulltextCache: [String: [Int]] = [:]
     private let resolvedFulltextCacheLimit = 12
+    private let failedFulltextKeysLimit = 64
+
+    private func trackBackgroundTask(_ task: Task<Void, Never>) {
+        if backgroundTasks.count >= 32 {
+            backgroundTasks.removeAll { $0.isCancelled }
+        }
+        backgroundTasks.append(task)
+    }
+
+    private func cancelBackgroundTasks() {
+        extractionTask?.cancel()
+        extractionTask = nil
+        for task in backgroundTasks {
+            task.cancel()
+        }
+        backgroundTasks.removeAll()
+    }
+
+    private func recordFailedFulltext(key: String, message: String) {
+        if failedFulltextKeys[key] == nil && failedFulltextKeys.count >= failedFulltextKeysLimit,
+           let firstKey = failedFulltextKeys.keys.first {
+            failedFulltextKeys.removeValue(forKey: firstKey)
+        }
+        failedFulltextKeys[key] = message
+    }
 
     /// Message from the most recent failed `fulltext:` search, nil after a success, a
     /// cancellation, or a library open/close. Failures are never cached (D13).
@@ -602,14 +628,16 @@ final class LibrarySession {
             collectionStore = CollectionStore(db: newMetaDB)
             activePath = url.path
             totalCount = await newLibrary.bookCount()
+            cancelBackgroundTasks()
             ftsLibrary = CalibreFTSLibrary(libraryURL: url)
             if ReaderPreferences.shared.enableSemanticSearch {
                 passageDB = PassageDatabase(databaseURL: url.appendingPathComponent("ambrosia_semantic_passages.db"))
                 let newSemanticEngine = SemanticSearchEngine(storageURL: url)
                 semanticEngine = newSemanticEngine
-                Task {
+                let loadTask = Task {
                     _ = await newSemanticEngine.load(from: url)
                 }
+                trackBackgroundTask(loadTask)
             } else {
                 passageDB = nil
                 semanticEngine = nil
@@ -689,10 +717,10 @@ final class LibrarySession {
     /// results pushed in here.
     private func refreshAO3MetaCaches() {
         guard let library, let metaDB else { return }
-        Task { [weak self] in
-            guard let self else { return }
+        let task = Task { [weak self] in
+            guard let self, !Task.isCancelled else { return }
             await self.loadAO3MetaCaches(library: library, metaDB: metaDB)
-            guard self.library === library else { return }
+            guard !Task.isCancelled, self.library === library else { return }
             // `duplicateLoserIDCache` was just recomputed inside the actor from
             // the freshly-fetched work IDs/dates, so mirror it into
             // `cachedDuplicateLoserIDs` now rather than waiting for the next
@@ -700,6 +728,7 @@ final class LibrarySession {
             // like/skip toggle) to happen to pick it up.
             await self.refreshCollectionSnapshots()
         }
+        trackBackgroundTask(task)
     }
 
     /// Bulk-loads the five AO3 maps from `AmbrosiaMetaDB` and pushes them into
@@ -753,10 +782,13 @@ final class LibrarySession {
         startAO3Extraction(seriesSyncGeneration: seriesSyncGen, followsSeedSync: true)
         seedCalibreSeriesCache(seriesSyncGeneration: seriesSyncGen)
         warmSuggestionSnapshots()
-        Task(priority: .utility) { [weak metaDB] in
+        let pruneTask = Task(priority: .utility) { [weak metaDB] in
+            guard !Task.isCancelled else { return }
             try? await metaDB?.pruneErrorLog(keeping: AmbrosiaMetaDB.errorLogRetention)
+            guard !Task.isCancelled else { return }
             try? await metaDB?.pruneResolvedDiagnostics()
         }
+        trackBackgroundTask(pruneTask)
     }
 
     /// Builds fast in-memory suggestion snapshots for tags, authors, and series off-actor.
@@ -764,10 +796,10 @@ final class LibrarySession {
         guard let library, let metaDB else { return }
         let calibreRoot = library.root
         let generation = library.suggestionStore.currentGeneration
-        Task.detached(priority: .utility) { [weak library, weak metaDB] in
-            guard let library, let metaDB else { return }
+        let task = Task.detached(priority: .utility) { [weak library, weak metaDB] in
+            guard let library, let metaDB, !Task.isCancelled else { return }
             let tagTypes = await metaDB.allTagTypes()
-            guard library.suggestionStore.currentGeneration == generation else { return }
+            guard !Task.isCancelled, library.suggestionStore.currentGeneration == generation else { return }
             do {
                 let snapshots = try SuggestionSnapshotBuilder.buildSnapshots(
                     calibreRoot: calibreRoot,
@@ -785,6 +817,7 @@ final class LibrarySession {
                 #endif
             }
         }
+        trackBackgroundTask(task)
     }
 
     func close() {
@@ -792,8 +825,7 @@ final class LibrarySession {
         restoredLastView = nil
         knownFingerprint = nil
         lastLibraryCheckAt = nil
-        extractionTask?.cancel()
-        extractionTask = nil
+        cancelBackgroundTasks()
         extractionProgress.isRunning = false
         extractionProgress.completed = 0
         extractionProgress.total = 0
@@ -887,7 +919,7 @@ final class LibrarySession {
         if failedFulltextKeys[query.cacheKey] != nil { return [] }
         guard ReaderPreferences.shared.enableFullTextSearch else {
             let disabledMessage = "Full-text search is disabled in Preferences."
-            failedFulltextKeys[query.cacheKey] = disabledMessage
+            recordFailedFulltext(key: query.cacheKey, message: disabledMessage)
             lastFulltextError = disabledMessage
             return []
         }
@@ -895,10 +927,11 @@ final class LibrarySession {
             #if DEBUG
             print("[LibrarySession] fulltext search unavailable for phrase=\"\(query.normalized)\"")
             #endif
-            failedFulltextKeys[query.cacheKey] = Self.noFulltextIndexMessage
+            recordFailedFulltext(key: query.cacheKey, message: Self.noFulltextIndexMessage)
             lastFulltextError = Self.noFulltextIndexMessage
             return []
         }
+        let expectedLibrary = library
         let token = fts.beginSearch()
         do {
             let set = try await withTaskCancellationHandler {
@@ -907,7 +940,7 @@ final class LibrarySession {
                 fts.cancel(token)
             }
             // Invariant 23: every write below happens only after this check.
-            if Task.isCancelled { return [] }
+            guard !Task.isCancelled, self.library === expectedLibrary else { return [] }
             if let previous = fulltextIndexStamp, previous != set.stamp {
                 resolvedFulltextCache.removeAll()
                 resolvedFulltextCacheOrder.removeAll()
@@ -920,9 +953,9 @@ final class LibrarySession {
         } catch FTSSearchError.cancelled {
             return []
         } catch {
-            if Task.isCancelled { return [] }
+            guard !Task.isCancelled, self.library === expectedLibrary else { return [] }
             lastFulltextError = String(describing: error)
-            failedFulltextKeys[query.cacheKey] = String(describing: error)
+            recordFailedFulltext(key: query.cacheKey, message: String(describing: error))
             #if DEBUG
             print("[LibrarySession] fulltext search failed (not cached) for phrase=\"\(query.normalized)\": \(error)")
             #endif
@@ -1193,14 +1226,17 @@ final class LibrarySession {
     #endif
 
     func handleActiveVolumeDisconnected(volumeURL: URL) {
-        guard let path = activePath, path.hasPrefix(volumeURL.path) else { return }
+        guard let path = activePath, URL(fileURLWithPath: path).isInsideVolume(volumeURL) else { return }
         isVolumeDisconnected = true
         disconnectedVolumeName = volumeURL.lastPathComponent
-        extractionTask?.cancel()
-        extractionTask = nil
+        cancelBackgroundTasks()
+        let server = feedServer
+        feedServer = nil
+        Task { await server?.stop() }
         library = nil
         ftsLibrary = nil
         passageDB = nil
+        semanticEngine = nil
         metaDB = nil
         snapshotsReady = false
         NotificationCenter.default.post(name: .libraryVolumeDidDisconnect, object: nil)
@@ -1218,9 +1254,11 @@ final class LibrarySession {
     func reextractAO3Metadata() {
         guard metaDB != nil else { return }
         extractionTask?.cancel()
-        Task {
+        let task = Task {
+            guard !Task.isCancelled else { return }
             do {
                 try await metaDB?.clearAO3Metadata()
+                guard !Task.isCancelled else { return }
                 await MainActor.run {
                     let gen = self.beginCoordinatedSeriesSync(awaiting: 2)
                     self.seedCalibreSeriesCache(seriesSyncGeneration: gen)
@@ -1233,6 +1271,7 @@ final class LibrarySession {
                 #endif
             }
         }
+        trackBackgroundTask(task)
     }
 
     /// `followsSeedSync`: true when the series seed owns the first sync for
@@ -1635,7 +1674,8 @@ final class LibrarySession {
 
     private func importAO3TagSeeds() {
         guard let metaDB else { return }
-        Task.detached(priority: .background) {
+        let task = Task.detached(priority: .background) {
+            guard !Task.isCancelled else { return }
             let seedSignpost = LaunchSignposts.begin("importAO3TagSeeds")
             defer { LaunchSignposts.end("importAO3TagSeeds", seedSignpost) }
             do {
@@ -1654,6 +1694,7 @@ final class LibrarySession {
                 #endif
             }
         }
+        trackBackgroundTask(task)
     }
 
     private func seedCalibreSeriesCache(seriesSyncGeneration: Int? = nil) {
@@ -1662,7 +1703,8 @@ final class LibrarySession {
             Task { await self.completeCoordinatedSeriesSync(generation: generation) }
             return
         }
-        Task.detached(priority: .background) { [weak self, library, metaDB] in
+        let task = Task.detached(priority: .background) { [weak self, library, metaDB] in
+            guard !Task.isCancelled else { return }
             // Fingerprint first, before any scan: if the library changes while
             // the seed runs, the stored value is older than the library and the
             // next launch re-seeds instead of wrongly skipping.
@@ -1710,6 +1752,7 @@ final class LibrarySession {
             }
             await self?.completeCoordinatedSeriesSync(generation: generation)
         }
+        trackBackgroundTask(task)
     }
 
     func syncSeriesOrMergedCollection() async {

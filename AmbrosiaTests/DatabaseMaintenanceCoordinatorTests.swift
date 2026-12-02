@@ -14,65 +14,65 @@ final class DatabaseMaintenanceCoordinatorTests: XCTestCase {
         XCTAssertTrue(coordinator.activeOperations.isEmpty)
     }
 
-    func testBeginAndEndOperation() {
+    func testBeginAndEndOperation() async {
         let coordinator = DatabaseMaintenanceCoordinator()
 
-        let id = coordinator.beginOperation(kind: .compactAndVacuum, detail: "Calibre Library")
-        XCTAssertTrue(coordinator.isMaintenanceInProgress)
-        XCTAssertTrue(coordinator.isCompacting)
-        XCTAssertFalse(coordinator.isIndexingFTS)
-        XCTAssertFalse(coordinator.isIndexingSemantic)
-        XCTAssertEqual(coordinator.currentSummary, "Compacting and vacuuming databases")
-
-        coordinator.endOperation(id: id)
-        XCTAssertFalse(coordinator.isMaintenanceInProgress)
-        XCTAssertFalse(coordinator.isCompacting)
-        XCTAssertNil(coordinator.currentSummary)
-    }
-
-    func testMultipleConcurrentOperations() {
-        let coordinator = DatabaseMaintenanceCoordinator()
-
-        let id1 = coordinator.beginOperation(kind: .compactAndVacuum, detail: "Lib1")
-        let id2 = coordinator.beginOperation(kind: .indexingFTS, detail: "Lib2")
-
-        XCTAssertTrue(coordinator.isMaintenanceInProgress)
-        XCTAssertTrue(coordinator.isCompacting)
-        XCTAssertTrue(coordinator.isIndexingFTS)
-        XCTAssertFalse(coordinator.isIndexingSemantic)
-
-        guard let summary = coordinator.currentSummary else {
-            XCTFail("Expected non-nil currentSummary")
-            return
+        await coordinator.withMaintenance(kind: .compactAndVacuum, detail: "Calibre Library") {
+            XCTAssertTrue(coordinator.isMaintenanceInProgress)
+            XCTAssertTrue(coordinator.isCompacting)
+            XCTAssertFalse(coordinator.isIndexingFTS)
+            XCTAssertFalse(coordinator.isIndexingSemantic)
+            XCTAssertEqual(coordinator.currentSummary, "Compacting and vacuuming databases")
         }
-        XCTAssertTrue(summary.contains("Compacting and vacuuming databases"))
-        XCTAssertTrue(summary.contains("Indexing full-text search"))
 
-        coordinator.endOperation(id: id1)
-        XCTAssertTrue(coordinator.isMaintenanceInProgress)
+        XCTAssertFalse(coordinator.isMaintenanceInProgress)
         XCTAssertFalse(coordinator.isCompacting)
-        XCTAssertTrue(coordinator.isIndexingFTS)
+        XCTAssertNil(coordinator.currentSummary)
+    }
 
-        coordinator.endOperation(id: id2)
+    func testMultipleConcurrentOperations() async {
+        let coordinator = DatabaseMaintenanceCoordinator()
+
+        await coordinator.withMaintenance(kind: .compactAndVacuum, detail: "Lib1") {
+            await coordinator.withMaintenance(kind: .indexingFTS, detail: "Lib2") {
+                XCTAssertTrue(coordinator.isMaintenanceInProgress)
+                XCTAssertTrue(coordinator.isCompacting)
+                XCTAssertTrue(coordinator.isIndexingFTS)
+                XCTAssertFalse(coordinator.isIndexingSemantic)
+
+                guard let summary = coordinator.currentSummary else {
+                    XCTFail("Expected non-nil currentSummary")
+                    return
+                }
+                XCTAssertTrue(summary.contains("Compacting and vacuuming databases"))
+                XCTAssertTrue(summary.contains("Indexing full-text search"))
+            }
+
+            XCTAssertTrue(coordinator.isMaintenanceInProgress)
+            XCTAssertTrue(coordinator.isCompacting)
+            XCTAssertFalse(coordinator.isIndexingFTS)
+        }
+
         XCTAssertFalse(coordinator.isMaintenanceInProgress)
         XCTAssertFalse(coordinator.isIndexingFTS)
         XCTAssertNil(coordinator.currentSummary)
     }
 
-    func testCancelAllTriggersRegisteredCallbacks() {
+    func testCancelAllTriggersRegisteredCallbacks() async {
         let coordinator = DatabaseMaintenanceCoordinator()
 
         var cancelled1 = false
         var cancelled2 = false
 
-        _ = coordinator.beginOperation(kind: .compactAndVacuum, detail: "Lib1") {
+        await coordinator.withMaintenance(kind: .compactAndVacuum, detail: "Lib1", onCancel: {
             cancelled1 = true
-        }
-        _ = coordinator.beginOperation(kind: .indexingFTS, detail: "Lib2") {
-            cancelled2 = true
-        }
-
-        coordinator.cancelAll()
+        }, work: {
+            await coordinator.withMaintenance(kind: .indexingFTS, detail: "Lib2", onCancel: {
+                cancelled2 = true
+            }, work: {
+                coordinator.cancelAll()
+            })
+        })
 
         XCTAssertTrue(cancelled1)
         XCTAssertTrue(cancelled2)

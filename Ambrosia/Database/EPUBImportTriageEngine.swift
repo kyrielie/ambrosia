@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import Foundation
+import ZIPFoundation
 
 enum ImportTriageCategory: String, CaseIterable, Identifiable, Sendable {
     case conflict = "Conflicts"
@@ -128,10 +129,14 @@ enum EPUBImportTriageEngine {
         let snapshots = await metaDB.allAO3HealthSnapshots()
         let anthologyIDs = await metaDB.allAnthologyCacheIDs()
 
-        // Index snapshots by AO3 Work ID (skipping anthologies)
+        // Index snapshots by calibreID and by AO3 Work ID (skipping anthologies)
+        var snapshotByID: [Int: AmbrosiaMetaDB.AO3HealthSnapshot] = [:]
+        snapshotByID.reserveCapacity(snapshots.count)
         var workIDMap: [String: [AmbrosiaMetaDB.AO3HealthSnapshot]] = [:]
-        for snap in snapshots where !anthologyIDs.contains(snap.calibreID) {
-            if let wid = snap.workID, !wid.isEmpty {
+        for snap in snapshots {
+            snapshotByID[snap.calibreID] = snap
+            if !anthologyIDs.contains(snap.calibreID),
+               let wid = snap.workID, !wid.isEmpty {
                 workIDMap[wid, default: []].append(snap)
             }
         }
@@ -140,7 +145,15 @@ enum EPUBImportTriageEngine {
         var errors: [String] = []
         let total = epubURLs.count
 
+        struct PendingMatch {
+            let incoming: IncomingEPUBSummary
+            let snapshot: AmbrosiaMetaDB.AO3HealthSnapshot
+            let matchedByAO3ID: Bool
+        }
+        var pendingMatches: [PendingMatch] = []
+
         for (index, url) in epubURLs.enumerated() {
+            if Task.isCancelled { break }
             let filename = url.deletingPathExtension().lastPathComponent
             progress?(index + 1, total, filename)
 
@@ -179,10 +192,7 @@ enum EPUBImportTriageEngine {
                     matchingNormalizedTitle: incoming.title,
                     authors: incoming.authors
                 )
-                if !matchingIDs.isEmpty {
-                    let idSet = Set(matchingIDs)
-                    candidateSnapshots = snapshots.filter { idSet.contains($0.calibreID) }
-                }
+                candidateSnapshots = matchingIDs.compactMap { snapshotByID[$0] }
             }
 
             guard let bestMatchSnap = chooseBestMatchSnapshot(from: candidateSnapshots) else {
@@ -199,20 +209,46 @@ enum EPUBImportTriageEngine {
                 continue
             }
 
-            let matchedBook = await buildMatchedBookSummary(
-                snapshot: bestMatchSnap,
-                library: library,
-                metaDB: metaDB,
-                openReaderIDs: openReaderIDs,
-                collectionFlags: (likedIDs.contains(bestMatchSnap.calibreID), readLaterIDs.contains(bestMatchSnap.calibreID))
-            )
-
-            let triage = await classifyMatch(
+            pendingMatches.append(PendingMatch(
                 incoming: incoming,
-                matched: matchedBook,
+                snapshot: bestMatchSnap,
                 matchedByAO3ID: incoming.ao3WorkID != nil && incoming.ao3WorkID == bestMatchSnap.workID
-            )
-            items.append(triage)
+            ))
+        }
+
+        if !pendingMatches.isEmpty, !Task.isCancelled {
+            let matchedIDs = Array(Set(pendingMatches.map(\.snapshot.calibreID)))
+            async let booksTask = library.booksForIDs(matchedIDs)
+            async let statesTask = metaDB.bookStates(for: matchedIDs)
+            async let annCountsTask = metaDB.annotationCounts(for: matchedIDs)
+            let (books, states, annCounts) = await (booksTask, statesTask, annCountsTask)
+            let booksByID = Dictionary(uniqueKeysWithValues: books.map { ($0.id, $0) })
+
+            for pending in pendingMatches {
+                if Task.isCancelled { break }
+                let bookID = pending.snapshot.calibreID
+                let book = booksByID[bookID]
+                let epubURL = await library.epubURL(calibreID: bookID)
+                let matchedBook = buildMatchedBookSummary(
+                    snapshot: pending.snapshot,
+                    context: MatchedBookContext(
+                        book: book,
+                        epubURL: epubURL,
+                        state: states[bookID],
+                        annotationCount: annCounts[bookID] ?? 0,
+                        isOpenInReader: openReaderIDs.contains(bookID),
+                        isLiked: likedIDs.contains(bookID),
+                        isReadLater: readLaterIDs.contains(bookID)
+                    )
+                )
+
+                let triage = await classifyMatch(
+                    incoming: pending.incoming,
+                    matched: matchedBook,
+                    matchedByAO3ID: pending.matchedByAO3ID
+                )
+                items.append(triage)
+            }
         }
 
         return (sortTriageItems(items), errors)
@@ -231,7 +267,8 @@ enum EPUBImportTriageEngine {
             return nil
         }
 
-        let isAnthology = DuplicateVerificationService.isAnthologyArchive(at: url)
+        let archive = try? Archive(url: url, accessMode: .read, pathEncoding: nil)
+        let isAnthology = archive.map { DuplicateVerificationService.isAnthologyArchive(archive: $0) } ?? false
         var title = parser.title.trimmingCharacters(in: .whitespacesAndNewlines)
         if title.isEmpty || title.lowercased() == "unknown" {
             title = url.deletingPathExtension().lastPathComponent
@@ -239,11 +276,13 @@ enum EPUBImportTriageEngine {
         let authors = parser.opfCreators.isEmpty ? ["Unknown"] : parser.opfCreators
 
         var ao3Record: AO3MetadataRecord?
-        for item in parser.spine.prefix(3) {
-            if let html = try? parser.html(for: item, userCSS: ""),
-               let record = AO3MetadataExtractor.extract(from: html) {
-                ao3Record = record
-                break
+        if let archive {
+            for item in parser.spine.prefix(3) {
+                if let html = try? parser.rawXHTML(for: item, archive: archive),
+                   let record = AO3MetadataExtractor.extract(from: html) {
+                    ao3Record = record
+                    break
+                }
             }
         }
 
@@ -277,28 +316,30 @@ enum EPUBImportTriageEngine {
         }
     }
 
+    private struct MatchedBookContext {
+        let book: CalibreBook?
+        let epubURL: URL?
+        let state: BookState?
+        let annotationCount: Int
+        let isOpenInReader: Bool
+        let isLiked: Bool
+        let isReadLater: Bool
+    }
+
     private static func buildMatchedBookSummary(
         snapshot: AmbrosiaMetaDB.AO3HealthSnapshot,
-        library: CalibreLibrary,
-        metaDB: AmbrosiaMetaDB,
-        openReaderIDs: Set<Int>,
-        collectionFlags: (isLiked: Bool, isReadLater: Bool)
-    ) async -> MatchedLibraryBookSummary {
+        context: MatchedBookContext
+    ) -> MatchedLibraryBookSummary {
         let bookID = snapshot.calibreID
-        let books = await library.booksForIDs([bookID])
-        let book = books.first
-        let epubURL = await library.epubURL(calibreID: bookID)
-        let state = await metaDB.bookStates(for: [bookID])[bookID]
-        let annCount = await metaDB.annotationCount(for: bookID)
-        let fileSize: Int64? = epubURL.flatMap { url in
+        let fileSize: Int64? = context.epubURL.flatMap { url in
             let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
             return (attrs?[.size] as? NSNumber)?.int64Value
         }
 
         return MatchedLibraryBookSummary(
             calibreID: bookID,
-            title: book?.displayTitle ?? "Book #\(bookID)",
-            authors: (book?.displayAuthors ?? "Unknown")
+            title: context.book?.displayTitle ?? "Book #\(bookID)",
+            authors: (context.book?.displayAuthors ?? "Unknown")
                 .split(separator: ",")
                 .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) },
             ao3WorkID: snapshot.workID,
@@ -308,12 +349,12 @@ enum EPUBImportTriageEngine {
             updatedDate: snapshot.updatedDate,
             publishedDate: snapshot.publishedDate,
             fileSize: fileSize,
-            readPercent: state?.totalReadPercent ?? 0.0,
-            isLiked: collectionFlags.isLiked,
-            isReadLater: collectionFlags.isReadLater,
-            annotationCount: annCount,
-            isOpenInReader: openReaderIDs.contains(bookID),
-            epubURL: epubURL
+            readPercent: context.state?.totalReadPercent ?? 0.0,
+            isLiked: context.isLiked,
+            isReadLater: context.isReadLater,
+            annotationCount: context.annotationCount,
+            isOpenInReader: context.isOpenInReader,
+            epubURL: context.epubURL
         )
     }
 
@@ -326,10 +367,11 @@ enum EPUBImportTriageEngine {
             ? "Matched by AO3 ID #\(incoming.ao3WorkID ?? "")"
             : "Matched by Title & Author"
 
-        // Tertiary verification: check exact byte SHA-256 or ZIP CRC-32 match
+        // Tertiary verification: check exact byte SHA-256 (gated on fileSize equality) or ZIP CRC-32 match
         let isBinaryMatch = await Task.detached(priority: .userInitiated) { () -> Bool in
             guard let existingURL = matched.epubURL else { return false }
-            if let inHash = try? DuplicateVerificationService.sha256(of: incoming.url),
+            if incoming.fileSize > 0, matched.fileSize == incoming.fileSize,
+               let inHash = try? DuplicateVerificationService.sha256(of: incoming.url),
                let exHash = try? DuplicateVerificationService.sha256(of: existingURL),
                inHash == exHash {
                 return true

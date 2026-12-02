@@ -22,6 +22,18 @@ public final class SuggestionSnapshot: Sendable {
     /// Original-case display strings.
     private let originalStrings: [String]
 
+    /// Returns the known `SuggestionTagType` roles for `tagName` (case-insensitive) in memory.
+    public func tagRoles(for tagName: String) -> Set<SuggestionTagType> {
+        guard !tagTypes.isEmpty, !tagName.isEmpty else { return [] }
+        var roles: Set<SuggestionTagType> = []
+        for (index, candidate) in originalStrings.enumerated() where candidate.caseInsensitiveCompare(tagName) == .orderedSame {
+            if index < tagTypes.count, let role = SuggestionTagType(rawValue: tagTypes[index]) {
+                roles.insert(role)
+            }
+        }
+        return roles
+    }
+
     /// Packed first-letter initials of up to 4 tokens for fast integer acronym checks.
     private let packedInitials: [UInt32]
 
