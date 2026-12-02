@@ -1519,7 +1519,7 @@ final class LibrarySession {
                             epubPath: diagnosticEPUB?.path,
                             epubFilename: diagnosticEPUB?.lastPathComponent,
                             spineItemsChecked: spineItemsChecked,
-                            attemptedAt: ISO8601DateFormatter().string(from: Date())
+                            attemptedAt: Date.ISO8601FormatStyle().format(Date())
                         ))
                     }
                     return .success(metadata, indexedRecord, id)
@@ -1531,7 +1531,7 @@ final class LibrarySession {
                         epubPath: diagnosticEPUB?.path,
                         epubFilename: diagnosticEPUB?.lastPathComponent,
                         spineItemsChecked: spineItemsChecked,
-                        attemptedAt: ISO8601DateFormatter().string(from: Date())
+                        attemptedAt: Date.ISO8601FormatStyle().format(Date())
                     )
                     if bookParsed {
                         return .indexed(indexedRecord, diagnostic)
@@ -1777,7 +1777,7 @@ private func makeBookIndexRecord(from parser: EPUBParser, wordCount: Int?) -> Bo
         pubDate: parser.opfDate,
         publisher: parser.opfPublisher,
         subject: subject,
-        indexedAt: ISO8601DateFormatter().string(from: Date())
+        indexedAt: Date.ISO8601FormatStyle().format(Date())
     )
 }
 

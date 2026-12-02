@@ -183,12 +183,17 @@ struct SeriesListRow: View, Equatable {
         )
     }
 
-    private static func formatDate(_ date: Date) -> String {
+    @MainActor
+    private static let ymdFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.string(from: date)
+        return formatter
+    }()
+
+    private static func formatDate(_ date: Date) -> String {
+        ymdFormatter.string(from: date)
     }
 
     private func tagPill(_ label: String, role: TagPillDisplay.Role, isSelected: Bool) -> some View {

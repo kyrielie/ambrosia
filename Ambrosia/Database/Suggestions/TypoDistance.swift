@@ -29,55 +29,66 @@ public enum TypoDistance {
         targetChars: [UInt8],
         maxDistance: Int = 2
     ) -> Int {
-        let sourceLength = sourceChars.count
-        let targetLength = targetChars.count
+        distance(sourceSlice: sourceChars[...], targetSlice: targetChars[...], maxDistance: maxDistance)
+    }
+
+    private static func distance(
+        sourceSlice: ArraySlice<UInt8>,
+        targetSlice: ArraySlice<UInt8>,
+        maxDistance: Int
+    ) -> Int {
+        let sourceLength = sourceSlice.count
+        let targetLength = targetSlice.count
 
         if abs(sourceLength - targetLength) > maxDistance { return maxDistance + 1 }
         if sourceLength == 0 { return targetLength }
         if targetLength == 0 { return sourceLength }
 
-        // Distance matrix of size (sourceLength + 1) * (targetLength + 1)
-        let stride = targetLength + 1
-        var matrix = Array(repeating: 0, count: (sourceLength + 1) * stride)
-
-        for rowIdx in 0...sourceLength {
-            matrix[rowIdx * stride] = rowIdx
-        }
+        let rowWidth = targetLength + 1
+        var prevPrev = [Int](repeating: 0, count: rowWidth)
+        var prev = [Int](repeating: 0, count: rowWidth)
+        var curr = [Int](repeating: 0, count: rowWidth)
         for colIdx in 0...targetLength {
-            matrix[colIdx] = colIdx
+            prev[colIdx] = colIdx
         }
+
+        let sBase = sourceSlice.startIndex
+        let tBase = targetSlice.startIndex
 
         for rowIdx in 1...sourceLength {
-            var minInRow = Int.max
-            let rowOffset = rowIdx * stride
-            let prevRowOffset = (rowIdx - 1) * stride
-            let prevPrevRowOffset = (rowIdx - 2) * stride
+            curr[0] = rowIdx
+            var minInRow = rowIdx
+            let sChar = sourceSlice[sBase + rowIdx - 1]
+            let sPrevChar: UInt8 = rowIdx > 1 ? sourceSlice[sBase + rowIdx - 2] : 0
 
             for colIdx in 1...targetLength {
-                let cost = sourceChars[rowIdx - 1] == targetChars[colIdx - 1] ? 0 : 1
+                let tChar = targetSlice[tBase + colIdx - 1]
+                let cost = sChar == tChar ? 0 : 1
                 var val = min(
-                    matrix[prevRowOffset + colIdx] + 1,          // deletion
-                    matrix[rowOffset + (colIdx - 1)] + 1,        // insertion
-                    matrix[prevRowOffset + (colIdx - 1)] + cost   // substitution
+                    prev[colIdx] + 1,
+                    curr[colIdx - 1] + 1,
+                    prev[colIdx - 1] + cost
                 )
 
-                // Transposition check (OSA)
                 if rowIdx > 1 && colIdx > 1 &&
-                    sourceChars[rowIdx - 1] == targetChars[colIdx - 2] &&
-                    sourceChars[rowIdx - 2] == targetChars[colIdx - 1] {
-                    val = min(val, matrix[prevPrevRowOffset + (colIdx - 2)] + 1)
+                    sChar == targetSlice[tBase + colIdx - 2] &&
+                    sPrevChar == tChar {
+                    val = min(val, prevPrev[colIdx - 2] + 1)
                 }
 
-                matrix[rowOffset + colIdx] = val
-                minInRow = min(minInRow, val)
+                curr[colIdx] = val
+                if val < minInRow { minInRow = val }
             }
 
             if minInRow > maxDistance {
                 return maxDistance + 1
             }
+
+            swap(&prevPrev, &prev)
+            swap(&prev, &curr)
         }
 
-        let result = matrix[sourceLength * stride + targetLength]
+        let result = prev[targetLength]
         return result <= maxDistance ? result : maxDistance + 1
     }
 
@@ -106,8 +117,7 @@ public enum TypoDistance {
 
         var best = maxDistance + 1
         for prefLen in minPref...maxPref {
-            let prefBytes = Array(candidateBytes[0..<prefLen])
-            let dist = distance(sourceChars: queryBytes, targetChars: prefBytes, maxDistance: maxDistance)
+            let dist = distance(sourceSlice: queryBytes[...], targetSlice: candidateBytes[0..<prefLen], maxDistance: maxDistance)
             if dist < best {
                 best = dist
                 if best == 0 { break }

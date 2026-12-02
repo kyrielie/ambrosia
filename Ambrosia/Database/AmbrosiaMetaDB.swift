@@ -40,6 +40,7 @@ actor AmbrosiaMetaDB {
     /// even while a write transaction is in progress, so collection/filter
     /// queries are never queued behind AO3 extraction inserts.
     private let readDB: Connection
+    private let isoFormatter = ISO8601DateFormatter()
 
     // MARK: - Per-ID / per-key caches
     //
@@ -248,7 +249,7 @@ actor AmbrosiaMetaDB {
     private static func markMigrationApplied(_ name: String, db: Connection) throws {
         try db.run(
             "INSERT OR IGNORE INTO schema_migrations (name, applied_at) VALUES (?, ?)",
-            name, ISO8601DateFormatter().string(from: Date())
+            name, Date.ISO8601FormatStyle().format(Date())
         )
     }
 
@@ -405,7 +406,7 @@ actor AmbrosiaMetaDB {
     }
 
     private static func bootstrapSystemCollections(db: Connection) throws {
-        let now = ISO8601DateFormatter().string(from: Date())
+        let now = Date.ISO8601FormatStyle().format(Date())
         let sql = """
         INSERT OR IGNORE INTO collections (id, name, kind, is_system, created_at, sort_order)
         VALUES (?, ?, ?, 1, ?, ?)
@@ -592,7 +593,7 @@ actor AmbrosiaMetaDB {
             INSERT INTO series (series_key, name, ao3_series_id, calibre_series_id, name_key, created_at)
             VALUES (?, ?, ?, ?, ?, ?)
             """, [key, name, normalizedAO3ID, calibreSeriesID, normalizedName,
-                  ISO8601DateFormatter().string(from: Date())])
+                  isoFormatter.string(from: Date())])
         // Read the inserted row ID from the same write connection. The
         // read-only connection cannot see an uncommitted insert in this
         // transaction.
@@ -987,7 +988,7 @@ actor AmbrosiaMetaDB {
     }
 
     func annotations(for calibreID: Int, spineIndex: Int? = nil) throws -> [Annotation] {
-        let iso = ISO8601DateFormatter()
+        let iso = isoFormatter
         let sql: String
         let args: [Binding?]
         if let spineIndex {
@@ -995,7 +996,7 @@ actor AmbrosiaMetaDB {
             SELECT \(Self.annotationSelectColumns)
             FROM annotations
             WHERE calibre_id = ? AND spine_index = ?
-            ORDER BY start_char
+            ORDER BY start_char, id
             """
             args = [calibreID, spineIndex]
         } else {
@@ -1003,7 +1004,7 @@ actor AmbrosiaMetaDB {
             SELECT \(Self.annotationSelectColumns)
             FROM annotations
             WHERE calibre_id = ?
-            ORDER BY spine_index, start_char
+            ORDER BY spine_index, start_char, id
             """
             args = [calibreID]
         }
@@ -1036,7 +1037,7 @@ actor AmbrosiaMetaDB {
     }
 
     func insertAnnotation(_ annotation: Annotation, calibreID: Int) throws {
-        let iso = ISO8601DateFormatter()
+        let iso = isoFormatter
         let effectiveHasHighlight = (annotation.hasHighlight || annotation.originalText == nil) ? 1 : 0
         try db.transaction {
             try db.run(
@@ -1091,7 +1092,7 @@ actor AmbrosiaMetaDB {
     }
 
     func reanchorAnnotation(id: UUID, update: ReanchorUpdate) throws {
-        let now = ISO8601DateFormatter().string(from: Date())
+        let now = Date.ISO8601FormatStyle().format(Date())
         try run(
             """
             UPDATE annotations
@@ -1109,7 +1110,7 @@ actor AmbrosiaMetaDB {
     }
 
     func markAnnotationOrphaned(id: UUID) throws {
-        let now = ISO8601DateFormatter().string(from: Date())
+        let now = Date.ISO8601FormatStyle().format(Date())
         try run(
             "UPDATE annotations SET orphaned_at = COALESCE(orphaned_at, ?), needs_reanchor = 0 WHERE id = ?",
             [now, id.uuidString]
@@ -1148,7 +1149,7 @@ actor AmbrosiaMetaDB {
     }
 
     func updateAnnotationDetails(id: UUID, update: AnnotationDetailsUpdate) throws {
-        let now = ISO8601DateFormatter().string(from: Date())
+        let now = Date.ISO8601FormatStyle().format(Date())
         let effectiveHasHighlight = (update.hasHighlight || update.originalText == nil) ? 1 : 0
         try run(
             """
@@ -1167,7 +1168,7 @@ actor AmbrosiaMetaDB {
     func shiftAnnotationOffsets(
         _ shifts: [(id: UUID, startChar: Int, endChar: Int, quotePrefix: String?, quoteSuffix: String?)]
     ) throws {
-        let now = ISO8601DateFormatter().string(from: Date())
+        let now = Date.ISO8601FormatStyle().format(Date())
         for shift in shifts {
             try run(
                 """
@@ -1209,7 +1210,7 @@ actor AmbrosiaMetaDB {
     // Do not delete; do not treat as live code.
 
     func closeZombieReadingSessions(calibreID: Int, endedAt: Date = Date()) throws {
-        let end = ISO8601DateFormatter().string(from: endedAt)
+        let end = isoFormatter.string(from: endedAt)
         try run(
             """
             UPDATE reading_history
@@ -1221,7 +1222,7 @@ actor AmbrosiaMetaDB {
     }
 
     func startReadingSession(calibreID: Int, percentStart: Double?, startedAt: Date = Date()) throws -> Int64 {
-        let now = ISO8601DateFormatter().string(from: startedAt)
+        let now = isoFormatter.string(from: startedAt)
         try transaction {
             try run("INSERT INTO book_opens (calibre_id, opened_at) VALUES (?, ?)", [calibreID, now])
             try run(
@@ -1237,7 +1238,7 @@ actor AmbrosiaMetaDB {
     }
 
     func updateReadingSession(id: Int64, calibreID: Int, percentEnd: Double?, endedAt: Date = Date()) throws {
-        let end = ISO8601DateFormatter().string(from: endedAt)
+        let end = isoFormatter.string(from: endedAt)
         var wordsRead: Int?
         if let percentEnd {
             let row = try db.prepare(
@@ -1266,7 +1267,7 @@ actor AmbrosiaMetaDB {
     }
 
     public func completedBooksCount(start: Date, end: Date, threshold: Double = 0.98) throws -> Int {
-        let iso = ISO8601DateFormatter()
+        let iso = isoFormatter
         let startString = iso.string(from: start)
         let endString = iso.string(from: end)
         let startEpoch = start.timeIntervalSince1970
@@ -1302,7 +1303,7 @@ actor AmbrosiaMetaDB {
     }
 
     public func readingStatsInsights(start: Date?, end: Date?) throws -> ReadingStatsInsights {
-        let iso = ISO8601DateFormatter()
+        let iso = isoFormatter
         let decoder = JSONDecoder()
 
         func decodeStrings(_ string: String?) -> [String] {
@@ -1423,7 +1424,7 @@ actor AmbrosiaMetaDB {
             """,
             [limit]
         )
-        let iso = ISO8601DateFormatter()
+        let iso = isoFormatter
         let decoder = JSONDecoder()
         func decodeStrings(_ value: Binding?) -> [String] {
             guard let string = value as? String,
@@ -1468,7 +1469,7 @@ actor AmbrosiaMetaDB {
             INSERT INTO error_log (occurred_at, subsystem, operation, message, file, line, calibre_id)
             VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
-            [ISO8601DateFormatter().string(from: Date()), subsystem, operation, message, file, line, calibreID]
+            [isoFormatter.string(from: Date()), subsystem, operation, message, file, line, calibreID]
         )
     }
 
@@ -1483,7 +1484,7 @@ actor AmbrosiaMetaDB {
             """,
             [limit]
         )
-        let iso = ISO8601DateFormatter()
+        let iso = isoFormatter
         return rows.compactMap { row in
             guard let id = row.int64(at: 0),
                   let occurredAtString = row[safe: 1] as? String,
@@ -1527,7 +1528,7 @@ actor AmbrosiaMetaDB {
     /// Returns up to `limit` annotations across all books, newest first.
     /// Uses readDB (read-only connection) — no contention with write actor.
     func recentAnnotations(limit: Int = 250) throws -> [(annotation: Annotation, calibreID: Int)] {
-        let iso = ISO8601DateFormatter()
+        let iso = isoFormatter
         let rows = try prepare(
             """
             SELECT \(Self.annotationSelectColumns)
@@ -1547,7 +1548,7 @@ actor AmbrosiaMetaDB {
     /// drop rows. Uses readDB (read-only connection) — no contention with
     /// the write actor. Same decode logic as `recentAnnotations`.
     func allAnnotations() throws -> [(annotation: Annotation, calibreID: Int)] {
-        let iso = ISO8601DateFormatter()
+        let iso = isoFormatter
         let rows = try prepare(
             """
             SELECT \(Self.annotationSelectColumns)
@@ -1576,7 +1577,7 @@ actor AmbrosiaMetaDB {
         filterType: AnnotationFilterType = .all,
         colorKey: AnnotationColor? = nil
     ) throws -> [(annotation: Annotation, calibreID: Int)] {
-        let iso = ISO8601DateFormatter()
+        let iso = isoFormatter
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         var conditions: [String] = []
         var args: [Binding?] = []
@@ -1646,7 +1647,7 @@ actor AmbrosiaMetaDB {
     ///   • "Series or Merged"  (00000000-…-0007)
     ///   • "In Progress"       (00000000-…-0005) — duplicates reading session data
     func recentCollectionActivity(limit: Int = 250) throws -> [CollectionActivityEntry] {
-        let iso = ISO8601DateFormatter()
+        let iso = isoFormatter
         let rows = try prepare(
             """
             SELECT cm.collection_id, c.name, c.kind, c.is_system, cm.calibre_id, cm.added_at
@@ -2476,12 +2477,15 @@ actor AmbrosiaMetaDB {
         FROM keyed
         WHERE \(SQLIDList.clause(column: "calibre_id"))
           AND series_id IN (SELECT series_id FROM qualifying_keys)
+        ORDER BY series_name COLLATE NOCASE ASC, series_id ASC
         """
         let rows = try prepare(sql, args)
         var result: [Int: String] = [:]
         for row in rows {
             guard let calibreID = row.int(at: 0), let seriesName = row[safe: 1] as? String else { continue }
-            result[calibreID] = seriesName
+            if result[calibreID] == nil {
+                result[calibreID] = seriesName
+            }
         }
         return result
     }
@@ -2759,7 +2763,7 @@ actor AmbrosiaMetaDB {
                  json_each(CASE WHEN json_valid(ao3_metadata.\(field.jsonColumn)) THEN ao3_metadata.\(field.jsonColumn) ELSE '[]' END) AS je
             WHERE \(SQLIDList.clause(column: "ao3_metadata.calibre_id"))
             GROUP BY je.value
-            ORDER BY cnt DESC
+            ORDER BY cnt DESC, je.value COLLATE NOCASE ASC
             LIMIT ?
             """
         let bindings: [Binding?] = [SQLIDList.binding(ids), limit as Binding?]
@@ -2787,7 +2791,7 @@ actor AmbrosiaMetaDB {
             FROM ao3_metadata,
                  json_each(CASE WHEN json_valid(ao3_metadata.\(field.jsonColumn)) THEN ao3_metadata.\(field.jsonColumn) ELSE '[]' END) AS je
             GROUP BY je.value
-            ORDER BY cnt DESC
+            ORDER BY cnt DESC, je.value COLLATE NOCASE ASC
             LIMIT ?
             """
         guard let rows = try? readDB.prepare(sql, [limit as Binding?]).map({ $0 }) else { return [] }
@@ -2807,7 +2811,7 @@ actor AmbrosiaMetaDB {
             FROM ao3_metadata
             WHERE \(SQLIDList.clause(column: "calibre_id")) AND rating IS NOT NULL
             GROUP BY rating
-            ORDER BY cnt DESC
+            ORDER BY cnt DESC, rating COLLATE NOCASE ASC
             """
         let bindings: [Binding?] = [SQLIDList.binding(ids)]
         guard let rows = try? readDB.prepare(sql, bindings).map({ $0 }) else { return [] }
@@ -2827,7 +2831,7 @@ actor AmbrosiaMetaDB {
             FROM ao3_metadata
             WHERE rating IS NOT NULL
             GROUP BY rating
-            ORDER BY cnt DESC
+            ORDER BY cnt DESC, rating COLLATE NOCASE ASC
             """
         guard let rows = try? readDB.prepare(sql).map({ $0 }) else { return [] }
         return rows.compactMap { row in
@@ -2981,7 +2985,7 @@ actor AmbrosiaMetaDB {
         do {
             var result: [Int: TagPosition] = [:]
             result.reserveCapacity(bookIDs.count)
-            for row in try readDB.prepare(fullSQL, allBindings) {
+            for row in try readDB.prepare(fullSQL, allBindings).map({ $0 }) {
                 guard let bookID = (row[0] as? Int64).map(Int.init),
                       let encoded = (row[1] as? Int64).map(Int.init) else { continue }
                 let roleRank = encoded / 1_000_000
@@ -3025,7 +3029,7 @@ actor AmbrosiaMetaDB {
         let sql = "SELECT tag_name FROM book_tags WHERE tag_type = ? GROUP BY tag_name"
         var l0: [String: Set<String>] = [:]
         var l1: [String: Set<String>] = [:]
-        if let rows = try? readDB.prepare(sql, [role.dbTagType as Binding?]) {
+        if let rows = try? readDB.prepare(sql, [role.dbTagType as Binding?]).map({ $0 }) {
             for row in rows {
                 guard let name = row[0] as? String, !name.isEmpty else { continue }
                 let k0 = name.lowercased()
@@ -3069,7 +3073,7 @@ actor AmbrosiaMetaDB {
             SELECT DISTINCT calibre_id FROM book_tags
             WHERE tag_type = ? AND tag_name IN (SELECT value FROM json_each(?))
             """
-        guard let candidateRows = try? readDB.prepare(candidateSQL, [role.dbTagType as Binding?, namesJSON as Binding?]) else {
+        guard let candidateRows = try? readDB.prepare(candidateSQL, [role.dbTagType as Binding?, namesJSON as Binding?]).map({ $0 }) else {
             return []
         }
         var candidateIDs: [Int] = []
@@ -3088,7 +3092,7 @@ actor AmbrosiaMetaDB {
               AND je.key < ?
             """
         let bindings: [Binding?] = [SQLIDList.binding(candidateIDs), limit as Binding?]
-        guard let posRows = try? readDB.prepare(positionSQL, bindings) else {
+        guard let posRows = try? readDB.prepare(positionSQL, bindings).map({ $0 }) else {
             return []
         }
 
@@ -3115,7 +3119,7 @@ actor AmbrosiaMetaDB {
             SELECT calibre_id FROM ao3_metadata
             WHERE (CASE WHEN json_valid(\(role.jsonColumn)) THEN json_array_length(\(role.jsonColumn)) ELSE 0 END) > 0
             """
-        guard let rows = try? readDB.prepare(sql) else { return [] }
+        guard let rows = try? readDB.prepare(sql).map({ $0 }) else { return [] }
         var ids = Set<Int>()
         for row in rows {
             if let id = (row[0] as? Int64).map(Int.init) {
@@ -3150,7 +3154,7 @@ actor AmbrosiaMetaDB {
                    CASE WHEN json_valid(relationships_json) THEN json_array_length(relationships_json) ELSE 0 END
             FROM ao3_metadata
             """
-        guard let rows = try? readDB.prepare(sql) else { return [:] }
+        guard let rows = try? readDB.prepare(sql).map({ $0 }) else { return [:] }
         var counts: [Int: Int] = [:]
         for row in rows {
             guard let id = (row[0] as? Int64).map(Int.init),
@@ -3184,7 +3188,7 @@ actor AmbrosiaMetaDB {
             WHERE json_valid(relationships_json)
               AND json_array_length(relationships_json) BETWEEN 1 AND ?
             """
-        if let rows = try? readDB.prepare(sql, [Self.relationshipCountDedupeCap as Binding?]) {
+        if let rows = try? readDB.prepare(sql, [Self.relationshipCountDedupeCap as Binding?]).map({ $0 }) {
             var bookTagsList: [(id: Int, tags: [String])] = []
             var allUniqueTags = Set<String>()
             for row in rows {
@@ -3222,7 +3226,7 @@ actor AmbrosiaMetaDB {
             WHERE tag_name IN (SELECT value FROM json_each(?))
             GROUP BY tag_name, tag_type
             """
-        guard let rows = try? readDB.prepare(sql, [namesJSON as Binding?]) else { return [:] }
+        guard let rows = try? readDB.prepare(sql, [namesJSON as Binding?]).map({ $0 }) else { return [:] }
         var result: [String: Set<SuggestionTagType>] = [:]
         for row in rows {
             guard let name = row[0] as? String,
@@ -3294,7 +3298,7 @@ actor AmbrosiaMetaDB {
                     FROM book_authors
                     \(whereClause)
                     GROUP BY name
-                    ORDER BY cnt DESC
+                    ORDER BY cnt DESC, name COLLATE NOCASE ASC
                     LIMIT ?
                     """
                 bindings.append(limit as Binding?)
@@ -3315,7 +3319,7 @@ actor AmbrosiaMetaDB {
                      json_each(CASE WHEN json_valid(ao3_metadata.author_names_json) THEN ao3_metadata.author_names_json ELSE '[]' END) AS je
                 WHERE je.value LIKE ?
                 GROUP BY je.value
-                ORDER BY cnt DESC
+                ORDER BY cnt DESC, je.value COLLATE NOCASE ASC
                 LIMIT ?
                 """
             let jsonBindings: [Binding?] = ["%\(trimmed)%", limit as Binding?]
@@ -3358,7 +3362,7 @@ actor AmbrosiaMetaDB {
                 FROM book_tags bt
                 \(whereClause)
                 GROUP BY bt.tag_name
-                ORDER BY cnt DESC
+                ORDER BY cnt DESC, bt.tag_name COLLATE NOCASE ASC
                 LIMIT ?
                 """
             bindings.append(limit as Binding?)
@@ -3379,7 +3383,7 @@ actor AmbrosiaMetaDB {
                  json_each(CASE WHEN json_valid(ao3_metadata.\(field.jsonColumn)) THEN ao3_metadata.\(field.jsonColumn) ELSE '[]' END) AS je
             WHERE je.value LIKE ?
             GROUP BY je.value
-            ORDER BY cnt DESC
+            ORDER BY cnt DESC, je.value COLLATE NOCASE ASC
             LIMIT ?
             """
         let jsonBindings: [Binding?] = ["%\(trimmed)%", limit as Binding?]
@@ -3399,14 +3403,18 @@ actor AmbrosiaMetaDB {
     func canonicalize(_ rawFacets: [(name: String, count: Int)]) -> [(name: String, count: Int)] {
         guard AO3TagSeedDatabaseConfig.shared.isEnabled,
               AO3TagSeedDatabaseConfig.shared.validDatabaseURLIfEnabled() != nil else {
-            return rawFacets.sorted { $0.count > $1.count }
+            return rawFacets.sorted {
+                $0.count != $1.count ? $0.count > $1.count : $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+            }
         }
         var merged: [String: Int] = [:]
         for (name, count) in rawFacets {
             let canonical = canonicalTerm(for: name)
             merged[canonical, default: 0] += count
         }
-        return merged.map { (name: $0.key, count: $0.value) }.sorted { $0.count > $1.count }
+        return merged.map { (name: $0.key, count: $0.value) }.sorted {
+            $0.count != $1.count ? $0.count > $1.count : $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+        }
     }
 
     func allCrossoverBookIDs() -> Set<Int> {
@@ -3740,7 +3748,7 @@ actor AmbrosiaMetaDB {
             if winnerAnnCount > 0 {
                 try db.run(
                     "INSERT OR IGNORE INTO collection_members VALUES (?, ?, ?)",
-                    [SystemCollectionID.hasAnnotations, winnerID, ISO8601DateFormatter().string(from: Date())]
+                    [SystemCollectionID.hasAnnotations, winnerID, isoFormatter.string(from: Date())]
                 )
             }
 
@@ -3824,7 +3832,7 @@ actor AmbrosiaMetaDB {
                    is_complete, published_date, updated_date, series_json, extracted_at
             FROM ao3_metadata
         """
-        guard let rows = try? readDB.prepare(sql) else { return [] }
+        guard let rows = try? readDB.prepare(sql).map({ $0 }) else { return [] }
         let decoder = JSONDecoder()
         var snapshots: [AO3HealthSnapshot] = []
         for row in rows {
@@ -3855,7 +3863,7 @@ actor AmbrosiaMetaDB {
 
     func allAnthologyCacheIDs() -> Set<Int> {
         let sql = "SELECT DISTINCT calibre_id FROM series_cache WHERE is_anthology = 1"
-        guard let rows = try? readDB.prepare(sql) else { return [] }
+        guard let rows = try? readDB.prepare(sql).map({ $0 }) else { return [] }
         var ids = Set<Int>()
         for row in rows {
             if let cid = row.int(at: 0) {
@@ -3892,7 +3900,7 @@ actor AmbrosiaMetaDB {
 
     func effectiveCollectionBookIDs(collectionID: String) -> Set<Int> {
         let sql = "SELECT calibre_id FROM effective_collection_members WHERE collection_id = ?"
-        guard let rows = try? readDB.prepare(sql, collectionID) else { return [] }
+        guard let rows = try? readDB.prepare(sql, collectionID).map({ $0 }) else { return [] }
         var ids = Set<Int>()
         for row in rows {
             if let cid = row.int(at: 0) {
@@ -3903,7 +3911,7 @@ actor AmbrosiaMetaDB {
     }
 
     func dismissMaintenanceItem(kind: String, targetKey: String) throws {
-        let now = ISO8601DateFormatter().string(from: Date())
+        let now = Date.ISO8601FormatStyle().format(Date())
         try db.run(
             """
             INSERT OR REPLACE INTO maintenance_dismissals (kind, target_key, dismissed_at)
@@ -3922,7 +3930,7 @@ actor AmbrosiaMetaDB {
 
     func dismissedMaintenanceKeys(kind: String) -> Set<String> {
         let sql = "SELECT target_key FROM maintenance_dismissals WHERE kind = ?"
-        guard let rows = try? readDB.prepare(sql, kind) else { return [] }
+        guard let rows = try? readDB.prepare(sql, kind).map({ $0 }) else { return [] }
         var keys = Set<String>()
         for row in rows {
             if let key = row[0] as? String {

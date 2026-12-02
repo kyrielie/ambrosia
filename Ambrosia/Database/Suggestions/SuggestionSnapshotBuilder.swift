@@ -15,19 +15,20 @@ public enum SuggestionSnapshotBuilder {
         db.busyTimeout = 5.0
 
         // 1. Tags query
+        try Task.checkCancellation()
         let tagsSQL = """
             SELECT t.name, COUNT(btl.book) AS freq
             FROM tags t
             JOIN books_tags_link btl ON btl.tag = t.id
             GROUP BY t.id
             HAVING freq > 0
-            ORDER BY freq DESC
+            ORDER BY freq DESC, t.name COLLATE NOCASE ASC, t.id ASC
             """
         var tagNames: [String] = []
         var tagFreqs: [Int] = []
         var tagTypeArr: [SuggestionTagType] = []
 
-        for row in try db.prepare(tagsSQL) {
+        for row in try db.prepare(tagsSQL).map({ $0 }) {
             guard let name = row[0] as? String else { continue }
             let freq = (row[1] as? Int64).map(Int.init) ?? 1
             tagNames.append(name)
@@ -37,18 +38,19 @@ public enum SuggestionSnapshotBuilder {
         let tagSnapshot = SuggestionSnapshot(originals: tagNames, frequencies: tagFreqs, types: tagTypeArr)
 
         // 2. Authors query
+        try Task.checkCancellation()
         let authorsSQL = """
             SELECT a.name, COUNT(bal.book) AS freq
             FROM authors a
             JOIN books_authors_link bal ON bal.author = a.id
             GROUP BY a.id
             HAVING freq > 0
-            ORDER BY freq DESC
+            ORDER BY freq DESC, a.name COLLATE NOCASE ASC, a.id ASC
             """
         var authorNames: [String] = []
         var authorFreqs: [Int] = []
 
-        for row in try db.prepare(authorsSQL) {
+        for row in try db.prepare(authorsSQL).map({ $0 }) {
             guard let name = row[0] as? String else { continue }
             let freq = (row[1] as? Int64).map(Int.init) ?? 1
             authorNames.append(name)
@@ -57,18 +59,19 @@ public enum SuggestionSnapshotBuilder {
         let authorSnapshot = SuggestionSnapshot(originals: authorNames, frequencies: authorFreqs)
 
         // 3. Series query
+        try Task.checkCancellation()
         let seriesSQL = """
             SELECT s.name, COUNT(bsl.book) AS freq
             FROM series s
             JOIN books_series_link bsl ON bsl.series = s.id
             GROUP BY s.id
             HAVING freq > 0
-            ORDER BY freq DESC
+            ORDER BY freq DESC, s.name COLLATE NOCASE ASC, s.id ASC
             """
         var seriesNames: [String] = []
         var seriesFreqs: [Int] = []
 
-        for row in try db.prepare(seriesSQL) {
+        for row in try db.prepare(seriesSQL).map({ $0 }) {
             guard let name = row[0] as? String else { continue }
             let freq = (row[1] as? Int64).map(Int.init) ?? 1
             seriesNames.append(name)

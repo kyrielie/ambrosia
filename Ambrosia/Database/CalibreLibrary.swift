@@ -222,6 +222,9 @@ actor CalibreLibrary {
     func invalidateSortedIDs() {
         sortedIDsGeneration += 1
         sortedIDsCache.removeAll()
+        for task in sortedIDsInFlight.values {
+            task.cancel()
+        }
         sortedIDsInFlight.removeAll()
     }
 
@@ -1908,7 +1911,7 @@ actor CalibreLibrary {
             let placeholders = chunk.map { _ in "?" }.joined(separator: ",")
             let sql = "SELECT id, timestamp FROM books WHERE id IN (\(placeholders))"
             let bindings: [Binding?] = chunk.map { $0 as Binding? }
-            guard let rows = try? db.prepare(sql, bindings) else { continue }
+            guard let rows = try? db.prepare(sql, bindings).map({ $0 }) else { continue }
             for row in rows {
                 guard let rawID = row[0] as? Int64,
                       let tsStr = row[1] as? String,
@@ -1921,7 +1924,7 @@ actor CalibreLibrary {
 
     /// Returns all Calibre book IDs that have an entry in `books_series_link`.
     func fetchCalibreSeriesBookIDs() -> Set<Int> {
-        guard let rows = try? db.prepare("SELECT book FROM books_series_link", []) else { return [] }
+        guard let rows = try? db.prepare("SELECT book FROM books_series_link", []).map({ $0 }) else { return [] }
         var result = Set<Int>()
         for row in rows {
             if let rawID = row[0] as? Int64 {
@@ -1952,8 +1955,8 @@ extension CalibreLibrary {
     func findBookIDs(matchingNormalizedTitle title: String, authors: [String]) -> [Int] {
         let normalizedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !normalizedTitle.isEmpty else { return [] }
-        let sql = "SELECT id FROM books WHERE LOWER(TRIM(title)) = ? LIMIT 25"
-        guard let rows = try? db.prepare(sql, [normalizedTitle as Binding?]) else { return [] }
+        let sql = "SELECT id FROM books WHERE LOWER(TRIM(title)) = ? ORDER BY id ASC LIMIT 25"
+        guard let rows = try? db.prepare(sql, [normalizedTitle as Binding?]).map({ $0 }) else { return [] }
         let candidateIDs = rows.compactMap { row -> Int? in
             if let val = row[0] as? Int64 { return Int(val) }
             return row[0] as? Int

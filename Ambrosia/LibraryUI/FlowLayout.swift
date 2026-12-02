@@ -85,13 +85,15 @@ func missingIndices(in indices: [Int]) -> [Int] {
     return (1...last).filter { !present.contains($0) }
 }
 
+private let ymdDateParseStrategy = Date.ParseStrategy(
+    format: "\(year: .defaultDigits)-\(month: .twoDigits)-\(day: .twoDigits)",
+    timeZone: .current
+)
+
 func parseISODate(_ value: String?) -> Date? {
     guard let value, !value.isEmpty else { return nil }
-    let iso = ISO8601DateFormatter()
-    if let date = iso.date(from: value) { return date }
-    let formatter = DateFormatter()
-    formatter.dateFormat = "yyyy-MM-dd"
-    return formatter.date(from: value)
+    if let date = try? Date.ISO8601FormatStyle().parse(value) { return date }
+    return try? Date(value, strategy: ymdDateParseStrategy)
 }
 
 // MARK: - Series leadership helpers

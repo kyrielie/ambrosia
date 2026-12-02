@@ -25,15 +25,18 @@ enum MatchingSubqueryBuilder {
         let negated: Bool
         switch op {
         case .contains:
-            matcher = "LOWER(a2.name) LIKE ?"; args = ["%\(value.lowercased())%"]; negated = false
+            let escaped = LibraryQueryHelpers.escapeLikePattern(value.lowercased())
+            matcher = "LOWER(a2.name) LIKE ? ESCAPE '\\'"; args = ["%\(escaped)%"]; negated = false
         case .notContains:
-            matcher = "LOWER(a2.name) LIKE ?"; args = ["%\(value.lowercased())%"]; negated = true
+            let escaped = LibraryQueryHelpers.escapeLikePattern(value.lowercased())
+            matcher = "LOWER(a2.name) LIKE ? ESCAPE '\\'"; args = ["%\(escaped)%"]; negated = true
         case .equals:
             matcher = "LOWER(a2.name) = ?"; args = [value.lowercased()]; negated = false
         case .notEquals:
             matcher = "LOWER(a2.name) = ?"; args = [value.lowercased()]; negated = true
         case .startsWith:
-            matcher = "LOWER(a2.name) LIKE ?"; args = ["\(value.lowercased())%"]; negated = false
+            let escaped = LibraryQueryHelpers.escapeLikePattern(value.lowercased())
+            matcher = "LOWER(a2.name) LIKE ? ESCAPE '\\'"; args = ["\(escaped)%"]; negated = false
         case .matchesWord:
             let escaped = NSRegularExpression.escapedPattern(for: value)
             matcher = "a2.name REGEXP ?"; args = ["(?i)\\b\(escaped)\\b"]; negated = false
@@ -61,15 +64,18 @@ enum MatchingSubqueryBuilder {
         let negated: Bool
         switch op {
         case .contains:
-            matcher = "LOWER(s2.name) LIKE ?"; args = ["%\(value.lowercased())%"]; negated = false
+            let escaped = LibraryQueryHelpers.escapeLikePattern(value.lowercased())
+            matcher = "LOWER(s2.name) LIKE ? ESCAPE '\\'"; args = ["%\(escaped)%"]; negated = false
         case .notContains:
-            matcher = "LOWER(s2.name) LIKE ?"; args = ["%\(value.lowercased())%"]; negated = true
+            let escaped = LibraryQueryHelpers.escapeLikePattern(value.lowercased())
+            matcher = "LOWER(s2.name) LIKE ? ESCAPE '\\'"; args = ["%\(escaped)%"]; negated = true
         case .equals:
             matcher = "LOWER(s2.name) = ?"; args = [value.lowercased()]; negated = false
         case .notEquals:
             matcher = "LOWER(s2.name) = ?"; args = [value.lowercased()]; negated = true
         case .startsWith:
-            matcher = "LOWER(s2.name) LIKE ?"; args = ["\(value.lowercased())%"]; negated = false
+            let escaped = LibraryQueryHelpers.escapeLikePattern(value.lowercased())
+            matcher = "LOWER(s2.name) LIKE ? ESCAPE '\\'"; args = ["\(escaped)%"]; negated = false
         case .matchesWord:
             let escaped = NSRegularExpression.escapedPattern(for: value)
             matcher = "s2.name REGEXP ?"; args = ["(?i)\\b\(escaped)\\b"]; negated = false
@@ -648,6 +654,8 @@ struct FilterBuilder {
             if let candidateIDs { ids = ids.filter { candidateIDs.contains($0) } }
         }
 
+        if Task.isCancelled { return [] }
+
         // Apply collection rules in-memory
         if !collectionRules.isEmpty {
             var idSet = Set(ids)
@@ -674,6 +682,8 @@ struct FilterBuilder {
             }
             ids = Array(idSet)
         }
+
+        if Task.isCancelled { return [] }
 
         // Apply status rules in-memory (§5: uses renamed AO3CompletionStatus cases)
         if !statusRules.isEmpty {
@@ -785,6 +795,8 @@ struct FilterBuilder {
             ids = Array(idSet)
         }
 
+        if Task.isCancelled { return [] }
+
         // Phase 4 (§5.4): apply tag/rating/warning/category rules in-memory.
         // Same shape as .authorName above: each rule's positive match set
         // comes from CalibreLibrary.tagFamilyMatchIDs (book_tags unioned with
@@ -826,6 +838,8 @@ struct FilterBuilder {
             }
             ids = Array(idSet)
         }
+
+        if Task.isCancelled { return [] }
 
         // Phase 4b: apply listed rules (firstRelationship, firstCharacter, relationshipCount)
         if !listedRules.isEmpty {

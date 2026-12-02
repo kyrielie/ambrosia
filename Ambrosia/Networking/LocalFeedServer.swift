@@ -975,13 +975,20 @@ actor LocalFeedServer {
         // mis-ordering Phase 2 fixed for the in-app title sort. Re-sort the
         // built units by the same key: the series' own name for a `.series`
         // unit, the book's own title for a standalone `.book` unit.
-        func displayTitleKey(_ unit: FeedDisplayUnit) -> String {
+        func displaySortKey(_ unit: FeedDisplayUnit) -> (title: String, tiebreak: String) {
             switch unit {
-            case .book(let pair): return pair.book.title
-            case .series(let group, _): return group.seriesName
+            case .book(let pair):
+                return (pair.book.title.lowercased(), "b:\(pair.book.id)")
+            case .series(let group, _):
+                return (group.seriesName.lowercased(), "s:\(group.seriesKey)")
             }
         }
-        units.sort { displayTitleKey($0) < displayTitleKey($1) }
+        units.sort { lhs, rhs in
+            let k1 = displaySortKey(lhs)
+            let k2 = displaySortKey(rhs)
+            if k1.title != k2.title { return k1.title < k2.title }
+            return k1.tiebreak < k2.tiebreak
+        }
         return units
     }
 
