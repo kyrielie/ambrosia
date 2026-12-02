@@ -122,9 +122,11 @@ public actor PassageQueryEmbedder {
                 rawFloats[dimIndex] = ptr[dimIndex * stride]
             }
         case .float16:
-            let ptr = multiArray.dataPointer.bindMemory(to: Float16.self, capacity: multiArray.count * max(1, stride))
+            // Read raw IEEE 754 half bits instead of binding to `Float16`: that type is
+            // unavailable on macOS x86_64 and would break the universal release build.
+            let ptr = multiArray.dataPointer.bindMemory(to: UInt16.self, capacity: multiArray.count * max(1, stride))
             for dimIndex in 0..<count {
-                rawFloats[dimIndex] = Float(ptr[dimIndex * stride])
+                rawFloats[dimIndex] = Self.floatFromHalfBits(ptr[dimIndex * stride])
             }
         case .double:
             let ptr = multiArray.dataPointer.bindMemory(to: Double.self, capacity: multiArray.count * max(1, stride))
@@ -138,6 +140,27 @@ public actor PassageQueryEmbedder {
         }
 
         return Self.normalize(rawFloats)
+    }
+
+    // MARK: - Half-Precision Conversion
+
+    /// Converts IEEE 754 binary16 bits to `Float` without using Swift's `Float16`,
+    /// which is unavailable on macOS x86_64. Handles zeros, subnormals, infinities and NaN.
+    static func floatFromHalfBits(_ bits: UInt16) -> Float {
+        let sign = UInt32(bits & 0x8000) << 16
+        let exponent = UInt32((bits >> 10) & 0x1F)
+        let mantissa = UInt32(bits & 0x03FF)
+        if exponent == 0x1F {
+            return Float(bitPattern: sign | 0x7F80_0000 | (mantissa << 13))
+        }
+        if exponent == 0 {
+            if mantissa == 0 { return Float(bitPattern: sign) }
+            // Subnormal half: mantissa * 2^-24 (0x3380_0000 is 2^-24); exact in Float.
+            let magnitude = Float(mantissa) * Float(bitPattern: 0x3380_0000)
+            return sign == 0 ? magnitude : -magnitude
+        }
+        // Normal half: rebias exponent from 15 to 127 (+112), widen mantissa 10 -> 23 bits.
+        return Float(bitPattern: sign | ((exponent + 112) << 23) | (mantissa << 13))
     }
 
     // MARK: - Normalization SIMD

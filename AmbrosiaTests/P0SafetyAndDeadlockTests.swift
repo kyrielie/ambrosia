@@ -42,7 +42,7 @@ final class P0SafetyAndDeadlockTests: XCTestCase {
             sqlite3_prepare_v2(db, "INSERT INTO passage_vectors (chunk_id, vector) VALUES (1, ?);", -1, &vecStmt, nil),
             SQLITE_OK
         )
-        let halfs: [Float16] = [1.0, 0.0, 0.0, 0.0]
+        let halfs: [UInt16] = [0x3C00, 0, 0, 0] // IEEE 754 half: 1.0, 0, 0, 0 (no Float16: unavailable on x86_64)
         halfs.withUnsafeBytes { rawBuf in
             _ = sqlite3_bind_blob(vecStmt, 1, rawBuf.baseAddress, Int32(rawBuf.count), nil)
             XCTAssertEqual(sqlite3_step(vecStmt), SQLITE_DONE)
@@ -116,6 +116,56 @@ final class P0SafetyAndDeadlockTests: XCTestCase {
             XCTAssertEqual(res32[idx], expectedNorm[idx], accuracy: 1e-4)
             XCTAssertEqual(res16[idx], expectedNorm[idx], accuracy: 1e-3)
             XCTAssertEqual(res64[idx], expectedNorm[idx], accuracy: 1e-4)
+        }
+    }
+
+    func testHalfBitsConversionKnownValues() {
+        let cases: [(UInt16, Float)] = [
+            (0x3C00, 1.0),
+            (0xC000, -2.0),
+            (0x0000, 0.0),
+            (0x3555, 0.333251953125),
+            (0x7BFF, 65504.0),
+            (0x0400, 6.103515625e-5),            // smallest normal, 2^-14
+            (0x0001, 5.9604644775390625e-8),     // smallest subnormal, 2^-24
+            (0x03FF, 1023 * 5.9604644775390625e-8)
+        ]
+        for (bits, expected) in cases {
+            XCTAssertEqual(PassageQueryEmbedder.floatFromHalfBits(bits), expected, "bits 0x\(String(bits, radix: 16))")
+        }
+        XCTAssertEqual(PassageQueryEmbedder.floatFromHalfBits(0x8000).bitPattern, Float(-0.0).bitPattern)
+        XCTAssertEqual(PassageQueryEmbedder.floatFromHalfBits(0x7C00), .infinity)
+        XCTAssertEqual(PassageQueryEmbedder.floatFromHalfBits(0xFC00), -.infinity)
+        XCTAssertTrue(PassageQueryEmbedder.floatFromHalfBits(0x7E00).isNaN)
+        XCTAssertTrue(PassageQueryEmbedder.floatFromHalfBits(0x7C01).isNaN)
+    }
+
+    #if arch(arm64)
+    /// Exhaustive cross-check against the hardware `Float16` type (available on arm64 only).
+    func testHalfBitsConversionMatchesFloat16ForAllBitPatterns() {
+        for raw in 0...UInt16.max {
+            let reference = Float(Float16(bitPattern: raw))
+            let converted = PassageQueryEmbedder.floatFromHalfBits(raw)
+            if reference.isNaN {
+                XCTAssertTrue(converted.isNaN, "bits 0x\(String(raw, radix: 16))")
+            } else {
+                XCTAssertEqual(converted.bitPattern, reference.bitPattern, "bits 0x\(String(raw, radix: 16))")
+            }
+        }
+    }
+    #endif
+
+    func testPassageQueryEmbedderReadsRawHalfBitsFromFloat16MultiArray() throws {
+        let f16 = try MLMultiArray(shape: [4], dataType: .float16)
+        let bits: [UInt16] = [0x4200, 0x4400, 0x0000, 0x0000] // 3.0, 4.0, 0, 0
+        let ptr = f16.dataPointer.bindMemory(to: UInt16.self, capacity: 4)
+        for idx in 0..<4 { ptr[idx] = bits[idx] }
+
+        let result = PassageQueryEmbedder.extractNormalizedFloats(from: f16, targetDimension: 4)
+        let expected: [Float] = [0.6, 0.8, 0.0, 0.0]
+        XCTAssertEqual(result.count, 4)
+        for idx in 0..<4 {
+            XCTAssertEqual(result[idx], expected[idx], accuracy: 1e-4)
         }
     }
 }

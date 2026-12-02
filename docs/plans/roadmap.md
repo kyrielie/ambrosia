@@ -344,3 +344,6 @@ Consolidated from [`not-yet-built.md`](not-yet-built.md):
   - [ ] Provide optional secure session credential storage in macOS Keychain.
   - [ ] Implement two-way sync between remote AO3 "Marked for Later" and Ambrosia's "Read Later" system collection.
   - [ ] Support fetching personal AO3 Bookmarks (with notes and rec tags) into an auto-updating Ambrosia Smart Collection.
+
+### Deferred UI / Filter Ergonomics
+- [ ] **Filter Drawer "+ Add Rule" Footer Redesign:** Add a footer `"+ Add Rule"` button alongside `"+ Add Group"` in `FilterDrawerView` (plus `FilterExpression.addingRule(_:)` / `ensuringEditableGroup()`) so users don't have to scroll back up to a group header after adding many AO3-derived rules.
