@@ -104,7 +104,7 @@ struct ExportManager {
                 tags.joined(separator: "; "),
                 // §2a: ao3 word count is primary; Calibre custom column is fallback.
                 (row.ao3?.wordCount ?? row.book.wordCount).map(String.init) ?? "",
-                row.book.kudos.map(String.init) ?? "",
+                (row.ao3?.kudosCount ?? row.book.kudos).map(String.init) ?? "",
                 row.ao3?.publishedDate ?? row.book.publishedDate.map { isoDate($0) } ?? "",
                 row.ao3?.updatedDate ?? "",
                 completionLabel(row.ao3),                              // §5 naming
@@ -364,7 +364,7 @@ struct ExportManager {
 
             func processSingleBook(_ book: CalibreBook) -> (copied: Bool, title: String) {
                 autoreleasepool {
-                    exportLogger.info("Starting export for [\(book.id)] '\(book.displayTitle)'")
+                    exportLogger.debug("Starting export for [\(book.id)] '\(book.displayTitle)'")
                     guard let source = book.epubURL(libraryRoot: libraryRoot) else {
                         exportLogger.warning("Book ID \(book.id) ('\(book.displayTitle)') has no EPUB file at library root")
                         return (false, book.displayTitle)
@@ -413,7 +413,7 @@ struct ExportManager {
                             exportLogger.error("Direct copy failed for book ID \(book.id) to '\(dest.path)': \(copyErr.localizedDescription)")
                         }
                     }
-                    exportLogger.info("Finished export for [\(book.id)] '\(book.displayTitle)' (copied: \(copiedThisBook))")
+                    exportLogger.debug("Finished export for [\(book.id)] '\(book.displayTitle)' (copied: \(copiedThisBook))")
                     return (copiedThisBook, book.displayTitle)
                 }
             }

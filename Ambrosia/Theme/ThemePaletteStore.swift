@@ -14,7 +14,11 @@ import SwiftUI
 @MainActor
 final class ThemePaletteStore {
 
-    static let shared = ThemePaletteStore()
+    static let shared = ThemePaletteStore(
+        userDefaults: AppEnvironment.isRunningTests
+            ? (UserDefaults(suiteName: "com.ambrosia.test-theme-palette-store") ?? .standard)
+            : .standard
+    )
 
     private let userDefaults: UserDefaults
 

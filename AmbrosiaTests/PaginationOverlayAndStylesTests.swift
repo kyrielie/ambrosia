@@ -61,14 +61,19 @@ final class PaginationOverlayAndStylesTests: XCTestCase {
         ) as? Int
         XCTAssertEqual(overlayCount, 1)
 
-        // Wait past the 500ms + 1500ms highlight fade to confirm teardown does not mutate DOM text
-        try await Task.sleep(nanoseconds: 2_300_000_000)
+        // Poll until the highlight fade removes #__ambrosia_highlight__ (up to 3s).
+        let deadline = Date().addingTimeInterval(3.0)
+        var highlightRemoved = false
+        while Date() < deadline {
+            if (try? await webView.evaluateJavaScript("document.getElementById('__ambrosia_highlight__') === null") as? Bool) == true {
+                highlightRemoved = true
+                break
+            }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
 
         let finalText = try await webView.evaluateJavaScript("document.body.textContent") as? String
         XCTAssertEqual(finalText, baselineText)
-        let highlightRemoved = try await webView.evaluateJavaScript(
-            "document.getElementById('__ambrosia_highlight__') === null"
-        ) as? Bool
         XCTAssertEqual(highlightRemoved, true)
     }
 

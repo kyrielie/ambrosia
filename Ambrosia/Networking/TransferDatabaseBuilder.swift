@@ -98,6 +98,9 @@ enum TransferDatabaseBuilder {
         }
 
         try db.execute("""
+        PRAGMA journal_mode = OFF;
+        PRAGMA synchronous = OFF;
+        PRAGMA temp_store = MEMORY;
         CREATE TABLE transfer_manifest (
             walk_id                   TEXT NOT NULL,
             page_number               INTEGER NOT NULL,
@@ -185,6 +188,7 @@ enum TransferDatabaseBuilder {
                 [manifest.walkID, manifest.pageNumber, manifest.hasMore ? 1 : 0,
                  manifest.pageRowCount, manifest.expectedTotalRowCount]
             )
+            let insertStmt = try db.prepare(insertSQL)
             for row in rows {
                 var bindings: [Binding?] = [
                     "ambrosia-book-\(row.calibreID)",
@@ -229,7 +233,7 @@ enum TransferDatabaseBuilder {
                     ]
                     bindings.append(contentsOf: extraBindings)
                 }
-                try db.run(insertSQL, bindings)
+                try insertStmt.run(bindings)
             }
         }
 

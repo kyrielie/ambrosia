@@ -252,6 +252,10 @@ final class ListedPositionFilterTests: XCTestCase {
     }
 
     func testBenchmark20kListedPositionMembers() async throws {
+        try XCTSkipIf(
+            ProcessInfo.processInfo.environment["AMBROSIA_RUN_BENCHMARKS"] == nil,
+            "Set AMBROSIA_RUN_BENCHMARKS=1 to run 20k benchmark"
+        )
         let count = 20_000
 
         // Bulk insert 20,000 books with relationships

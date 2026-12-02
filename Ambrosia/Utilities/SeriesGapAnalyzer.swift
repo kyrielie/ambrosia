@@ -76,12 +76,14 @@ enum SeriesGapAnalyzer {
         metadataByID: [Int: AO3MetadataRecord] = [:]
     ) -> SeriesGapReport {
         // Collect present works
-        let presentIndices = Array(Set(series.workIndices)).sorted()
-        let maxIndex = max(presentIndices.last ?? 0, 1)
+        let presentSet = Set(series.workIndices.filter { $0 > 0 })
+        let presentIndices = presentSet.sorted()
+        let rawMax = max(presentIndices.last ?? 0, 1)
+        let maxIndex = min(rawMax, presentSet.count + 500)
 
         // Missing indices calculation: includes prefix gaps (e.g. if min > 1) and infix gaps
         var missing = Set<Int>()
-        for idx in 1...maxIndex where !presentIndices.contains(idx) {
+        for idx in 1...maxIndex where !presentSet.contains(idx) {
             missing.insert(idx)
         }
         let missingIndices = Array(missing).sorted()
@@ -107,15 +109,20 @@ enum SeriesGapAnalyzer {
         // Map books by their series index
         var booksByPart: [Int: CalibreBook] = [:]
         for work in series.works {
+            var matched = false
             if let meta = metadataByID[work.id] {
                 for seriesEntry in meta.series where seriesEntry.name.caseInsensitiveCompare(series.seriesName) == .orderedSame {
                     booksByPart[seriesEntry.index] = work
+                    matched = true
                 }
+            }
+            if !matched, let fallbackIdx = series.displayIndex(for: work), booksByPart[fallbackIdx] == nil {
+                booksByPart[fallbackIdx] = work
             }
         }
 
         for part in 1...totalParts {
-            if presentIndices.contains(part) {
+            if presentSet.contains(part) {
                 let book = booksByPart[part]
                 let meta = book.flatMap { metadataByID[$0.id] }
                 let title = book?.displayTitle ?? "Part \(part)"

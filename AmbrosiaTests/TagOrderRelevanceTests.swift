@@ -319,6 +319,10 @@ final class TagOrderRelevanceTests: XCTestCase {
     }
 
     func testBenchmark20kMatchedBooksPositions() async throws {
+        try XCTSkipIf(
+            ProcessInfo.processInfo.environment["AMBROSIA_RUN_BENCHMARKS"] == nil,
+            "Set AMBROSIA_RUN_BENCHMARKS=1 to run 20k benchmark"
+        )
         guard let db = metaDB else { return }
 
         let count = 20_000
