@@ -17,17 +17,18 @@ html, body {
     width: 100%;
     height: auto;
     overflow-x: hidden;
-    /* Background and text color injected by ReaderPreferences */
+    background-color: var(--ambrosia-bg, transparent);
+    color: var(--ambrosia-text, inherit);
 }
 
 body {
     /* Typography defaults — overridden by user preferences at runtime */
-    font-family: Georgia, serif;
-    font-size: 18px;
-    line-height: 1.6;
-    max-width: 680px;
+    font-family: var(--ambrosia-font-family, Georgia, serif);
+    font-size: var(--ambrosia-font-size, 18px);
+    line-height: var(--ambrosia-line-height, 1.6);
+    max-width: var(--ambrosia-max-width, 680px);
     margin: 0 auto;
-    padding: 32px 24px;
+    padding: var(--ambrosia-padding-v, 32px) var(--ambrosia-padding-h, 24px);
     word-wrap: break-word;
     -webkit-font-smoothing: antialiased;
 }
@@ -104,8 +105,8 @@ pre {
 }
 
 /* Suppress epub:type nav and landmarks */
-nav[epub\\:type="toc"],
-nav[epub\\:type="landmarks"],
-[epub\\:type="cover"] img ~ * {
+nav[epub\:type="toc"],
+nav[epub\:type="landmarks"],
+[epub\:type="cover"] img ~ * {
     display: none;
 }

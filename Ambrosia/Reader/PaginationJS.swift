@@ -308,55 +308,71 @@ private let _pjsNavigateAndHighlight: String = #"""
 
     // ─── Highlight (find / bookmark flash) ───────────────────────────────────
 
-    window.ambrosiaHighlight = function (offset) {
-    var existing = document.getElementById('__ambrosia_highlight__');
-    if (existing) existing.parentNode.removeChild(existing);
-    var pos = _nodeAtChar(offset);
-    if (!pos) return;
-    var endPos = _nodeAtChar(Math.min(offset + 80, _countAllChars()));
-    if (!endPos) return;
-    try {
+    function _clearOverlay(id) {
+    var existing = document.getElementById(id);
+    if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+    }
+
+    function _renderOverlayFlash(id, startOffset, endOffset, rectStyle, holdMs, fadeMs) {
+    _clearOverlay(id);
+    var total = _countAllChars();
+    var pos = _nodeAtChar(Math.max(0, Math.min(startOffset, total)));
+    var endPos = _nodeAtChar(Math.max(0, Math.min(endOffset, total)));
+    if (!pos || !endPos) return false;
     var range = document.createRange();
     range.setStart(pos.node, pos.localOffset);
-    if (endPos.node === pos.node) range.setEnd(endPos.node, endPos.localOffset);
-    else range.setEndAfter(pos.node);
-    var span = document.createElement('span');
-    span.id = '__ambrosia_highlight__';
-    span.style.cssText =
-    'background-color:rgba(255,214,10,0.55);color:#111111 !important;border-radius:2px;transition:opacity 1.5s;opacity:1;';
-    range.surroundContents(span);
-    window.ambrosiaNavigateToOffset(offset);
+    range.setEnd(endPos.node, endPos.localOffset);
+    var rects = range.getClientRects();
+    if (!rects || rects.length === 0) return false;
+    var overlay = document.createElement('ambrosia-flash');
+    overlay.id = id;
+    var fadeSec = (fadeMs / 1000).toFixed(2);
+    overlay.style.cssText =
+    'position:fixed !important;left:0 !important;top:0 !important;width:0 !important;height:0 !important;' +
+    'pointer-events:none !important;z-index:2147483646 !important;opacity:1;transition:opacity ' + fadeSec + 's;';
+    for (var i = 0; i < rects.length; i++) {
+    var r = rects[i];
+    if (r.width <= 0 || r.height <= 0) continue;
+    var box = document.createElement('ambrosia-flash-rect');
+    box.style.cssText =
+    'position:fixed !important;left:' + r.left + 'px !important;top:' + r.top + 'px !important;' +
+    'width:' + r.width + 'px !important;height:' + r.height + 'px !important;' +
+    'pointer-events:none !important;' + rectStyle;
+    overlay.appendChild(box);
+    }
+    if (!overlay.firstChild) return false;
+    (document.documentElement || document.body).appendChild(overlay);
     setTimeout(function () {
-    span.style.opacity = '0';
-    setTimeout(function () { if (span.parentNode) span.parentNode.removeChild(span); }, 1500);
-    }, 500);
-    } catch (e) { /* surroundContents throws across element boundaries — ignore */ }
+    overlay.style.opacity = '0';
+    setTimeout(function () { _clearOverlay(id); }, fadeMs);
+    }, holdMs);
+    return true;
+    }
+
+    window.ambrosiaHighlight = function (offset) {
+    window.ambrosiaNavigateToOffset(offset);
+    var endOffset = Math.min(offset + 80, _countAllChars());
+    _renderOverlayFlash(
+    '__ambrosia_highlight__',
+    offset,
+    endOffset,
+    'background-color:rgba(255,214,10,0.45);border-radius:2px;',
+    500,
+    1500
+    );
     };
 
     window.ambrosiaGlowPassage = function (offset, length, anchorPhrase) {
-    var existing = document.getElementById('__ambrosia_passage_glow__');
-    if (existing) existing.parentNode.removeChild(existing);
-    var pos = _nodeAtChar(offset);
-    if (!pos) return;
     var targetLength = (length > 0) ? Math.min(length, 300) : 100;
-    var endPos = _nodeAtChar(Math.min(offset + targetLength, _countAllChars()));
-    if (!endPos) return;
-    try {
-    var range = document.createRange();
-    range.setStart(pos.node, pos.localOffset);
-    if (endPos.node === pos.node) range.setEnd(endPos.node, endPos.localOffset);
-    else range.setEndAfter(pos.node);
-    var span = document.createElement('span');
-    span.id = '__ambrosia_passage_glow__';
-    span.style.cssText =
-    'background-color:rgba(255,200,0,0.40);color:#111111 !important;' +
-    'box-shadow:0 0 8px rgba(255,200,0,0.5);border-radius:4px;transition:opacity 2.0s;opacity:1;';
-    range.surroundContents(span);
-    setTimeout(function () {
-    span.style.opacity = '0';
-    setTimeout(function () { if (span.parentNode) span.parentNode.removeChild(span); }, 2000);
-    }, 1500);
-    } catch (e) {
+    var endOffset = Math.min(offset + targetLength, _countAllChars());
+    if (!_renderOverlayFlash(
+    '__ambrosia_passage_glow__',
+    offset,
+    endOffset,
+    'background-color:rgba(255,200,0,0.35);box-shadow:0 0 8px rgba(255,200,0,0.45);border-radius:4px;',
+    1500,
+    2000
+    )) {
     window.ambrosiaHighlight(offset);
     }
     };
