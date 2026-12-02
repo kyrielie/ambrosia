@@ -2,6 +2,54 @@ import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
 
+struct SeriesRowDisplayModel: Equatable, Sendable {
+    let stats: LibraryStats
+    let cappedPills: [TagPillDisplay]
+    let hiddenPillCount: Int
+    let hiddenPillsTooltip: String
+    let description: RowDescriptionContent
+
+    @MainActor
+    static func build(
+        series: SeriesGroup,
+        hideFanworksTagPill: Bool,
+        formatDate: (Date) -> String
+    ) -> SeriesRowDisplayModel {
+        let pills = TagPillDisplay.makeForSeries(
+            TagPillDisplay.SeriesTagFacets(
+                fandoms: series.allFandoms,
+                relationships: series.allRelationships,
+                characters: series.allCharacters,
+                categories: series.allCategories,
+                warnings: series.allWarnings,
+                ratings: series.allRatings,
+                additionalTags: series.allAdditionalTags,
+                tags: series.allTags
+            ),
+            hideFanworks: hideFanworksTagPill
+        )
+        let capped = TagPillDisplay.capped(pills, max: TagPillDisplay.maxVisibleSeries)
+        let tooltip = capped.hiddenCount > 0
+            ? pills.dropFirst(capped.shown.count).map(\.label).joined(separator: ", ")
+            : ""
+        let stats = LibraryStats(
+            chapterText: series.displayChapterCount.nilIfEmptyForLibraryRow,
+            isComplete: series.isComplete,
+            wordText: series.displayWordCount.nilIfEmptyForLibraryRow,
+            publishedText: series.earliestPublished.map(formatDate),
+            updatedText: series.latestUpdated.map(formatDate)
+        )
+        let description = RowDescriptionContent.series(works: series.works)
+        return SeriesRowDisplayModel(
+            stats: stats,
+            cappedPills: capped.shown,
+            hiddenPillCount: capped.hiddenCount,
+            hiddenPillsTooltip: tooltip,
+            description: description
+        )
+    }
+}
+
 struct SeriesListRow: View, Equatable {
     let series: SeriesGroup
     let hideFanworksTagPill: Bool
@@ -18,6 +66,7 @@ struct SeriesListRow: View, Equatable {
     let activeCollectionID: String?
     let onRemoveFromCollection: (String) -> Void
     let isSelected: Bool
+    let displayModel: SeriesRowDisplayModel
 
     @State private var showIndex = false
     @State private var showCollectionPicker = false
@@ -83,11 +132,10 @@ struct SeriesListRow: View, Equatable {
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
-            LibraryStatsRow(stats: libraryStats)
+            LibraryStatsRow(stats: displayModel.stats)
             tagsRow
-            let description = RowDescriptionContent.series(works: series.works)
-            if !description.sections.isEmpty {
-                RowDescriptionPreview(content: description)
+            if !displayModel.description.sections.isEmpty {
+                RowDescriptionPreview(content: displayModel.description)
             }
         }
         // Outside a List the row no longer stretches to the row width, so
@@ -139,23 +187,9 @@ struct SeriesListRow: View, Equatable {
 
     @ViewBuilder
     private var tagsRow: some View {
-        let pills = TagPillDisplay.makeForSeries(
-            TagPillDisplay.SeriesTagFacets(
-                fandoms: series.allFandoms,
-                relationships: series.allRelationships,
-                characters: series.allCharacters,
-                categories: series.allCategories,
-                warnings: series.allWarnings,
-                ratings: series.allRatings,
-                additionalTags: series.allAdditionalTags,
-                tags: series.allTags
-            ),
-            hideFanworks: hideFanworksTagPill
-        )
-        if !pills.isEmpty {
-            let capped = TagPillDisplay.capped(pills, max: TagPillDisplay.maxVisibleSeries)
+        if !displayModel.cappedPills.isEmpty {
             FlowLayout(spacing: 4) {
-                ForEach(capped.shown) { pill in
+                ForEach(displayModel.cappedPills) { pill in
                     Button {
                         guard RowClickPolicy.shouldHandleCurrentClick else { return }
                         onTagTap(pill.label, pill.field)
@@ -165,22 +199,12 @@ struct SeriesListRow: View, Equatable {
                     .buttonStyle(.plain)
                         .help("Filter by \(pill.label)")
                 }
-                if capped.hiddenCount > 0 {
-                    tagPill("+\(capped.hiddenCount)", role: .regular, isSelected: isSelected)
-                        .help(pills.dropFirst(capped.shown.count).map(\.label).joined(separator: ", "))
+                if displayModel.hiddenPillCount > 0 {
+                    tagPill("+\(displayModel.hiddenPillCount)", role: .regular, isSelected: isSelected)
+                        .help(displayModel.hiddenPillsTooltip)
                 }
             }
         }
-    }
-
-    private var libraryStats: LibraryStats {
-        LibraryStats(
-            chapterText: series.displayChapterCount.nilIfEmptyForLibraryRow,
-            isComplete: series.isComplete,
-            wordText: series.displayWordCount.nilIfEmptyForLibraryRow,
-            publishedText: series.earliestPublished.map(Self.formatDate),
-            updatedText: series.latestUpdated.map(Self.formatDate)
-        )
     }
 
     @MainActor
@@ -192,7 +216,8 @@ struct SeriesListRow: View, Equatable {
         return formatter
     }()
 
-    private static func formatDate(_ date: Date) -> String {
+    @MainActor
+    static func formatDate(_ date: Date) -> String {
         ymdFormatter.string(from: date)
     }
 

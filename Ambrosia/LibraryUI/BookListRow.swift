@@ -49,6 +49,64 @@ struct RowTitleButton: View {
 
 // MARK: - Book list row
 
+struct BookRowDisplayModel: Equatable, Sendable {
+    let stats: LibraryStats
+    let cappedPills: [TagPillDisplay]
+    let hiddenPillCount: Int
+    let hiddenPillsTooltip: String
+    let description: RowDescriptionContent?
+
+    static func build(
+        book: CalibreBook,
+        ao3Metadata: AO3MetadataRecord?,
+        hideFanworksTagPill: Bool
+    ) -> BookRowDisplayModel {
+        let pills = TagPillDisplay.make(
+            calibreTags: book.tags,
+            ao3Metadata: ao3Metadata,
+            hideFanworks: hideFanworksTagPill
+        )
+        let capped = TagPillDisplay.capped(pills)
+        let tooltip = capped.hiddenCount > 0
+            ? pills.dropFirst(capped.shown.count).map(\.label).joined(separator: ", ")
+            : ""
+        let stats = LibraryStats(
+            chapterText: ao3Metadata.flatMap(Self.chapterText),
+            isComplete: ao3Metadata?.isComplete == true,
+            wordText: (ao3Metadata?.wordCount ?? book.wordCount).map(WordCountFormatting.label),
+            publishedText: Self.nonEmpty(ao3Metadata?.publishedDate),
+            updatedText: Self.nonEmpty(ao3Metadata?.updatedDate)
+        )
+        let description: RowDescriptionContent?
+        if let comment = book.displayComment, !comment.isEmpty {
+            description = .single(comment)
+        } else {
+            description = nil
+        }
+        return BookRowDisplayModel(
+            stats: stats,
+            cappedPills: capped.shown,
+            hiddenPillCount: capped.hiddenCount,
+            hiddenPillsTooltip: tooltip,
+            description: description
+        )
+    }
+
+    private static func nonEmpty(_ value: String?) -> String? {
+        guard let value else { return nil }
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    private static func chapterText(_ metadata: AO3MetadataRecord) -> String? {
+        guard let current = metadata.chapterCurrent else { return nil }
+        if let total = metadata.chapterTotal {
+            return "\(current)/\(total) ch"
+        }
+        return "\(current)/? ch"
+    }
+}
+
 struct BookListRow: View, Equatable {
     let book: CalibreBook
     let bookState: BookState?
@@ -72,6 +130,7 @@ struct BookListRow: View, Equatable {
     let onCollectionChanged: () -> Void
     let activeCollectionID: String?
     let onRemoveFromCollection: (String) -> Void
+    let displayModel: BookRowDisplayModel
     @State private var optimisticLiked: Bool?
     @State private var optimisticReadLater: Bool?
     @State private var showCollectionPicker = false
@@ -146,13 +205,18 @@ struct BookListRow: View, Equatable {
         self.onCollectionChanged = onCollectionChanged
         self.activeCollectionID = activeCollectionID
         self.onRemoveFromCollection = onRemoveFromCollection
+        self.displayModel = BookRowDisplayModel.build(
+            book: book,
+            ao3Metadata: ao3Metadata,
+            hideFanworksTagPill: hideFanworksTagPill
+        )
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             titleRow
             authorsRow
-            LibraryStatsRow(stats: libraryStats, readPercent: bookState?.totalReadPercent)
+            LibraryStatsRow(stats: displayModel.stats, readPercent: bookState?.totalReadPercent)
             tagsRow
             statsRow
             descriptionRow
@@ -305,11 +369,9 @@ struct BookListRow: View, Equatable {
 
     @ViewBuilder
     private var tagsRow: some View {
-        let pills = visibleTagPills
-        if !pills.isEmpty {
-            let capped = TagPillDisplay.capped(pills)
+        if !displayModel.cappedPills.isEmpty {
             FlowLayout(spacing: 4) {
-                ForEach(capped.shown) { pill in
+                ForEach(displayModel.cappedPills) { pill in
                     Button {
                         guard RowClickPolicy.shouldHandleCurrentClick else { return }
                         onTagTap(pill.label, pill.field)
@@ -319,9 +381,9 @@ struct BookListRow: View, Equatable {
                     .buttonStyle(.plain)
                     .help("Filter by \(pill.label)")
                 }
-                if capped.hiddenCount > 0 {
-                    tagPill("+\(capped.hiddenCount)", color: nil, isSelected: false)
-                        .help(pills.dropFirst(capped.shown.count).map(\.label).joined(separator: ", "))
+                if displayModel.hiddenPillCount > 0 {
+                    tagPill("+\(displayModel.hiddenPillCount)", color: nil, isSelected: false)
+                        .help(displayModel.hiddenPillsTooltip)
                 }
             }
         }
@@ -342,35 +404,9 @@ struct BookListRow: View, Equatable {
 
     @ViewBuilder
     private var descriptionRow: some View {
-        if let comment = book.displayComment, !comment.isEmpty {
-            RowDescriptionPreview(content: .single(comment))
+        if let description = displayModel.description {
+            RowDescriptionPreview(content: description)
         }
-    }
-
-    // MARK: - Helpers
-
-    private var libraryStats: LibraryStats {
-        LibraryStats(
-            chapterText: ao3Metadata.flatMap(Self.chapterText),
-            isComplete: ao3Metadata?.isComplete == true,
-            wordText: (ao3Metadata?.wordCount ?? book.wordCount).map(WordCountFormatting.label),
-            publishedText: Self.nonEmpty(ao3Metadata?.publishedDate),
-            updatedText: Self.nonEmpty(ao3Metadata?.updatedDate)
-        )
-    }
-
-    private static func nonEmpty(_ value: String?) -> String? {
-        guard let value else { return nil }
-        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? nil : trimmed
-    }
-
-    private static func chapterText(_ metadata: AO3MetadataRecord) -> String? {
-        guard let current = metadata.chapterCurrent else { return nil }
-        if let total = metadata.chapterTotal {
-            return "\(current)/\(total) ch"
-        }
-        return "\(current)/? ch"
     }
 
     private static func formatKudos(_ count: Int) -> String {
@@ -602,11 +638,15 @@ struct TagPillDisplay: Identifiable, Equatable {
         let additionalTags = facets.additionalTags
         let tags = facets.tags
         let buckets = AO3TagBuckets.from(tags: tags)
+        let additionalSet = Set(additionalTags)
+        let fandomSet = Set(fandoms)
+        let relationshipSet = Set(relationships)
+        let characterSet = Set(characters)
         let regularTags = buckets.regular.filter { tag in
-            !additionalTags.contains(tag) &&
-                !fandoms.contains(tag) &&
-                !relationships.contains(tag) &&
-                !characters.contains(tag)
+            !additionalSet.contains(tag) &&
+                !fandomSet.contains(tag) &&
+                !relationshipSet.contains(tag) &&
+                !characterSet.contains(tag)
         }
         var seen = Set<String>()
         var pills: [TagPillDisplay] = []
@@ -705,35 +745,20 @@ struct RowDescriptionContent: Equatable {
     }
 }
 
-private enum RowDescriptionMeasurement: Hashable {
-    case preview
-    case full
-}
-
-private struct RowDescriptionHeightPreferenceKey: PreferenceKey {
-    static let defaultValue: [RowDescriptionMeasurement: CGFloat] = [:]
-
-    static func reduce(
-        value: inout [RowDescriptionMeasurement: CGFloat],
-        nextValue: () -> [RowDescriptionMeasurement: CGFloat]
-    ) {
-        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
-    }
-}
-
 struct RowDescriptionPreview: View {
     let content: RowDescriptionContent
 
-    @State private var isLineTruncated = false
     @State private var showFullDescription = false
 
-    private var needsMeasurement: Bool {
-        guard !content.isCharacterTruncated else { return false }
-        return content.previewText.count >= 120 || content.previewText.contains("\n")
-    }
-
     private var showsMore: Bool {
-        content.isCharacterTruncated || isLineTruncated
+        if content.isCharacterTruncated { return true }
+        if content.previewText.count >= 600 { return true }
+        var newlineCount = 0
+        for char in content.previewText where char == "\n" {
+            newlineCount += 1
+            if newlineCount >= RowDescriptionLimit.lines { return true }
+        }
+        return false
     }
 
     var body: some View {
@@ -743,14 +768,6 @@ struct RowDescriptionPreview: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(RowDescriptionLimit.lines)
                 .fixedSize(horizontal: false, vertical: true)
-                .background {
-                    GeometryReader { geometry in
-                        Color.clear.preference(
-                            key: RowDescriptionHeightPreferenceKey.self,
-                            value: [.preview: geometry.size.height]
-                        )
-                    }
-                }
                 .allowsHitTesting(false)
 
             if showsMore {
@@ -765,26 +782,6 @@ struct RowDescriptionPreview: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(alignment: .topLeading) {
-            if needsMeasurement {
-                VStack(alignment: .leading, spacing: 0) {
-                    measuredText(content.previewText, key: .preview, lineLimit: RowDescriptionLimit.lines)
-                    measuredText(content.fullText, key: .full)
-                }
-                .hidden()
-                .accessibilityHidden(true)
-                .allowsHitTesting(false)
-            }
-        }
-        .onPreferenceChange(RowDescriptionHeightPreferenceKey.self) { heights in
-            guard needsMeasurement,
-                  let previewHeight = heights[.preview],
-                  let fullHeight = heights[.full] else { return }
-            isLineTruncated = fullHeight > previewHeight + 0.5
-        }
-        .onChange(of: content) { _, _ in
-            isLineTruncated = false
-        }
         .popover(isPresented: $showFullDescription, arrowEdge: .trailing) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
@@ -804,25 +801,6 @@ struct RowDescriptionPreview: View {
             }
             .frame(width: 480, height: 420)
         }
-    }
-
-    private func measuredText(
-        _ text: String,
-        key: RowDescriptionMeasurement,
-        lineLimit: Int? = nil
-    ) -> some View {
-        Text(text)
-            .font(.caption)
-            .lineLimit(lineLimit)
-            .fixedSize(horizontal: false, vertical: true)
-            .background {
-                GeometryReader { geometry in
-                    Color.clear.preference(
-                        key: RowDescriptionHeightPreferenceKey.self,
-                        value: [key: geometry.size.height]
-                    )
-                }
-            }
     }
 }
 

@@ -367,7 +367,12 @@ struct LibraryRootView: View {
             onRemoveFromCollection: { collectionName in
                 removeFromCollection(named: collectionName, calibreIDs: series.works.map(\.id))
             },
-            isSelected: false
+            isSelected: false,
+            displayModel: SeriesRowDisplayModel.build(
+                series: series,
+                hideFanworksTagPill: prefs.hideFanworksTagPill,
+                formatDate: SeriesListRow.formatDate
+            )
         )
         .equatable()
         .padding(.horizontal, 16)

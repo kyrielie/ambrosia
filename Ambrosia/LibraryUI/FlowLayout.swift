@@ -48,8 +48,9 @@ struct FlowLayout: Layout {
     }
 
     private func refreshSubviewSizes(in cache: inout Cache, subviews: Subviews) {
-        guard subviews.count != cache.subviewSizes.count else { return }
-        cache.subviewSizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let measured = subviews.map { $0.sizeThatFits(.unspecified) }
+        guard measured != cache.subviewSizes else { return }
+        cache.subviewSizes = measured
         cache.lastWidth = -1
     }
 
@@ -121,9 +122,13 @@ func sortedSeriesEntries(_ entries: [SeriesCacheEntry]) -> [SeriesCacheEntry] {
 /// series_index. `works.first` after this sort is, by construction, the same book
 /// `AmbrosiaMetaDB.seriesLeadershipCTE` would compute as `rn = 1` for this series.
 func sortedSeriesWorks(_ works: [CalibreBook], using sortedEntries: [SeriesCacheEntry]) -> [CalibreBook] {
-    works.sorted { left, right in
-        let leftIndex = sortedEntries.first { $0.calibreID == left.id }?.seriesIndex ?? 0
-        let rightIndex = sortedEntries.first { $0.calibreID == right.id }?.seriesIndex ?? 0
+    let indexByID = Dictionary(
+        sortedEntries.map { ($0.calibreID, $0.seriesIndex) },
+        uniquingKeysWith: { first, _ in first }
+    )
+    return works.sorted { left, right in
+        let leftIndex = indexByID[left.id] ?? 0
+        let rightIndex = indexByID[right.id] ?? 0
         if leftIndex != rightIndex { return leftIndex < rightIndex }
         return left.id < right.id
     }
