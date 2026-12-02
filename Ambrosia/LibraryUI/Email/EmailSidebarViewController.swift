@@ -44,21 +44,56 @@ final class EmailSidebarViewController: NSViewController,
     // MARK: - Data (set externally; didSet triggers reload)
 
     var books: [CalibreBook]    = [] { didSet { items = books.map { .book($0) } } }
-    var items: [LibraryItem]    = [] { didSet { reloadItemsPreservingSingleSelection(from: oldValue) } }
-    var bookStates: [Int: BookState] = [:] { didSet { reloadVisibleRows() } }
-    var ao3Metadata: [Int: AO3MetadataRecord] = [:] { didSet { reloadVisibleRows() } }
-    var likedIDs: Set<Int> = [] { didSet { reloadVisibleRows() } }
-    var readLaterIDs: Set<Int> = [] { didSet { reloadVisibleRows() } }
-    var likedSeriesFlags: [Int: SeriesCollectionFlag] = [:] { didSet { reloadVisibleRows() } }
-    var readLaterSeriesFlags: [Int: SeriesCollectionFlag] = [:] { didSet { reloadVisibleRows() } }
-    var searchMatchBadges: [Int: SearchMatchBadge] = [:] { didSet { reloadVisibleRows() } }
+    var items: [LibraryItem]    = [] { didSet { if !isApplyingSnapshot { reloadItemsPreservingSingleSelection(from: oldValue) } } }
+    var bookStates: [Int: BookState] = [:] { didSet { if !isApplyingSnapshot { reloadVisibleRows() } } }
+    var ao3Metadata: [Int: AO3MetadataRecord] = [:] { didSet { if !isApplyingSnapshot { reloadVisibleRows() } } }
+    var likedIDs: Set<Int> = [] { didSet { if !isApplyingSnapshot { reloadVisibleRows() } } }
+    var readLaterIDs: Set<Int> = [] { didSet { if !isApplyingSnapshot { reloadVisibleRows() } } }
+    var likedSeriesFlags: [Int: SeriesCollectionFlag] = [:] { didSet { if !isApplyingSnapshot { reloadVisibleRows() } } }
+    var readLaterSeriesFlags: [Int: SeriesCollectionFlag] = [:] { didSet { if !isApplyingSnapshot { reloadVisibleRows() } } }
+    var searchMatchBadges: [Int: SearchMatchBadge] = [:] { didSet { if !isApplyingSnapshot { reloadVisibleRows() } } }
     /// Collection snapshot for building context menu submenus. Key = name, value = member calibreIDs.
-    var collectionMembership: [String: Set<Int>] = [:] { didSet { reloadVisibleRows() } }
+    var collectionMembership: [String: Set<Int>] = [:] { didSet { if !isApplyingSnapshot { reloadVisibleRows() } } }
     /// The single collection ID the current filter is scoped to, if any — mirrors
     /// `LibraryRootView.activeCollectionID`. Non-nil only when exactly one complete
     /// `.collection` filter rule is active. Controls whether "Remove from Collection"
     /// appears in the context menu (set by the parent EmailLibraryViewController).
     var activeCollectionID: String?
+
+    private var isApplyingSnapshot = false
+
+    struct Snapshot {
+        let items: [LibraryItem]
+        let bookStates: [Int: BookState]
+        let ao3Metadata: [Int: AO3MetadataRecord]
+        let searchMatchBadges: [Int: SearchMatchBadge]
+        let likedIDs: Set<Int>
+        let readLaterIDs: Set<Int>
+        let likedSeriesFlags: [Int: SeriesCollectionFlag]
+        let readLaterSeriesFlags: [Int: SeriesCollectionFlag]
+        let collectionMembership: [String: Set<Int>]
+        let rebuildDegraded: Bool
+        let activeCollectionID: String?
+    }
+
+    func applySnapshot(_ snapshot: Snapshot) {
+        let oldItems = self.items
+        isApplyingSnapshot = true
+        self.items = snapshot.items
+        self.bookStates = snapshot.bookStates
+        self.ao3Metadata = snapshot.ao3Metadata
+        self.searchMatchBadges = snapshot.searchMatchBadges
+        self.likedIDs = snapshot.likedIDs
+        self.readLaterIDs = snapshot.readLaterIDs
+        self.likedSeriesFlags = snapshot.likedSeriesFlags
+        self.readLaterSeriesFlags = snapshot.readLaterSeriesFlags
+        self.collectionMembership = snapshot.collectionMembership
+        self.rebuildDegraded = snapshot.rebuildDegraded
+        self.activeCollectionID = snapshot.activeCollectionID
+        isApplyingSnapshot = false
+        reloadItemsPreservingSingleSelection(from: oldItems)
+        reloadVisibleRows()
+    }
 
     // MARK: - Private
 

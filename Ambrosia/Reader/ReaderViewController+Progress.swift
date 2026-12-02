@@ -35,11 +35,23 @@ extension ReaderViewController {
         let js = """
         (function() {
             \(Self.spineFractionJS)
-            function sendPosition() {
+            var lastSentAt = 0;
+            var lastSpine = -1;
+            var lastPercentInt = -1;
+            var trailingTimer = null;
+            function sendPosition(force) {
                 var doc = document.documentElement;
                 var maxScroll = Math.max(1, doc.scrollHeight - window.innerHeight);
                 var globalPercent = Math.max(0, Math.min(1, window.scrollY / maxScroll));
                 var spine = ambrosiaSpineFraction(window.scrollY);
+                var percentInt = Math.round(globalPercent * 100);
+                var now = Date.now();
+                if (!force && spine.spineIndex === lastSpine && percentInt === lastPercentInt && (now - lastSentAt) < 200) {
+                    return;
+                }
+                lastSentAt = now;
+                lastSpine = spine.spineIndex;
+                lastPercentInt = percentInt;
                 window.webkit.messageHandlers.positionUpdate.postMessage(
                     JSON.stringify({
                         scrollY: window.scrollY,
@@ -53,13 +65,15 @@ extension ReaderViewController {
             window.addEventListener('scroll', function() {
                 if (!ticking) {
                     window.requestAnimationFrame(function() {
-                        sendPosition();
+                        sendPosition(false);
                         ticking = false;
                     });
                     ticking = true;
                 }
+                clearTimeout(trailingTimer);
+                trailingTimer = setTimeout(function() { sendPosition(true); }, 200);
             }, { passive: true });
-            sendPosition();
+            sendPosition(true);
         })();
         """
         webView.evaluateJavaScript(js, completionHandler: nil)

@@ -114,9 +114,9 @@ struct AO3FilterPopupView: View {
             }
             .padding()
         }
-        .task { refreshFacets() }
-        .task(id: toolbarState.searchText) { refreshFacets() }
-        .task(id: facetController.baseIDs) { refreshFacets() }
+        .task(id: FacetReloadKey(searchText: toolbarState.searchText, baseIDs: facetController.baseIDs)) {
+            refreshFacets()
+        }
         .frame(minWidth: 360, minHeight: 400)
         .preventInitialButtonFocus()
     }
@@ -164,22 +164,41 @@ struct AO3FilterPopupView: View {
     // `try?` in AmbrosiaMetaDB.topFacets swallowed the error and returned
     // `[]`). The controller now detects that "wholly unconstrained" case and
     // uses an ID-list-free query instead, cached per visibilityVersion.
+    private struct FacetReloadKey: Equatable {
+        let searchText: String
+        let baseIDs: Set<Int>
+    }
+
     private func refreshFacets() {
         facetRefreshTask?.cancel()
         facetDebouncer.schedule {
             facetRefreshTask = Task { @MainActor in
-                let ratingFacetsResult = await facetController.topRatingFacets(state: state, visibilityVersion: visibilityVersion)
-                guard !Task.isCancelled else { return }
-
+                let currentState = state
+                let currentVisibility = visibilityVersion
+                async let ratingFacetsTask = facetController.topRatingFacets(
+                    state: currentState,
+                    visibilityVersion: currentVisibility
+                )
                 var newFacets: [AO3FacetField: [(name: String, count: Int)]] = [:]
-                for field in AO3FacetField.allCases {
-                    let entries = await facetController.topFacets(
-                        for: field, state: state, limit: limit(for: field), visibilityVersion: visibilityVersion
-                    )
-                    guard !Task.isCancelled else { return }
-                    newFacets[field] = entries
+                await withTaskGroup(of: (AO3FacetField, [(name: String, count: Int)]).self) { group in
+                    for field in AO3FacetField.allCases {
+                        let fieldLimit = limit(for: field)
+                        group.addTask { @MainActor in
+                            let entries = await facetController.topFacets(
+                                for: field,
+                                state: currentState,
+                                limit: fieldLimit,
+                                visibilityVersion: currentVisibility
+                            )
+                            return (field, entries)
+                        }
+                    }
+                    for await (field, entries) in group {
+                        newFacets[field] = entries
+                    }
                 }
-
+                let ratingFacetsResult = await ratingFacetsTask
+                guard !Task.isCancelled else { return }
                 facets = newFacets
                 ratingFacets = ratingFacetsResult
             }

@@ -287,17 +287,19 @@ final class EmailLibraryViewController: NSViewController {
 
     private func syncSidebarFromDisplayController() {
         guard let sidebar = sidebarVC else { return }
-        sidebar.items = displayController.items
-        sidebar.bookStates = displayController.bookStates
-        sidebar.ao3Metadata = displayController.ao3Metadata
-        sidebar.searchMatchBadges = displayController.searchMatchBadges
-        sidebar.likedIDs = session.effectiveLikedIDs
-        sidebar.readLaterIDs = session.effectiveReadLaterIDs
-        sidebar.likedSeriesFlags = session.likedSeriesFlags
-        sidebar.readLaterSeriesFlags = session.readLaterSeriesFlags
-        sidebar.collectionMembership = session.collectionMembershipByName
-        sidebar.rebuildDegraded = displayController.rebuildDegraded
-        sidebar.activeCollectionID = activeCollectionID
+        sidebar.applySnapshot(EmailSidebarViewController.Snapshot(
+            items: displayController.items,
+            bookStates: displayController.bookStates,
+            ao3Metadata: displayController.ao3Metadata,
+            searchMatchBadges: displayController.searchMatchBadges,
+            likedIDs: session.effectiveLikedIDs,
+            readLaterIDs: session.effectiveReadLaterIDs,
+            likedSeriesFlags: session.likedSeriesFlags,
+            readLaterSeriesFlags: session.readLaterSeriesFlags,
+            collectionMembership: session.collectionMembershipByName,
+            rebuildDegraded: displayController.rebuildDegraded,
+            activeCollectionID: activeCollectionID
+        ))
     }
 
     // MARK: - Toolbar Toggles Observation

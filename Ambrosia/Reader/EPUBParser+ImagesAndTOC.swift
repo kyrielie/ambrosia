@@ -160,6 +160,7 @@ extension EPUBParser {
         }
         var titleCardCache: [Int: Bool] = [:]
         func isTitleCard(at index: Int) -> Bool {
+            guard index <= 2 else { return false }
             if let cached = titleCardCache[index] { return cached }
             guard let raw = rawHTML(at: index) else { return false }
             let isTitleCard = Self.isAO3TitleCard(raw)

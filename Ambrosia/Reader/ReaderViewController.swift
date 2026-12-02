@@ -145,6 +145,7 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
     var currentSpineIndex: Int {
         get { sessionState.currentSpineIndex }
         set {
+            guard sessionState.currentSpineIndex != newValue else { return }
             sessionState.currentSpineIndex = newValue
             refreshTOCSidebarIfVisible()
         }

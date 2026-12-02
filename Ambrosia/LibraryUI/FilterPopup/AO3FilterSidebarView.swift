@@ -90,15 +90,19 @@ struct AO3FilterSidebarView: View {
             displayController.cachedAO3FacetController = nil
             displayController.cachedAO3FilterPopupState = nil
         }
-        .task(id: toolbarState.filterExpression) {
+        .task(id: SidebarReloadKey(
+            filterExpression: toolbarState.filterExpression,
+            searchText: toolbarState.searchText,
+            visibilityVersion: session.visibilityVersion
+        )) {
             await reloadFacetController()
         }
-        .task(id: toolbarState.searchText) {
-            await reloadFacetController()
-        }
-        .task(id: session.visibilityVersion) {
-            await reloadFacetController()
-        }
+    }
+
+    private struct SidebarReloadKey: Equatable {
+        let filterExpression: FilterExpression
+        let searchText: String
+        let visibilityVersion: Int
     }
 
     private func handleApply() {

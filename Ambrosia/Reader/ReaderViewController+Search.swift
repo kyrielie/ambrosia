@@ -312,7 +312,7 @@ extension ReaderViewController {
         (() => {
             const query = \(json)[0].toLocaleLowerCase();
             if (!query) return 0;
-            const text = (document.body ? document.body.innerText : document.documentElement.innerText || '').toLocaleLowerCase();
+            const text = (document.body ? document.body.textContent : document.documentElement.textContent || '').toLocaleLowerCase();
             let count = 0;
             let index = 0;
             while ((index = text.indexOf(query, index)) !== -1) {

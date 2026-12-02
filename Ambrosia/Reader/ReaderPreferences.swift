@@ -179,16 +179,17 @@ final class ReaderPreferences: ObservableObject {
             preferenceChangeKind.send(.cosmetic)
         }
     }
+    private var suppressCosmeticBroadcast = false
     var readerBackgroundColor: String {
         didSet {
             userDefaults.set(readerBackgroundColor, forKey: Keys.readerBackgroundColor)
-            preferenceChangeKind.send(.cosmetic)
+            if !suppressCosmeticBroadcast { preferenceChangeKind.send(.cosmetic) }
         }
     }
     var readerTextColor: String {
         didSet {
             userDefaults.set(readerTextColor, forKey: Keys.readerTextColor)
-            preferenceChangeKind.send(.cosmetic)
+            if !suppressCosmeticBroadcast { preferenceChangeKind.send(.cosmetic) }
         }
     }
     var paddingH: Int {
@@ -276,8 +277,10 @@ final class ReaderPreferences: ObservableObject {
     public func updateEffectiveColors() {
         let isDark = effectiveIsDark
         let set = selectedTheme.colorSet(for: isDark)
+        suppressCosmeticBroadcast = true
         readerBackgroundColor = set.background
         readerTextColor = set.text
+        suppressCosmeticBroadcast = false
         preferenceChangeKind.send(.cosmetic)
     }
     /// Trims leading whitespace used as fake indents (space, tab, NBSP, en/em

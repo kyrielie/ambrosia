@@ -467,8 +467,12 @@ actor CalibreLibrary {
     // is bulk-fetched by AmbrosiaMetaDB and pushed in by LibrarySession.
     func ao3WordCounts(ids: [Int]) -> [Int: Int] {
         guard !ids.isEmpty else { return [:] }
-        let idSet = Set(ids)
-        return ao3WordCountCache.filter { idSet.contains($0.key) }
+        var result: [Int: Int] = [:]
+        result.reserveCapacity(ids.count)
+        for id in ids {
+            if let val = ao3WordCountCache[id] { result[id] = val }
+        }
+        return result
     }
 
     // MARK: - §2.2a: Bulk AO3 kudos fallback
@@ -479,8 +483,12 @@ actor CalibreLibrary {
     // Mirrors ao3WordCounts(ids:) exactly.
     func ao3Kudos(ids: [Int]) -> [Int: Int] {
         guard !ids.isEmpty else { return [:] }
-        let idSet = Set(ids)
-        return ao3KudosCache.filter { idSet.contains($0.key) }
+        var result: [Int: Int] = [:]
+        result.reserveCapacity(ids.count)
+        for id in ids {
+            if let val = ao3KudosCache[id] { result[id] = val }
+        }
+        return result
     }
 
     /// Bulk-fetch AO3 published/updated dates for a set of IDs from the
@@ -488,8 +496,12 @@ actor CalibreLibrary {
     /// Returns ISO-8601 date strings keyed by calibre ID. Missing entries = no AO3 metadata.
     func ao3Dates(ids: [Int]) -> [Int: (published: String?, updated: String?)] {
         guard !ids.isEmpty else { return [:] }
-        let idSet = Set(ids)
-        return ao3DateCache.filter { idSet.contains($0.key) }
+        var result: [Int: (published: String?, updated: String?)] = [:]
+        result.reserveCapacity(ids.count)
+        for id in ids {
+            if let val = ao3DateCache[id] { result[id] = val }
+        }
+        return result
     }
 
     /// Sort books by unified date (archive metadata dates with fallback to Calibre pubdate).

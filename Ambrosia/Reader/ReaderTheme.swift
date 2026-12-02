@@ -190,7 +190,6 @@ public enum ReaderTheme: String, CaseIterable, Identifiable {
 extension ReaderPreferences {
     public func applyTheme(_ theme: ReaderTheme) {
         selectedTheme = theme
-        updateEffectiveColors()
     }
 
     public var activeTheme: ReaderTheme? {

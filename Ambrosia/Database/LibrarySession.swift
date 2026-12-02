@@ -1620,8 +1620,11 @@ final class LibrarySession {
                         #endif
                     }
                     completedCount += 1
-                    DispatchQueue.main.async { [weak self] in
-                        self?.extractionProgress.completed += 1
+                    if completedCount % 25 == 0 || completedCount == missing.count {
+                        let snapshotCount = completedCount
+                        DispatchQueue.main.async { [weak self] in
+                            self?.extractionProgress.completed = snapshotCount
+                        }
                     }
                     // Refill the slot before a possible flush so the group stays at
                     // `concurrency` books in flight while the transaction commits.
