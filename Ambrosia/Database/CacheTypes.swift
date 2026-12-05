@@ -232,11 +232,7 @@ struct GroupAwareCountCacheKey: Hashable {
     let tagExpansionsDigest: String
     let visibilityVersion: Int
     var pinnedCollectionVersion: Int = 0
-    let showSkippedCollection: Bool
-    let hideNonAO3PublisherBooks: Bool
-    let hideAnthologyBooks: Bool
-    let hideDuplicateBooks: Bool
-    let shouldGroupSeriesRows: Bool
+    let visibilitySignature: String
     var queryDigest: String = ""
 }
 

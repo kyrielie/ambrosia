@@ -455,7 +455,7 @@ actor CalibreLibrary {
             // SQL only needs a stable baseline order here.
             return "b.title \(direction), b.id ASC"
         case .kudos:
-            return "COALESCE(k.value, 0) \(direction), b.id ASC"
+            return "b.title \(direction), b.id ASC"
         case .published, .updated:
             return "b.pubdate \(direction), b.id ASC"
         case .random:
@@ -468,34 +468,17 @@ actor CalibreLibrary {
         }
     }
 
-    /// Returns whether this library has any kudos custom column or cached kudos counts.
+    /// Returns whether this library has any cached kudos counts.
     var hasKudosData: Bool {
-        if let label = CustomColumnConfig.shared.kudosLabel,
-           customColumnTableName(label: label) != nil {
-            return true
-        }
-        return !ao3KudosCache.isEmpty
-    }
-
-    // MARK: - §6: Shared AO3 metadata sort helper
-
-    /// Returns the table name for the kudos custom column.
-    func kudosCustomColumnTable() -> String? {
-        let label = CustomColumnConfig.shared.kudosLabel ?? "kudos"
-        return customColumnTableName(label: label)
+        !ao3KudosCache.isEmpty
     }
 
     // MARK: - §6: Bulk AO3 word-count fallback
     //
-    // When no Calibre custom column for word count is configured, this bulk-fetches
-    // ao3_metadata.word_count values via the cached ao3WordCountCache, which
+    // Bulk-fetches word_count values via the cached ao3WordCountCache, which
     // is bulk-fetched by AmbrosiaMetaDB and pushed in by LibrarySession.
     func fallbackWordCounts(ids: [Int]) -> [Int: Int] {
         guard !ids.isEmpty else { return [:] }
-        if let label = CustomColumnConfig.shared.wordCountLabel,
-           let tbl = customColumnTableName(label: label) {
-            return bulkCustomColumnInts(table: tbl, ids: ids)
-        }
         return ao3WordCounts(ids: ids)
     }
 
@@ -613,13 +596,7 @@ actor CalibreLibrary {
     /// §2a fix (2): word-count sort, resolved entirely in Swift with D4 tie-breaking.
     func sortedByWordCount(books: [CalibreBook], ascending: Bool,
                            ao3WordCounts: [Int: Int]) -> [CalibreBook] {
-        let valuesByID: [Int: Int]
-        if let label = CustomColumnConfig.shared.wordCountLabel,
-           let tbl = customColumnTableName(label: label) {
-            valuesByID = bulkCustomColumnInts(table: tbl, ids: books.map(\.id))
-        } else {
-            valuesByID = ao3WordCounts
-        }
+        let valuesByID = ao3WordCounts
         return books.sorted { bookA, bookB in
             let valA = valuesByID[bookA.id]
             let valB = valuesByID[bookB.id]
@@ -1029,13 +1006,7 @@ actor CalibreLibrary {
         )
         let allIDs = pageQuery.visibility.filter(matchedIDs)
 
-        let wordCounts: [Int: Int]
-        if let label = CustomColumnConfig.shared.wordCountLabel,
-           let tbl = customColumnTableName(label: label) {
-            wordCounts = bulkCustomColumnInts(table: tbl, ids: allIDs)
-        } else {
-            wordCounts = ao3WordCounts(ids: allIDs)
-        }
+        let wordCounts = ao3WordCounts(ids: allIDs)
 
         let titles = bulkTitles(ids: allIDs)
         return allIDs.sorted { idA, idB in
@@ -1101,13 +1072,7 @@ actor CalibreLibrary {
         )
         let allIDs = pageQuery.visibility.filter(matchedIDs)
 
-        let kudos: [Int: Int]
-        if let label = CustomColumnConfig.shared.kudosLabel,
-           let tbl = customColumnTableName(label: label) {
-            kudos = bulkCustomColumnInts(table: tbl, ids: allIDs)
-        } else {
-            kudos = ao3Kudos(ids: allIDs)
-        }
+        let kudos = ao3Kudos(ids: allIDs)
 
         let titles = bulkTitles(ids: allIDs)
         return allIDs.sorted { idA, idB in
@@ -1224,11 +1189,7 @@ actor CalibreLibrary {
             tagExpansionsDigest: tagExpansionsDigest(filterTagExpansions),
             visibilityVersion: visibilityVersion,
             pinnedCollectionVersion: pageQuery.pinnedCollectionVersion,
-            showSkippedCollection: visibility.showSkippedCollection,
-            hideNonAO3PublisherBooks: visibility.hideNonAO3PublisherBooks,
-            hideAnthologyBooks: visibility.hideAnthologyBooks,
-            hideDuplicateBooks: visibility.hideDuplicateBooks,
-            shouldGroupSeriesRows: visibility.shouldGroupSeriesRows,
+            visibilitySignature: visibility.cacheSignature,
             queryDigest: pageQuery.queryDigest
         )
         if let cached = groupAwareCountCache[cacheKey] { return cached }
@@ -1615,14 +1576,6 @@ actor CalibreLibrary {
         // §6 fix: random sort falls back to title in SQL; caller reshuffles post-fetch.
         let orderBy = skipSort ? "b.id ASC" : orderByClause(sort: sort, direction: direction)
 
-        // §6 + §2a: Add kudos LEFT JOIN only when sorting by kudos. (Word-count's
-        // wcJoin was removed — word-count sort is now resolved in Swift; see
-        // wordCountSortedPage(...) / orderByClause(.wordCount) above.)
-        let kJoin: String = {
-            guard sort == .kudos, let tbl = kudosCustomColumnTable() else { return "" }
-            return "LEFT JOIN \(tbl) k ON k.book = b.id"
-        }()
-
         // Pass 3 item 5: bal / a joins only when sorting by author.
         let authorJoin: String = {
             guard sort == .author else { return "" }
@@ -1681,7 +1634,6 @@ actor CalibreLibrary {
             LEFT JOIN books_publishers_link bpl ON bpl.book = b.id
             LEFT JOIN publishers p ON p.id = bpl.publisher
             \(commentJoin)
-            \(kJoin)
             \(whereSQL)
             GROUP BY b.id
             ORDER BY \(orderBy)
@@ -1987,18 +1939,6 @@ actor CalibreLibrary {
         return result
     }
 
-    // MARK: - Custom column cache (lazy — must live in primary class declaration, not extension)
-
-    private lazy var _customColumns: [CustomColumn] = {
-        let sql = "SELECT id, label, datatype FROM custom_columns"
-        guard let rows = try? db.prepare(sql, []).map({ $0 }) else { return [] }
-        return rows.compactMap { row -> CustomColumn? in
-            guard let id    = (row[0] as? Int64).map(Int.init),
-                  let label = row[1] as? String,
-                  let dtype = row[2] as? String else { return nil }
-            return CustomColumn(id: id, label: label.lowercased(), dataType: dtype)
-        }
-    }()
 }
 
 // MARK: - EPUB path lookup
@@ -2136,41 +2076,75 @@ extension CalibreLibrary {
         return sampled
     }
 
-    // MARK: - Custom column discovery
-
-    struct CustomColumn {
+    struct VisibilityBookInput: Sendable {
         let id: Int
-        let label: String
-        let dataType: String
-        var tableName: String { "custom_column_\(id)" }
+        let authors: [String]
+        let tags: [String]
+        let series: [String]
     }
 
-    /// Returns all custom columns defined in the library.
-    func customColumns() -> [CustomColumn] { _customColumns }
-
-    /// Returns the table name (e.g. "custom_column_3") for a given column label,
-    /// case-insensitively. Returns nil if no matching column exists.
-    func customColumnTableName(label: String) -> String? {
-        customColumns().first {
-            $0.label == label.lowercased()
-        }?.tableName
-    }
-
-    /// §2a: Bulk-fetch integer custom column values for a set of book IDs.
-    /// Uses WHERE book IN (...) — not per-book queries — to avoid N+1.
-    /// (Moved here from FilterBuilder.swift — this is CalibreLibrary's data, not a filter concern.)
-    func bulkCustomColumnInts(table: String, ids: [Int]) -> [Int: Int] {
-        guard !ids.isEmpty else { return [:] }
-        let sql = "SELECT book, value FROM \(table) WHERE \(SQLIDList.clause(column: "book"))"
-        let args: [Binding?] = [SQLIDList.binding(ids)]
-        guard let rows = try? db.prepare(sql, args).map({ $0 }) else { return [:] }
-        var result: [Int: Int] = [:]
-        for row in rows {
-            if let idBind = row[0] as? Int64, let val = row[1] as? Int64 {
-                result[Int(idBind)] = Int(val)
+    /// Cache-free, bulk projection for `LibrarySession.recomputeBlockedIDs()`.
+    /// Skips HTML `comments`, `publishers`, `SQLIDList` chunking, and `ORDER BY`.
+    func allVisibilityBookInputs() -> [VisibilityBookInput] {
+        guard let bookRows = try? db.prepare("SELECT id FROM books", []) else { return [] }
+        var ids: [Int] = []
+        for row in bookRows {
+            if let id64 = row[0] as? Int64 {
+                ids.append(Int(id64))
             }
         }
-        return result
+        guard !ids.isEmpty else { return [] }
+
+        var authorsByID: [Int: [String]] = [:]
+        let authorSQL = """
+            SELECT bal.book, a.name
+            FROM books_authors_link bal
+            JOIN authors a ON a.id = bal.author
+            """
+        if let rows = try? db.prepare(authorSQL, []) {
+            for row in rows {
+                if let id64 = row[0] as? Int64, let name = row[1] as? String {
+                    authorsByID[Int(id64), default: []].append(name)
+                }
+            }
+        }
+
+        var tagsByID: [Int: [String]] = [:]
+        let tagSQL = """
+            SELECT btl.book, t.name
+            FROM books_tags_link btl
+            JOIN tags t ON t.id = btl.tag
+            """
+        if let rows = try? db.prepare(tagSQL, []) {
+            for row in rows {
+                if let id64 = row[0] as? Int64, let name = row[1] as? String {
+                    tagsByID[Int(id64), default: []].append(name)
+                }
+            }
+        }
+
+        var seriesByID: [Int: [String]] = [:]
+        let seriesSQL = """
+            SELECT bsl.book, s.name
+            FROM books_series_link bsl
+            JOIN series s ON s.id = bsl.series
+            """
+        if let rows = try? db.prepare(seriesSQL, []) {
+            for row in rows {
+                if let id64 = row[0] as? Int64, let name = row[1] as? String {
+                    seriesByID[Int(id64), default: []].append(name)
+                }
+            }
+        }
+
+        return ids.map { id in
+            VisibilityBookInput(
+                id: id,
+                authors: authorsByID[id] ?? [],
+                tags: tagsByID[id] ?? [],
+                series: seriesByID[id] ?? []
+            )
+        }
     }
 
     /// Count books within a given ID set (for the footer when a filter is active).

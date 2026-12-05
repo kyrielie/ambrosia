@@ -49,6 +49,7 @@ extension AmbrosiaMetaDB {
             (enabled ? 1 : 0) as Binding?
         ])
         let rowID = db.lastInsertRowid
+        visibilityInputsRevision &+= 1
         return VisibilityRule(
             id: rowID,
             ruleType: ruleType,
@@ -65,10 +66,12 @@ extension AmbrosiaMetaDB {
             "UPDATE visibility_rules SET enabled = ? WHERE id = ?",
             [(enabled ? 1 : 0) as Binding?, id as Binding?]
         )
+        visibilityInputsRevision &+= 1
     }
 
     func deleteVisibilityRule(id: Int64) throws {
         try db.run("DELETE FROM visibility_rules WHERE id = ?", [id as Binding?])
+        visibilityInputsRevision &+= 1
     }
 
     private static func decodeVisibilityRule(from row: Statement.Element) -> VisibilityRule? {

@@ -81,9 +81,6 @@ final class OrderedHydrationTests: XCTestCase {
     }
 
     func testWordCountSortedPageOrdersByCountWithinPage() async {
-        let previousLabel = CustomColumnConfig.shared.wordCountLabel
-        CustomColumnConfig.shared.wordCountLabel = nil
-        defer { CustomColumnConfig.shared.wordCountLabel = previousLabel }
 
         let testWordCounts = [
             769: 15_000,
@@ -115,9 +112,6 @@ final class OrderedHydrationTests: XCTestCase {
     }
 
     func testKudosSortedPageOrdersByCountWithinPage() async {
-        let previousLabel = CustomColumnConfig.shared.kudosLabel
-        CustomColumnConfig.shared.kudosLabel = nil
-        defer { CustomColumnConfig.shared.kudosLabel = previousLabel }
 
         let testKudos = [
             769: 100,

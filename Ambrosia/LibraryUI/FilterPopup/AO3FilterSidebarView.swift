@@ -93,7 +93,8 @@ struct AO3FilterSidebarView: View {
         .task(id: SidebarReloadKey(
             filterExpression: toolbarState.filterExpression,
             searchText: toolbarState.searchText,
-            visibilityVersion: session.visibilityVersion
+            visibilityVersion: session.visibilityVersion,
+            hideBlockedBooks: ReaderPreferences.shared.hideBlockedBooks
         )) {
             await reloadFacetController()
         }
@@ -103,6 +104,7 @@ struct AO3FilterSidebarView: View {
         let filterExpression: FilterExpression
         let searchText: String
         let visibilityVersion: Int
+        let hideBlockedBooks: Bool
     }
 
     private func handleApply() {

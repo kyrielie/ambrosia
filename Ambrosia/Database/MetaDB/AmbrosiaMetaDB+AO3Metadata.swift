@@ -377,6 +377,7 @@ extension AmbrosiaMetaDB {
             try writeBookTags(metadata, calibreID: calibreID)
         }
         invalidateAO3MetadataCaches(for: calibreID)
+        visibilityInputsRevision &+= 1
     }
 
     /// Writes one book's `ao3_metadata` row and its `series_cache` rows
@@ -474,6 +475,7 @@ extension AmbrosiaMetaDB {
                 [calibreID, author.pseud ?? author.username, author.source.rawValue, index]
             )
         }
+        visibilityInputsRevision &+= 1
     }
 
     /// Phase 4 (§5.3): (calibre_id, tag_name, tag_type) rows for one book,
@@ -501,6 +503,7 @@ extension AmbrosiaMetaDB {
             try insertAll([rating], type: "rating")
         }
         bookTagsRevision &+= 1
+        visibilityInputsRevision &+= 1
     }
 
     func invalidateAO3MetadataCaches(for calibreID: Int) {
@@ -619,6 +622,7 @@ extension AmbrosiaMetaDB {
             try removeLibraryState(LibraryStateKey.tagCanonicalSeedIdentity)
         }
         bookTagsRevision &+= 1
+        visibilityInputsRevision &+= 1
         lastSyncedTagCanonicalRevision = -1
         ao3MetadataCache.removeAll()
         ao3DiagnosticsCache.removeAll()
@@ -640,12 +644,23 @@ extension AmbrosiaMetaDB {
     // `updateAO3MetaCaches`.
 
     func allAO3WordCounts() -> [Int: Int] {
-        let sql = "SELECT calibre_id, word_count FROM ao3_metadata WHERE word_count IS NOT NULL"
-        guard let rows = try? readDB.prepare(sql).map({ $0 }) else { return [:] }
         var result: [Int: Int] = [:]
-        for row in rows {
-            if let idBind = row[0] as? Int64, let wc = row[1] as? Int64 {
-                result[Int(idBind)] = Int(wc)
+        // Base: non-AO3 EPUB word counts from book_index
+        let indexSQL = "SELECT calibre_id, word_count FROM book_index WHERE word_count IS NOT NULL AND word_count > 0"
+        if let indexRows = try? readDB.prepare(indexSQL) {
+            for row in indexRows {
+                if let idBind = row[0] as? Int64, let wc = row[1] as? Int64 {
+                    result[Int(idBind)] = Int(wc)
+                }
+            }
+        }
+        // Overlay: AO3 stated word counts take precedence
+        let ao3SQL = "SELECT calibre_id, word_count FROM ao3_metadata WHERE word_count IS NOT NULL"
+        if let ao3Rows = try? readDB.prepare(ao3SQL) {
+            for row in ao3Rows {
+                if let idBind = row[0] as? Int64, let wc = row[1] as? Int64 {
+                    result[Int(idBind)] = Int(wc)
+                }
             }
         }
         return result
@@ -691,5 +706,68 @@ extension AmbrosiaMetaDB {
             result[id] = workID
         }
         return result
+    }
+
+    struct VisibilityAO3MetadataRow: Sendable {
+        let calibreID: Int
+        let workID: String?
+        let authors: [AO3AuthorEntry]
+        let fandoms: [String]
+        let relationships: [String]
+        let characters: [String]
+        let additionalTags: [String]
+        let categories: [String]
+        let rating: String?
+        let warnings: [String]
+    }
+
+    /// Cache-free bulk projection of visibility-relevant AO3 metadata and series names.
+    /// Bypasses LRU caches and `SQLIDList` chunking so whole-library visibility scans
+    /// never thrash active-page caches.
+    func allVisibilityMetadata() -> (ao3ByID: [Int: VisibilityAO3MetadataRow], seriesByID: [Int: [String]]) {
+        var ao3ByID: [Int: VisibilityAO3MetadataRow] = [:]
+        let ao3SQL = """
+            SELECT calibre_id, ao3_work_id, authors_json, fandoms_json, relationships_json,
+                   characters_json, additional_tags_json, category_json, rating, warnings_json
+            FROM ao3_metadata
+            """
+        let decoder = JSONDecoder()
+        if let rows = try? readDB.prepare(ao3SQL) {
+            for row in rows {
+                guard let id64 = row[0] as? Int64 else { continue }
+                let cid = Int(id64)
+                let workID = row[1] as? String
+                let authors = (row[2] as? String).flatMap { try? decoder.decode([AO3AuthorEntry].self, from: Data($0.utf8)) } ?? []
+                let fandoms = (row[3] as? String).flatMap { try? decoder.decode([String].self, from: Data($0.utf8)) } ?? []
+                let relationships = (row[4] as? String).flatMap { try? decoder.decode([String].self, from: Data($0.utf8)) } ?? []
+                let characters = (row[5] as? String).flatMap { try? decoder.decode([String].self, from: Data($0.utf8)) } ?? []
+                let additionalTags = (row[6] as? String).flatMap { try? decoder.decode([String].self, from: Data($0.utf8)) } ?? []
+                let categories = (row[7] as? String).flatMap { try? decoder.decode([String].self, from: Data($0.utf8)) } ?? []
+                let rating = row[8] as? String
+                let warnings = (row[9] as? String).flatMap { try? decoder.decode([String].self, from: Data($0.utf8)) } ?? []
+                ao3ByID[cid] = VisibilityAO3MetadataRow(
+                    calibreID: cid,
+                    workID: workID,
+                    authors: authors,
+                    fandoms: fandoms,
+                    relationships: relationships,
+                    characters: characters,
+                    additionalTags: additionalTags,
+                    categories: categories,
+                    rating: rating,
+                    warnings: warnings
+                )
+            }
+        }
+
+        var seriesByID: [Int: [String]] = [:]
+        let seriesSQL = "SELECT m.calibre_id, s.name FROM series_cache m JOIN series s ON s.series_id = m.series_id"
+        if let sRows = try? readDB.prepare(seriesSQL) {
+            for row in sRows {
+                guard let id64 = row[0] as? Int64, let name = row[1] as? String else { continue }
+                seriesByID[Int(id64), default: []].append(name)
+            }
+        }
+        return (ao3ByID, seriesByID)
     }
 }

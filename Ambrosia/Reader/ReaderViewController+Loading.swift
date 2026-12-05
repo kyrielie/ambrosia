@@ -44,7 +44,11 @@ extension ReaderViewController {
                     spineCounts: loaded.parsers.map { $0.spine.count }
                 )
                 do {
-                    self.currentHTML = try self.buildScrollHTML()
+                    if self.currentMode == .scroll {
+                        self.currentHTML = try self.buildScrollHTML()
+                    } else {
+                        self.currentHTML = ""
+                    }
                     self.loadCurrentHTML()
                     if loaded.parsers.contains(where: \.isFixedLayout) {
                         self.showHUD("Fixed-layout EPUBs may not paginate as expected")
@@ -210,6 +214,21 @@ extension ReaderViewController {
 
     func reloadHTML() {
         guard !workParsers.isEmpty else { return }
+        if currentMode == .paginated {
+            clearErrorView()
+            isReaderContentReady = false
+            currentHTML = ""
+            if let engine = paginationEngine, engine.isReady {
+                engine.currentFraction { [weak self] fraction in
+                    guard let self, self.currentMode == .paginated else { return }
+                    self.loadSpineItem(index: self.currentSpineIndex, restorePosition: .fraction(fraction))
+                }
+            } else {
+                let fraction = bookState?.lastScrollOffset ?? 0
+                loadSpineItem(index: currentSpineIndex, restorePosition: .fraction(fraction))
+            }
+            return
+        }
         do {
             currentHTML = try buildScrollHTML()
             loadCurrentHTML()
@@ -332,14 +351,6 @@ extension ReaderViewController {
     // MARK: - Preferences subscription
 
     func subscribeToPreferences() {
-        if let app = NSApp {
-            appearanceObservation = app.observe(\.effectiveAppearance, options: []) { _, _ in
-                if ReaderPreferences.shared.appearanceMode == .system {
-                    ReaderPreferences.shared.updateEffectiveColors()
-                }
-            }
-        }
-
         // Blanket `objectWillChange` sink removed — `preferenceChangeKind`
         // (sent once per `didSet`, classified `.cosmetic`/`.structural`)
         // replaces it entirely, so every change fires exactly one of the two

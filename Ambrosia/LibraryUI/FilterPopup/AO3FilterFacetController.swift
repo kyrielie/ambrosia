@@ -32,6 +32,7 @@ final class AO3FilterFacetController {
     /// just coincidentally. Used by `isWhollyUnconstrained` to decide whether
     /// a facet query can skip ID-list scoping entirely.
     private let baseExpressionIsEmpty: Bool
+    private let hasBlockedExclusions: Bool
 
     private let crossoverMap: Set<Int>
     private let statusMap: [AO3CompletionStatus: Set<Int>]
@@ -43,6 +44,7 @@ final class AO3FilterFacetController {
 
     private init(metaDB: AmbrosiaMetaDB, library: CalibreLibrary, filterBuilder: FilterBuilder,
                  baseIDs: Set<Int>, baseExpressionIsEmpty: Bool,
+                 hasBlockedExclusions: Bool,
                  crossoverMap: Set<Int>, statusMap: [AO3CompletionStatus: Set<Int>],
                  collectionMap: [String: Set<Int>],
                  wordCountFallbackMap: [Int: Int]?,
@@ -54,6 +56,7 @@ final class AO3FilterFacetController {
         self.filterBuilder = filterBuilder
         self.baseIDs = baseIDs
         self.baseExpressionIsEmpty = baseExpressionIsEmpty
+        self.hasBlockedExclusions = hasBlockedExclusions
         self.crossoverMap = crossoverMap
         self.statusMap = statusMap
         self.collectionMap = collectionMap
@@ -91,13 +94,11 @@ final class AO3FilterFacetController {
             }
         }
 
-        let wordCountCache = await library.ao3WordCountCache
-        let wordCountFallbackMap: [Int: Int]? = wordCountCache.isEmpty ? nil : wordCountCache
-        let kudosCache = await library.ao3KudosCache
-        let kudosFallbackMap: [Int: Int]? = kudosCache.isEmpty ? nil : kudosCache
+        let wordCountFallbackMap: [Int: Int]? = await library.ao3WordCountCache
+        let kudosFallbackMap: [Int: Int]? = await library.ao3KudosCache
 
         let seriesNamesMap: [Int: [String]]
-        if expression.hasCompleteRules {
+        if expression.groups.flatMap(\.completeRules).contains(where: { $0.field == .series }) {
             let allIDsForSeries = await library.allCalibreIDs()
             let seriesEntries = (try? await metaDB.seriesEntries(for: allIDsForSeries)) ?? []
             seriesNamesMap = Dictionary(grouping: seriesEntries, by: \.calibreID)
@@ -144,18 +145,22 @@ final class AO3FilterFacetController {
         }
 
         // D6: Exclude blacklisted works from AO3 filter facets when hideBlockedBooks is enabled.
+        let hasBlockedExclusions: Bool
         let baseIDs: Set<Int>
         if ReaderPreferences.shared.hideBlockedBooks,
            let blocked = session?.cachedBlockedIDs,
            !blocked.isEmpty {
+            hasBlockedExclusions = true
             baseIDs = rawBaseIDs.subtracting(blocked)
         } else {
+            hasBlockedExclusions = false
             baseIDs = rawBaseIDs
         }
 
         return AO3FilterFacetController(
             metaDB: metaDB, library: library, filterBuilder: filterBuilder,
             baseIDs: baseIDs, baseExpressionIsEmpty: !expression.hasCompleteRules && trimmedSearch.isEmpty,
+            hasBlockedExclusions: hasBlockedExclusions,
             crossoverMap: crossoverMap, statusMap: statusMap,
             collectionMap: collectionMap,
             wordCountFallbackMap: wordCountFallbackMap,
@@ -189,7 +194,7 @@ final class AO3FilterFacetController {
     /// library ID list would itself require the expensive path this exists
     /// to avoid.
     func isWhollyUnconstrained(ignoring field: AO3FacetField?, state: AO3FilterPopupState) -> Bool {
-        baseExpressionIsEmpty && otherFieldsExpression(ignoring: field, state: state).isEmpty
+        baseExpressionIsEmpty && !hasBlockedExclusions && otherFieldsExpression(ignoring: field, state: state).isEmpty
     }
 
     /// Entry point for `AO3FilterPopupView`'s tag-facet queries. Routes to

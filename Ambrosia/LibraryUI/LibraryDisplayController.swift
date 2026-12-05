@@ -22,7 +22,6 @@ final class LibraryDisplayController {
 
     let session: LibrarySession
     let toolbarState: LibraryToolbarState
-    private let queryController: LibraryQueryController
 
     // MARK: - Published Display State
 
@@ -104,7 +103,6 @@ final class LibraryDisplayController {
         self.toolbarState = toolbarState
         self.pinnedCollectionVersion = session.collectionVersion
         self.pinnedCollectionMembership = session.pinnableCollectionMembership()
-        self.queryController = LibraryQueryController(surfaceLabel: "displayController")
         self.lastObservedSearchText = toolbarState.searchText
         self.lastObservedSortField = toolbarState.sortField
         self.lastObservedAscending = toolbarState.ascending
@@ -322,15 +320,68 @@ final class LibraryDisplayController {
         }
     }
 
+    private var lastObservedHideNonAO3 = ReaderPreferences.shared.hideNonAO3PublisherBooks
+    private var lastObservedHideAnthology = ReaderPreferences.shared.hideAnthologyBooks
+    private var lastObservedHideDuplicates = ReaderPreferences.shared.hideDuplicateBooks
+    private var lastObservedHideBlocked = ReaderPreferences.shared.hideBlockedBooks
+    private var lastObservedKeepInteracted = ReaderPreferences.shared.keepInteractedWorksVisible
+    private var lastHandledVisibilityVersion = 0
+
     private func startObservingVisibilityPreferences() {
+        let prefs = ReaderPreferences.shared
         withObservationTracking {
-            _ = ReaderPreferences.shared.hideNonAO3PublisherBooks
-            _ = ReaderPreferences.shared.hideAnthologyBooks
-            _ = ReaderPreferences.shared.hideDuplicateBooks
+            _ = prefs.hideNonAO3PublisherBooks
+            _ = prefs.hideAnthologyBooks
+            _ = prefs.hideDuplicateBooks
+            _ = prefs.hideBlockedBooks
+            _ = prefs.keepInteractedWorksVisible
+            _ = self.session.visibilityVersion
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                await self.refreshVisibilitySnapshots()
+                let prefs = ReaderPreferences.shared
+                let hideNonAO3 = prefs.hideNonAO3PublisherBooks
+                let hideAnthology = prefs.hideAnthologyBooks
+                let hideDuplicates = prefs.hideDuplicateBooks
+                let hideBlocked = prefs.hideBlockedBooks
+                let keepInteracted = prefs.keepInteractedWorksVisible
+                let visVersion = self.session.visibilityVersion
+
+                let snapshotPrefChanged = hideNonAO3 != self.lastObservedHideNonAO3
+                    || hideAnthology != self.lastObservedHideAnthology
+                    || hideDuplicates != self.lastObservedHideDuplicates
+                let keepInteractedChanged = keepInteracted != self.lastObservedKeepInteracted
+                let hideBlockedOrVersionChanged = hideBlocked != self.lastObservedHideBlocked
+                    || visVersion != self.lastHandledVisibilityVersion
+
+                self.lastObservedHideNonAO3 = hideNonAO3
+                self.lastObservedHideAnthology = hideAnthology
+                self.lastObservedHideDuplicates = hideDuplicates
+                self.lastObservedHideBlocked = hideBlocked
+                self.lastObservedKeepInteracted = keepInteracted
+
+                if self.session.snapshotsReady {
+                    if snapshotPrefChanged {
+                        await self.refreshVisibilitySnapshots()
+                    } else if keepInteractedChanged {
+                        await self.session.refreshVisibilityRules()
+                        self.lastHandledVisibilityVersion = self.session.visibilityVersion
+                        self.offsetState.resetForNewFilter()
+                        if self.toolbarState.filterExpression.hasCompleteRules {
+                            self.applyFilterRules()
+                        } else {
+                            self.scheduleLoadPage()
+                        }
+                    } else if hideBlockedOrVersionChanged {
+                        self.lastHandledVisibilityVersion = self.session.visibilityVersion
+                        self.offsetState.resetForNewFilter()
+                        if self.toolbarState.filterExpression.hasCompleteRules {
+                            self.applyFilterRules()
+                        } else {
+                            self.scheduleLoadPage()
+                        }
+                    }
+                }
                 self.startObservingVisibilityPreferences()
             }
         }
@@ -341,7 +392,7 @@ final class LibraryDisplayController {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 guard let self else { return }
-                let persisted = UserDefaults.standard.bool(forKey: "groupBySeries")
+                let persisted = self.toolbarState.userDefaults.bool(forKey: "groupBySeries")
                 if self.toolbarState.groupBySeries != persisted {
                     self.toolbarState.groupBySeries = persisted
                     self.offsetState.resetForNewFilter()
@@ -389,6 +440,7 @@ final class LibraryDisplayController {
                 let currentHash = self.session.activeLibraryHash
                 let isNewLibrary = (currentHash != self.lastObservedLibraryHash)
                 self.lastObservedLibraryHash = currentHash
+                self.lastHandledVisibilityVersion = self.session.visibilityVersion
 
                 if isNewLibrary {
                     self.loadPageTask?.cancel()
@@ -529,6 +581,7 @@ final class LibraryDisplayController {
     func refreshVisibilitySnapshots(resetPage: Bool = true) async {
         let previousVisibilityVersion = session.visibilityVersion
         await session.refreshCollectionSnapshots()
+        lastHandledVisibilityVersion = session.visibilityVersion
         guard resetPage || session.visibilityVersion != previousVisibilityVersion else { return }
         let shouldReset = resetPage || !keepsPageOnMembershipChange
         if shouldReset { offsetState.resetForNewFilter() }

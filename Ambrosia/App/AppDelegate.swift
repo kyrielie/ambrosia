@@ -13,6 +13,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     let launchDate = Date()
 
     private var keyBindingsSubscription: AnyCancellable?
+    private var appearanceObservation: NSKeyValueObservation?
 
     /// True when the process is an XCTest host, i.e. `xcodebuild test` (or
     /// Xcode's Test navigator) launched Ambrosia.app to inject AmbrosiaTests
@@ -60,6 +61,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         ReaderMenuController.shared.startMonitoring()
         syncReaderMenuShortcuts()
         startObservingKeyBindings()
+        if let app = NSApp {
+            appearanceObservation = app.observe(\.effectiveAppearance, options: []) { _, _ in
+                if ReaderPreferences.shared.appearanceMode == .system {
+                    ReaderPreferences.shared.updateEffectiveColors()
+                }
+            }
+        }
     }
 
     /// Removes orphaned `<tmp>/ambrosia/<calibreID>` image extraction directories

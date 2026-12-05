@@ -3,7 +3,7 @@ import XCTest
 
 /// Regression coverage for `PagingOffsetState`'s per-page-indexed raw SQL
 /// offset bookkeeping. See `rawSQLOffsetByPage`'s doc comment
-/// (LibraryQueryController.swift) for the full incident history: an
+/// (`LibraryDisplayController.executeGroupAwareSQLDrain`) for the full incident history: an
 /// original stack-based design corrupted its offset stack under reloads,
 /// and a first fix attempt (gating the stack push/pop by an explicit
 /// "navigation intent") only fixed the *timing* bug -- it left a structural
@@ -14,16 +14,13 @@ import XCTest
 ///
 /// `PagingOffsetState` has no SwiftUI/actor dependency, so these tests
 /// drive it directly rather than standing up `LibraryRootView`.
-/// `simulatePageLoad(...)` below mirrors the bookkeeping
-/// `LibraryRootView.loadPage()`'s grouped drain branches perform, kept in
-/// this test file so a future accidental edit to the real branches shows up
-/// as a test failure rather than silent drift between the two copies.
+/// `simulatePageLoad(...)` below calls the real
+/// `PagingOffsetState.commitNewPage(page:startOffset:newFrontier:overflow:)`
+/// API exercised by `LibraryDisplayController.executeGroupAwareSQLDrain`.
 final class PagingOffsetStateNavigationIntentTests: XCTestCase {
 
-    /// Mirrors one iteration of a grouped drain branch's post-fetch
-    /// bookkeeping: given the rows a page's drain loop actually produced
-    /// (`rawRowCount`, `overflowRowCount`), record or replay per-page state
-    /// exactly as `LibraryRootView.loadPage()` does.
+    /// Drives one iteration of a grouped drain branch's post-fetch
+    /// bookkeeping via `PagingOffsetState.commitNewPage(...)`.
     ///
     /// Returns the offset the drain loop should have started from, so
     /// callers can assert against it.
@@ -42,12 +39,13 @@ final class PagingOffsetStateNavigationIntentTests: XCTestCase {
             startOffset = state.rawSQLOffsetByPage[state.currentPage]
         }
         let postDrainOffset = startOffset + rawRowCount
-        if isNewPage {
-            state.rawSQLOffsetByPage.append(startOffset)
-            state.seedOverflowByPage.append(state.rawSQLOffsetOverflowFrontier)
-            state.rawSQLOffsetFrontier = postDrainOffset
-            state.rawSQLOffsetOverflowFrontier = Array(repeating: CalibreBook.stub(id: 0), count: overflowRowCount)
-        }
+        let overflow = Array(repeating: CalibreBook.stub(id: 0), count: overflowRowCount)
+        state.commitNewPage(
+            page: state.currentPage,
+            startOffset: startOffset,
+            newFrontier: postDrainOffset,
+            overflow: overflow
+        )
         return startOffset
     }
 
@@ -192,6 +190,21 @@ final class PagingOffsetStateNavigationIntentTests: XCTestCase {
         XCTAssertTrue(state.rawSQLOffsetByPage.isEmpty)
         XCTAssertTrue(state.seedOverflowByPage.isEmpty)
         XCTAssertEqual(state.rawSQLOffsetFrontier, 0)
+        XCTAssertTrue(state.rawSQLOffsetOverflowFrontier.isEmpty)
+    }
+
+    func testCommitNewPageIsNoOpWhenPageDoesNotMatchCountOrCurrentPage() {
+        var state = PagingOffsetState()
+        state.commitNewPage(page: 0, startOffset: 0, newFrontier: 76, overflow: [])
+        state.currentPage = 1
+
+        // Mismatch with rawSQLOffsetByPage.count (1)
+        state.commitNewPage(page: 0, startOffset: 999, newFrontier: 999, overflow: [CalibreBook.stub(id: 1)])
+        // Mismatch with currentPage (1)
+        state.commitNewPage(page: 2, startOffset: 999, newFrontier: 999, overflow: [CalibreBook.stub(id: 2)])
+
+        XCTAssertEqual(state.rawSQLOffsetByPage, [0])
+        XCTAssertEqual(state.rawSQLOffsetFrontier, 76)
         XCTAssertTrue(state.rawSQLOffsetOverflowFrontier.isEmpty)
     }
 }

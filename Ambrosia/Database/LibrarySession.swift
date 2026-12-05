@@ -245,66 +245,115 @@ final class LibrarySession {
     /// Recomputes `cachedBlockedIDs` and `cachedBlockedProtectedCount` from
     /// `cachedVisibilityRules` and current explicit interactions (D5: uses
     /// `explicitLikedIDs` / `explicitReadLaterIDs` only, never `effective*`).
+    private struct VisibilityRecomputeSignature: Equatable {
+        let enabledRules: [VisibilityRule]
+        let protectedIDs: Set<Int>
+        let keepInteracted: Bool
+        let visibilityInputsRevision: Int
+        let libraryContentRevision: Int
+    }
+
+    private var libraryContentRevision: Int = 0
+    private var lastVisibilityRecomputeSignature: VisibilityRecomputeSignature?
+
     @discardableResult
     func recomputeBlockedIDs(explicitProtectedIDs: Set<Int>? = nil) async -> Bool {
+        let signpost = LaunchSignposts.begin("recomputeBlockedIDs")
+        defer { LaunchSignposts.end("recomputeBlockedIDs", signpost) }
+        #if DEBUG
+        let startTime = CFAbsoluteTimeGetCurrent()
+        #endif
+
         let protectedIDs = explicitProtectedIDs ?? explicitLikedIDs.union(explicitReadLaterIDs)
-        let enabledBlockRules = cachedVisibilityRules.filter { $0.enabled && $0.ruleType == .block }
+        let keepInteracted = ReaderPreferences.shared.keepInteractedWorksVisible
+        let rules = cachedVisibilityRules
+        let enabledRules = rules.filter(\.enabled)
+        let enabledBlockRules = enabledRules.filter { $0.ruleType == .block }
+        let metaRevision = await metaDB?.visibilityInputsRevision ?? 0
+
+        let signature = VisibilityRecomputeSignature(
+            enabledRules: enabledRules,
+            protectedIDs: protectedIDs,
+            keepInteracted: keepInteracted,
+            visibilityInputsRevision: metaRevision,
+            libraryContentRevision: libraryContentRevision
+        )
+
+        if enabledBlockRules.isEmpty && cachedBlockedIDs.isEmpty {
+            lastVisibilityRecomputeSignature = signature
+            cachedBlockedProtectedCount = 0
+            return false
+        }
+
+        if signature == lastVisibilityRecomputeSignature {
+            return false
+        }
+
         let newResult: (blockedIDs: Set<Int>, protectedCount: Int)
         if enabledBlockRules.isEmpty || library == nil {
             newResult = ([], 0)
-        } else if let library {
-            let allIDs = await library.allCalibreIDs()
-            let books = await library.booksForIDs(allIDs)
-            let ao3Map = (try? await metaDB?.ao3Metadata(for: allIDs)) ?? [:]
-            let seriesEntries = (try? await metaDB?.seriesEntries(for: allIDs)) ?? []
-            let seriesByID = Dictionary(grouping: seriesEntries, by: \.calibreID)
-                .mapValues { $0.map(\.seriesName) }
-            let inputs = books.map { book -> VisibilityRuleEngine.WorkInput in
-                let ao3 = ao3Map[book.id]
-                var seriesNames = seriesByID[book.id] ?? []
-                if let bookSeries = book.series {
-                    seriesNames.append(bookSeries)
-                }
-                var warnings = ao3?.warnings ?? []
-                for tag in book.tags {
-                    if case .warning = AO3TagKind.classify(tag) {
-                        warnings.append(tag)
-                    }
-                }
-                var allTags = book.tags
-                if let ao3 {
-                    allTags.append(contentsOf: ao3.fandoms)
-                    allTags.append(contentsOf: ao3.relationships)
-                    allTags.append(contentsOf: ao3.characters)
-                    allTags.append(contentsOf: ao3.additionalTags)
-                    allTags.append(contentsOf: ao3.categories)
-                }
-                var allAuthors = book.authors
-                if let ao3Authors = ao3?.authors {
-                    for entry in ao3Authors {
-                        allAuthors.append(entry.username)
-                        if let pseud = entry.pseud {
-                            allAuthors.append(pseud)
+        } else if let expectedLibrary = library {
+            let bookInputs = await expectedLibrary.allVisibilityBookInputs()
+            let metaProjection = await metaDB?.allVisibilityMetadata()
+            let ao3ByID = metaProjection?.ao3ByID ?? [:]
+            let seriesByID = metaProjection?.seriesByID ?? [:]
+
+            newResult = await Task.detached(priority: .userInitiated) {
+                let inputs = bookInputs.map { book -> VisibilityRuleEngine.WorkInput in
+                    let ao3 = ao3ByID[book.id]
+                    var seriesNames = seriesByID[book.id] ?? []
+                    seriesNames.append(contentsOf: book.series)
+
+                    var warnings = ao3?.warnings ?? []
+                    for tag in book.tags {
+                        if case .warning = AO3TagKind.classify(tag) {
+                            warnings.append(tag)
                         }
                     }
+
+                    var allTags = book.tags
+                    if let ao3 {
+                        allTags.append(contentsOf: ao3.fandoms)
+                        allTags.append(contentsOf: ao3.relationships)
+                        allTags.append(contentsOf: ao3.characters)
+                        allTags.append(contentsOf: ao3.additionalTags)
+                        allTags.append(contentsOf: ao3.categories)
+                    }
+
+                    var allAuthors = book.authors
+                    if let ao3Authors = ao3?.authors {
+                        for entry in ao3Authors {
+                            allAuthors.append(entry.username)
+                            if let pseud = entry.pseud {
+                                allAuthors.append(pseud)
+                            }
+                        }
+                    }
+
+                    let rating = ao3?.rating ?? AO3Rating.highest(among: book.tags)?.rawValue
+                    return VisibilityRuleEngine.WorkInput(
+                        calibreID: book.id,
+                        tags: Array(Set(allTags)),
+                        authors: Array(Set(allAuthors)),
+                        seriesNames: Array(Set(seriesNames)),
+                        workID: ao3?.workID,
+                        rating: rating,
+                        warnings: Array(Set(warnings))
+                    )
                 }
-                let rating = ao3?.rating ?? AO3Rating.highest(among: book.tags)?.rawValue
-                return VisibilityRuleEngine.WorkInput(
-                    calibreID: book.id,
-                    tags: Array(Set(allTags)),
-                    authors: Array(Set(allAuthors)),
-                    seriesNames: Array(Set(seriesNames)),
-                    workID: ao3?.workID,
-                    rating: rating,
-                    warnings: Array(Set(warnings))
+                return VisibilityRuleEngine.evaluateBlockedIDs(
+                    works: inputs,
+                    rules: rules,
+                    protectedIDs: protectedIDs,
+                    keepInteractedWorksVisible: keepInteracted
                 )
+            }.value
+
+            guard self.library === expectedLibrary,
+                  self.cachedVisibilityRules == rules,
+                  ReaderPreferences.shared.keepInteractedWorksVisible == keepInteracted else {
+                return false
             }
-            newResult = VisibilityRuleEngine.evaluateBlockedIDs(
-                works: inputs,
-                rules: cachedVisibilityRules,
-                protectedIDs: protectedIDs,
-                keepInteractedWorksVisible: ReaderPreferences.shared.keepInteractedWorksVisible
-            )
         } else {
             newResult = ([], 0)
         }
@@ -312,6 +361,11 @@ final class LibrarySession {
         let changed = cachedBlockedIDs != newResult.blockedIDs
         cachedBlockedIDs = newResult.blockedIDs
         cachedBlockedProtectedCount = newResult.protectedCount
+        lastVisibilityRecomputeSignature = signature
+        #if DEBUG
+        let elapsedMS = (CFAbsoluteTimeGetCurrent() - startTime) * 1000
+        print(String(format: "[Visibility] recomputeBlockedIDs: %.1f ms (blocked=%d)", elapsedMS, newResult.blockedIDs.count))
+        #endif
         return changed
     }
 
@@ -445,8 +499,7 @@ final class LibrarySession {
 
     private var extractionTask: Task<Void, Never>?
     private var backgroundTasks: [UUID: Task<Void, Never>] = [:]
-    private var resolvedFulltextCache: [String: [Int]] = [:]
-    private let resolvedFulltextCacheLimit = 12
+    private var resolvedFulltextCache = LRUCache<String, [Int]>(limit: 12)
     private let failedFulltextKeysLimit = 64
 
     private func trackBackgroundTask(_ task: Task<Void, Never>) {
@@ -591,7 +644,6 @@ final class LibrarySession {
 
     // §7: Insertion-order tracker for correct LRU eviction of the fulltext cache.
     // The old implementation used .keys.first which picks an arbitrary hash bucket.
-    var resolvedFulltextCacheOrder: [String] = []
 
     // startAO3Extraction() and seedCalibreSeriesCache() each independently used
     // to call syncSeriesOrMergedCollection() on completion. Since open() and
@@ -673,6 +725,7 @@ final class LibrarySession {
         knownFingerprint = current
         guard change != .none else { return }
         LaunchSignposts.event("libraryChange.detected")
+        libraryContentRevision &+= 1
 
         filterResultCache.removeAll()
         ruleMatchCache.removeAll()
@@ -721,6 +774,8 @@ final class LibrarySession {
         restoredLastView = nil
         knownFingerprint = nil
         lastLibraryCheckAt = nil
+        libraryContentRevision &+= 1
+        lastVisibilityRecomputeSignature = nil
         installActivationObserverIfNeeded()
         do {
             let newLibrary = try CalibreLibrary(root: url)
@@ -736,7 +791,6 @@ final class LibrarySession {
             semanticEngine = nil
             registerCachePressureHandlerIfNeeded()
             resolvedFulltextCache.removeAll()
-            resolvedFulltextCacheOrder.removeAll()           // §7
             fulltextIndexStamp = nil
             lastFulltextError = nil
             failedFulltextKeys.removeAll()
@@ -845,7 +899,7 @@ final class LibrarySession {
         LaunchSignposts.end("refreshAO3MetaCaches.bulkLoads", bulkSignpost)
         guard self.library === library else { return }
         let pushSignpost = LaunchSignposts.begin("refreshAO3MetaCaches.pushToLibrary")
-        self.hasKudosData = !resolvedKudos.isEmpty || CustomColumnConfig.shared.kudosLabel != nil
+        self.hasKudosData = !resolvedKudos.isEmpty
         await library.updateAO3MetaCaches(
             wordCounts: resolvedWordCounts,
             kudos: resolvedKudos,
@@ -934,6 +988,8 @@ final class LibrarySession {
         restoredLastView = nil
         knownFingerprint = nil
         lastLibraryCheckAt = nil
+        libraryContentRevision &+= 1
+        lastVisibilityRecomputeSignature = nil
         cancelBackgroundTasks()
         extractionProgress.isRunning = false
         extractionProgress.completed = 0
@@ -958,7 +1014,6 @@ final class LibrarySession {
         activePath = nil
         ReaderPreferences.shared.reloadFeedPrefs(forLibraryHash: nil)
         resolvedFulltextCache.removeAll()
-        resolvedFulltextCacheOrder.removeAll()           // §7
         fulltextIndexStamp = nil
         lastFulltextError = nil
         failedFulltextKeys.removeAll()
@@ -1055,7 +1110,6 @@ final class LibrarySession {
             guard !Task.isCancelled, self.library === expectedLibrary else { return [] }
             if let previous = fulltextIndexStamp, previous != set.stamp {
                 resolvedFulltextCache.removeAll()
-                resolvedFulltextCacheOrder.removeAll()
                 failedFulltextKeys.removeAll()
             }
             fulltextIndexStamp = set.stamp
@@ -1103,26 +1157,12 @@ final class LibrarySession {
             wholeLibraryFacetCache.removeAll()
             wholeLibraryRatingCache = nil
             resolvedFulltextCache.removeAll()
-            resolvedFulltextCacheOrder.removeAll()
             await semanticEngine?.unloadInMemoryState()
         }
     }
 
     private func rememberResolvedFulltext(ids: [Int], key: String) {
-        // §7: Insertion-order LRU eviction — evicts the oldest entry, not a random
-        // hash-bucket occupant (which is what .keys.first would give us).
-        if resolvedFulltextCache[key] != nil {
-            // Refresh: move to back of order list so it is not evicted next.
-            resolvedFulltextCacheOrder.removeAll { $0 == key }
-        } else if resolvedFulltextCache.count >= resolvedFulltextCacheLimit {
-            // Evict least-recently-used (front of insertion-order list).
-            if let oldest = resolvedFulltextCacheOrder.first {
-                resolvedFulltextCache.removeValue(forKey: oldest)
-                resolvedFulltextCacheOrder.removeFirst()
-            }
-        }
-        resolvedFulltextCache[key] = ids
-        resolvedFulltextCacheOrder.append(key)
+        resolvedFulltextCache.set(ids, for: key)
     }
 
     // MARK: - §7: Filter result cache

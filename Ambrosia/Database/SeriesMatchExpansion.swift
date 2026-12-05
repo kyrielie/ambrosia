@@ -7,7 +7,7 @@ import Foundation
 ///
 /// Mirrors `TagExpansionResolver`'s shape deliberately: a stateless enum that
 /// composes two actors (`CalibreLibrary`, `AmbrosiaMetaDB`) from outside
-/// either's isolation domain, so it's usable from `LibraryQueryController`,
+/// either's isolation domain, so it's usable from `LibraryDisplayController`,
 /// a SwiftUI view's Task, or an AppKit view controller's Task without extra
 /// MainActor hops.
 ///

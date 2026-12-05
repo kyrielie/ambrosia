@@ -60,11 +60,13 @@ final class LibraryToolbarState {
             }
         }
     }
+    let userDefaults: UserDefaults
+
     var groupBySeries: Bool {
-        didSet { UserDefaults.standard.set(groupBySeries, forKey: "groupBySeries") }
+        didSet { userDefaults.set(groupBySeries, forKey: "groupBySeries") }
     }
     var showAO3FilterSidebar: Bool {
-        didSet { UserDefaults.standard.set(showAO3FilterSidebar, forKey: "showAO3FilterSidebar") }
+        didSet { userDefaults.set(showAO3FilterSidebar, forKey: "showAO3FilterSidebar") }
     }
 
     var showFilterDrawer: Bool = false
@@ -132,9 +134,10 @@ final class LibraryToolbarState {
     /// SwiftUI view is removed from an NSHostingView.
     var isListSurfaceTornDown: Bool = false
 
-    init() {
-        groupBySeries = UserDefaults.standard.bool(forKey: "groupBySeries")
-        showAO3FilterSidebar = UserDefaults.standard.bool(forKey: "showAO3FilterSidebar")
+    init(userDefaults: UserDefaults = ReaderPreferences.shared.userDefaults) {
+        self.userDefaults = userDefaults
+        groupBySeries = userDefaults.bool(forKey: "groupBySeries")
+        showAO3FilterSidebar = userDefaults.bool(forKey: "showAO3FilterSidebar")
     }
 
     /// Resets all ephemeral search, filter, and count state when switching libraries.

@@ -193,9 +193,4 @@ final class IncrementalEquivalenceTests: XCTestCase {
         XCTAssertNil(output)
     }
 
-    func testEnvironmentSignatureReflectsColumnConfigurationShape() {
-        let signature = FilterEvaluator.environmentSignature
-        XCTAssertTrue(signature.contains(".wc"))
-        XCTAssertTrue(signature.contains(".ku"))
-    }
 }

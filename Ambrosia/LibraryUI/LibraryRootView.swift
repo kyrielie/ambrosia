@@ -237,7 +237,6 @@ struct LibraryRootView: View {
                         count: session.cachedBlockedIDs.count,
                         onReenable: {
                             prefs.hideBlockedBooks = true
-                            session.bumpVisibilityVersion()
                         }
                     )
                 }

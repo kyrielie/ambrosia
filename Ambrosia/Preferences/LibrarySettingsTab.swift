@@ -64,13 +64,7 @@ struct LibraryTab: View {
 
             Section {
                 Toggle("Hide blacklisted works", isOn: $prefs.hideBlockedBooks)
-                    .onChange(of: prefs.hideBlockedBooks) { _, _ in
-                        session.bumpVisibilityVersion()
-                    }
                 Toggle("Keep Liked & Read Later works visible", isOn: $prefs.keepInteractedWorksVisible)
-                    .onChange(of: prefs.keepInteractedWorksVisible) { _, _ in
-                        Task { await session.refreshVisibilityRules() }
-                    }
                 HStack {
                     Text("Manage blacklist and whitelist rules for tags, authors, series, and works.")
                         .font(.callout)

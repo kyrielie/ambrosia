@@ -177,24 +177,24 @@ final class PR4FilterFacetAndDateSortTests: XCTestCase {
         await session.open(url: rootA)
         let toolbarState = LibraryToolbarState()
         let state = AO3FilterPopupState(capturedDigest: "")
-        if let openedLibA = session.library, let openedDbA = session.metaDB {
-            let ctrlA = await AO3FilterFacetController.make(
-                toolbarState: toolbarState, metaDB: openedDbA, library: openedLibA,
-                ftsLibrary: nil, collectionStore: session.collectionStore, session: session
-            )
-            let facetsA = await ctrlA.topFacets(for: .fandom, state: state, limit: 10, visibilityVersion: 0)
-            XCTAssertEqual(facetsA.map(\.name), ["FandomA"])
-        }
+        let openedLibA = try XCTUnwrap(session.library)
+        let openedDbA = try XCTUnwrap(session.metaDB)
+        let ctrlA = await AO3FilterFacetController.make(
+            toolbarState: toolbarState, metaDB: openedDbA, library: openedLibA,
+            ftsLibrary: nil, collectionStore: session.collectionStore, session: session
+        )
+        let facetsA = await ctrlA.topFacets(for: .fandom, state: state, limit: 10, visibilityVersion: 0)
+        XCTAssertEqual(facetsA.map(\.name), ["FandomA"])
 
         await session.open(url: rootB)
-        if let openedLibB = session.library, let openedDbB = session.metaDB {
-            let ctrlB = await AO3FilterFacetController.make(
-                toolbarState: toolbarState, metaDB: openedDbB, library: openedLibB,
-                ftsLibrary: nil, collectionStore: session.collectionStore, session: session
-            )
-            let facetsB = await ctrlB.topFacets(for: .fandom, state: state, limit: 10, visibilityVersion: 0)
-            XCTAssertEqual(facetsB.map(\.name), ["FandomB"])
-        }
+        let openedLibB = try XCTUnwrap(session.library)
+        let openedDbB = try XCTUnwrap(session.metaDB)
+        let ctrlB = await AO3FilterFacetController.make(
+            toolbarState: toolbarState, metaDB: openedDbB, library: openedLibB,
+            ftsLibrary: nil, collectionStore: session.collectionStore, session: session
+        )
+        let facetsB = await ctrlB.topFacets(for: .fandom, state: state, limit: 10, visibilityVersion: 0)
+        XCTAssertEqual(facetsB.map(\.name), ["FandomB"])
         session.close()
         try? await Task.sleep(nanoseconds: 500_000_000)
         try? FileManager.default.removeItem(at: rootA)

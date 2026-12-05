@@ -61,6 +61,7 @@ actor AmbrosiaMetaDB {
     /// cache keys, so cached tag results do not survive an extraction pass that
     /// changed the tags they were computed from.
     var bookTagsRevision: Int = 0
+    var visibilityInputsRevision: Int = 0
     var lastSyncedTagCanonicalRevision: Int = 0
     var ao3DiagnosticsCache = LRUCache<Int, AO3ExtractionDiagnostic>(limit: 250)
     var seriesEntriesCache = LRUCache<Int, [SeriesCacheEntry]>(limit: 500)

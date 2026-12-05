@@ -64,8 +64,8 @@ already were.
 Because `AmbrosiaTests` runs hosted inside `Ambrosia.app` (`TEST_HOST`), unmanaged access to `UserDefaults.standard` resolves directly to the developer's live `com.kyrielie.ambrosia` preferences domain (`~/Library/Preferences/com.kyrielie.ambrosia.plist`).
 
 To protect host settings from being modified, reset, or polluted during testing:
-- **`ReaderPreferences`**, **`AO3TagSeedDatabaseConfig`**, **`CustomColumnConfig`**, and **`LibraryRegistry`** accept an injectable `UserDefaults` instance (`userDefaults: UserDefaults? = nil`).
-- When `AppEnvironment.isRunningTests` is true and no instance is supplied, they automatically route to isolated test suites (`com.ambrosia.test-reader-preferences`, `com.ambrosia.test-seed-config`, `com.ambrosia.test-custom-columns`, `com.ambrosia.test-registry`).
+- **`ReaderPreferences`**, **`AO3TagSeedDatabaseConfig`**, and **`LibraryRegistry`** accept an injectable `UserDefaults` instance (`userDefaults: UserDefaults? = nil`).
+- When `AppEnvironment.isRunningTests` is true and no instance is supplied, they automatically route to isolated test suites (`com.ambrosia.test-reader-preferences`, `com.ambrosia.test-seed-config`, `com.ambrosia.test-registry`).
 - Modals and error alerts in production code (such as `AnnotationPersistence.presentErrorAlert`) must guard on `!AppEnvironment.isRunningTests` so synthetic test errors never display modal `NSAlert` dialogs during test execution.
 
 ## Coverage map
@@ -105,7 +105,6 @@ Testing), against 112 source files (updated November 2026).
 | `SeriesSpineMap` | `SeriesSpineMapTests` |
 | `SeriesMatchExpansion`, `SeriesGroupBuilder` | `SeriesMatchExpansionTests`, `SeriesGroupBuilderTests` (plus `SeriesHelpersTests`) |
 | `DebounceTimer` | `DebounceTimerTests` |
-| `CustomColumnConfig` | `CustomColumnConfigTests` |
 | `LibraryIndexManager` | `LibraryIndexManagerTests` |
 | `AO3TagSeedDatabaseConfig` | `AO3TagSeedDatabaseConfigValidationTests`, `AO3TagSeedDatabaseConfigInstanceTests` |
 | `ExtractionProgress` | `ExtractionProgressTests` |
@@ -114,7 +113,6 @@ Testing), against 112 source files (updated November 2026).
 | `WordCountFormatting` | `WordCountFormattingTests` |
 | `SQLiteFileMaintenance` (file size, checkpoint and vacuum) | `SQLiteFileMaintenanceTests` |
 | Extraction raw-read path (`rawXHTML`, `parse(skipTOC:)`, `Document` overloads) | `ExtractionRawReadTests` |
-| UTF-16 offset contract in `epub-parsing.md` (surrogates, combining marks, clamping) | `OffsetContractTests` |
 | `AnnotationPersistence` (optimistic rollback, error logging, alerts) | `AnnotationPersistenceTests` |
 | `AmbrosiaMetaDB` annotation CRUD and isolation | `AnnotationMetaDBCRUDTests` |
 | `TransferDatabaseBuilder` transfer DB generation | `TransferDatabaseBuilderTests` |
@@ -210,11 +208,9 @@ Lines are source LOC. "Tests" is what exists today.
 | `AmbrosiaMetaDB.swift` | 2482 | migrations, `BookStateMetaDBTests`, `AnnotationMetaDBCRUDTests`, and `CollectionStore`; tag queries indirectly through `TagCoverageTests` and `TagCandidateRestrictionTests` |
 | `LocalFeedServer.swift` | 2543 | walk cache only (4 tests); feed XML, JSON feed and OPML output untested |
 | `LibrarySession.swift` | 1058 | full-text cache and failure rules (`LibrarySessionFulltextTests`), filter cache keys and `narrowingBase` (`CacheKeyTests`, `NarrowingBaseTests`, `RuleMatchCacheTests`); open/close lifecycle and collection snapshots untested |
-| `EPUBParser` and extensions (spine, OPF, merged HTML, offsets, `parseTOC`) | about 900 | image reference rewrite and UTF-16 offset contracts (`OffsetContractTests`) |
+| `EPUBParser` and extensions (spine, OPF, merged HTML, offsets, `parseTOC`) | about 900 | image reference rewrite |
 | `ExportManager.swift` | 543 | `exportScope(for:)` only (`ExportScopeTests`); CSV row building and the export panels untested (`AnnotationExportManagerTests` covers a different type) |
 | `CalibreFTSLibrary.swift` | about 380 | `CalibreFTSLibraryTests` (modes, phase 1 and 2, cancellation, busy, file replacement, error mapping) |
-
-The UTF-16 offset contract in `epub-parsing.md` (Invariant 5) is tested by `OffsetContractTests`.
 
 ### Out of scope for unit tests (UI and web view)
 

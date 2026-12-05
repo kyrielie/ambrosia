@@ -16,7 +16,7 @@ Important schema facts:
 - `books` has no `series` column. Series requires `books_series_link -> series`.
 - Authors/tags/publishers are normalized through link tables.
 - Comments/descriptions live in `comments`.
-- Custom columns are discovered from `custom_columns`; runtime labels come from `CustomColumnConfig.shared`.
+- Word counts and kudos are sourced from `ambrosia_meta.db` (`ao3_metadata` and `book_index`).
 - Every `db.prepare(sql, args)` call must use `[Binding?]`.
 
 `CalibreLibrary.books(...)` fetches a page of rows, then bulk-loads authors, tags, and comments with page-level JOIN queries. The `comments` join on the main fetch is omitted unless a filter rule references the comment field (performance optimization: comment blobs are large).

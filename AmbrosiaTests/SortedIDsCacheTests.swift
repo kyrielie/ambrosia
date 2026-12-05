@@ -23,14 +23,6 @@ final class SortedIDsCacheTests: XCTestCase {
     }
 
     func testPage1ThenPage2ReusesSortedIDsComputeCount() async {
-        let prevWordCountLabel = CustomColumnConfig.shared.wordCountLabel
-        let prevKudosLabel = CustomColumnConfig.shared.kudosLabel
-        CustomColumnConfig.shared.wordCountLabel = nil
-        CustomColumnConfig.shared.kudosLabel = nil
-        defer {
-            CustomColumnConfig.shared.wordCountLabel = prevWordCountLabel
-            CustomColumnConfig.shared.kudosLabel = prevKudosLabel
-        }
 
         let candidateIDs = [769, 3095, 5259, 7905, 8449]
         let emptyQuery = SearchQuery(tagTerms: [], authorTerms: [], titleTerms: [], plainTerms: [])
@@ -98,9 +90,6 @@ final class SortedIDsCacheTests: XCTestCase {
     }
 
     func testCacheBustOnDirectionFilterAndSeed() async {
-        let prevWordCountLabel = CustomColumnConfig.shared.wordCountLabel
-        CustomColumnConfig.shared.wordCountLabel = nil
-        defer { CustomColumnConfig.shared.wordCountLabel = prevWordCountLabel }
 
         let candidateIDs = [769, 3095, 5259]
         let emptyQuery = SearchQuery(tagTerms: [], authorTerms: [], titleTerms: [], plainTerms: [])
@@ -193,9 +182,6 @@ final class SortedIDsCacheTests: XCTestCase {
     }
 
     func testClearQueryCachesAndMetaUpdateForcesRecompute() async {
-        let prevWordCountLabel = CustomColumnConfig.shared.wordCountLabel
-        CustomColumnConfig.shared.wordCountLabel = nil
-        defer { CustomColumnConfig.shared.wordCountLabel = prevWordCountLabel }
 
         let candidateIDs = [769, 3095]
         let emptyQuery = SearchQuery(tagTerms: [], authorTerms: [], titleTerms: [], plainTerms: [])
@@ -234,9 +220,6 @@ final class SortedIDsCacheTests: XCTestCase {
     }
 
     func testD4TieBreakingNumericSort() async {
-        let prevWordCountLabel = CustomColumnConfig.shared.wordCountLabel
-        CustomColumnConfig.shared.wordCountLabel = nil
-        defer { CustomColumnConfig.shared.wordCountLabel = prevWordCountLabel }
 
         // Fixture books:
         // 3095: "Check, Please! 12 Days of Christmas 2016"

@@ -309,6 +309,9 @@ extension AmbrosiaMetaDB {
         for entry in entries { seriesEntriesCache.removeValue(forKey: entry.calibreID) }
         seriesEntriesByKeyCache.removeAll()
         singletonWarningsCache.removeAll()
+        if !entries.isEmpty {
+            visibilityInputsRevision &+= 1
+        }
     }
 
     /// Books that do not lead *any* series they belong to. Used to populate

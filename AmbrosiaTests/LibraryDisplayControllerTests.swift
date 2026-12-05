@@ -8,8 +8,14 @@ final class LibraryDisplayControllerTests: XCTestCase {
     private var session: LibrarySession!
     private var toolbarState: LibraryToolbarState!
     private var controller: LibraryDisplayController!
+    private var savedShowSkippedCollection: Bool!
+    private var savedGroupBySeries: Bool!
+    private var savedGroupBySeriesDefault: Any?
 
     override func setUpWithError() throws {
+        savedShowSkippedCollection = ReaderPreferences.shared.showSkippedCollection
+        savedGroupBySeries = ReaderPreferences.shared.groupBySeries
+        savedGroupBySeriesDefault = ReaderPreferences.shared.userDefaults.object(forKey: "groupBySeries")
         libraryURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("DisplayControllerTests-\(UUID().uuidString)")
         session = LibrarySession()
@@ -22,6 +28,13 @@ final class LibraryDisplayControllerTests: XCTestCase {
         toolbarState = nil
         session = nil
         libraryURL = nil
+        ReaderPreferences.shared.showSkippedCollection = savedShowSkippedCollection
+        ReaderPreferences.shared.groupBySeries = savedGroupBySeries
+        if let savedGroupBySeriesDefault {
+            ReaderPreferences.shared.userDefaults.set(savedGroupBySeriesDefault, forKey: "groupBySeries")
+        } else {
+            ReaderPreferences.shared.userDefaults.removeObject(forKey: "groupBySeries")
+        }
     }
 
     func testInitialState() {

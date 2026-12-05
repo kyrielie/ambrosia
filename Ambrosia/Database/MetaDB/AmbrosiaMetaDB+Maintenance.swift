@@ -215,6 +215,7 @@ extension AmbrosiaMetaDB {
             try removeLibraryState(LibraryStateKey.extractionScanFingerprint)
         }
         bookTagsRevision &+= 1
+        visibilityInputsRevision &+= 1
         invalidateAO3MetadataCaches(for: calibreID)
         ao3DiagnosticsCache.removeValue(forKey: calibreID)
         invalidateBookIndexCaches(for: calibreID)
@@ -261,6 +262,7 @@ extension AmbrosiaMetaDB {
         }
 
         bookTagsRevision &+= 1
+        visibilityInputsRevision &+= 1
         for calibreID in uniqueIDs {
             bookStateCache.removeValue(forKey: calibreID)
             ao3MetadataCache.removeValue(forKey: calibreID)

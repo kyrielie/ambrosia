@@ -29,9 +29,6 @@ struct DataTab: View {
     @Bindable private var tagSeedConfig = AO3TagSeedDatabaseConfig.shared
     @State private var knownLibraries: [LibraryIndexEntry] = []
     @State private var tagSynonymCacheMessage: String?
-    @State private var wordCountLabel: String = CustomColumnConfig.shared.wordCountLabel ?? "(none)"
-    @State private var kudosLabel: String = CustomColumnConfig.shared.kudosLabel ?? "(none)"
-    @State private var availableColumns: [String] = []
     @State private var ao3ExtractionStatus: AO3ExtractionStatus = .noLibrary
     @State private var storageBreakdown: LibraryStorageBreakdown?
     @State private var isCalculatingStorage: Bool = false
@@ -229,39 +226,6 @@ struct DataTab: View {
                 Label("AO3 Metadata", systemImage: "text.magnifyingglass").font(.headline)
             } footer: {
                 Text("Clears extracted AO3 metadata and series cache for the active library, then scans EPUB header pages again in the background.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-
-            Section {
-                if AppDelegate.shared?.session?.isOpen != true {
-                    Text("Open a library to configure custom columns.")
-                        .font(.callout).foregroundStyle(.secondary)
-                } else if availableColumns.isEmpty {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("No custom columns found in this library.")
-                            .font(.callout)
-                        Text("Ambrosia calculates word counts and extracts AO3 kudos directly from EPUB files, so Calibre custom columns are optional.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                } else {
-                    let opts = ["(none)"] + availableColumns
-                    Picker("Word count column", selection: $wordCountLabel) {
-                        ForEach(opts, id: \.self) { Text($0).tag($0) }
-                    }
-                    .onChange(of: wordCountLabel) { _, newLabel in
-                        CustomColumnConfig.shared.wordCountLabel = newLabel == "(none)" ? nil : newLabel
-                    }
-                    Picker("Kudos column", selection: $kudosLabel) {
-                        ForEach(opts, id: \.self) { Text($0).tag($0) }
-                    }
-                    .onChange(of: kudosLabel) { _, newLabel in
-                        CustomColumnConfig.shared.kudosLabel = newLabel == "(none)" ? nil : newLabel
-                    }
-                }
-            } header: {
-                Label("Columns", systemImage: "tablecells").font(.headline)
-            } footer: {
-                Text("Maps Calibre custom column labels to word count and kudos. Labels are case-sensitive.")
                     .font(.caption).foregroundStyle(.secondary)
             }
 
@@ -566,7 +530,6 @@ struct DataTab: View {
             }
             reloadKnownLibraries()
             tagSeedConfig.refreshValidation()
-            Task { await loadAvailableColumns() }
             Task { await reloadAO3ExtractionStatus() }
             Task { await reloadSemanticStatus() }
             Task { await reloadPassageStatus() }
@@ -602,7 +565,6 @@ struct DataTab: View {
             }
             reloadKnownLibraries()
             Task {
-                await loadAvailableColumns()
                 await reloadAO3ExtractionStatus()
                 await reloadSemanticStatus()
                 await reloadPassageStatus()
@@ -1177,37 +1139,6 @@ struct DataTab: View {
             } catch {
                 tagSynonymCacheMessage = error.localizedDescription
             }
-        }
-    }
-
-    private func loadAvailableColumns() async {
-        guard let library = AppDelegate.shared?.session?.library else {
-            availableColumns = []
-            wordCountLabel = "(none)"
-            kudosLabel = "(none)"
-            return
-        }
-        let cols = await library.customColumns().map(\.label).sorted()
-        availableColumns = cols
-        if cols.isEmpty {
-            wordCountLabel = "(none)"
-            kudosLabel = "(none)"
-            CustomColumnConfig.shared.wordCountLabel = nil
-            CustomColumnConfig.shared.kudosLabel = nil
-            return
-        }
-        await CustomColumnConfig.shared.autoDetect(using: library)
-        if let currentWC = CustomColumnConfig.shared.wordCountLabel, cols.contains(currentWC) {
-            wordCountLabel = currentWC
-        } else {
-            wordCountLabel = "(none)"
-            CustomColumnConfig.shared.wordCountLabel = nil
-        }
-        if let currentKudos = CustomColumnConfig.shared.kudosLabel, cols.contains(currentKudos) {
-            kudosLabel = currentKudos
-        } else {
-            kudosLabel = "(none)"
-            CustomColumnConfig.shared.kudosLabel = nil
         }
     }
 

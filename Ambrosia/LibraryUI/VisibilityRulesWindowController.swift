@@ -190,9 +190,9 @@ struct VisibilityRulesView: View {
             Toggle("Hide Blacklisted", isOn: $prefs.hideBlockedBooks)
                 .toggleStyle(.switch)
                 .controlSize(.small)
-                .onChange(of: prefs.hideBlockedBooks) { _, _ in
-                    session.bumpVisibilityVersion()
-                }
+        }
+        .onChange(of: session.cachedBlockedIDs) { _, _ in
+            Task { await reload() }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
@@ -301,12 +301,6 @@ struct VisibilityRulesView: View {
         VStack(spacing: 0) {
             HStack {
                 Toggle("Keep Liked & Read Later works visible", isOn: $prefs.keepInteractedWorksVisible)
-                    .onChange(of: prefs.keepInteractedWorksVisible) { _, _ in
-                        Task {
-                            await session.refreshVisibilityRules()
-                            await reload()
-                        }
-                    }
                 Spacer()
                 if session.cachedBlockedProtectedCount > 0 {
                     Text("\(session.cachedBlockedProtectedCount) protected by interaction")

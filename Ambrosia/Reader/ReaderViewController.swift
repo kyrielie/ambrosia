@@ -217,7 +217,6 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
 
     // Preferences subscription
     var prefsCancellables: Set<AnyCancellable> = []
-    var appearanceObservation: NSKeyValueObservation?
     let preferencesReloadDebounce = DebounceTimer(delay: 0.15)
     /// Optional CSS rules present in the currently loaded document; compared
     /// against the live preferences on every cosmetic change. See

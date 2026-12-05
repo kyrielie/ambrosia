@@ -218,16 +218,39 @@ struct FilterResult {
     /// skip discarding a known count back to nil — see applyFilterRules()
     /// in LibraryRootView/EmailLibraryViewController.
     let filterSignature: String?
+    let reloadToken: String
 
     init(calibreIDs: [Int], totalCount: Int? = nil, isSQLBacked: Bool = false, filterSignature: String? = nil) {
         self.calibreIDs = calibreIDs
         self.totalCount = totalCount
         self.isSQLBacked = isSQLBacked
         self.filterSignature = filterSignature
-    }
 
-    var reloadToken: String {
-        "\(isSQLBacked)-\(calibreIDs)"
+        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+        let prime: UInt64 = 0x0000_0100_0000_01b3
+
+        @inline(__always)
+        func mixByte(_ byte: UInt8) {
+            hash ^= UInt64(byte)
+            hash &*= prime
+        }
+
+        @inline(__always)
+        func mixUInt64(_ value: UInt64) {
+            var le = value.littleEndian
+            withUnsafeBytes(of: &le) { raw in
+                for byte in raw {
+                    mixByte(byte)
+                }
+            }
+        }
+
+        mixByte(isSQLBacked ? 1 : 0)
+        mixUInt64(UInt64(calibreIDs.count))
+        for id in calibreIDs {
+            mixUInt64(UInt64(bitPattern: Int64(id)))
+        }
+        self.reloadToken = "\(isSQLBacked ? 1 : 0)-\(calibreIDs.count)-\(String(hash, radix: 16))"
     }
 }
 
@@ -250,7 +273,8 @@ extension FilterExpression {
             switch rule.field {
             case .collection, .status, .fulltext, .crossover, .series, .authorName,
                  .tag, .rating, .warning, .category,
-                 .firstRelationship, .firstCharacter, .relationshipCount:
+                 .firstRelationship, .firstCharacter, .relationshipCount,
+                 .wordCountGT, .wordCountLT, .kudosGT, .kudosLT:
                 return false
             default:
                 return true
@@ -497,6 +521,25 @@ struct FilterBuilder {
             return result
         }
 
+        let allCompleteRules = completeGroups.flatMap(\.completeRules)
+        let resolvedWordCountMap: [Int: Int]?
+        if let wordCountFallbackMap {
+            resolvedWordCountMap = wordCountFallbackMap
+        } else if allCompleteRules.contains(where: { $0.field == .wordCountGT || $0.field == .wordCountLT }) {
+            resolvedWordCountMap = await library.ao3WordCountCache
+        } else {
+            resolvedWordCountMap = nil
+        }
+
+        let resolvedKudosMap: [Int: Int]?
+        if let kudosFallbackMap {
+            resolvedKudosMap = kudosFallbackMap
+        } else if allCompleteRules.contains(where: { $0.field == .kudosGT || $0.field == .kudosLT }) {
+            resolvedKudosMap = await library.ao3KudosCache
+        } else {
+            resolvedKudosMap = nil
+        }
+
         let fulltextGroups: [(rules: [FilterRule], conjunction: FilterConjunction)] = completeGroups.compactMap { group in
             let rules = group.completeRules.filter { $0.field == .fulltext }
             guard !rules.isEmpty else { return nil }
@@ -529,8 +572,8 @@ struct FilterBuilder {
                                                 collectionMap: collectionMap,
                                                 statusMap: statusMap,
                                                 crossoverMap: crossoverMap,
-                                                wordCountFallbackMap: wordCountFallbackMap,
-                                                kudosFallbackMap: kudosFallbackMap,
+                                                wordCountFallbackMap: resolvedWordCountMap,
+                                                kudosFallbackMap: resolvedKudosMap,
                                                 seriesNamesMap: seriesNamesMap,
                                                 allIDs: allIDs,
                                                 tagCoverage: tagCoverage,
@@ -621,6 +664,7 @@ struct FilterBuilder {
         let authorRules     = complete.filter { $0.field == .authorName }  // §4.3 (Phase 3)
         let tagFamilyRules  = complete.filter(Self.isTagFamilyRule)  // Phase 4
         let listedRules     = complete.filter(Self.isListedRule)
+        let numericRules    = complete.filter(Self.isNumericRule)
 
         if group.conjunction == .or {
             let baseIDsList = if let candidateIDs { Array(candidateIDs) } else { await resolvedAllIDs(allIDs) }
@@ -660,26 +704,13 @@ struct FilterBuilder {
         // Apply collection rules in-memory
         if !collectionRules.isEmpty {
             var idSet = Set(ids)
-            if group.conjunction == .and {
-                for rule in collectionRules {
-                    let memberIDs = collectionMap[rule.value] ?? []
-                    switch rule.op {
-                    case .equals:    idSet = idSet.intersection(memberIDs)
-                    case .notEquals: idSet = idSet.subtracting(memberIDs)
-                    default:         break
-                    }
+            for rule in collectionRules {
+                let memberIDs = collectionMap[rule.value] ?? []
+                switch rule.op {
+                case .equals:    idSet = idSet.intersection(memberIDs)
+                case .notEquals: idSet = idSet.subtracting(memberIDs)
+                default:         break
                 }
-            } else {
-                var unionIDs = Set<Int>()
-                for rule in collectionRules {
-                    let memberIDs = collectionMap[rule.value] ?? []
-                    switch rule.op {
-                    case .equals:    unionIDs.formUnion(idSet.intersection(memberIDs))
-                    case .notEquals: unionIDs.formUnion(idSet.subtracting(memberIDs))
-                    default:         break
-                    }
-                }
-                idSet = unionIDs
             }
             ids = Array(idSet)
         }
@@ -689,28 +720,14 @@ struct FilterBuilder {
         // Apply status rules in-memory (§5: uses renamed AO3CompletionStatus cases)
         if !statusRules.isEmpty {
             var idSet = Set(ids)
-            if group.conjunction == .and {
-                for rule in statusRules {
-                    guard let status = AO3CompletionStatus(userValue: rule.value) else { continue }
-                    let memberIDs = statusMap[status] ?? []
-                    switch rule.op {
-                    case .equals:    idSet = idSet.intersection(memberIDs)
-                    case .notEquals: idSet = idSet.subtracting(memberIDs)
-                    default:         break
-                    }
+            for rule in statusRules {
+                guard let status = AO3CompletionStatus(userValue: rule.value) else { continue }
+                let memberIDs = statusMap[status] ?? []
+                switch rule.op {
+                case .equals:    idSet = idSet.intersection(memberIDs)
+                case .notEquals: idSet = idSet.subtracting(memberIDs)
+                default:         break
                 }
-            } else {
-                var unionIDs = Set<Int>()
-                for rule in statusRules {
-                    guard let status = AO3CompletionStatus(userValue: rule.value) else { continue }
-                    let memberIDs = statusMap[status] ?? []
-                    switch rule.op {
-                    case .equals:    unionIDs.formUnion(idSet.intersection(memberIDs))
-                    case .notEquals: unionIDs.formUnion(idSet.subtracting(memberIDs))
-                    default:         break
-                    }
-                }
-                idSet = unionIDs
             }
             ids = Array(idSet)
         }
@@ -736,20 +753,10 @@ struct FilterBuilder {
         // is a complete partition of the library.
         if !seriesRules.isEmpty {
             var idSet = Set(ids)
-            if group.conjunction == .and {
-                for rule in seriesRules {
-                    idSet = idSet.filter { id in
-                        seriesRuleMatches(rule, names: seriesNamesMap[id] ?? [])
-                    }
+            for rule in seriesRules {
+                idSet = idSet.filter { id in
+                    seriesRuleMatches(rule, names: seriesNamesMap[id] ?? [])
                 }
-            } else {
-                var unionIDs = Set<Int>()
-                for rule in seriesRules {
-                    unionIDs.formUnion(idSet.filter { id in
-                        seriesRuleMatches(rule, names: seriesNamesMap[id] ?? [])
-                    })
-                }
-                idSet = unionIDs
             }
             ids = Array(idSet)
         }
@@ -878,6 +885,14 @@ struct FilterBuilder {
             ids = Array(idSet)
         }
 
+        if !numericRules.isEmpty {
+            var idSet = Set(ids)
+            for rule in numericRules {
+                idSet = idSet.filter { Self.matchesNumericRule(rule, id: $0, wordCountMap: wordCountFallbackMap, kudosMap: kudosFallbackMap) }
+            }
+            ids = Array(idSet)
+        }
+
         return ids
     }
 
@@ -906,6 +921,7 @@ struct FilterBuilder {
         let authorRules     = rules.filter { $0.field == .authorName }
         let tagFamilyRules  = rules.filter(Self.isTagFamilyRule)
         let listedRules     = rules.filter(Self.isListedRule)
+        let numericRules    = rules.filter(Self.isNumericRule)
 
         var unionIDs = Set<Int>()
 
@@ -990,6 +1006,12 @@ struct FilterBuilder {
             }
         }
 
+        for rule in numericRules {
+            unionIDs.formUnion(baseSet.filter {
+                Self.matchesNumericRule(rule, id: $0, wordCountMap: context.wordCountFallbackMap, kudosMap: context.kudosFallbackMap)
+            })
+        }
+
         return Array(unionIDs)
     }
 
@@ -1006,7 +1028,8 @@ struct FilterBuilder {
         switch rule.field {
         case .collection, .status, .fulltext, .crossover, .series, .authorName,
              .tag, .rating, .warning, .category,
-             .firstRelationship, .firstCharacter, .relationshipCount:
+             .firstRelationship, .firstCharacter, .relationshipCount,
+             .wordCountGT, .wordCountLT, .kudosGT, .kudosLT:
             return false
         default:
             return true
@@ -1019,6 +1042,35 @@ struct FilterBuilder {
 
     private static func isListedRule(_ rule: FilterRule) -> Bool {
         rule.field == .firstRelationship || rule.field == .firstCharacter || rule.field == .relationshipCount
+    }
+
+    private static func isNumericRule(_ rule: FilterRule) -> Bool {
+        rule.field == .wordCountGT || rule.field == .wordCountLT || rule.field == .kudosGT || rule.field == .kudosLT
+    }
+
+    private static func matchesNumericRule(
+        _ rule: FilterRule,
+        id: Int,
+        wordCountMap: [Int: Int]?,
+        kudosMap: [Int: Int]?
+    ) -> Bool {
+        guard let threshold = rule.numericValue else { return false }
+        switch rule.field {
+        case .wordCountGT:
+            guard let val = wordCountMap?[id] else { return false }
+            return val > threshold
+        case .wordCountLT:
+            guard let val = wordCountMap?[id] else { return false }
+            return val < threshold
+        case .kudosGT:
+            guard let val = kudosMap?[id] else { return false }
+            return val > threshold
+        case .kudosLT:
+            guard let val = kudosMap?[id] else { return false }
+            return val < threshold
+        default:
+            return false
+        }
     }
 
     /// Fetches the `book_tags` coverage partition once for a whole call.
@@ -1308,27 +1360,9 @@ extension CalibreLibrary {
         // §2.2c: kudosGT/LT mirrors this exactly, against kudosFallbackMap.
         var clauses: [String] = []
         var args: [Binding?]  = []
-        var wordCountFallbackRules: [FilterRule] = []
-        var kudosFallbackRules: [FilterRule] = []
 
         for rule in rules {
-            if rule.field == .wordCountGT || rule.field == .wordCountLT {
-                if let (clause, ruleArgs) = sqlFragment(for: rule, tagExpansions: tagExpansions) {
-                    clauses.append(clause)
-                    args.append(contentsOf: ruleArgs)
-                } else {
-                    // No custom column — collect for in-memory fallback
-                    wordCountFallbackRules.append(rule)
-                }
-            } else if rule.field == .kudosGT || rule.field == .kudosLT {
-                if let (clause, ruleArgs) = sqlFragment(for: rule, tagExpansions: tagExpansions) {
-                    clauses.append(clause)
-                    args.append(contentsOf: ruleArgs)
-                } else {
-                    // No custom column — collect for in-memory fallback
-                    kudosFallbackRules.append(rule)
-                }
-            } else if let (clause, ruleArgs) = sqlFragment(for: rule, tagExpansions: tagExpansions) {
+            if let (clause, ruleArgs) = sqlFragment(for: rule, tagExpansions: tagExpansions) {
                 clauses.append(clause)
                 args.append(contentsOf: ruleArgs)
             }
@@ -1369,44 +1403,6 @@ extension CalibreLibrary {
 
             guard let rows = try? db_prepare(sql, args) else { return [] }
             ids = rows.compactMap { row in (row[0] as? Int64).map(Int.init) }
-        }
-
-        // §2a: Apply word-count fallback in-memory when no custom column is configured.
-        if !wordCountFallbackRules.isEmpty, let fallbackMap = wordCountFallbackMap {
-            var idSet = Set(ids)
-            for rule in wordCountFallbackRules {
-                guard let threshold = rule.numericValue else { continue }
-                switch rule.field {
-                case .wordCountGT:
-                    idSet = idSet.filter { id in (fallbackMap[id] ?? 0) > threshold }
-                case .wordCountLT:
-                    idSet = idSet.filter { id in
-                        guard let wc = fallbackMap[id] else { return false }
-                        return wc < threshold
-                    }
-                default: break
-                }
-            }
-            ids = Array(idSet).sorted()
-        }
-
-        // §2.2c: Apply kudos fallback in-memory when no custom column is configured.
-        if !kudosFallbackRules.isEmpty, let fallbackMap = kudosFallbackMap {
-            var idSet = Set(ids)
-            for rule in kudosFallbackRules {
-                guard let threshold = rule.numericValue else { continue }
-                switch rule.field {
-                case .kudosGT:
-                    idSet = idSet.filter { id in (fallbackMap[id] ?? 0) > threshold }
-                case .kudosLT:
-                    idSet = idSet.filter { id in
-                        guard let kc = fallbackMap[id] else { return false }
-                        return kc < threshold
-                    }
-                default: break
-                }
-            }
-            ids = Array(idSet).sorted()
         }
 
         return ids
@@ -1683,27 +1679,8 @@ extension CalibreLibrary {
         case .firstRelationship, .firstCharacter, .relationshipCount:
             return nil
 
-        case .wordCountGT:
-            guard let numericValue = rule.numericValue else { return nil }
-            // §2a: Returns nil when no custom column is configured — caller handles fallback.
-            guard let sql = wordCountSQL(sqlOp: ">") else { return nil }
-            return (sql, [numericValue as Binding?])
-
-        case .wordCountLT:
-            guard let numericValue = rule.numericValue else { return nil }
-            guard let sql = wordCountSQL(sqlOp: "<") else { return nil }
-            return (sql, [numericValue as Binding?])
-
-        case .kudosGT:
-            guard let numericValue = rule.numericValue else { return nil }
-            // §2b: Returns nil when no custom column is configured — caller handles fallback.
-            guard let sql = kudosSQL(sqlOp: ">") else { return nil }
-            return (sql, [numericValue as Binding?])
-
-        case .kudosLT:
-            guard let numericValue = rule.numericValue else { return nil }
-            guard let sql = kudosSQL(sqlOp: "<") else { return nil }
-            return (sql, [numericValue as Binding?])
+        case .wordCountGT, .wordCountLT, .kudosGT, .kudosLT:
+            return nil
 
         case .crossover:
             // Evaluated in-memory; never produce a SQL fragment.
@@ -1851,32 +1828,6 @@ extension CalibreLibrary {
             let args: [Binding?] = qualified.map { $0.rawValue as Binding? }
             return MatchingSubqueryBuilder.tagFragment(matcher: "t2.name IN (\(placeholders))", args: args, negated: false)
         }
-    }
-
-    // MARK: - Custom column helpers
-
-    /// §2a: Returns nil when no custom column is configured (caller applies ao3_metadata fallback).
-    /// Previously returned "0 = 1" — that silently matched nothing. Now signals the caller
-    /// to apply wordCountFallbackMap in-memory instead.
-    private func wordCountSQL(sqlOp: String) -> String? {
-        let cfg = CustomColumnConfig.shared
-        let label = cfg.wordCountLabel
-            ?? customColumnTableName(label: "words").map { _ in "words" }
-            ?? customColumnTableName(label: "word_count").map { _ in "word_count" }
-            ?? customColumnTableName(label: "wordcount").map { _ in "wordcount" }
-        guard let tbl = label.flatMap({ customColumnTableName(label: $0) }) else {
-            return nil  // signal: no SQL available — caller handles fallback
-        }
-        return "b.id IN (SELECT book FROM \(tbl) WHERE value \(sqlOp) ?)"
-    }
-
-    /// §2b: Returns nil when no custom column is configured (caller applies ao3KudosFallbackMap in-memory).
-    /// Previously returned "0 = 1" — that silently matched nothing. Now signals the caller
-    /// to apply the kudos fallback in-memory instead.
-    private func kudosSQL(sqlOp: String) -> String? {
-        let label = CustomColumnConfig.shared.kudosLabel ?? "kudos"
-        guard let tbl = customColumnTableName(label: label) else { return nil }
-        return "b.id IN (SELECT book FROM \(tbl) WHERE value \(sqlOp) ?)"
     }
 
     internal func db_prepare(_ sql: String, _ args: [Binding?]) throws -> [[Binding?]] {

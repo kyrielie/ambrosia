@@ -31,7 +31,6 @@ public enum AppEnvironment {
             || path.contains("LibraryIndexManagerTests")
             || path.contains("CalibreFTSLibraryTests")
             || path.contains("LibraryDisplayControllerTests")
-            || path.contains("CustomColumnConfigTests")
             || path.contains("StandaloneCalibreTests") {
             return true
         }

@@ -43,15 +43,6 @@ struct FilterEvaluator {
     let ruleMatchCache: RuleMatchCache?
     let bookTagsRevision: Int
 
-    /// Inputs besides the expression that change how it is evaluated: whether
-    /// word-count and kudos are custom columns (SQL) or ao3_metadata (second
-    /// pass). Appended to the filter cache's visibility signature so a cached
-    /// base is never reused across a change to that configuration.
-    static var environmentSignature: String {
-        ".wc\(CustomColumnConfig.shared.wordCountLabel == nil ? 0 : 1)"
-            + ".ku\(CustomColumnConfig.shared.kudosLabel == nil ? 0 : 1)"
-    }
-
     struct Output {
         /// Explicit, sorted IDs. Not visibility-filtered.
         let result: FilterResult
@@ -127,88 +118,24 @@ struct FilterEvaluator {
         }
         guard !Task.isCancelled else { return nil }
 
-        // §perf Fix 6 / §2.2c: two-pass word-count and kudos filtering. Pass 1
-        // runs every other rule; pass 2 fetches the values for the survivors only.
-        let needsWordCountFallback = rules.contains { $0.field == .wordCountGT || $0.field == .wordCountLT }
-            && CustomColumnConfig.shared.wordCountLabel == nil
-        let needsKudosFallback = rules.contains { $0.field == .kudosGT || $0.field == .kudosLT }
-            && CustomColumnConfig.shared.kudosLabel == nil
-
-        func isFallbackRule(_ rule: FilterRule) -> Bool {
-            (needsWordCountFallback && (rule.field == .wordCountGT || rule.field == .wordCountLT))
-                || (needsKudosFallback && (rule.field == .kudosGT || rule.field == .kudosLT))
-        }
-
-        var expressionWithoutFallback = expression
-        if needsWordCountFallback || needsKudosFallback {
-            expressionWithoutFallback.groups = expression.groups.compactMap { group in
-                let kept = group.rules.filter { !isFallbackRule($0) }
-                guard !kept.isEmpty else { return nil }
-                return FilterGroup(rules: kept, conjunction: group.conjunction)
-            }
-        }
-
         let filterTagExpansions = await TagExpansionResolver.filterTagExpansions(for: expression, metaDB: metaDB)
         guard !Task.isCancelled else { return nil }
         let builder = FilterBuilder(library: library, ftsLibrary: ftsLibrary,
                                     metaDB: metaDB, tagExpansions: filterTagExpansions,
                                     ruleMatchCache: ruleMatchCache, bookTagsRevision: bookTagsRevision)
 
-        // Pass 1. With candidates and nothing left after stripping (a lone
-        // word-count or kudos delta), the survivors are simply the candidates;
-        // `matchingIDs` of an empty expression would return no IDs.
-        let pass1Result: FilterResult
-        if let candidates, !expressionWithoutFallback.hasCompleteRules {
-            let sorted = candidates.sorted()
-            pass1Result = FilterResult(calibreIDs: sorted, totalCount: sorted.count)
-        } else {
-            pass1Result = await builder.matchingIDs(
-                expression: expressionWithoutFallback,
-                collectionMap: collectionMapSnapshot,
-                statusMap: statusMapSnapshot,
-                fulltextMap: fulltextMap,
-                crossoverMap: crossoverMap,
-                wordCountFallbackMap: nil,
-                kudosFallbackMap: nil,
-                seriesNamesMap: seriesNamesMap,
-                candidateIDs: candidates
-            )
-        }
-        guard !Task.isCancelled else { return nil }
-
-        guard needsWordCountFallback || needsKudosFallback else {
-            return Output(result: pass1Result, tagExpansions: filterTagExpansions)
-        }
-
-        // Pass 2: word-count and kudos rules, evaluated in memory on the survivors.
-        let survivors = pass1Result.calibreIDs
-        let wordCountFallback = needsWordCountFallback ? await library.ao3WordCounts(ids: survivors) : nil
-        let kudosFallback = needsKudosFallback ? await library.ao3Kudos(ids: survivors) : nil
-
-        var fallbackOnly = FilterExpression()
-        fallbackOnly.groups = expression.groups.compactMap { group in
-            let kept = group.rules.filter { isFallbackRule($0) && $0.isComplete }
-            guard !kept.isEmpty else { return nil }
-            return FilterGroup(rules: kept, conjunction: group.conjunction)
-        }
-        fallbackOnly.groupConjunction = expression.groupConjunction
-
-        guard fallbackOnly.hasCompleteRules else {
-            return Output(result: pass1Result, tagExpansions: filterTagExpansions)
-        }
-        let pass2Result = await builder.matchingIDs(
-            expression: fallbackOnly,
-            collectionMap: [:],
-            statusMap: [:],
-            fulltextMap: [:],
-            crossoverMap: [],
-            wordCountFallbackMap: wordCountFallback,
-            kudosFallbackMap: kudosFallback,
-            seriesNamesMap: [:]
+        let result = await builder.matchingIDs(
+            expression: expression,
+            collectionMap: collectionMapSnapshot,
+            statusMap: statusMapSnapshot,
+            fulltextMap: fulltextMap,
+            crossoverMap: crossoverMap,
+            wordCountFallbackMap: nil,
+            kudosFallbackMap: nil,
+            seriesNamesMap: seriesNamesMap,
+            candidateIDs: candidates
         )
-        let pass2Set = Set(pass2Result.calibreIDs)
-        let combined = survivors.filter { pass2Set.contains($0) }
-        return Output(result: FilterResult(calibreIDs: combined, totalCount: combined.count),
-                      tagExpansions: filterTagExpansions)
+        guard !Task.isCancelled else { return nil }
+        return Output(result: result, tagExpansions: filterTagExpansions)
     }
 }

@@ -8,10 +8,8 @@ import SQLite
 ///
 /// `AmbrosiaMetaDB.expandedTermsBatch`/`.expandedTerms` gate on
 /// `AO3TagSeedDatabaseConfig.shared.isEnabled`, a real `UserDefaults`-backed
-/// singleton (same testability concern flagged for `CustomColumnConfig` in
-/// the test plan) -- `setUpWithError`/`tearDownWithError` below save and
-/// restore its `isEnabled`/`databasePath` exactly the way the plan proposes
-/// for `CustomColumnConfig`, so this doesn't leave the real defaults mutated
+/// singleton -- `setUpWithError`/`tearDownWithError` below save and
+/// restore its `isEnabled`/`databasePath`, so this doesn't leave the real defaults mutated
 /// for later test runs or a developer's own machine.
 ///
 /// Synonym/canonical rows are seeded directly into `AmbrosiaMetaDB`'s own
