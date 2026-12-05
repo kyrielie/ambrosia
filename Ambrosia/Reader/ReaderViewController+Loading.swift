@@ -16,7 +16,8 @@ extension ReaderViewController {
     }
 
     func loadEPUB() async {
-        guard let pathStr = LibraryRegistry.shared.activePath else {
+        let sessionPath = await MainActor.run { AppDelegate.shared?.session.activePath }
+        guard let pathStr = sessionPath ?? LibraryRegistry.shared.activePath else {
             await MainActor.run { self.showError("No library open.") }; return
         }
         let libraryRoot = URL(fileURLWithPath: pathStr)
@@ -64,13 +65,22 @@ extension ReaderViewController {
         return map[id]
     }
 
+    private func resolveEPUBURL(for book: CalibreBook, libraryRoot: URL) async -> URL? {
+        if let direct = book.epubURL(libraryRoot: libraryRoot) {
+            return direct
+        }
+        let library = await MainActor.run { AppDelegate.shared?.session.library }
+        return await library?.epubURL(calibreID: book.id)
+    }
+
     /// Parses every work's EPUB from disk and extracts its images. Pure I/O —
     /// does not touch `self`'s stored properties (those are assigned once,
     /// on the main actor, by loadEPUB()).
     func loadWorks(for target: ReadingTarget, libraryRoot: URL, primaryAO3Record: AO3MetadataRecord?) async throws -> LoadedWorks {
         switch target {
         case .singleBook(let book):
-            guard let epubURL = book.epubURL(libraryRoot: libraryRoot),
+            let resolvedURL = await resolveEPUBURL(for: book, libraryRoot: libraryRoot)
+            guard let epubURL = resolvedURL,
                   FileManager.default.fileExists(atPath: epubURL.path) else {
                 throw NSError(domain: "Ambrosia.Reader", code: 1, userInfo: [NSLocalizedDescriptionKey: "EPUB file not found: \(book.displayTitle)"])
             }
@@ -91,7 +101,8 @@ extension ReaderViewController {
             var records: [AO3MetadataRecord?] = []
             for work in series.works {
                 try Task.checkCancellation()
-                guard let epubURL = work.epubURL(libraryRoot: libraryRoot),
+                let resolvedURL = await resolveEPUBURL(for: work, libraryRoot: libraryRoot)
+                guard let epubURL = resolvedURL,
                       FileManager.default.fileExists(atPath: epubURL.path) else {
                     throw NSError(domain: "Ambrosia.Reader", code: 2, userInfo: [NSLocalizedDescriptionKey: "EPUB file not found: \(work.displayTitle)"])
                 }
@@ -211,6 +222,7 @@ extension ReaderViewController {
 
     /// Loads `currentHTML` into the webView, prepending column CSS if in paginated mode.
     func loadCurrentHTML() {
+        clearErrorView()
         isReaderContentReady = false
         if currentMode == .paginated {
             loadPaginatedHTML()

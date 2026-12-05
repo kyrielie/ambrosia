@@ -84,7 +84,9 @@ final class PreferencesWindowController: NSWindowController {
         window.isRestorable = false
         window.toolbarStyle = .preference
         window.animationBehavior = .documentWindow
+        window.appearance = ReaderPreferences.shared.resolvedLibraryNSAppearance
         super.init(window: window)
+        observeLibraryAppearance()
     }
 
     @available(*, unavailable)
@@ -92,13 +94,35 @@ final class PreferencesWindowController: NSWindowController {
 
     @MainActor
     static func show() {
+        shared.window?.appearance = ReaderPreferences.shared.resolvedLibraryNSAppearance
         shared.showWindow(nil)
         shared.window?.makeKeyAndOrderFront(nil)
         shared.window?.makeFirstResponder(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
+
+    @MainActor
+    static func show(tab: PrefTab) {
+        if let tabVC = shared.contentViewController as? PreferencesTabViewController,
+           let index = tabVC.tabViewItems.firstIndex(where: { ($0.identifier as? String) == tab.rawValue }) {
+            tabVC.selectedTabViewItemIndex = index
+            UserDefaults.standard.set(tab.rawValue, forKey: "lastPreferencesTab")
+        }
+        show()
+    }
+
+    private func observeLibraryAppearance() {
+        withObservationTracking {
+            _ = ReaderPreferences.shared.libraryAppearanceMode
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.window?.appearance = ReaderPreferences.shared.resolvedLibraryNSAppearance
+                self?.observeLibraryAppearance()
+            }
+        }
+    }
 }
 
-private enum PrefTab: String { case reader, appearance, library, data, rss, shortcuts, docs }
+enum PrefTab: String { case reader, appearance, library, data, rss, shortcuts, docs }
 
 // ─────────────────────────────────────────────────────────────────────────────

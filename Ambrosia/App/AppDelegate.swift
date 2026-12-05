@@ -443,6 +443,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         book: CalibreBook,
         jumpToSnippet: FTSOccurrenceSnippet? = nil,
         jumpToPassage: SemanticPassageMatch? = nil,
+        jumpToAnnotation: Annotation? = nil,
         searchQuery: String? = nil
     ) {
         guard let pathStr = LibraryRegistry.shared.activePath else {
@@ -473,6 +474,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 book: book,
                 jumpToSnippet: jumpToSnippet,
                 jumpToPassage: jumpToPassage,
+                jumpToAnnotation: jumpToAnnotation,
                 searchQuery: searchQuery
             )
         case .systemDefault:
@@ -750,26 +752,17 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     func presentImportTriage(urls: [URL]) {
         guard session.activePath != nil else { return }
         showLibraryWindow()
-        guard let hostWindow = libraryWindowController?.window else { return }
-        if hostWindow.attachedSheet != nil { return }
+        guard let hostController = libraryWindowController else { return }
 
-        let sheetWindow = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 780, height: 540),
-            styleMask: [.titled, .resizable],
-            backing: .buffered,
-            defer: false
+        hostController.presentSwiftUISheet(
+            EPUBImportConfirmationSheet(urls: urls, session: session) { [weak hostController] in
+                hostController?.dismissAttachedSheet()
+            },
+            sizing: .resizable(
+                min: NSSize(width: 760, height: 520),
+                initial: NSSize(width: 780, height: 540)
+            )
         )
-        sheetWindow.minSize = NSSize(width: 760, height: 520)
-
-        let rootView = EPUBImportConfirmationSheet(urls: urls, session: session) {
-            hostWindow.endSheet(sheetWindow)
-        }
-        .preferredColorScheme(ReaderPreferences.shared.resolvedLibraryColorScheme)
-        .preventInitialButtonFocus()
-
-        sheetWindow.initialFirstResponder = nil
-        sheetWindow.contentView = NSHostingView(rootView: rootView)
-        hostWindow.beginSheet(sheetWindow)
     }
 
     func application(_ sender: NSApplication, openFile filename: String) -> Bool {

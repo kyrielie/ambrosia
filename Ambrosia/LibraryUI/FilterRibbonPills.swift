@@ -15,7 +15,7 @@ struct FilterRulePillView: View {
     let onEditInDrawer: () -> Void
     let onClearAll: () -> Void
 
-    private var tagRoles: Set<SuggestionTagType> {
+    private var tagRoles: Set<AO3TagRole> {
         guard rule.field == .tag else { return [] }
         return suggestionStore?.tagRoles(for: rule.value) ?? []
     }
@@ -146,6 +146,38 @@ struct FilterRulePillView: View {
         .accessibilityAction(named: "Remove Filter") {
             onRemove()
         }
+    }
+}
+
+// MARK: - HiddenByRulePillView
+
+struct HiddenByRulePillView: View {
+    let count: Int
+    let onReenable: () -> Void
+
+    var body: some View {
+        let pillStyle = ThemePaletteStore.shared.filterPillStyle
+        return HStack(spacing: 4) {
+            Image(systemName: "eye")
+                .font(.caption2)
+                .foregroundStyle(.orange)
+            Text("Showing \(count) Hidden by Blacklist")
+                .font(.caption2.bold())
+                .foregroundStyle(pillStyle.primaryTextColor)
+                .lineLimit(1)
+            Button {
+                onReenable()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(pillStyle.dismissIconColor(isNegated: false))
+                    .frame(width: 16, height: 16)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Hide blacklisted works again")
+        }
+        .filterPillChrome()
     }
 }
 

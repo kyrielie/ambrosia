@@ -16,26 +16,18 @@ struct PassageTypographicCardView: View {
     let onSelectInLibrary: () -> Void
     let onJumpToPassage: (SemanticPassageMatch) -> Void
 
-    @Environment(\.colorScheme) private var colorScheme
-    private var isDark: Bool { colorScheme == .dark }
-    private var cardRadius: CGFloat { ThemePaletteStore.shared.cardCornerStyle.cornerRadius }
     private var accentColor: Color { ThemePaletteStore.shared.appAccentPalette.primaryColor }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            headerSection
-            metadataBadgesSection
-            passageSnippetSection
+        ResultCardContainer {
+            VStack(alignment: .leading, spacing: 10) {
+                WorkCardHeader(book: book, onOpenBook: onOpenBook) {
+                    similarityBadge(percentage: passage.similarityPercentage)
+                }
+                WorkMetadataBadgeStrip(book: book, ao3Metadata: ao3Metadata)
+                passageSnippetSection
+            }
         }
-        .padding(14)
-        .background(
-            RoundedRectangle(cornerRadius: cardRadius)
-                .fill(ThemePaletteStore.shared.resolvedCardBackground(isDark: isDark))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: cardRadius)
-                .stroke(Color(nsColor: .separatorColor).opacity(0.35), lineWidth: 1)
-        )
         .contentShape(Rectangle())
         .onTapGesture(count: 2) {
             onJumpToPassage(passage)
@@ -62,34 +54,6 @@ struct PassageTypographicCardView: View {
         }
     }
 
-    // MARK: - Header Section
-
-    private var headerSection: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(book.displayTitle)
-                .font(.headline)
-                .fontWeight(.semibold)
-                .lineLimit(1)
-                .onTapGesture(perform: onOpenBook)
-
-            if let series = book.displaySeries {
-                Text("(\(series))")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                    .lineLimit(1)
-            }
-
-            Text("by \(book.displayAuthors)")
-                .font(.subheadline)
-                .foregroundColor(.secondary)
-                .lineLimit(1)
-
-            Spacer(minLength: 8)
-
-            similarityBadge(percentage: passage.similarityPercentage)
-        }
-    }
-
     // MARK: - Similarity Badge
 
     private func similarityBadge(percentage: Int) -> some View {
@@ -105,89 +69,6 @@ struct PassageTypographicCardView: View {
                     .fill(badgeColor.opacity(0.14))
             )
             .foregroundColor(badgeColor)
-    }
-
-    // MARK: - Metadata Badges Section
-
-    private var metadataBadgesSection: some View {
-        HStack(spacing: 6) {
-            ratingBadge
-
-            let fandoms = ao3Metadata?.fandoms ?? []
-            ForEach(fandoms.prefix(2), id: \.self) { fandom in
-                badgePill(label: fandom, role: .fandom)
-            }
-
-            if let relationship = ao3Metadata?.relationships.first, !relationship.isEmpty {
-                badgePill(label: relationship, role: .relationship, isItalic: true)
-            }
-
-            let wordCount = ao3Metadata?.wordCount ?? book.wordCount
-            if let count = wordCount, count > 0 {
-                badgePill(label: WordCountFormatting.label(count), role: .regular)
-            }
-
-            if let ao3 = ao3Metadata {
-                let statusLabel = ao3.isComplete ? "✓ Complete" : "In Progress"
-                badgePill(label: statusLabel, role: .regular)
-            }
-
-            Spacer(minLength: 0)
-        }
-    }
-
-    private var ratingBadge: some View {
-        let store = ThemePaletteStore.shared
-        let ratingLabel = resolvedRatingLabel
-        let resolved = BadgeColorTable.colors(
-            for: ratingLabel,
-            role: .rating,
-            palette: store.badgeColorPalette,
-            accent: store.appAccentPalette
-        )
-        return Text(ratingLabel)
-            .font(.caption2.weight(.medium))
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(resolved.background, in: RoundedRectangle(cornerRadius: 4))
-            .foregroundColor(resolved.foreground)
-    }
-
-    private var resolvedRatingLabel: String {
-        let rawRating = ao3Metadata?.rating
-        let rating = rawRating.flatMap { AO3Rating(rawValue: $0) }
-            ?? AO3Rating.highest(among: book.tags)
-        return rating?.rawValue ?? "Not Rated"
-    }
-
-    private func badgePill(label: String, role: TagPillDisplay.Role, isItalic: Bool = false) -> some View {
-        let store = ThemePaletteStore.shared
-        let resolved = BadgeColorTable.colors(
-            for: label,
-            role: role,
-            palette: store.badgeColorPalette,
-            accent: store.appAccentPalette
-        )
-        let text = Text(label).font(.caption2)
-        return (isItalic ? text.italic() : text)
-            .lineLimit(1)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(resolved.background, in: RoundedRectangle(cornerRadius: 4))
-            .foregroundColor(resolved.foreground)
-    }
-
-    private func badgePill(label: String, color: Color, isItalic: Bool = false) -> some View {
-        let text = Text(label).font(.caption2)
-        return (isItalic ? text.italic() : text)
-            .lineLimit(1)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(
-                RoundedRectangle(cornerRadius: 4)
-                    .fill(color.opacity(0.12))
-            )
-            .foregroundColor(color)
     }
 
     // MARK: - Passage Snippet Section

@@ -1100,7 +1100,8 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
               let toolbarState,
               let session,
               let metaDB = session.metaDB,
-              let library = session.library else { return }
+              let library = session.library,
+              let lvc = libraryViewController ?? (contentViewController as? LibraryViewController) else { return }
 
         if toolbarState.showAO3FilterSidebar {
             toolbarState.showAO3FilterSidebar = false
@@ -1109,6 +1110,7 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
         AO3FilterPopupWindowController.toggle(
             anchorWindow: window,
             toolbarState: toolbarState,
+            displayController: lvc.displayController,
             dependencies: AO3FilterPopupWindowController.LibraryDependencies(
                 metaDB: metaDB,
                 library: library,
@@ -1321,43 +1323,19 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
     @MainActor
     func showCollectionsSheet() {
         guard let session else { return }
-        let seedIDs = libraryViewController?.activeEmailVC?.consumePendingCollectionSeedIDs() ?? []
-        presentSwiftUISheet(
-            CollectionsView(
-                calibreIDsToAdd: seedIDs,
-                onSelectCollection: { [weak self] collectionName in
-                    self?.dismissAttachedSheet()
-                    guard let self else { return }
-                    let lvc = self.libraryViewController ?? (self.contentViewController as? LibraryViewController)
-                    lvc?.displayController.addOrReplaceRule(
-                        FilterRule(field: .collection, op: .equals, value: collectionName)
-                    )
-                },
-                onDismiss: { [weak self] in
-                    self?.dismissAttachedSheet()
-                }
+        CollectionsWindowController.show(session: session) { [weak self] collectionName in
+            guard let self else { return }
+            let lvc = self.libraryViewController ?? (self.contentViewController as? LibraryViewController)
+            lvc?.displayController.addOrReplaceRule(
+                FilterRule(field: .collection, op: .equals, value: collectionName)
             )
-            .environment(session),
-            size: NSSize(width: 740, height: 500),
-            minSize: NSSize(width: 680, height: 460),
-            resizable: true
-        )
+        }
     }
 
     @MainActor
     func showReadingGoalSheet() {
         guard let session else { return }
-        presentSwiftUISheet(
-            ReadingGoalView(
-                onDismiss: { [weak self] in
-                    self?.dismissAttachedSheet()
-                }
-            )
-            .environment(session),
-            size: NSSize(width: 700, height: 540),
-            minSize: NSSize(width: 640, height: 480),
-            resizable: true
-        )
+        ReadingGoalWindowController.show(session: session)
     }
 
     @MainActor

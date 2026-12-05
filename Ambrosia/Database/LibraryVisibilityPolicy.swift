@@ -20,12 +20,14 @@ struct LibraryVisibilityPolicy {
     var hideNonAO3PublisherBooks: Bool
     var hideAnthologyBooks: Bool
     var hideDuplicateBooks: Bool
+    var hideBlockedBooks: Bool = true
 
     var skippedIDs: Set<Int>
     var seriesOrMergedIDs: Set<Int>
     var ao3PublisherIDs: Set<Int>
     var anthologyIDs: Set<Int>
     var duplicateLoserIDs: Set<Int>
+    var blockedIDs: Set<Int> = []
 
     static let allowAll = LibraryVisibilityPolicy(
         showSkippedCollection: true,
@@ -33,17 +35,19 @@ struct LibraryVisibilityPolicy {
         hideNonAO3PublisherBooks: false,
         hideAnthologyBooks: false,
         hideDuplicateBooks: false,
+        hideBlockedBooks: false,
         skippedIDs: [],
         seriesOrMergedIDs: [],
         ao3PublisherIDs: [],
         anthologyIDs: [],
-        duplicateLoserIDs: []
+        duplicateLoserIDs: [],
+        blockedIDs: []
     )
 
     /// True if `id` should be shown under these rules.
     ///
     /// `ao3PublisherIDs` is an allow-list (must be a member when the toggle is
-    /// on); the other four sets are deny-lists (must NOT be a member).
+    /// on); the other sets are deny-lists (must NOT be a member).
     /// `duplicateLoserIDs` holds the non-winning calibre IDs of any AO3-work
     /// duplicate group (see `DuplicateBookDetector`) — never books without
     /// extracted AO3 metadata, which can't be identified as duplicates.
@@ -52,7 +56,8 @@ struct LibraryVisibilityPolicy {
             (!shouldGroupSeriesRows || !seriesOrMergedIDs.contains(id)) &&
             (!hideNonAO3PublisherBooks || ao3PublisherIDs.contains(id)) &&
             (!hideAnthologyBooks || !anthologyIDs.contains(id)) &&
-            (!hideDuplicateBooks || !duplicateLoserIDs.contains(id))
+            (!hideDuplicateBooks || !duplicateLoserIDs.contains(id)) &&
+            (!hideBlockedBooks || !blockedIDs.contains(id))
     }
 
     /// Same rule set, evaluated against a hydrated `CalibreBook` instead of a
@@ -68,7 +73,8 @@ struct LibraryVisibilityPolicy {
             (!shouldGroupSeriesRows || !seriesOrMergedIDs.contains(book.id)) &&
             (!hideNonAO3PublisherBooks || book.isAO3PublisherBook) &&
             (!hideAnthologyBooks || !book.isDescriptionAnthology) &&
-            (!hideDuplicateBooks || !duplicateLoserIDs.contains(book.id))
+            (!hideDuplicateBooks || !duplicateLoserIDs.contains(book.id)) &&
+            (!hideBlockedBooks || !blockedIDs.contains(book.id))
     }
 
     func filter(_ ids: [Int]) -> [Int] {
@@ -91,19 +97,22 @@ extension LibraryVisibilityPolicy {
         Self.signature(showSkippedCollection: showSkippedCollection,
                        hideNonAO3PublisherBooks: hideNonAO3PublisherBooks,
                        hideAnthologyBooks: hideAnthologyBooks,
-                       hideDuplicateBooks: hideDuplicateBooks)
+                       hideDuplicateBooks: hideDuplicateBooks,
+                       hideBlockedBooks: hideBlockedBooks)
             + (shouldGroupSeriesRows ? ".grp1" : ".grp0")
     }
 
-    /// The four preference toggles baked into cached filter-result ID lists.
+    /// The preference toggles baked into cached filter-result ID lists.
     /// Part of `FilterResultCacheKey`.
     static func signature(showSkippedCollection: Bool,
                           hideNonAO3PublisherBooks: Bool,
                           hideAnthologyBooks: Bool,
-                          hideDuplicateBooks: Bool) -> String {
+                          hideDuplicateBooks: Bool,
+                          hideBlockedBooks: Bool = true) -> String {
         "skip\(showSkippedCollection ? 1 : 0)"
             + ".pub\(hideNonAO3PublisherBooks ? 1 : 0)"
             + ".anth\(hideAnthologyBooks ? 1 : 0)"
             + ".dup\(hideDuplicateBooks ? 1 : 0)"
+            + ".blk\(hideBlockedBooks ? 1 : 0)"
     }
 }

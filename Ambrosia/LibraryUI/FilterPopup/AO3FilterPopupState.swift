@@ -206,6 +206,119 @@ extension AO3FilterPopupState {
         self.passthroughRules = unmanaged
     }
 
+    /// Hydrates AO3 filter popup state from an existing `FilterExpression` using
+    /// the fast in-memory `tagRoles` lookup, preserving unmanaged rules in `passthroughRules`.
+    func hydrate(from expression: FilterExpression, tagRoles: (String) -> Set<AO3TagRole>) {
+        includedFandoms = []
+        excludedFandoms = []
+        includedRelationships = []
+        excludedRelationships = []
+        includedCharacters = []
+        excludedCharacters = []
+        includedFreeforms = []
+        excludedFreeforms = []
+        includedAuthors = []
+        excludedAuthors = []
+        includedWarnings = []
+        excludedWarnings = []
+        includedCategories = []
+        excludedCategories = []
+        includedRating = nil
+        excludedRatings = []
+        crossoverState = .any
+        completionState = .any
+        wordsFrom = nil
+        wordsTo = nil
+        passthroughRules = []
+
+        for group in expression.groups {
+            for rule in group.rules where rule.isComplete {
+                hydrateRule(rule, tagRoles: tagRoles)
+            }
+        }
+    }
+
+    private func hydrateRule(_ rule: FilterRule, tagRoles: (String) -> Set<AO3TagRole>) {
+        let isExclude = rule.op == .notEquals || rule.op == .notContains
+        switch rule.field {
+        case .tag:
+            let primary = tagRoles(rule.value).first ?? .freeform
+            hydrateTagValue(rule.value, role: primary, isExclude: isExclude, originalRule: rule)
+        case .authorName:
+            if isExclude { excludedAuthors.insert(rule.value) } else { includedAuthors.insert(rule.value) }
+        case .warning:
+            hydrateEnum(AO3Warning(rawValue: rule.value), into: &includedWarnings, excluding: &excludedWarnings,
+                        isExclude: isExclude, fallback: rule)
+        case .category:
+            hydrateEnum(AO3Category(rawValue: rule.value), into: &includedCategories, excluding: &excludedCategories,
+                        isExclude: isExclude, fallback: rule)
+        case .rating:
+            hydrateRating(rule.value, isExclude: isExclude, fallback: rule)
+        case .crossover:
+            crossoverState = (rule.op == .notEquals) ? .excludeOnly : .includeOnly
+        case .status:
+            if rule.value == AO3CompletionStatus.complete.rawValue {
+                completionState = .includeOnly
+            } else if rule.value == AO3CompletionStatus.workInProgress.rawValue {
+                completionState = .excludeOnly
+            }
+        case .wordCountGT:
+            wordsFrom = Int(rule.value)
+        case .wordCountLT:
+            wordsTo = Int(rule.value)
+        default:
+            passthroughRules.append(rule)
+        }
+    }
+
+    private func hydrateTagValue(
+        _ value: String,
+        role: AO3TagRole,
+        isExclude: Bool,
+        originalRule: FilterRule
+    ) {
+        switch role {
+        case .fandom:
+            if isExclude { excludedFandoms.insert(value) } else { includedFandoms.insert(value) }
+        case .relationship:
+            if isExclude { excludedRelationships.insert(value) } else { includedRelationships.insert(value) }
+        case .character:
+            if isExclude { excludedCharacters.insert(value) } else { includedCharacters.insert(value) }
+        case .warning:
+            hydrateEnum(AO3Warning(rawValue: value), into: &includedWarnings, excluding: &excludedWarnings,
+                        isExclude: isExclude, fallback: originalRule)
+        case .category:
+            hydrateEnum(AO3Category(rawValue: value), into: &includedCategories, excluding: &excludedCategories,
+                        isExclude: isExclude, fallback: originalRule)
+        case .rating:
+            hydrateRating(value, isExclude: isExclude, fallback: originalRule)
+        case .freeform, .unknown:
+            if isExclude { excludedFreeforms.insert(value) } else { includedFreeforms.insert(value) }
+        }
+    }
+
+    private func hydrateEnum<T: Hashable>(
+        _ value: T?,
+        into included: inout Set<T>,
+        excluding excluded: inout Set<T>,
+        isExclude: Bool,
+        fallback: FilterRule
+    ) {
+        guard let value else {
+            passthroughRules.append(fallback)
+            return
+        }
+        if isExclude { excluded.insert(value) } else { included.insert(value) }
+    }
+
+    private func hydrateRating(_ rawValue: String, isExclude: Bool, fallback: FilterRule) {
+        guard let rating = AO3Rating(rawValue: rawValue) else {
+            passthroughRules.append(fallback)
+            return
+        }
+        if isExclude { excludedRatings.insert(rating) } else { includedRating = rating }
+    }
+
     func buildExpression() -> FilterExpression {
         var includeGroup = FilterGroup(conjunction: .and)
         var excludeGroup = FilterGroup(conjunction: .and) // AND-of-NOTs == AO3's must_not-any semantics

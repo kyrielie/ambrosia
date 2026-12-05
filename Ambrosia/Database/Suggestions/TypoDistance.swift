@@ -32,10 +32,41 @@ public enum TypoDistance {
         distance(sourceSlice: sourceChars[...], targetSlice: targetChars[...], maxDistance: maxDistance)
     }
 
+    public struct ScratchBuffers {
+        public var prevPrev: [Int] = []
+        public var prev: [Int] = []
+        public var curr: [Int] = []
+
+        public init() {}
+
+        mutating func ensureCapacity(_ capacity: Int) {
+            if prevPrev.count < capacity {
+                prevPrev = [Int](repeating: 0, count: capacity)
+                prev = [Int](repeating: 0, count: capacity)
+                curr = [Int](repeating: 0, count: capacity)
+            }
+        }
+    }
+
     private static func distance(
         sourceSlice: ArraySlice<UInt8>,
         targetSlice: ArraySlice<UInt8>,
         maxDistance: Int
+    ) -> Int {
+        var scratch = ScratchBuffers()
+        return distance(
+            sourceSlice: sourceSlice,
+            targetSlice: targetSlice,
+            maxDistance: maxDistance,
+            scratch: &scratch
+        )
+    }
+
+    private static func distance(
+        sourceSlice: ArraySlice<UInt8>,
+        targetSlice: ArraySlice<UInt8>,
+        maxDistance: Int,
+        scratch: inout ScratchBuffers
     ) -> Int {
         let sourceLength = sourceSlice.count
         let targetLength = targetSlice.count
@@ -45,18 +76,16 @@ public enum TypoDistance {
         if targetLength == 0 { return sourceLength }
 
         let rowWidth = targetLength + 1
-        var prevPrev = [Int](repeating: 0, count: rowWidth)
-        var prev = [Int](repeating: 0, count: rowWidth)
-        var curr = [Int](repeating: 0, count: rowWidth)
+        scratch.ensureCapacity(rowWidth)
         for colIdx in 0...targetLength {
-            prev[colIdx] = colIdx
+            scratch.prev[colIdx] = colIdx
         }
 
         let sBase = sourceSlice.startIndex
         let tBase = targetSlice.startIndex
 
         for rowIdx in 1...sourceLength {
-            curr[0] = rowIdx
+            scratch.curr[0] = rowIdx
             var minInRow = rowIdx
             let sChar = sourceSlice[sBase + rowIdx - 1]
             let sPrevChar: UInt8 = rowIdx > 1 ? sourceSlice[sBase + rowIdx - 2] : 0
@@ -65,18 +94,18 @@ public enum TypoDistance {
                 let tChar = targetSlice[tBase + colIdx - 1]
                 let cost = sChar == tChar ? 0 : 1
                 var val = min(
-                    prev[colIdx] + 1,
-                    curr[colIdx - 1] + 1,
-                    prev[colIdx - 1] + cost
+                    scratch.prev[colIdx] + 1,
+                    scratch.curr[colIdx - 1] + 1,
+                    scratch.prev[colIdx - 1] + cost
                 )
 
                 if rowIdx > 1 && colIdx > 1 &&
                     sChar == targetSlice[tBase + colIdx - 2] &&
                     sPrevChar == tChar {
-                    val = min(val, prevPrev[colIdx - 2] + 1)
+                    val = min(val, scratch.prevPrev[colIdx - 2] + 1)
                 }
 
-                curr[colIdx] = val
+                scratch.curr[colIdx] = val
                 if val < minInRow { minInRow = val }
             }
 
@@ -84,11 +113,11 @@ public enum TypoDistance {
                 return maxDistance + 1
             }
 
-            swap(&prevPrev, &prev)
-            swap(&prev, &curr)
+            swap(&scratch.prevPrev, &scratch.prev)
+            swap(&scratch.prev, &scratch.curr)
         }
 
-        let result = prev[targetLength]
+        let result = scratch.prev[targetLength]
         return result <= maxDistance ? result : maxDistance + 1
     }
 
@@ -118,6 +147,42 @@ public enum TypoDistance {
         var best = maxDistance + 1
         for prefLen in minPref...maxPref {
             let dist = distance(sourceSlice: queryBytes[...], targetSlice: candidateBytes[0..<prefLen], maxDistance: maxDistance)
+            if dist < best {
+                best = dist
+                if best == 0 { break }
+            }
+        }
+        return best
+    }
+
+    /// Zero-allocation UTF-8 byte-slice variant for fuzzy vocabulary scans.
+    public static func prefixDistance(
+        queryBytes: [UInt8],
+        candidateSlice: ArraySlice<UInt8>,
+        maxDistance: Int = 2,
+        scratch: inout ScratchBuffers
+    ) -> Int {
+        let qLen = queryBytes.count
+        let cLen = candidateSlice.count
+        if cLen >= qLen && candidateSlice.prefix(qLen).elementsEqual(queryBytes) {
+            return 0
+        }
+        if qLen <= 3 {
+            return maxDistance + 1
+        }
+        let minPref = max(1, qLen - maxDistance)
+        let maxPref = min(cLen, qLen + maxDistance)
+        guard minPref <= maxPref else { return maxDistance + 1 }
+
+        let cStart = candidateSlice.startIndex
+        var best = maxDistance + 1
+        for prefLen in minPref...maxPref {
+            let dist = distance(
+                sourceSlice: queryBytes[...],
+                targetSlice: candidateSlice[cStart..<(cStart + prefLen)],
+                maxDistance: maxDistance,
+                scratch: &scratch
+            )
             if dist < best {
                 best = dist
                 if best == 0 { break }

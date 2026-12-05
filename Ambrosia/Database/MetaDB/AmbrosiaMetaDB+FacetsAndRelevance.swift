@@ -465,8 +465,8 @@ extension AmbrosiaMetaDB {
         return variantCounts
     }
 
-    /// Returns a mapping of tag_name -> Set<SuggestionTagType> for the given tag names.
-    func tagRoles(for names: [String]) -> [String: Set<SuggestionTagType>] {
+    /// Returns a mapping of tag_name -> Set<AO3TagRole> for the given tag names.
+    func tagRoles(for names: [String]) -> [String: Set<AO3TagRole>] {
         guard !names.isEmpty else { return [:] }
         let namesJSON = (try? String(data: JSONSerialization.data(withJSONObject: names), encoding: .utf8)) ?? "[]"
         let sql = """
@@ -475,11 +475,11 @@ extension AmbrosiaMetaDB {
             GROUP BY tag_name, tag_type
             """
         guard let rows = try? readDB.prepare(sql, [namesJSON as Binding?]).map({ $0 }) else { return [:] }
-        var result: [String: Set<SuggestionTagType>] = [:]
+        var result: [String: Set<AO3TagRole>] = [:]
         for row in rows {
             guard let name = row[0] as? String,
                   let rawType = row[1] as? String else { continue }
-            let role = SuggestionTagType.from(rawType: rawType)
+            let role = AO3TagRole.from(rawType: rawType)
             if role != .unknown {
                 result[name, default: []].insert(role)
             }
@@ -488,23 +488,33 @@ extension AmbrosiaMetaDB {
     }
 
     /// Convenience lookup for a single tag name's roles.
-    func tagRoles(for tagName: String) -> Set<SuggestionTagType> {
+    func tagRoles(for tagName: String) -> Set<AO3TagRole> {
         let trimmed = tagName.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return [] }
         return tagRoles(for: [trimmed])[trimmed] ?? []
     }
 
-    /// Returns a mapping of tag_name -> SuggestionTagType for all tags in book_tags.
-    /// Used by SuggestionSnapshotBuilder to layer AO3 tag classifications onto Calibre tags.
-    func allTagTypes() -> [String: SuggestionTagType] {
-        let sql = "SELECT tag_name, tag_type FROM book_tags GROUP BY tag_name, tag_type"
+    /// Returns a mapping of tag_name -> (primaryRole, roleMask) for all tags in book_tags,
+    /// ordered by frequency descending so the most common role is primary while `roleMask`
+    /// preserves all roles a tag holds.
+    func allTagTypes() -> [String: (primaryRole: AO3TagRole, roleMask: UInt8)] {
+        let sql = """
+            SELECT tag_name, tag_type, COUNT(*) AS cnt
+            FROM book_tags
+            GROUP BY tag_name, tag_type
+            ORDER BY cnt DESC, tag_type ASC
+            """
         guard let stmt = try? readDB.prepare(sql) else { return [:] }
-        var result: [String: SuggestionTagType] = [:]
+        var result: [String: (primaryRole: AO3TagRole, roleMask: UInt8)] = [:]
         for row in stmt {
             guard let name = row[0] as? String, let rawType = row[1] as? String else { continue }
-            let tagType = SuggestionTagType.from(rawType: rawType)
-            if tagType != .unknown {
-                result[name] = tagType
+            let role = AO3TagRole.from(rawType: rawType)
+            guard role != .unknown else { continue }
+            if var existing = result[name] {
+                existing.roleMask |= role.bitMask
+                result[name] = existing
+            } else {
+                result[name] = (primaryRole: role, roleMask: role.bitMask)
             }
         }
         return result

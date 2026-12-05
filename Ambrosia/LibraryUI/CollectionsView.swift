@@ -14,13 +14,45 @@ func membershipState(for members: Set<Int>, selected: Set<Int>) -> MembershipSta
     return .partial
 }
 
+@MainActor
+final class CollectionsWindowController: ToolWindowController {
+    static let shared = CollectionsWindowController()
+
+    private init() {
+        super.init(
+            title: "Collections",
+            initialSize: NSSize(width: 760, height: 520),
+            minSize: NSSize(width: 720, height: 480),
+            autosaveName: "AmbrosiaCollectionsWindow"
+        )
+    }
+
+    override func windowWillClose(_ notification: Notification) {
+        clearRootView()
+    }
+
+    static func show(
+        session: LibrarySession,
+        onSelectCollection: @escaping (String) -> Void
+    ) {
+        shared.setRootView(
+            CollectionsView(
+                onSelectCollection: onSelectCollection,
+                onDismiss: { [weak shared] in
+                    shared?.close()
+                }
+            )
+            .environment(session)
+        )
+        shared.presentWindow()
+    }
+}
+
 struct CollectionsView: View {
     @Environment(LibrarySession.self) private var session
     @Environment(\.dismiss) private var dismiss
     @Bindable private var prefs = ReaderPreferences.shared
 
-    var bookToAdd: CalibreBook?
-    var calibreIDsToAdd: [Int] = []
     var onSelectCollection: ((String) -> Void)?
     var onDismiss: (() -> Void)?
 
@@ -41,31 +73,15 @@ struct CollectionsView: View {
     @State private var memberAddedDates: [Int: Date] = [:]
     @State private var memberProgress: [Int: Double] = [:]
 
-    private var selectedCalibreIDs: [Int] {
-        if !calibreIDsToAdd.isEmpty { return calibreIDsToAdd }
-        return bookToAdd.map { [$0.id] } ?? []
-    }
-
-    private var isPickerMode: Bool {
-        !selectedCalibreIDs.isEmpty
-    }
-
     var body: some View {
-        Group {
-            if isPickerMode {
-                pickerLayout
-            } else {
-                splitViewLayout
-            }
-        }
-        .frame(
-            minWidth: isPickerMode ? 460 : 720,
-            maxWidth: .infinity,
-            minHeight: isPickerMode ? 380 : 480,
-            maxHeight: .infinity
-        )
+        splitViewLayout
+            .frame(
+                minWidth: 720,
+                maxWidth: .infinity,
+                minHeight: 480,
+                maxHeight: .infinity
+            )
         .preventInitialButtonFocus()
-        .onExitCommand { doDismiss() }
         .task { await reload() }
         .onReceive(NotificationCenter.default.publisher(for: .bookStateDidChange)) { note in
             if let calibreID = note.userInfo?["calibreID"] as? Int,
@@ -140,10 +156,6 @@ struct CollectionsView: View {
             Text("Collections")
                 .font(.headline)
             Spacer()
-            Button("Done") {
-                doDismiss()
-            }
-            .keyboardShortcut(.cancelAction)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
@@ -604,11 +616,15 @@ struct CollectionsView: View {
         }
     }
 
-    private func formatAddedDate(_ date: Date) -> String {
+    private static let addedDateFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateStyle = .medium
         formatter.timeStyle = .none
-        return "Added \(formatter.string(from: date))"
+        return formatter
+    }()
+
+    private func formatAddedDate(_ date: Date) -> String {
+        "Added \(Self.addedDateFormatter.string(from: date))"
     }
 
     private func removeBookFromCollection(calibreID: Int, collectionID: String) {
@@ -633,79 +649,6 @@ struct CollectionsView: View {
             return String(format: "%.0fk words", Double(count) / 1_000.0)
         }
         return "\(count) words"
-    }
-
-    // MARK: - Picker Mode (Add to Collection)
-
-    private var pickerLayout: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text("Add to Collection")
-                    .font(.headline)
-                Spacer()
-                Button("Done") { doDismiss() }
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-
-            HStack {
-                Image(systemName: "magnifyingglass")
-                    .foregroundStyle(.secondary)
-                TextField("Search collections", text: $searchText)
-                    .textFieldStyle(.plain)
-                if !searchText.isEmpty {
-                    Button { searchText = "" } label: {
-                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(.borderless)
-                }
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .surfaceBackground(.card, fallback: Color(NSColor.controlBackgroundColor))
-            .clipShape(RoundedRectangle(cornerRadius: 7))
-            .padding(.horizontal, 16)
-            .padding(.bottom, 10)
-
-            Divider()
-
-            List {
-                ForEach(visibleCollections) { col in
-                    let selected = Set(selectedCalibreIDs)
-                    let state = membershipState(for: membership[col.id] ?? [], selected: selected)
-                    Button {
-                        toggleMembership(collection: col)
-                    } label: {
-                        HStack {
-                            Image(systemName: state == .all ? "checkmark.circle.fill" : (state == .partial ? "minus.circle.fill" : "circle"))
-                                .foregroundStyle(state == .none ? .secondary : ThemePaletteStore.shared.appAccentPalette.primaryColor)
-                            Text(col.name)
-                            Spacer()
-                            let count = membership[col.id]?.count ?? 0
-                            Text("\(count) books")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .buttonStyle(.plain)
-                }
-
-                if isCreating {
-                    newCollectionInlineRow
-                } else {
-                    Button {
-                        isCreating = true
-                        newName = ""
-                    } label: {
-                        Label("New Collection…", systemImage: "plus")
-                            .foregroundStyle(ThemePaletteStore.shared.appAccentPalette.primaryColor)
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.vertical, 4)
-                }
-            }
-            .listStyle(.inset)
-        }
     }
 
     private var visibleCollections: [CollectionRow] {
@@ -739,9 +682,8 @@ struct CollectionsView: View {
         isCreating = false
         newName = ""
         guard !trimmed.isEmpty else { return }
-        let ids = selectedCalibreIDs
         Task {
-            if let created = try? await session.collectionStore?.createCollection(name: trimmed, calibreIDs: ids) {
+            if let created = try? await session.collectionStore?.createCollection(name: trimmed, calibreIDs: []) {
                 session.bumpCollectionVersion()
                 await reload()
                 selectedCollectionID = created.id
@@ -756,20 +698,6 @@ struct CollectionsView: View {
             try? await session.collectionStore?.renameCollection(id: collection.id, name: trimmed)
             await reload()
             renamingID = nil
-        }
-    }
-
-    private func toggleMembership(collection: CollectionRow) {
-        Task {
-            let selected = Set(selectedCalibreIDs)
-            let members = membership[collection.id] ?? []
-            if selected.isSubset(of: members) {
-                try? await session.collectionStore?.bulkRemove(calibreIDs: selectedCalibreIDs, from: collection.id)
-            } else {
-                try? await session.collectionStore?.bulkAdd(calibreIDs: selectedCalibreIDs, to: collection.id)
-            }
-            session.bumpCollectionVersion()
-            await reload()
         }
     }
 }

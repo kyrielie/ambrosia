@@ -127,7 +127,7 @@ final class RelationshipQueryTests: XCTestCase {
             "Loki (Marvel)/Tony Stark"
         ]
         let frequencies = [50, 60, 40, 30, 100, 20, 45]
-        let types = Array(repeating: SuggestionTagType.relationship, count: originals.count)
+        let types = Array(repeating: AO3TagRole.relationship, count: originals.count)
 
         let snapshot = SuggestionSnapshot(originals: originals, frequencies: frequencies, types: types)
 
@@ -173,7 +173,7 @@ final class RelationshipQueryTests: XCTestCase {
             "Steve Rogers/Tony Stark"
         ]
         let frequencies = [500, 300, 400, 200, 250, 150, 1000, 800]
-        let types: [SuggestionTagType] = [
+        let types: [AO3TagRole] = [
             .freeform,
             .freeform,
             .fandom,

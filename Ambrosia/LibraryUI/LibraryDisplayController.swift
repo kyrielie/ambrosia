@@ -137,8 +137,14 @@ final class LibraryDisplayController {
         toolbarState.sortField = restored.sortField
         toolbarState.ascending = restored.ascending
         toolbarState.filterExpression = expression
-        guard expression.hasCompleteRules else { return false }
-        applyFilterRules()
+        lastObservedSortField = restored.sortField
+        lastObservedAscending = restored.ascending
+        lastObservedFilterExpression = expression
+        if expression.hasCompleteRules {
+            applyFilterRules()
+        } else {
+            scheduleLoadPage()
+        }
         return true
     }
 
@@ -402,7 +408,15 @@ final class LibraryDisplayController {
                     self.seriesDisplayModels = [:]
                     self.selectedItemID = nil
                     self.selectedBook = nil
+                    self.isLoading = false
+                    self.didFinishFirstLoad = false
                     self.toolbarState.resetForNewLibrary()
+                    self.lastObservedSortField = self.toolbarState.sortField
+                    self.lastObservedAscending = self.toolbarState.ascending
+                    self.lastObservedFilterExpression = self.toolbarState.filterExpression
+                    self.lastObservedSearchText = self.toolbarState.searchText
+                    self.lastObservedReloadToken = nil
+                    self.lastHandledReloadToken = nil
                     self.offsetState.resetForNewFilter()
                 }
 
@@ -426,11 +440,13 @@ final class LibraryDisplayController {
             hideNonAO3PublisherBooks: ReaderPreferences.shared.hideNonAO3PublisherBooks && !isViewingFailedExtractions,
             hideAnthologyBooks: ReaderPreferences.shared.hideAnthologyBooks && !isViewingFailedExtractions,
             hideDuplicateBooks: ReaderPreferences.shared.hideDuplicateBooks && !isViewingFailedExtractions,
+            hideBlockedBooks: ReaderPreferences.shared.hideBlockedBooks && !isViewingFailedExtractions,
             skippedIDs: session.cachedSkippedIDs,
             seriesOrMergedIDs: session.cachedSeriesOrMergedIDs,
             ao3PublisherIDs: session.cachedAO3PublisherIDs,
             anthologyIDs: session.cachedAnthologyIDs,
-            duplicateLoserIDs: session.cachedDuplicateLoserIDs
+            duplicateLoserIDs: session.cachedDuplicateLoserIDs,
+            blockedIDs: session.cachedBlockedIDs
         )
     }
 
@@ -439,7 +455,8 @@ final class LibraryDisplayController {
             showSkippedCollection: ReaderPreferences.shared.showSkippedCollection,
             hideNonAO3PublisherBooks: ReaderPreferences.shared.hideNonAO3PublisherBooks,
             hideAnthologyBooks: ReaderPreferences.shared.hideAnthologyBooks,
-            hideDuplicateBooks: ReaderPreferences.shared.hideDuplicateBooks
+            hideDuplicateBooks: ReaderPreferences.shared.hideDuplicateBooks,
+            hideBlockedBooks: ReaderPreferences.shared.hideBlockedBooks
         )
     }
 
@@ -500,6 +517,8 @@ final class LibraryDisplayController {
         let previousExpression = toolbarState.filterExpression
         LibraryQueryHelpers.addOrReplaceRule(rule, in: &toolbarState.filterExpression)
         guard toolbarState.filterExpression != previousExpression else { return }
+        lastObservedFilterExpression = toolbarState.filterExpression
+        offsetState.resetForNewFilter()
         applyFilterRules()
     }
 
@@ -563,15 +582,27 @@ final class LibraryDisplayController {
     // MARK: - Filter Ribbon Mutations
 
     func clearAllFilters() {
+        filterComputeTask?.cancel()
+        filterComputeTask = nil
+        filterCountTask?.cancel()
+        filterCountTask = nil
+        fullTextTask?.cancel()
+        fullTextTask = nil
         toolbarState.filterExpression = FilterExpression()
+        lastObservedFilterExpression = toolbarState.filterExpression
         toolbarState.activeFilterResult = nil
+        lastHandledReloadToken = nil
+        lastObservedReloadToken = nil
         toolbarState.cancelLibraryFilterApplication()
+        offsetState.resetForNewFilter()
         scheduleLoadPage()
     }
 
     func removeRule(id: UUID) {
         let changed = LibraryQueryHelpers.removeRule(id: id, in: &toolbarState.filterExpression)
         if changed {
+            lastObservedFilterExpression = toolbarState.filterExpression
+            offsetState.resetForNewFilter()
             applyFilterRules()
         }
     }
@@ -579,6 +610,8 @@ final class LibraryDisplayController {
     func toggleRuleNegation(id: UUID) {
         let changed = LibraryQueryHelpers.toggleNegation(id: id, in: &toolbarState.filterExpression)
         if changed {
+            lastObservedFilterExpression = toolbarState.filterExpression
+            offsetState.resetForNewFilter()
             applyFilterRules()
         }
     }
@@ -586,6 +619,8 @@ final class LibraryDisplayController {
     func convertTagRule(id: UUID, to field: FilterField) {
         let changed = LibraryQueryHelpers.convertTagRule(id: id, to: field, in: &toolbarState.filterExpression)
         if changed {
+            lastObservedFilterExpression = toolbarState.filterExpression
+            offsetState.resetForNewFilter()
             applyFilterRules()
         }
     }
@@ -593,6 +628,8 @@ final class LibraryDisplayController {
     func convertPositionRuleToTag(id: UUID) {
         let changed = LibraryQueryHelpers.convertPositionRuleToTag(id: id, in: &toolbarState.filterExpression)
         if changed {
+            lastObservedFilterExpression = toolbarState.filterExpression
+            offsetState.resetForNewFilter()
             applyFilterRules()
         }
     }
@@ -600,6 +637,8 @@ final class LibraryDisplayController {
     func setRuleVariants(id: UUID, enabled: Bool) {
         let changed = LibraryQueryHelpers.setRuleVariants(id: id, enabled: enabled, in: &toolbarState.filterExpression)
         if changed {
+            lastObservedFilterExpression = toolbarState.filterExpression
+            offsetState.resetForNewFilter()
             applyFilterRules()
         }
     }
@@ -742,7 +781,13 @@ final class LibraryDisplayController {
                 guard let evaluated = await evaluator.evaluate(expression: deltaExpression,
                                                                fulltextMap: fulltextMap,
                                                                candidates: Set(baseIDs),
-                                                               collectionMapOverride: self.pinnedCollectionMembership) else { return }
+                                                               collectionMapOverride: self.pinnedCollectionMembership) else {
+                    if self.toolbarState.libraryFilterApplicationToken == token, !Task.isCancelled {
+                        self.toolbarState.finishLibraryFilterApplication(token: token)
+                        self.scheduleLoadPage()
+                    }
+                    return
+                }
                 let deltaSet = Set(evaluated.result.calibreIDs)
                 let narrowedIDs = baseIDs.filter { deltaSet.contains($0) }
                 guard self.toolbarState.libraryFilterApplicationToken == token, !Task.isCancelled else { return }
@@ -772,29 +817,17 @@ final class LibraryDisplayController {
             guard let evaluated = await evaluator.evaluate(expression: expression,
                                                            fulltextMap: fulltextMap,
                                                            collectionMapOverride: pinnedCollectionMembership) else {
+                if self.toolbarState.libraryFilterApplicationToken == token, !Task.isCancelled {
+                    self.toolbarState.finishLibraryFilterApplication(token: token)
+                    self.scheduleLoadPage()
+                }
                 return
             }
             let finalResult = evaluated.result
             let filterTagExpansions = evaluated.tagExpansions
 
-            async let fetchedSkipped = self.session.collectionStore?.members(of: SystemCollectionID.skipped)
-            async let fetchedSeriesOrMerged = self.session.collectionStore?.members(of: SystemCollectionID.seriesOrMerged)
-            let capturedLibrary = self.session.library
-            let currentSkipped = Set((try? await fetchedSkipped) ?? [])
-            let currentSeriesOrMerged = Set((try? await fetchedSeriesOrMerged) ?? [])
-            let publisherIDs = await capturedLibrary?.ao3PublisherBookIDs() ?? []
-            let currentAnthologyIDs = await capturedLibrary?.anthologyBookIDs() ?? []
-            let currentDuplicateLoserIDs = await capturedLibrary?.duplicateLoserBookIDs() ?? []
-
             let visibilitySignature = self.filterVisibilitySignature
-            let prefs = ReaderPreferences.shared
-            let filteredIDs = prefs.showSkippedCollection
-                ? finalResult.calibreIDs
-                : finalResult.calibreIDs.filter { !currentSkipped.contains($0) }
-            let visibleFilteredIDs = filteredIDs.filter { !currentSeriesOrMerged.contains($0) }
-                .filter { !prefs.hideNonAO3PublisherBooks || publisherIDs.contains($0) }
-                .filter { !prefs.hideAnthologyBooks || !currentAnthologyIDs.contains($0) }
-                .filter { !prefs.hideDuplicateBooks || !currentDuplicateLoserIDs.contains($0) }
+            let visibleFilteredIDs = currentVisibilityPolicy.filter(finalResult.calibreIDs)
 
             guard self.toolbarState.libraryFilterApplicationToken == token, !Task.isCancelled else { return }
             defer { self.toolbarState.finishLibraryFilterApplication(token: token) }
@@ -812,8 +845,6 @@ final class LibraryDisplayController {
             )
             self.toolbarState.clearPendingFullTextSearch()
             self.cachedFilterTagExpansions = filterTagExpansions
-            self.session.cachedAnthologyIDs = currentAnthologyIDs
-            self.session.cachedDuplicateLoserIDs = currentDuplicateLoserIDs
             self.lastHandledReloadToken = cacheableResult.reloadToken
 
             if resetPage { self.offsetState.resetForNewFilter() }
@@ -861,7 +892,10 @@ final class LibraryDisplayController {
     }
 
     private func executeLoadPage(generation: Int, accumulate: Bool) async {
-        guard generation == loadGeneration, !Task.isCancelled else { return }
+        guard generation == loadGeneration, !Task.isCancelled else {
+            if generation == loadGeneration { isLoading = false }
+            return
+        }
         guard let library = session.library else {
             books = []
             items = []
@@ -1050,7 +1084,10 @@ final class LibraryDisplayController {
             }
         }
 
-        guard generation == loadGeneration, !Task.isCancelled else { return }
+        guard generation == loadGeneration, !Task.isCancelled else {
+            if generation == loadGeneration { isLoading = false }
+            return
+        }
 
         if accumulate {
             books.append(contentsOf: loadedPageBooks)
@@ -1230,6 +1267,7 @@ final class LibraryDisplayController {
                     seriesDiagnostics: seriesDiagnostics,
                     anthologyIDs: session.cachedAnthologyIDs,
                     duplicateLoserIDs: session.cachedDuplicateLoserIDs,
+                    blockedIDs: ReaderPreferences.shared.hideBlockedBooks ? session.cachedBlockedIDs : [],
                     fallbackWordCounts: fallbackWordCounts
                 )
 

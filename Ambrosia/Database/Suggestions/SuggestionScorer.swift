@@ -1,45 +1,5 @@
 import Foundation
 
-/// Tag type classification stored as a compact 1-byte value in the suggestion snapshot.
-public enum SuggestionTagType: UInt8, Sendable, CaseIterable {
-    case unknown = 0
-    case relationship = 1
-    case character = 2
-    case fandom = 3
-    case freeform = 4
-    case rating = 5
-    case warning = 6
-    case category = 7
-
-    /// Converts a raw string (e.g. from `book_tags.tag_type`) into `SuggestionTagType`.
-    public static func from(rawType: String) -> SuggestionTagType {
-        switch rawType.lowercased() {
-        case "relationship": return .relationship
-        case "character":    return .character
-        case "fandom":       return .fandom
-        case "freeform":     return .freeform
-        case "rating":       return .rating
-        case "warning":      return .warning
-        case "category":     return .category
-        default:             return .unknown
-        }
-    }
-
-    /// User-facing descriptive label for accessibility.
-    public var accessibilityLabel: String {
-        switch self {
-        case .unknown:      return "Tag"
-        case .relationship: return "Relationship tag"
-        case .character:    return "Character tag"
-        case .fandom:       return "Fandom tag"
-        case .freeform:     return "Freeform tag"
-        case .rating:       return "Rating tag"
-        case .warning:      return "Warning tag"
-        case .category:     return "Category tag"
-        }
-    }
-}
-
 /// Strict match class hierarchy where match quality strictly dominates frequency.
 public enum SuggestionMatchClass: Int, Comparable, Sendable {
     case exact = 1
@@ -60,14 +20,14 @@ public enum SuggestionMatchClass: Int, Comparable, Sendable {
 public struct SuggestionMatch: Sendable, Equatable {
     public let value: String
     public let matchClass: SuggestionMatchClass
-    public let tagType: SuggestionTagType?
+    public let tagType: AO3TagRole?
     public let frequency: Int
     public let foldedName: String
 
     public init(
         value: String,
         matchClass: SuggestionMatchClass,
-        tagType: SuggestionTagType? = nil,
+        tagType: AO3TagRole? = nil,
         frequency: Int = 1,
         foldedName: String? = nil
     ) {
@@ -116,9 +76,17 @@ public struct SuggestionCollector {
         return matchClass < worst.matchClass
     }
 
-    /// Inserts a match if not already present and ranks it into the bounded top-k list.
+    /// Inserts a match and ranks it into the bounded top-k list.
+    /// If `match.value` is already present, replaces it if the new match is better (Bug B fix).
     public mutating func insert(_ match: SuggestionMatch) {
-        guard !seenValues.contains(match.value) else { return }
+        if seenValues.contains(match.value) {
+            if let existingIdx = matches.firstIndex(where: { $0.value == match.value }),
+               SuggestionMatch.isBetter(match, than: matches[existingIdx]) {
+                matches[existingIdx] = match
+                matches.sort(by: SuggestionMatch.isBetter)
+            }
+            return
+        }
 
         if matches.count < limit {
             seenValues.insert(match.value)

@@ -814,9 +814,51 @@ struct DataTab: View {
                     .controlSize(.small)
                     .disabled(DatabaseMaintenanceCoordinator.shared.isMaintenanceInProgress)
                     .help("Reviews version differences across duplicate AO3 works and migrates reading state.")
+
+                    Button("Export Settings…") {
+                        exportSettingsJSON()
+                    }
+                    .controlSize(.small)
+
+                    Button("Import Settings…") {
+                        importSettingsJSON()
+                    }
+                    .controlSize(.small)
                 }
                 .padding(.top, 4)
             }
+        }
+    }
+
+    private func exportSettingsJSON() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.json]
+        panel.nameFieldStringValue = "ambrosia-settings.json"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let bundle = ReaderPreferences.shared.exportSettingsBundle()
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            let data = try encoder.encode(bundle)
+            try data.write(to: url, options: .atomic)
+        } catch {
+            let alert = NSAlert(error: error)
+            alert.runModal()
+        }
+    }
+
+    private func importSettingsJSON() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let data = try Data(contentsOf: url)
+            let bundle = try JSONDecoder().decode(AmbrosiaSettingsBundle.self, from: data)
+            try ReaderPreferences.shared.importSettingsBundle(bundle)
+        } catch {
+            let alert = NSAlert(error: error)
+            alert.runModal()
         }
     }
 

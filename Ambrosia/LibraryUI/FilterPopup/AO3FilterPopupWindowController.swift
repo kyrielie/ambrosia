@@ -40,6 +40,7 @@ final class AO3FilterPopupWindowController: NSWindowController, NSWindowDelegate
 
     static func toggle(anchorWindow: NSWindow,
                        toolbarState: LibraryToolbarState,
+                       displayController: LibraryDisplayController,
                        dependencies: LibraryDependencies,
                        visibilityVersion: Int) {
         if let existing = shared, existing.window?.isVisible == true {
@@ -48,12 +49,14 @@ final class AO3FilterPopupWindowController: NSWindowController, NSWindowDelegate
         }
         open(anchorWindow: anchorWindow,
              toolbarState: toolbarState,
+             displayController: displayController,
              dependencies: dependencies,
              visibilityVersion: visibilityVersion)
     }
 
     static func open(anchorWindow: NSWindow,
                      toolbarState: LibraryToolbarState,
+                     displayController: LibraryDisplayController,
                      dependencies: LibraryDependencies,
                      visibilityVersion: Int) {
         let metaDB = dependencies.metaDB
@@ -77,7 +80,12 @@ final class AO3FilterPopupWindowController: NSWindowController, NSWindowDelegate
             }
             return
         }
-        let wc = AO3FilterPopupWindowController(toolbarState: toolbarState, anchorWindow: anchorWindow)
+        let wc = AO3FilterPopupWindowController(
+            toolbarState: toolbarState,
+            displayController: displayController,
+            anchorWindow: anchorWindow,
+            library: library
+        )
         shared = wc
         wc.installAnchorObservers()
         if let panel = wc.window {
@@ -99,6 +107,7 @@ final class AO3FilterPopupWindowController: NSWindowController, NSWindowDelegate
     }
 
     private let toolbarState: LibraryToolbarState
+    private let displayController: LibraryDisplayController
     private var state: AO3FilterPopupState
     private let hostingController: NSHostingController<AnyView>
     // §9: Neither the initial load Task in open() nor the reload Task in the
@@ -118,10 +127,27 @@ final class AO3FilterPopupWindowController: NSWindowController, NSWindowDelegate
     private weak var anchorWindow: NSWindow?
     private var anchorObservers: [NSObjectProtocol] = []
 
-    private init(toolbarState: LibraryToolbarState, anchorWindow: NSWindow) {
+    private init(
+        toolbarState: LibraryToolbarState,
+        displayController: LibraryDisplayController,
+        anchorWindow: NSWindow,
+        library: CalibreLibrary
+    ) {
         self.toolbarState = toolbarState
+        self.displayController = displayController
         self.anchorWindow = anchorWindow
-        self.state = AO3FilterPopupState(capturedDigest: AO3FilterPopupDigest.current(toolbarState: toolbarState))
+        let liveDigest = AO3FilterPopupDigest.current(toolbarState: toolbarState)
+        if let cached = displayController.cachedAO3FilterPopupState, cached.capturedDigest == liveDigest {
+            self.state = cached
+        } else {
+            AppDelegate.shared?.session.ensureSuggestionSnapshotsLoaded()
+            let fresh = AO3FilterPopupState(capturedDigest: liveDigest)
+            fresh.hydrate(from: toolbarState.filterExpression) { tagName in
+                library.suggestionStore.tagRoles(for: tagName)
+            }
+            displayController.cachedAO3FilterPopupState = fresh
+            self.state = fresh
+        }
         self.hostingController = NSHostingController(rootView: AnyView(ProgressView("Loading filters…").padding()))
         self.hostingController.sizingOptions = []
 
@@ -204,7 +230,13 @@ final class AO3FilterPopupWindowController: NSWindowController, NSWindowDelegate
         guard liveDigest != state.capturedDigest else { return }
         guard let session = AppDelegate.shared?.session,
               let metaDB = session.metaDB, let library = session.library else { return }
-        state = AO3FilterPopupState(capturedDigest: liveDigest)
+        session.ensureSuggestionSnapshotsLoaded()
+        let fresh = AO3FilterPopupState(capturedDigest: liveDigest)
+        fresh.hydrate(from: toolbarState.filterExpression) { tagName in
+            library.suggestionStore.tagRoles(for: tagName)
+        }
+        state = fresh
+        displayController.cachedAO3FilterPopupState = fresh
         let facetController = await AO3FilterFacetController.make(
             toolbarState: toolbarState, metaDB: metaDB, library: library,
             ftsLibrary: session.ftsLibrary, collectionStore: session.collectionStore,
@@ -236,6 +268,7 @@ final class AO3FilterPopupWindowController: NSWindowController, NSWindowDelegate
     // See fix plan §3b.
     private func applyDidCommit(toolbarState: LibraryToolbarState) {
         state.capturedDigest = AO3FilterPopupDigest.current(toolbarState: toolbarState)
+        displayController.cachedAO3FilterPopupState = state
 
         loadTask?.cancel()
         loadTask = Task {

@@ -36,6 +36,7 @@ func buildSeriesGroups(
     seriesDiagnostics: [Int: AO3ExtractionDiagnostic] = [:],
     anthologyIDs: Set<Int> = [],
     duplicateLoserIDs: Set<Int> = [],
+    blockedIDs: Set<Int> = [],
     fallbackWordCounts: [Int: Int] = [:]
 ) -> [String: SeriesGroup] {
     let entriesBySeries = Dictionary(
@@ -46,12 +47,17 @@ func buildSeriesGroups(
 
     for (seriesKey, entries) in entriesBySeries {
         let sortedEntries = sortedSeriesEntries(entries)
+        let hiddenIndices = sortedEntries
+            .filter { blockedIDs.contains($0.calibreID) && $0.seriesIndex > 0 }
+            .map(\.seriesIndex)
         // Anthology/merged-epub rows (e.g. a Calibre epubmerge compilation that
         // shares this series' ao3_series_id) must not count toward the group nor
         // be exposed in it — but their presence must not disqualify the rest of
         // the series from being grouped. Filter them out of `works` rather than
         // bailing on the whole group when any single member is anthology-flagged.
-        let works = sortedEntries.compactMap { byID[$0.calibreID] }
+        let works = sortedEntries
+            .filter { !blockedIDs.contains($0.calibreID) }
+            .compactMap { byID[$0.calibreID] }
             .filter { !$0.isDescriptionAnthology }
         guard works.count > 1 else { continue }
         let workIDs = Set(works.map(\.id))
@@ -63,7 +69,7 @@ func buildSeriesGroups(
         let metadata = works.compactMap { seriesMetadata[$0.id] }
         let metadataByID = seriesMetadata
         let indices = filteredSortedEntries.map(\.seriesIndex)
-        let missing = missingIndices(in: indices)
+        let missing = missingIndices(in: indices + hiddenIndices)
         let ratings = Array(Set(works.flatMap(\.tags).filter { if case .rating = AO3TagKind.classify($0) { return true }; return false })).sorted()
         let warnings = Array(Set(works.flatMap(\.tags).filter { if case .warning = AO3TagKind.classify($0) { return true }; return false })).sorted()
         let categoryTags = works.flatMap(\.tags).filter { if case .category = AO3TagKind.classify($0) { return true }; return false }
@@ -111,6 +117,7 @@ func buildSeriesGroups(
             latestUpdated: metadata.compactMap { parseISODate($0.updatedDate) }.max(),
             workIndices: indices,
             missingIndices: missing,
+            hiddenIndices: hiddenIndices,
             isComplete: !works.isEmpty && metadata.count == works.count && metadata.allSatisfy(\.isComplete)
         )
     }

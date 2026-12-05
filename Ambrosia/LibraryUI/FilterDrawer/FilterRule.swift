@@ -169,7 +169,7 @@ enum ListedRole: String, Sendable {
         }
     }
 
-    var tagType: SuggestionTagType {
+    var tagType: AO3TagRole {
         switch self {
         case .relationship: return .relationship
         case .character:    return .character

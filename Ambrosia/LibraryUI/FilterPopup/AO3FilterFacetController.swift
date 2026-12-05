@@ -106,7 +106,7 @@ final class AO3FilterFacetController {
             seriesNamesMap = [:]
         }
 
-        let baseIDs: Set<Int>
+        let rawBaseIDs: Set<Int>
         let trimmedSearch = toolbarState.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         let searchQuery = trimmedSearch.isEmpty ? nil : SearchQueryParser.parse(trimmedSearch)
 
@@ -126,9 +126,9 @@ final class AO3FilterFacetController {
                     filter: nil,
                     restrictIDs: baseResult.calibreIDs
                 )
-                baseIDs = Set(searchIDs)
+                rawBaseIDs = Set(searchIDs)
             } else {
-                baseIDs = Set(baseResult.calibreIDs)
+                rawBaseIDs = Set(baseResult.calibreIDs)
             }
         } else {
             if let searchQuery {
@@ -137,10 +137,20 @@ final class AO3FilterFacetController {
                     filter: nil,
                     restrictIDs: nil
                 )
-                baseIDs = Set(searchIDs)
+                rawBaseIDs = Set(searchIDs)
             } else {
-                baseIDs = Set(await library.allCalibreIDs())
+                rawBaseIDs = Set(await library.allCalibreIDs())
             }
+        }
+
+        // D6: Exclude blacklisted works from AO3 filter facets when hideBlockedBooks is enabled.
+        let baseIDs: Set<Int>
+        if ReaderPreferences.shared.hideBlockedBooks,
+           let blocked = session?.cachedBlockedIDs,
+           !blocked.isEmpty {
+            baseIDs = rawBaseIDs.subtracting(blocked)
+        } else {
+            baseIDs = rawBaseIDs
         }
 
         return AO3FilterFacetController(
@@ -290,7 +300,28 @@ final class AO3FilterFacetController {
         fandomContext: [String] = [],
         limit: Int = 10
     ) async -> [(name: String, count: Int)] {
-        await metaDB.searchTags(query: query, field: field, fandomContext: fandomContext, limit: limit)
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+
+        if fandomContext.isEmpty {
+            if field == .author, let authorSnapshot = library.suggestionStore.authorSnapshot {
+                return authorSnapshot.search(query: trimmed, limit: limit).map { ($0.value, $0.frequency) }
+            }
+            if field != .author, let tagSnapshot = library.suggestionStore.tagSnapshot {
+                let mask: UInt8?
+                switch field {
+                case .fandom:       mask = AO3TagRole.fandom.bitMask
+                case .relationship: mask = AO3TagRole.relationship.bitMask
+                case .character:    mask = AO3TagRole.character.bitMask
+                case .freeform:     mask = AO3TagRole.freeform.bitMask
+                case .warning:      mask = AO3TagRole.warning.bitMask
+                case .category:     mask = AO3TagRole.category.bitMask
+                case .author:       mask = nil
+                }
+                return tagSnapshot.search(query: trimmed, limit: limit, roleMask: mask).map { ($0.value, $0.frequency) }
+            }
+        }
+        return await metaDB.searchTags(query: query, field: field, fandomContext: fandomContext, limit: limit)
     }
 
     /// Returns a lightweight copy of `state` with rating selections cleared,

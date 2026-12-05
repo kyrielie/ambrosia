@@ -20,6 +20,7 @@ struct LibraryRootView: View {
 
     @State private var selection: Set<String> = []
     @State private var popoverController = LibraryRowPopoverController()
+    @State private var filterRibbonContentHeight: CGFloat = 0
 
     // MARK: - Resolved Library Colors
 
@@ -116,7 +117,8 @@ struct LibraryRootView: View {
             } else if let message = session.lastSearchError {
                 searchFailureBanner(message: "Search failed: \(message)", canRetry: false)
             }
-            if toolbarState.hasActiveFilter || displayController.activeFullTextPhrase != nil {
+            let showingHidden = !prefs.hideBlockedBooks && !session.cachedBlockedIDs.isEmpty
+            if toolbarState.hasActiveFilter || displayController.activeFullTextPhrase != nil || showingHidden {
                 activeFilterChip(
                     count: toolbarState.activeFilterResult?.totalCount,
                     countPending: toolbarState.isFilterCountPending
@@ -196,12 +198,12 @@ struct LibraryRootView: View {
                 Spacer()
                 Button("Edit") { toolbarState.showFilterDrawer = true }
                     .buttonStyle(.borderless).font(.caption)
-                Button {
+                Button("Clear All") {
                     displayController.clearAllFilters()
-                } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
                 }
                 .buttonStyle(.borderless)
+                .font(.caption)
+                .foregroundStyle(.secondary)
             }
             let flowContent = FlowLayout(spacing: 4) {
                 ForEach(completeRules) { rule in
@@ -230,15 +232,31 @@ struct LibraryRootView: View {
                         onCancel: { displayController.cancelPendingFullText() }
                     )
                 }
-            }
-            ViewThatFits(in: .vertical) {
-                flowContent
-                    .fixedSize(horizontal: false, vertical: true)
-                ScrollView(.vertical, showsIndicators: true) {
-                    flowContent
+                if !prefs.hideBlockedBooks && !session.cachedBlockedIDs.isEmpty {
+                    HiddenByRulePillView(
+                        count: session.cachedBlockedIDs.count,
+                        onReenable: {
+                            prefs.hideBlockedBooks = true
+                            session.bumpVisibilityVersion()
+                        }
+                    )
                 }
-                .frame(maxHeight: 82)
             }
+            let maxRibbonHeight: CGFloat = 78 // 3 rows × 22pt pill height + 2 × 4pt spacing + 2pt stroke padding
+            ScrollView(.vertical, showsIndicators: true) {
+                flowContent
+                    .padding(.vertical, 1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .onGeometryChange(for: CGFloat.self) { proxy in
+                        proxy.size.height
+                    } action: { newHeight in
+                        if abs(filterRibbonContentHeight - newHeight) > 0.5 {
+                            filterRibbonContentHeight = newHeight
+                        }
+                    }
+            }
+            .frame(height: filterRibbonContentHeight > 0 ? min(filterRibbonContentHeight, maxRibbonHeight) : nil)
+            .frame(maxHeight: maxRibbonHeight)
         }
         .padding(.horizontal, 16).padding(.vertical, 8)
         .filterBarBackground()
@@ -418,6 +436,16 @@ struct LibraryRootView: View {
             menu.addItem(ClosureMenuItem(title: "Remove from Collection") {
                 removeFromCollection(named: activeCollectionID, calibreIDs: targetBooks.map(\.id))
             })
+        }
+
+        if !isMulti, let primary = targetBooks.first,
+           let blockMenuItem = BlockedMenuBuilder.makeSubmenuItem(
+               for: targetBooks,
+               ao3Metadata: displayController.ao3Metadata[primary.id],
+               session: session
+           ) {
+            menu.addItem(.separator())
+            menu.addItem(blockMenuItem)
         }
         return menu
     }

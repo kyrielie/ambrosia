@@ -86,6 +86,9 @@ final class LibrarySession {
     /// participates in the same "did visibility change" diff as the other
     /// five sets.
     var cachedDuplicateLoserIDs: Set<Int> = []
+    var cachedBlockedIDs: Set<Int> = []
+    var cachedBlockedProtectedCount: Int = 0
+    var cachedVisibilityRules: [VisibilityRule] = []
 
     /// Work-level membership currently equals explicit state. These accessors
     /// give query and presentation code the effective-state vocabulary needed
@@ -143,6 +146,7 @@ final class LibrarySession {
         let currentAO3PublisherIDs = await library?.ao3PublisherBookIDs() ?? []
         let currentAnthologyIDs = await library?.anthologyBookIDs() ?? []
         let currentDuplicateLoserIDs = await library?.duplicateLoserBookIDs() ?? []
+        let currentVisibilityRules = (try? await metaDB?.allVisibilityRules()) ?? []
 
         let collectionSnapshotIsCurrent = snapshotRevisionAtStart == collectionSnapshotRevision
         var resolvedLiked = collectionSnapshotIsCurrent ? currentLiked : effectiveLikedIDs
@@ -226,11 +230,98 @@ final class LibrarySession {
         cachedAO3PublisherIDs = currentAO3PublisherIDs
         cachedAnthologyIDs = currentAnthologyIDs
         cachedDuplicateLoserIDs = currentDuplicateLoserIDs
+        cachedVisibilityRules = currentVisibilityRules
 
         collectionMembershipByName = newMembershipByName
 
-        if visibilityChanged { bumpVisibilityVersion() }
+        let blocklistChanged = await recomputeBlockedIDs(
+            explicitProtectedIDs: resolvedExplicitLiked.union(resolvedExplicitReadLater)
+        )
+
+        if visibilityChanged || blocklistChanged { bumpVisibilityVersion() }
         if collectionChanged { bumpCollectionVersion() }
+    }
+
+    /// Recomputes `cachedBlockedIDs` and `cachedBlockedProtectedCount` from
+    /// `cachedVisibilityRules` and current explicit interactions (D5: uses
+    /// `explicitLikedIDs` / `explicitReadLaterIDs` only, never `effective*`).
+    @discardableResult
+    func recomputeBlockedIDs(explicitProtectedIDs: Set<Int>? = nil) async -> Bool {
+        let protectedIDs = explicitProtectedIDs ?? explicitLikedIDs.union(explicitReadLaterIDs)
+        let enabledBlockRules = cachedVisibilityRules.filter { $0.enabled && $0.ruleType == .block }
+        let newResult: (blockedIDs: Set<Int>, protectedCount: Int)
+        if enabledBlockRules.isEmpty || library == nil {
+            newResult = ([], 0)
+        } else if let library {
+            let allIDs = await library.allCalibreIDs()
+            let books = await library.booksForIDs(allIDs)
+            let ao3Map = (try? await metaDB?.ao3Metadata(for: allIDs)) ?? [:]
+            let seriesEntries = (try? await metaDB?.seriesEntries(for: allIDs)) ?? []
+            let seriesByID = Dictionary(grouping: seriesEntries, by: \.calibreID)
+                .mapValues { $0.map(\.seriesName) }
+            let inputs = books.map { book -> VisibilityRuleEngine.WorkInput in
+                let ao3 = ao3Map[book.id]
+                var seriesNames = seriesByID[book.id] ?? []
+                if let bookSeries = book.series {
+                    seriesNames.append(bookSeries)
+                }
+                var warnings = ao3?.warnings ?? []
+                for tag in book.tags {
+                    if case .warning = AO3TagKind.classify(tag) {
+                        warnings.append(tag)
+                    }
+                }
+                var allTags = book.tags
+                if let ao3 {
+                    allTags.append(contentsOf: ao3.fandoms)
+                    allTags.append(contentsOf: ao3.relationships)
+                    allTags.append(contentsOf: ao3.characters)
+                    allTags.append(contentsOf: ao3.additionalTags)
+                    allTags.append(contentsOf: ao3.categories)
+                }
+                var allAuthors = book.authors
+                if let ao3Authors = ao3?.authors {
+                    for entry in ao3Authors {
+                        allAuthors.append(entry.username)
+                        if let pseud = entry.pseud {
+                            allAuthors.append(pseud)
+                        }
+                    }
+                }
+                let rating = ao3?.rating ?? AO3Rating.highest(among: book.tags)?.rawValue
+                return VisibilityRuleEngine.WorkInput(
+                    calibreID: book.id,
+                    tags: Array(Set(allTags)),
+                    authors: Array(Set(allAuthors)),
+                    seriesNames: Array(Set(seriesNames)),
+                    workID: ao3?.workID,
+                    rating: rating,
+                    warnings: Array(Set(warnings))
+                )
+            }
+            newResult = VisibilityRuleEngine.evaluateBlockedIDs(
+                works: inputs,
+                rules: cachedVisibilityRules,
+                protectedIDs: protectedIDs,
+                keepInteractedWorksVisible: ReaderPreferences.shared.keepInteractedWorksVisible
+            )
+        } else {
+            newResult = ([], 0)
+        }
+
+        let changed = cachedBlockedIDs != newResult.blockedIDs
+        cachedBlockedIDs = newResult.blockedIDs
+        cachedBlockedProtectedCount = newResult.protectedCount
+        return changed
+    }
+
+    /// Reloads visibility rules from `AmbrosiaMetaDB`, recomputes `cachedBlockedIDs`,
+    /// and bumps `visibilityVersion` if the hidden set changed.
+    func refreshVisibilityRules() async {
+        cachedVisibilityRules = (try? await metaDB?.allVisibilityRules()) ?? []
+        if await recomputeBlockedIDs() {
+            bumpVisibilityVersion()
+        }
     }
 
     private static func reconcileOptimisticSeriesMembership(
@@ -668,6 +759,9 @@ final class LibrarySession {
             readLaterSeriesFlags = [:]
             cachedAnthologyIDs = []
             cachedDuplicateLoserIDs = []
+            cachedBlockedIDs = []
+            cachedBlockedProtectedCount = 0
+            cachedVisibilityRules = []
             LibraryRegistry.shared.register(url)
             LibraryIndexManager.shared.record(url: url)
             // Background scans (tag seed import, extraction, series seed) start
@@ -887,6 +981,9 @@ final class LibrarySession {
         cachedAO3PublisherIDs = []
         cachedAnthologyIDs = []
         cachedDuplicateLoserIDs = []
+        cachedBlockedIDs = []
+        cachedBlockedProtectedCount = 0
+        cachedVisibilityRules = []
         stopFeedServer()                                     // §4
     }
 

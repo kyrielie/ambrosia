@@ -65,7 +65,9 @@ final class AnnotationsBrowserViewModel {
 struct AnnotationsBrowserView: View {
     let session: LibrarySession
     @State var viewModel: AnnotationsBrowserViewModel
-    @Bindable private var prefs = ReaderPreferences.shared
+
+    @State private var queryDebounceTask: Task<Void, Never>?
+    @State private var pendingDeleteItem: (annotation: Annotation, calibreID: Int)?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -98,13 +100,7 @@ struct AnnotationsBrowserView: View {
                                 }
                                 Divider()
                                 Button("Delete", role: .destructive) {
-                                    Task {
-                                        await viewModel.deleteAnnotation(
-                                            item.annotation,
-                                            calibreID: item.book.id,
-                                            session: session
-                                        )
-                                    }
+                                    pendingDeleteItem = (item.annotation, item.book.id)
                                 }
                             }
                     }
@@ -113,14 +109,16 @@ struct AnnotationsBrowserView: View {
         }
         .frame(minWidth: 720, minHeight: 500)
         .surfaceBackground(.window, fallback: Color(nsColor: .windowBackgroundColor))
-        .appAccentTint()
-        .preferredColorScheme(prefs.resolvedLibraryColorScheme)
-        .preventInitialButtonFocus()
         .task {
             await viewModel.reload(session: session)
         }
         .onChange(of: viewModel.query) { _, _ in
-            Task { await viewModel.reload(session: session) }
+            queryDebounceTask?.cancel()
+            queryDebounceTask = Task {
+                try? await Task.sleep(for: .milliseconds(200))
+                guard !Task.isCancelled else { return }
+                await viewModel.reload(session: session)
+            }
         }
         .onChange(of: viewModel.scope) { _, _ in
             Task { await viewModel.reload(session: session) }
@@ -130,6 +128,31 @@ struct AnnotationsBrowserView: View {
         }
         .onChange(of: viewModel.colorFilter) { _, _ in
             Task { await viewModel.reload(session: session) }
+        }
+        .confirmationDialog(
+            "Delete Annotation?",
+            isPresented: Binding(
+                get: { pendingDeleteItem != nil },
+                set: { if !$0 { pendingDeleteItem = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("Delete", role: .destructive) {
+                guard let target = pendingDeleteItem else { return }
+                pendingDeleteItem = nil
+                Task {
+                    await viewModel.deleteAnnotation(
+                        target.annotation,
+                        calibreID: target.calibreID,
+                        session: session
+                    )
+                }
+            }
+            Button("Cancel", role: .cancel) {
+                pendingDeleteItem = nil
+            }
+        } message: {
+            Text("This highlight or note will be permanently removed.")
         }
     }
 
@@ -179,16 +202,11 @@ struct AnnotationsBrowserView: View {
     }
 
     private var emptyState: some View {
-        VStack(spacing: 8) {
-            Image(systemName: "highlighter")
-                .font(.largeTitle)
-                .foregroundStyle(.secondary)
-            Text("No matching annotations")
-                .font(.headline)
-            Text("Highlights, bookmarks, notes, and text edits across your library appear here.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
+        ContentUnavailableView(
+            "No Matching Annotations",
+            systemImage: "highlighter",
+            description: Text("Highlights, bookmarks, notes, and text edits across your library appear here.")
+        )
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -257,13 +275,26 @@ struct AnnotationsBrowserView: View {
     }
 
     private func jumpTo(annotation: Annotation, book: CalibreBook) {
-        ReaderWindowController.open(book: book)
+        AppDelegate.shared?.openReaderWindow(book: book, jumpToAnnotation: annotation)
     }
 }
 
 @MainActor
-final class AnnotationsBrowserWindowController: NSWindowController {
+final class AnnotationsBrowserWindowController: ToolWindowController {
     private static var shared: AnnotationsBrowserWindowController?
+
+    private let viewModel: AnnotationsBrowserViewModel
+
+    private init(session: LibrarySession, viewModel: AnnotationsBrowserViewModel) {
+        self.viewModel = viewModel
+        super.init(
+            title: "Annotations Browser",
+            initialSize: NSSize(width: 780, height: 540),
+            minSize: NSSize(width: 720, height: 500),
+            autosaveName: "AmbrosiaAnnotationsBrowserWindow"
+        )
+        setRootView(AnnotationsBrowserView(session: session, viewModel: viewModel))
+    }
 
     static func show(
         session: LibrarySession,
@@ -271,8 +302,18 @@ final class AnnotationsBrowserWindowController: NSWindowController {
         contextSpineIndex: Int? = nil
     ) {
         if let existing = shared {
-            existing.showWindow(nil)
-            existing.window?.makeKeyAndOrderFront(nil)
+            existing.viewModel.contextCalibreID = contextCalibreID
+            existing.viewModel.contextSpineIndex = contextSpineIndex
+            if contextCalibreID != nil {
+                existing.viewModel.scope = .thisBook
+            } else if existing.viewModel.scope != .entireLibrary {
+                existing.viewModel.scope = .entireLibrary
+            }
+            existing.setRootView(AnnotationsBrowserView(session: session, viewModel: existing.viewModel))
+            existing.presentWindow()
+            Task {
+                await existing.viewModel.reload(session: session)
+            }
             return
         }
         let vm = AnnotationsBrowserViewModel()
@@ -281,14 +322,8 @@ final class AnnotationsBrowserWindowController: NSWindowController {
         if contextCalibreID != nil {
             vm.scope = .thisBook
         }
-        let hosting = NSHostingController(rootView: AnnotationsBrowserView(session: session, viewModel: vm))
-        let window = NSWindow(contentViewController: hosting)
-        window.title = "Annotations Browser"
-        window.setContentSize(NSSize(width: 780, height: 540))
-        window.center()
-
-        let wc = AnnotationsBrowserWindowController(window: window)
+        let wc = AnnotationsBrowserWindowController(session: session, viewModel: vm)
         shared = wc
-        wc.showWindow(nil)
+        wc.presentWindow()
     }
 }

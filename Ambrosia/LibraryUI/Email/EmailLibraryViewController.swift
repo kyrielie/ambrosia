@@ -36,7 +36,6 @@ final class EmailLibraryViewController: NSViewController {
 
     private var isSidebarHidden = false
     private var lastSidebarThickness: CGFloat = 280
-    private var pendingCollectionSeedIDs: [Int] = []
 
     // MARK: - Toolbar Toggle Baselines
 
@@ -409,6 +408,7 @@ final class EmailLibraryViewController: NSViewController {
         collectionPickerPopover?.close()
         let popover = NSPopover()
         popover.behavior = .semitransient
+        popover.appearance = view.window?.appearance ?? ReaderPreferences.shared.resolvedLibraryNSAppearance
         let root = CollectionSearchPickerView(
             calibreIDs: calibreIDs,
             onChange: { [weak self] in
@@ -420,6 +420,7 @@ final class EmailLibraryViewController: NSViewController {
         )
         .environment(session)
         .preferredColorScheme(ReaderPreferences.shared.resolvedLibraryColorScheme)
+        .appAccentTint()
         .preventInitialButtonFocus()
         popover.contentViewController = NSHostingController(rootView: root)
         collectionPickerPopover = popover
@@ -432,12 +433,6 @@ final class EmailLibraryViewController: NSViewController {
         ) { [weak self] in
             await self?.displayController.refreshVisibilitySnapshots(resetPage: false)
         }
-    }
-
-    func consumePendingCollectionSeedIDs() -> [Int] {
-        let ids = pendingCollectionSeedIDs
-        pendingCollectionSeedIDs = []
-        return ids
     }
 
     // MARK: - Row Actions
@@ -826,8 +821,20 @@ struct EmailToolbarActionCarrier: View {
                         if toolbarState.groupBySeries, let metaDB = session.metaDB {
                             let ids = rows.map(\.book.id)
                             let currentAnthologyIDs = await session.library?.anthologyBookIDs() ?? []
+                            let currentDuplicateLoserIDs = ReaderPreferences.shared.hideDuplicateBooks
+                                ? (await session.library?.duplicateLoserBookIDs() ?? [])
+                                : []
+                            let currentBlockedIDs = ReaderPreferences.shared.hideBlockedBooks
+                                ? session.cachedBlockedIDs
+                                : []
                             if let entries = try? await metaDB.seriesEntries(for: ids) {
-                                seriesEntriesByBook = Dictionary(grouping: entries.filter { !currentAnthologyIDs.contains($0.calibreID) }, by: \.calibreID)
+                                let excluded = currentAnthologyIDs
+                                    .union(currentDuplicateLoserIDs)
+                                    .union(currentBlockedIDs)
+                                seriesEntriesByBook = Dictionary(
+                                    grouping: entries.filter { !excluded.contains($0.calibreID) },
+                                    by: \.calibreID
+                                )
                             }
                         }
                         ExportManager.presentEPUBExportPanel(

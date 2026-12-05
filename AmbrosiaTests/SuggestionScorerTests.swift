@@ -26,16 +26,46 @@ final class SuggestionScorerTests: XCTestCase {
         XCTAssertTrue(SuggestionMatch.isBetter(tagA, than: tagB))
     }
 
-    func testCollectorLimitsAndDeduplicates() {
+    func testCollectorLimitsAndDeduplicatesWithUpgrade() {
         var collector = SuggestionCollector(limit: 2)
         collector.insert(SuggestionMatch(value: "Tag1", matchClass: .fuzzyDistance1, frequency: 10))
-        collector.insert(SuggestionMatch(value: "Tag1", matchClass: .exact, frequency: 100)) // Duplicate value
+        // Bug B fix: better matchClass upgrades the existing entry in place.
+        collector.insert(SuggestionMatch(value: "Tag1", matchClass: .exact, frequency: 100))
         collector.insert(SuggestionMatch(value: "Tag2", matchClass: .prefix, frequency: 5))
         collector.insert(SuggestionMatch(value: "Tag3", matchClass: .exact, frequency: 2))
 
         let results = collector.finalized()
         XCTAssertEqual(results.count, 2)
-        // Tag3 is .exact, Tag2 is .prefix -> Tag3 first, Tag2 second
-        XCTAssertEqual(results.map(\.value), ["Tag3", "Tag2"])
+        XCTAssertEqual(results.map(\.value), ["Tag1", "Tag3"])
+        XCTAssertEqual(results.first?.matchClass, .exact)
+    }
+
+    func testMultiRoleSnapshotFilteringAndIndexedLookup() {
+        let originals = ["Harry Potter", "Harry Potter/Draco Malfoy", "Ton", "Steve Rogers/Tony Stark"]
+        let freqs = [100, 80, 10, 90]
+        let primaryRoles: [AO3TagRole] = [.character, .relationship, .freeform, .relationship]
+        let roleMasks: [UInt8] = [
+            AO3TagRole.character.bitMask | AO3TagRole.fandom.bitMask,
+            AO3TagRole.relationship.bitMask,
+            AO3TagRole.freeform.bitMask,
+            AO3TagRole.relationship.bitMask
+        ]
+        let snapshot = SuggestionSnapshot(
+            originals: originals,
+            frequencies: freqs,
+            primaryRoles: primaryRoles,
+            roleMasks: roleMasks
+        )
+
+        // O(1) multi-role lookup
+        XCTAssertEqual(snapshot.tagRoles(for: "harry potter"), [.character, .fandom])
+
+        // Role-masked search
+        let fandomMatches = snapshot.search(query: "harry", limit: 10, roleMask: AO3TagRole.fandom.bitMask)
+        XCTAssertEqual(fandomMatches.map(\.value), ["Harry Potter"])
+
+        // Bug A: "ton" is an exact token in vocab ("Ton"), but "steve/ton" must still find "Steve Rogers/Tony Stark"
+        let shipMatches = snapshot.search(query: "steve/ton", limit: 10, roleMask: AO3TagRole.relationship.bitMask)
+        XCTAssertEqual(shipMatches.first?.value, "Steve Rogers/Tony Stark")
     }
 }

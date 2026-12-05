@@ -134,6 +134,8 @@ struct AO3FilterPopupView: View {
         state.excludedWarnings = []
         state.includedCategories = []
         state.excludedCategories = []
+        state.includedAuthors = []
+        state.excludedAuthors = []
         state.includedRating = nil
         state.excludedRatings = []
         state.crossoverState = .any

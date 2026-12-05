@@ -17,13 +17,13 @@ flowchart TD
     P3 --> P4
     P4 --> P5["Phase 5: Search & Aggregation Scalability<br/><b>[COMPLETED]</b>"]
     P4 --> P6["Phase 6: Windowing Lifecycle & Monolith Refactoring<br/><b>[COMPLETED]</b>"]
-    P3 --> P7["Phase 7: AO3 Lifecycle, Duplicates, Series Sync & EPUB 3 Engine<br/><b>[PRIORITY ACTIVE PLAN: M5 Import & Trashing]</b>"]
+    P3 --> P7["Phase 7: AO3 Lifecycle, Duplicates, Series Sync & EPUB 3 Engine<br/><b>[ACTIVE: M4 Omnibus Policy UI]</b>"]
     P3 --> P8["Phase 8: Reader Experience & Series Navigation<br/><b>[ACTIVE PLAN]</b>"]
     P4 --> P8
     P4 --> P9["Phase 9: Smart & Hierarchical Collections Engine<br/><b>[PLANNED]</b>"]
-    P8 --> P10["Phase 10: Quotes & Clippings Vault<br/><b>[PLANNED]</b>"]
+    P8 --> P10["Phase 10: Quotes & Clippings Vault<br/><b>[PARTIALLY BUILT: Obsidian Export Remaining]</b>"]
     P9 --> P11["Phase 11: ELO Matchup & Personal Tier Lists<br/><b>[PLANNED]</b>"]
-    P5 --> P12["Phase 12: Local Semantic & Hybrid Search<br/><b>[PRIORITY ACTIVE PLAN: Full-Text Extension]</b>"]
+    P5 --> P12["Phase 12: Local Semantic & Hybrid Search<br/><b>[ACTIVE: Full-Text Chunker & ModelManager]</b>"]
     P7 --> P13["Phase 13: OPDS Server & Mobile Reading Bridge<br/><b>[PLANNED]</b>"]
     P9 --> P13
     P9 --> P14["Phase 14: Native AO3 Account Bridge<br/><b>[PLANNED]</b>"]
@@ -34,10 +34,10 @@ flowchart TD
     style P4 fill:#2e7d32,stroke:#1b5e20,stroke-width:2px,color:#ffffff
     style P5 fill:#2e7d32,stroke:#1b5e20,stroke-width:2px,color:#ffffff
     style P6 fill:#2e7d32,stroke:#1b5e20,stroke-width:2px,color:#ffffff
-    style P7 fill:#d84315,stroke:#bf360c,stroke-width:3px,color:#ffffff
+    style P7 fill:#0288d1,stroke:#01579b,stroke-width:2px,color:#ffffff
     style P8 fill:#0288d1,stroke:#01579b,stroke-width:2px,color:#ffffff
     style P9 fill:#455a64,stroke:#263238,stroke-width:2px,color:#ffffff
-    style P10 fill:#455a64,stroke:#263238,stroke-width:2px,color:#ffffff
+    style P10 fill:#0288d1,stroke:#01579b,stroke-width:2px,color:#ffffff
     style P11 fill:#455a64,stroke:#263238,stroke-width:2px,color:#ffffff
     style P12 fill:#d84315,stroke:#bf360c,stroke-width:3px,color:#ffffff
     style P13 fill:#455a64,stroke:#263238,stroke-width:2px,color:#ffffff
@@ -56,7 +56,9 @@ This matrix provides a comprehensive, unified view of all architectural systems 
 | **Dual-Database Isolation** | **Built** ✅ | Foundation &bull; [`calibre-dependency-reduction-plan.md`](finished/calibre-dependency-reduction-plan.md) | [docs/calibre-library.md](../calibre-library.md) | Read-only `metadata.db` vs read/write `ambrosia_meta.db`; custom kudos & word count parity. |
 | **Presentation Layer Unification** | **Built** ✅ | **Phase 2** &bull; [`phase2-presentation-unification-plan.md`](finished/phase2-presentation-unification-plan.md) | [docs/library-ui.md](../library-ui.md) | Unified `LibraryDisplayController` driving both List and Email view surfaces without reload races. |
 | **Row Layout Bounding & Scroll Perf** | **Built** ✅ | Phase 2 Opt &bull; [`library-row-performance-fix-plan.md`](finished/library-row-performance-fix-plan.md) | [docs/library-ui.md](../library-ui.md) | Clamped book descriptions, static tag chip layouts, bounded thumbnail decode dimensions. |
-| **UI Theme & Status Color Centralization** | **Active Plan** 📋 | Phase 2/8 Styling &bull; [`theme-centralization-plan.md`](theme-centralization-plan.md) | [docs/library-ui.md](../library-ui.md) | Centralize corner-radius and status-meaning color literals into new `Theme.swift`. |
+| **UI Theme & Status Color Centralization** | **Built** ✅ | Phase 2/8 Styling &bull; [`theme-centralization-plan.md`](finished/theme-centralization-plan.md) | [docs/library-ui.md](../library-ui.md) | Centralized `Theme` metrics and `StatusColor` tokens. |
+| **UI Theming, Palettes & Appearance** | **Built** ✅ | Appearance &bull; [`ui-theming-and-palettes-plan.md`](finished/ui-theming-and-palettes-plan.md) | [docs/library-ui.md](../library-ui.md) | `ThemePaletteStore`, `AppAppearance`, `AppAccentPalette`, `SurfacePalette`, `BadgeColorPalette`, `HighlightPalette`. |
+| **Library Row NSTableView & Scroll Perf** | **Built** ✅ | Phase 2 Opt &bull; [`library-row-scroll-optimization-plan.md`](finished/library-row-scroll-optimization-plan.md) | [docs/library-ui.md](../library-ui.md) | `LibraryItemTable` (`NSTableView`), precomputed row display models, hoisted row popovers. |
 | **Library GUI Correctness & Stability** | **Built** ✅ | Phase 2 Fixes &bull; [`library-gui-stability-plan.md`](finished/library-gui-stability-plan.md) | [docs/library-ui.md](../library-ui.md) | Historical fixes now reflected in the unified display controller and current concurrency invariants. |
 | **EPUB Single-Pass Sanitizer & Reader** | **Built** ✅ | **Phase 3** &bull; [`phase3-epub-reader-performance-plan.md`](finished/phase3-epub-reader-performance-plan.md) | [docs/epub-parsing.md](../epub-parsing.md), [docs/reader.md](../reader.md) | SwiftSoup single-pass DOM walk stripping publisher CSS; concurrent multi-core chapter extraction. |
 | **State Management & Swift 6 Concurrency** | **Built** ✅ | **Phase 4** &bull; [`phase4-state-concurrency-plan.md`](finished/phase4-state-concurrency-plan.md) | [docs/concurrency-invariants.md](../concurrency-invariants.md) | `@Observable` migration across settings & session; `SWIFT_STRICT_CONCURRENCY: targeted`. |
@@ -66,13 +68,14 @@ This matrix provides a comprehensive, unified view of all architectural systems 
 | **Incremental Additional Filter Eval** | **Built (Gated)** 🔒 | Phase 5 Addendum &bull; [`incremental-filter-evaluation-plan.md`](finished/incremental-filter-evaluation-plan.md) | [docs/search-and-filter.md](../search-and-filter.md) | Gated by `IncrementalFilterFlag` (`incrementalFilterEvaluation`); narrow evaluation over cached IDs. |
 | **App Lifecycle & Monolith Deconstruction** | **Built** ✅ | **Phase 6** &bull; [`phase6-app-lifecycle-monolith-deconstruction-plan.md`](finished/phase6-app-lifecycle-monolith-deconstruction-plan.md) | [docs/overview.md](../overview.md) | Eliminated ghost window; decoupled `LibraryWindowController` and `LibrarySession`. |
 | **XcodeGen & Test Architecture** | **Built** ✅ | Tooling &bull; [`quality-remediation-and-xcodegen-plan.md`](finished/quality-remediation-and-xcodegen-plan.md) | [docs/testing.md](../testing.md) | Source-of-truth `project.yml`; `.swiftformat` configuration; 580+ unit tests passing. |
-| **EPUB Import & Safe Trashing** | **Active Priority** 🚀 | **Phase 7 (Milestone 5)** &bull; [`epub-import-and-safe-trashing-plan.md`](epub-import-and-safe-trashing-plan.md) | [docs/calibre-library.md](../calibre-library.md) | Drag-and-drop pre-triage ingestion and reversible trashing (primary Phase 7 focus). |
-| **Reader Experience & Series Navigation** | **Active Plan** 📋 | **Phase 8** &bull; [`phase8-reader-experience-series-navigation-plan.md`](phase8-reader-experience-series-navigation-plan.md) | [docs/reader.md](../reader.md) | Direct chapter comment links, next-in-series navigation, preface visual presets. |
+| **EPUB Import & Safe Trashing** | **Built** ✅ | **Phase 7 (Milestone 5)** &bull; [`epub-import-and-safe-trashing-plan.md`](finished/epub-import-and-safe-trashing-plan.md) | [docs/calibre-library.md](../calibre-library.md) | `EPUBImportTriageEngine`, `CalibreImportManager`, `CalibreTrashManager`, reversible macOS Trash integration. |
+| **Reader Experience & Series Navigation** | **Active Plan** 📋 | **Phase 8** &bull; [`phase8-reader-experience-series-navigation-plan.md`](phase8-reader-experience-series-navigation-plan.md) | [docs/reader.md](../reader.md) | `paragraphSpacing` and fake-indent trimming shipped; chapter comment links, next-in-series nav, preface variants, and drop-caps remain. |
 | **Smart & Hierarchical Collections** | **Planned** 🗓️ | **Phase 9** | [docs/metadb-and-migrations.md](../metadb-and-migrations.md) | Dynamic saved filters as live collections, nested folders, curated manual sequencing. |
-| **Quotes & Clippings Annotations Vault** | **Planned** 🗓️ | **Phase 10** | [docs/annotations.md](../annotations.md) | Cross-library annotation browser, quote search, copy with citation, Obsidian export. |
+| **Quotes & Clippings Annotations Vault** | **Partially Built** 📋 | **Phase 10** &bull; [`ambrosia-annotations-nectar-parity-plan.md`](finished/ambrosia-annotations-nectar-parity-plan.md) &bull; [`obsidian-markdown-vault-export-plan.md`](obsidian-markdown-vault-export-plan.md) | [docs/annotations.md](../annotations.md) | `AnnotationsBrowserWindowController`, `annotations_fts`, `SentenceContext`, and `AnnotationBackupManager` shipped; Obsidian vault export remains. |
 | **ELO Matchup & Personal Tier Lists** | **Planned** 🗓️ | **Phase 11** | [docs/metadb-and-migrations.md](../metadb-and-migrations.md) | Pairwise head-to-head matchup UI over `AmbrosiaMetaDB` ELO schema, generating tier lists (S/A/B/C). |
 | **Local Semantic, Hybrid & Precision Search** | **Built** ✅ | **Phase 12 (Core)** &bull; [`phase12-local-semantic-hybrid-and-precision-search-plan.md`](finished/phase12-local-semantic-hybrid-and-precision-search-plan.md) | [docs/search-and-filter.md](../search-and-filter.md) | On-device sentence embeddings, Accelerate BLAS SIMD matrix dot product, RRF hybrid fusion, SQLite REGEXP, Calibre `=`/`~` operators. |
-| **Full-Text Corpus Semantic Search & External Ingestion** | **Active Priority** 🚀 | **Phase 12 Extension** &bull; [`fulltext-semantic-search-and-external-ingestion-plan.md`](fulltext-semantic-search-and-external-ingestion-plan.md) | [docs/search-and-filter.md](../search-and-filter.md), [docs/calibre-fts.md](../calibre-fts.md) | Paragraph-aware chunking (~400 words, 50-word overlap), dual-mode execution (on-device + external headless CLI), on-demand model manager, passage jumping. |
+| **FTS Results Snippet Panel & Reader Jump** | **Built** ✅ | **Phase 12** &bull; [`reader-energy-memory-and-progress-plan.md`](reader-energy-memory-and-progress-plan.md) | [docs/calibre-fts.md](../calibre-fts.md) | `FTSSearchResultsWindowController`, `FTSTypographicCardView`, `PassageTypographicCardView`, offset-accurate `ReaderViewController+Search` jump. |
+| **Full-Text Corpus Semantic Search & External Ingestion** | **Partially Built** 📋 | **Phase 12 Extension** &bull; [`fulltext-semantic-search-and-external-ingestion-plan.md`](fulltext-semantic-search-and-external-ingestion-plan.md) | [docs/search-and-filter.md](../search-and-filter.md), [docs/calibre-fts.md](../calibre-fts.md) | `PassageDatabase`, `PassageQueryEmbedder`, `FTSSearchResultsView` Semantic picker, and `scripts/ambrosia_embed_cli.py` shipped; `NarrativeChunker` and `ModelManager` remain. |
 | **OPDS Catalog Server & Mobile Bridge** | **Planned** 🗓️ | **Phase 13** | [docs/local-feed-server.md](../local-feed-server.md) | Serve library and modernized EPUB 3/Omnibuses over local Wi-Fi OPDS 1.2/2.0 to mobile reader apps. |
 | **Native AO3 Account Bridge** | **Planned** 🗓️ | **Phase 14** | [docs/ao3-metadata-extraction.md](../ao3-metadata-extraction.md) | In-reader Kudos submission, remote AO3 Bookmarks & Marked-for-Later two-way sync. |
 | **Standalone Mode without Calibre** | **Partially Implemented** 📋 | Architecture &bull; [`standalone-epub-folder-plan.md`](finished/standalone-epub-folder-plan.md) | [docs/calibre-library.md](../calibre-library.md) | Calibre library generation and folder scanning implemented in `Ambrosia/Database/Standalone/`; verified by `StandaloneCalibreTests`. UI workflows pending. |
@@ -84,11 +87,10 @@ This matrix provides a comprehensive, unified view of all architectural systems 
 
 Consolidated from [`not-yet-built.md`](not-yet-built.md):
 
-1. **FTS Results Snippet Panel & Reader Jump**: The snippet extraction API exists in `CalibreFTSLibrary.snippets` (see `../calibre-fts.md`). Building the UI panel requires a pure hit locator that maps text match offsets across `EPUBParser` pagination boundaries (scheduled for **Phase 12**).
-2. **Progressive FTS Grid Updates**: Deferred unless benchmarking in `CalibreFTSBenchmarkTests` shows warm p95 search latency exceeding 400 ms on a 25,000+ item library.
-3. **Index-Completeness Indicator**: `CalibreFTSLibrary.indexProgress()` reports unindexed count; needs a non-intrusive status bar pill during active background indexing.
-4. **Stemmed Index (`books_fts_stemmed`)**: The Calibre tokenizer supports stemming, but Ambrosia's query compiler currently queries `books_fts` exclusively.
-5. **Music Integration**: Ambient audio bridge for reading atmosphere; deferred to companion audio suite.
+1. **Progressive FTS Grid Updates**: Deferred unless benchmarking in `CalibreFTSBenchmarkTests` shows warm p95 search latency exceeding 400 ms on a 25,000+ item library.
+2. **Index-Completeness Indicator**: `CalibreFTSLibrary.indexProgress()` reports unindexed count; needs a non-intrusive status bar pill during active background indexing.
+3. **Stemmed Index (`books_fts_stemmed`)**: The Calibre tokenizer supports stemming, but Ambrosia's query compiler currently queries `books_fts` exclusively.
+4. **Music Integration**: Ambient audio bridge for reading atmosphere; deferred to companion audio suite.
 
 ## 2. Roadmap Phases Breakdown
 
@@ -101,12 +103,12 @@ Consolidated from [`not-yet-built.md`](not-yet-built.md):
 | **Phase 4** | **State Management & Swift 6** | **Completed** ✅ | Modernize `ReaderPreferences` from Combine to `@Observable`; upgrade from Swift 5 mode to Swift 6 strict concurrency. | **Medium / Low** |
 | **Phase 5** | **Search & Facet Scalability** | **Completed** ✅ | Debounce facet queries; replace unbounded `IN (?, ?, ...)` clauses with temporary tables or virtual ID sets. | **Low** |
 | **Phase 6** | **App Lifecycle & Monolith Deconstruction** | **Completed** ✅ | Eliminate SwiftUI "ghost window" hack; decompose monolithic files (>2,500 lines) into focused, single-responsibility modules. | **Low** |
-| **Phase 7** | **AO3 Lifecycle, Duplicates, Series Sync & EPUB 3 Engine** | **Active Priority** 🚀 | Completed: duplicate state migration, series gap manifests, EPUB 3 normalization, omnibus generation. **Priority Target**: Milestone 5 EPUB import with safe reversible trashing. | **Medium** |
-| **Phase 8** | **Reader Experience & Series Navigation** | **Partially implemented** 📋 | Work-level comment links and fake-indent trimming exist; chapter-level comments, in-reader next-in-series navigation, preface variants, paragraph spacing, and drop-caps remain. | **Low** |
+| **Phase 7** | **AO3 Lifecycle, Duplicates, Series Sync & EPUB 3 Engine** | **Active (M4 Policy UI)** 📋 | Completed: duplicate state migration, series gap manifests, EPUB 3 normalization, omnibus builder, and Milestone 5 EPUB import with safe reversible trashing. **Remaining**: user-selectable omnibus policy controls in export UI. | **Medium** |
+| **Phase 8** | **Reader Experience & Series Navigation** | **Partially implemented** 📋 | Work-level comment links, fake-indent trimming, and `paragraphSpacing` shipped; chapter-level comments, in-reader next-in-series navigation, preface variants, and drop-caps remain. | **Low** |
 | **Phase 9** | **Smart & Hierarchical Collections** | **Planned** 🗓️ | Dynamic saved filters as live collections, nested folders, curated manual sequencing, auto-import AO3 collections, collection progress metrics. | **Low** |
-| **Phase 10** | **Quotes & Clippings Vault** | **Planned** 🗓️ | Cross-library annotation browser, quote search, one-click copy with formatted book citation, and Markdown/Obsidian export. | **Low** |
+| **Phase 10** | **Quotes & Clippings Vault** | **Partially built** 📋 | Completed: `AnnotationsBrowserWindowController` (`⇧⌘A`), `annotations_fts` search, `SentenceContext`, and `AnnotationBackupManager`. **Remaining**: one-click copy with citation and Obsidian/Markdown vault export. | **Low** |
 | **Phase 11** | **ELO Matchup & Personal Tier Lists** | **Planned** 🗓️ | Pairwise head-to-head matchup UI over existing `AmbrosiaMetaDB` ELO schema, generating dynamic tier lists (S/A/B/C) and sort options. | **Low** |
-| **Phase 12** | **Local Semantic, Hybrid & Precision Search** | **Active Priority** 🚀 | Core completed ✅ (metadata embeddings, Accelerate BLAS SIMD, RRF hybrid fusion, Calibre exact/regex operators). **Priority Target**: Milestones 4–5 full-text corpus semantic chunking and external ingestion pipeline. | **Medium** |
+| **Phase 12** | **Local Semantic, Hybrid & Precision Search** | **Active Priority** 🚀 | Completed: metadata embeddings, Accelerate BLAS SIMD, RRF hybrid fusion, Calibre exact/regex operators, `PassageDatabase`, `PassageQueryEmbedder`, `FTSSearchResultsView` Semantic picker, and `scripts/ambrosia_embed_cli.py`. **Remaining**: `NarrativeChunker` and on-demand `ModelManager`. | **Medium** |
 | **Phase 13** | **OPDS Server & Mobile Reading Bridge** | **Planned** 🗓️ | Serve library, collections, and Phase 7 modernized EPUBs & Series Omnibuses over local Wi-Fi via OPDS 1.2/2.0 to e-reader apps (Panels, Chunky, Moon+, Kobo) with WIP/completion filtering. | **Low** |
 | **Phase 14** | **Native AO3 Account Bridge** | **Planned** 🗓️ | In-reader Kudos submission, remote AO3 Bookmarks and Marked-for-Later synchronization into Ambrosia smart collections. | **Medium** |
 
@@ -202,8 +204,8 @@ Consolidated from [`not-yet-built.md`](not-yet-built.md):
   - [x] Added unit tests in [`FeedBuilderTests.swift`](../../AmbrosiaTests/FeedBuilderTests.swift) (593 tests passing, 0 SwiftLint violations).
 
 ### Phase 7: AO3 Work Lifecycle, Deduplication, Series Gap Manifests & EPUB 3 Omnibus Engine
-*Milestones 1–3 and the omnibus builder are recorded in [`phase7-ao3-lifecycle-deduplication-epub3-omnibus-plan.md`](phase7-ao3-lifecycle-deduplication-epub3-omnibus-plan.md); remaining policy controls and import work are described there and in [`epub-import-and-safe-trashing-plan.md`](epub-import-and-safe-trashing-plan.md).*
-- **Status**: **Active: import and reversible trashing remain** 📋
+*Milestones 1–3 and the omnibus builder are recorded in [`phase7-ao3-lifecycle-deduplication-epub3-omnibus-plan.md`](phase7-ao3-lifecycle-deduplication-epub3-omnibus-plan.md); Milestone 5 (EPUB import & safe trashing) is recorded in [`finished/epub-import-and-safe-trashing-plan.md`](finished/epub-import-and-safe-trashing-plan.md).*
+- **Status**: **Active: Milestone 4 omnibus policy UI remains** 📋
 - **Problem**:
   - The original lifecycle, duplicate-management, series-gap, and EPUB 3 export gaps have been addressed by completed milestones 1–4.
   - Remaining work is safe EPUB import and reversible cleanup. Ambrosia must avoid mutating Calibre's database directly and preserve app-owned state when a duplicate or superseded EPUB is removed.
@@ -228,14 +230,9 @@ Consolidated from [`not-yet-built.md`](not-yet-built.md):
       - *Incomplete local series*: The builder supports configurable behavior (`skip`, `warn-with-manifest`, or `placeholder` pages for missing parts); UI selection remains unbuilt.
       - *Unfinished WIP series*: File export annotates the omnibus as WIP. OPDS feed filtering remains deferred to Phase 13.
       - *Incomplete WIP works*: Annotate unfinished chapter status in TOC and frontmatter.
-  - [ ] **Milestone 5: EPUB Drag-and-Drop Ingestion, Pre-Triage Engine & Safe Reversible Trashing**:
-    - *See [`docs/plans/epub-import-and-safe-trashing-plan.md`](epub-import-and-safe-trashing-plan.md) for the complete engineering plan.*
-    - Implement drag-and-drop ingestion (`.onDrop(of: [.fileURL])`) with interactive visual drop overlay on the library window and Dock drop handling (leveraging patterns from `Honeycrisp`).
-    - Build in-memory pre-triage engine (`EPUBImportTriageEngine.swift`) to parse incoming EPUB frontmatter without full archive expansion (leveraging `swift-toolkit` container streaming) and compare against the active Calibre library before disk or database mutation.
-    - Classify work progression: exact duplicates (auto-skip), chapter updates (in-place upgrade preserving reading progress/bookmarks), older revisions (skip with warning), divergent cuts (diff prompt), and new works.
-    - Architectural boundary: Ambrosia retains full ownership of pre-triage, version diffing, and reading state migration (`ambrosia_meta.db` reading positions, notes, bookmarks) to eliminate the data-loss blindspot of external Calibre plugins, while delegating physical additions and deletions to Calibre's native `calibredb` CLI (100% safe with live Calibre instances).
-    - Implement zero-corruption mutation architecture (`CalibreImportManager.swift` & `CalibreTrashManager.swift`) using Calibre CLI (`calibredb`) when available, active Calibre process locking, pre-trashing state migration in `ambrosia_meta.db`, and reversible macOS system Trash integration (`FileManager.default.trashItem`).
-    - Add "Trash Identical Duplicates (Reversible)" and per-cluster superseded edition trashing with safety confirmation modals to `DuplicateWorksManagerView`.
+  - [x] **Milestone 5: EPUB Drag-and-Drop Ingestion, Pre-Triage Engine & Safe Reversible Trashing**:
+    - *See [`docs/plans/finished/epub-import-and-safe-trashing-plan.md`](finished/epub-import-and-safe-trashing-plan.md) for the complete shipped blueprint.*
+    - Implemented drag-and-drop ingestion, `EPUBImportTriageEngine.swift`, `CalibreImportManager.swift`, `CalibreTrashManager.swift`, and reversible macOS system Trash integration.
 
 ### Phase 8: Reader Experience, Series Navigation & Preface Styling Modernization
 *See [`docs/plans/phase8-reader-experience-series-navigation-plan.md`](phase8-reader-experience-series-navigation-plan.md) for the complete implementation blueprint.*
@@ -250,7 +247,8 @@ Consolidated from [`not-yet-built.md`](not-yet-built.md):
   - [ ] Add `adjacentSeriesWorks(for:)` in `AmbrosiaMetaDB` and implement in-reader "Next/Previous in Series" toolbar actions and end-of-work navigation cards.
   - [ ] Support `AO3PrefaceStyle` presets (`.reversiCard`, `.minimalTable`, `.classicArchive`, `.colophon`) and semantic category tinting.
   - [x] Trim leading whitespace used as fake paragraph indents via the reader content preference.
-  - [ ] Implement independent `paragraphSpacing` in `ReaderPreferences` and chapter opening versal drop-caps.
+  - [x] Implement independent `paragraphSpacing` in `ReaderPreferences` (`--ambrosia-paragraph-spacing`).
+  - [ ] Implement chapter opening versal drop-caps (`enableDropCaps`).
   - [ ] Add unit tests in `AmbrosiaTests` and verify 0 regressions across existing test suite.
 
 ### Phase 9: Smart & Hierarchical Collections Engine
@@ -268,15 +266,15 @@ Consolidated from [`not-yet-built.md`](not-yet-built.md):
   - [ ] Add collection aggregate metrics (total words, estimated reading hours, completion percentage bar) to the collection inspector header.
 
 ### Phase 10: Quotes & Clippings Vault (Annotation Explorer)
-- **Status**: **Planned** 🗓️
+*See [`finished/ambrosia-annotations-nectar-parity-plan.md`](finished/ambrosia-annotations-nectar-parity-plan.md) (shipped) and [`obsidian-markdown-vault-export-plan.md`](obsidian-markdown-vault-export-plan.md) (remaining).*
+- **Status**: **Partially Built** 📋
 - **Problem**:
-  - Highlighted quotes and reader annotations are trapped inside individual books, with no centralized interface to browse, search, or review memorable passages across the entire library.
-  - Sharing quotes requires manual copying without standardized book/author/chapter citations.
+  - Highlighted quotes and reader annotations are searchable in `AnnotationsBrowserWindowController` (`⇧⌘A`), but batch Markdown/Obsidian vault export and one-click formatted citation copying remain unbuilt.
 - **Milestones**:
-  - [ ] Create a dedicated "Quotes & Clippings Vault" pane in the library window.
-  - [ ] Support full-text filtering across annotations by quote text, user notes, highlight color, fandom, and author.
+  - [x] Create a dedicated "Quotes & Clippings Vault" (`AnnotationsBrowserWindowController`, `⇧⌘A`) in the library window.
+  - [x] Support full-text filtering across annotations (`annotations_fts`, `SentenceContext`, color/book filters).
   - [ ] Add one-click "Copy with Citation" producing formatted Markdown (e.g. quote text, book title, author, chapter, and reading date).
-  - [ ] Implement batch export of annotations to Markdown files compatible with Obsidian, Logseq, and Apple Notes.
+  - [ ] Implement idempotent batch export of annotations to Markdown files compatible with Obsidian, Logseq, and Apple Notes.
 
 ### Phase 11: ELO Matchup Workflow & Personal Tier Lists
 - **Status**: **Planned** 🗓️
@@ -315,7 +313,7 @@ Consolidated from [`not-yet-built.md`](not-yet-built.md):
   - [ ] **Milestone 4: Full-Text Corpus Storage & Query Embedder**:
     - Built: Passage database layer (`PassageDatabase.swift`) with schema for chunks, embeddings, and FTS virtual tables.
     - Built: Passage query embedder (`PassageQueryEmbedder.swift`) and model structures (`PassageModels.swift`).
-    - Built: `passageDB` wiring in `LibrarySession.swift` and management UI in `PreferencesWindowController.swift`.
+    - Built: `passageDB` wiring in `LibrarySession.swift`, `FTSSearchResultsView` Semantic mode picker, and management UI in `PreferencesWindowController.swift`.
     - Remaining: `NarrativeChunker` splitting chapter text into ~400-word paragraph-bounded blocks with 50-word overlaps and UTF-16 offset anchors for exact passage jumping in `ReaderViewController`.
   - [ ] **Milestone 5: External Headless Ingestion CLI & Model Management**:
     - Built: `scripts/ambrosia_embed_cli.py` for headless GPU batch indexing on Linux/Windows CUDA servers and portable SQLite export/import (`ambrosia_semantic_passages.db`).
@@ -345,5 +343,8 @@ Consolidated from [`not-yet-built.md`](not-yet-built.md):
   - [ ] Implement two-way sync between remote AO3 "Marked for Later" and Ambrosia's "Read Later" system collection.
   - [ ] Support fetching personal AO3 Bookmarks (with notes and rec tags) into an auto-updating Ambrosia Smart Collection.
 
-### Deferred UI / Filter Ergonomics
-- [ ] **Filter Drawer "+ Add Rule" Footer Redesign:** Add a footer `"+ Add Rule"` button alongside `"+ Add Group"` in `FilterDrawerView` (plus `FilterExpression.addingRule(_:)` / `ensuringEditableGroup()`) so users don't have to scroll back up to a group header after adding many AO3-derived rules.
+### Deferred UI / Filter Ergonomics & Remaining Active Plans
+- [ ] **Filter Drawer "+ Add Rule" Footer & Random Sort Stability** ([`ambrosia-memory-leak-and-reader-fixes-plan.md`](ambrosia-memory-leak-and-reader-fixes-plan.md), [`random-sort-and-ao3-filter-persistence-plan.md`](random-sort-and-ao3-filter-persistence-plan.md)): Add footer `"+ Add Rule"` + `ensuringEditableGroup()` + `minHeight` sizing + `drawerSheetWindow` guard in `FilterDrawerView`; migrate `sortedRandomly` to stateless `splitmix64`; complete `AO3FilterPopupState` `passthroughGroups` & `hydrate(from:tagRoles:)`.
+- [ ] **Search Suggestions Engine & Typed Vocabulary** ([`search-suggestions-fuzzy-and-relationship-overhaul-plan.md`](search-suggestions-fuzzy-and-relationship-overhaul-plan.md)): `memmem` substring scan, bucketed fuzzy vocabulary, typed-vocabulary freshness, and AO3 popup routing.
+- [ ] **Reader Formatting, Ergonomics & Energy** ([`reader-energy-memory-and-progress-plan.md`](reader-energy-memory-and-progress-plan.md), [`nectar-ambrosia-formatting-unification-plan.md`](nectar-ambrosia-formatting-unification-plan.md), [`nectar-feature-adoption-plan.md`](nectar-feature-adoption-plan.md), [`reader-search-hardening-and-ergonomics-plan.md`](reader-search-hardening-and-ergonomics-plan.md), [`memory-growth-diagnosis-plan.md`](memory-growth-diagnosis-plan.md)): CSS `@layer` cascade, offscreen EPUB cancellation, excluding AO3 preface/afterword from per-work progress in grouped series, zero-width regex guard, `SearchIterator`, jump list, and `memwatch.sh`.
+- [ ] **Series Preload & Platform Extensions** ([`series-identity-flags-and-preload-plan.md`](series-identity-flags-and-preload-plan.md), [`fanfiction-archive-export-plan.md`](fanfiction-archive-export-plan.md), [`settings-modernization-and-profiles-plan.md`](settings-modernization-and-profiles-plan.md), [`fts-resilience-and-icloud-safety-plan.md`](fts-resilience-and-icloud-safety-plan.md), [`usb-ereader-sync-and-azw3-plan.md`](usb-ereader-sync-and-azw3-plan.md), [`macos-system-integration-spotlight-intents-quicklook-plan.md`](macos-system-integration-spotlight-intents-quicklook-plan.md), [`on-device-ai-reading-aids-plan.md`](on-device-ai-reading-aids-plan.md), [`ambrosia-nectar-library-seeding-plan.md`](ambrosia-nectar-library-seeding-plan.md), [`ambrosia-nectar-synced-architecture-plan.md`](ambrosia-nectar-synced-architecture-plan.md)): Adjacent-page preload, archive export, settings presets, iCloud eviction safety, USB e-reader sync, Spotlight/QuickLook, Apple Intelligence reading aids, and Nectar cross-app seeding/sync.

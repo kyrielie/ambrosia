@@ -163,11 +163,11 @@ private struct BookDetailContent: View {
             ForEach(buckets.ratings, id: \.self) { tag in tagPill(tag, role: .rating) }
             ForEach(buckets.categories, id: \.self) { tag in tagPill(tag, role: .category) }
             ForEach(buckets.warnings, id: \.self) { tag in tagPill(tag, role: .warning) }
-            ForEach(buckets.regular, id: \.self) { tag in tagPill(tag, role: .regular) }
+            ForEach(buckets.regular, id: \.self) { tag in tagPill(tag, role: .freeform) }
         }
     }
 
-    private func tagPill(_ label: String, role: TagPillDisplay.Role) -> some View {
+    private func tagPill(_ label: String, role: AO3TagRole) -> some View {
         let store = ThemePaletteStore.shared
         let resolved = BadgeColorTable.colors(
             for: label,

@@ -16,26 +16,23 @@ struct FTSTypographicCardView: View {
     let onSelectInLibrary: () -> Void
     let onJumpToSnippet: (FTSOccurrenceSnippet) -> Void
 
-    @Environment(\.colorScheme) private var colorScheme
-    private var isDark: Bool { colorScheme == .dark }
-    private var cardRadius: CGFloat { ThemePaletteStore.shared.cardCornerStyle.cornerRadius }
     private var accentColor: Color { ThemePaletteStore.shared.appAccentPalette.primaryColor }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            headerSection
-            metadataBadgesSection
-            snippetsSection
+        ResultCardContainer {
+            VStack(alignment: .leading, spacing: 10) {
+                WorkCardHeader(book: book, onOpenBook: onOpen) {
+                    if let result {
+                        matchCountBadge(count: result.totalOccurrences)
+                    } else if isLoadingSnippets {
+                        ProgressView()
+                            .controlSize(.small)
+                    }
+                }
+                WorkMetadataBadgeStrip(book: book, ao3Metadata: ao3Metadata)
+                snippetsSection
+            }
         }
-        .padding(14)
-        .background(
-            RoundedRectangle(cornerRadius: cardRadius)
-                .fill(ThemePaletteStore.shared.resolvedCardBackground(isDark: isDark))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: cardRadius)
-                .stroke(Color(nsColor: .separatorColor).opacity(0.35), lineWidth: 1)
-        )
         .contentShape(Rectangle())
         .onTapGesture(count: 2) {
             onOpen()
@@ -59,65 +56,6 @@ struct FTSTypographicCardView: View {
         }
     }
 
-    // MARK: - Header Section
-
-    private var headerSection: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(book.displayTitle)
-                .font(.headline)
-                .fontWeight(.semibold)
-                .lineLimit(1)
-                .onTapGesture(perform: onOpen)
-
-            if let series = book.displaySeries {
-                Text("(\(series))")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                    .lineLimit(1)
-            }
-
-            Text("by \(book.displayAuthors)")
-                .font(.subheadline)
-                .foregroundColor(.secondary)
-                .lineLimit(1)
-
-            Spacer(minLength: 8)
-
-            if let result {
-                matchCountBadge(count: result.totalOccurrences)
-            } else if isLoadingSnippets {
-                ProgressView()
-                    .controlSize(.small)
-            }
-        }
-    }
-
-    // MARK: - Rating Badge
-
-    private var ratingBadge: some View {
-        let store = ThemePaletteStore.shared
-        let ratingLabel = resolvedRatingLabel
-        let resolved = BadgeColorTable.colors(
-            for: ratingLabel,
-            role: .rating,
-            palette: store.badgeColorPalette,
-            accent: store.appAccentPalette
-        )
-        return Text(ratingLabel)
-            .font(.caption2.weight(.medium))
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(resolved.background, in: RoundedRectangle(cornerRadius: 4))
-            .foregroundColor(resolved.foreground)
-    }
-
-    private var resolvedRatingLabel: String {
-        let rawRating = ao3Metadata?.rating
-        let rating = rawRating.flatMap { AO3Rating(rawValue: $0) }
-            ?? AO3Rating.highest(among: book.tags)
-        return rating?.rawValue ?? "Not Rated"
-    }
-
     // MARK: - Match Count Badge
 
     private func matchCountBadge(count: Int) -> some View {
@@ -131,57 +69,6 @@ struct FTSTypographicCardView: View {
                     .fill(accentColor.opacity(0.12))
             )
             .foregroundColor(accentColor)
-    }
-
-    // MARK: - Metadata Badges Section
-
-    private var metadataBadgesSection: some View {
-        HStack(spacing: 6) {
-            // Rating pill inline with high-signal tags
-            ratingBadge
-
-            // High-signal AO3 badges: Fandoms (first 1-2)
-            let fandoms = ao3Metadata?.fandoms ?? []
-            ForEach(fandoms.prefix(2), id: \.self) { fandom in
-                badgePill(label: fandom, role: .fandom)
-            }
-
-            // Primary Relationship (italicized)
-            if let relationship = ao3Metadata?.relationships.first, !relationship.isEmpty {
-                badgePill(label: relationship, role: .relationship, isItalic: true)
-            }
-
-            // Word Count
-            let wordCount = ao3Metadata?.wordCount ?? book.wordCount
-            if let wc = wordCount, wc > 0 {
-                badgePill(label: WordCountFormatting.label(wc), role: .regular)
-            }
-
-            // Completion Status
-            if let ao3 = ao3Metadata {
-                let statusLabel = ao3.isComplete ? "✓ Complete" : "In Progress"
-                badgePill(label: statusLabel, role: .regular)
-            }
-
-            Spacer(minLength: 0)
-        }
-    }
-
-    private func badgePill(label: String, role: TagPillDisplay.Role, isItalic: Bool = false) -> some View {
-        let store = ThemePaletteStore.shared
-        let resolved = BadgeColorTable.colors(
-            for: label,
-            role: role,
-            palette: store.badgeColorPalette,
-            accent: store.appAccentPalette
-        )
-        let text = Text(label).font(.caption2)
-        return (isItalic ? text.italic() : text)
-            .lineLimit(1)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(resolved.background, in: RoundedRectangle(cornerRadius: 4))
-            .foregroundColor(resolved.foreground)
     }
 
     // MARK: - Snippets Section

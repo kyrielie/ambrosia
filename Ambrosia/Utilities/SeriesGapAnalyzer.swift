@@ -5,6 +5,7 @@ struct SeriesGapItem: Identifiable, Sendable, Equatable {
     var id: Int { partIndex }
     let partIndex: Int
     let isPresent: Bool
+    let isHidden: Bool
     let title: String
     let wordCount: Int?
     let workID: String?
@@ -14,6 +15,7 @@ struct SeriesGapItem: Identifiable, Sendable, Equatable {
     init(
         partIndex: Int,
         isPresent: Bool,
+        isHidden: Bool = false,
         title: String,
         wordCount: Int?,
         workID: String?,
@@ -22,6 +24,7 @@ struct SeriesGapItem: Identifiable, Sendable, Equatable {
     ) {
         self.partIndex = partIndex
         self.isPresent = isPresent
+        self.isHidden = isHidden
         self.title = title
         self.wordCount = wordCount
         self.workID = workID
@@ -38,13 +41,36 @@ struct SeriesGapReport: Sendable, Equatable {
     let authors: [String]
     let presentIndices: [Int]
     let missingIndices: [Int]
+    let hiddenIndices: [Int]
     let totalKnownParts: Int
     let items: [SeriesGapItem]
+
+    init(
+        seriesKey: String,
+        seriesName: String,
+        ao3SeriesID: String?,
+        authors: [String],
+        presentIndices: [Int],
+        missingIndices: [Int],
+        hiddenIndices: [Int] = [],
+        totalKnownParts: Int,
+        items: [SeriesGapItem]
+    ) {
+        self.seriesKey = seriesKey
+        self.seriesName = seriesName
+        self.ao3SeriesID = ao3SeriesID
+        self.authors = authors
+        self.presentIndices = presentIndices
+        self.missingIndices = missingIndices
+        self.hiddenIndices = hiddenIndices
+        self.totalKnownParts = totalKnownParts
+        self.items = items
+    }
 
     /// Direct URLs for missing works or the canonical series page on AO3.
     var targetDownloadURLs: [URL] {
         var urls: [URL] = []
-        for item in items where !item.isPresent {
+        for item in items where !item.isPresent && !item.isHidden {
             if let url = item.url {
                 urls.append(url)
             }
@@ -75,15 +101,18 @@ enum SeriesGapAnalyzer {
         series: SeriesGroup,
         metadataByID: [Int: AO3MetadataRecord] = [:]
     ) -> SeriesGapReport {
-        // Collect present works
+        // Collect present & hidden works
         let presentSet = Set(series.workIndices.filter { $0 > 0 })
+        let hiddenSet = Set(series.hiddenIndices.filter { $0 > 0 })
         let presentIndices = presentSet.sorted()
-        let rawMax = max(presentIndices.last ?? 0, 1)
-        let maxIndex = min(rawMax, presentSet.count + 500)
+        let hiddenIndices = hiddenSet.sorted()
+        let maxPresentOrHidden = max(presentIndices.last ?? 0, hiddenIndices.last ?? 0)
+        let rawMax = max(maxPresentOrHidden, 1)
+        let maxIndex = min(rawMax, presentSet.count + hiddenSet.count + 500)
 
-        // Missing indices calculation: includes prefix gaps (e.g. if min > 1) and infix gaps
+        // Missing indices calculation: includes prefix gaps and infix gaps (excluding hidden parts)
         var missing = Set<Int>()
-        for idx in 1...maxIndex where !presentSet.contains(idx) {
+        for idx in 1...maxIndex where !presentSet.contains(idx) && !hiddenSet.contains(idx) {
             missing.insert(idx)
         }
         let missingIndices = Array(missing).sorted()
@@ -138,6 +167,16 @@ enum SeriesGapAnalyzer {
                     url: url,
                     calibreID: book?.id
                 ))
+            } else if hiddenSet.contains(part) {
+                items.append(SeriesGapItem(
+                    partIndex: part,
+                    isPresent: false,
+                    isHidden: true,
+                    title: "Part \(part) (Hidden)",
+                    wordCount: nil,
+                    workID: nil,
+                    url: nil
+                ))
             } else {
                 let title = "Part \(part) (Missing)"
                 let url: URL? = {
@@ -164,6 +203,7 @@ enum SeriesGapAnalyzer {
             authors: series.allAuthors,
             presentIndices: presentIndices,
             missingIndices: missingIndices,
+            hiddenIndices: hiddenIndices,
             totalKnownParts: totalParts,
             items: items
         )

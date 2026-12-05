@@ -8,7 +8,7 @@ public enum SuggestionSnapshotBuilder {
     /// snapshots for tags, authors, and series.
     public static func buildSnapshots(
         calibreRoot: URL,
-        tagTypes: [String: SuggestionTagType] = [:]
+        tagTypes: [String: (primaryRole: AO3TagRole, roleMask: UInt8)] = [:]
     ) throws -> (tags: SuggestionSnapshot, authors: SuggestionSnapshot, series: SuggestionSnapshot) {
         let dbURL = calibreRoot.appendingPathComponent("metadata.db")
         let db = try Connection(dbURL.path, readonly: true)
@@ -26,16 +26,24 @@ public enum SuggestionSnapshotBuilder {
             """
         var tagNames: [String] = []
         var tagFreqs: [Int] = []
-        var tagTypeArr: [SuggestionTagType] = []
+        var primaryRoles: [AO3TagRole] = []
+        var roleMasks: [UInt8] = []
 
         for row in try db.prepare(tagsSQL) {
             guard let name = row[0] as? String else { continue }
             let freq = (row[1] as? Int64).map(Int.init) ?? 1
+            let roleInfo = tagTypes[name] ?? (primaryRole: .unknown, roleMask: 0)
             tagNames.append(name)
             tagFreqs.append(freq)
-            tagTypeArr.append(tagTypes[name] ?? .unknown)
+            primaryRoles.append(roleInfo.primaryRole)
+            roleMasks.append(roleInfo.roleMask)
         }
-        let tagSnapshot = SuggestionSnapshot(originals: tagNames, frequencies: tagFreqs, types: tagTypeArr)
+        let tagSnapshot = SuggestionSnapshot(
+            originals: tagNames,
+            frequencies: tagFreqs,
+            primaryRoles: primaryRoles,
+            roleMasks: roleMasks
+        )
 
         // 2. Authors query
         try Task.checkCancellation()

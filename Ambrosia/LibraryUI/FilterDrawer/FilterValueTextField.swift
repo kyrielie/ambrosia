@@ -64,7 +64,7 @@ struct FilterValueTextField: View {
 
     private var supportsAutocomplete: Bool {
         switch field {
-        case .tag, .authorName, .title, .firstRelationship, .firstCharacter: return true
+        case .tag, .authorName, .title, .series, .firstRelationship, .firstCharacter: return true
         default:                         return false
         }
     }
@@ -86,23 +86,34 @@ struct FilterValueTextField: View {
             return
         }
 
+        AppDelegate.shared?.session.ensureSuggestionSnapshotsLoaded()
+
         let capturedField = field
         let capturedLimit = Self.suggestionLimit
 
         fetchTask = Task.detached(priority: .userInitiated) {
+            try? await Task.sleep(for: .milliseconds(100))
             guard !Task.isCancelled else { return }
             let results: [SuggestionMatch]
             switch capturedField {
             case .tag:
                 results = await library.tagMatches(prefix: trimmed, limit: capturedLimit)
             case .firstRelationship:
-                let matches = await library.tagMatches(prefix: trimmed, limit: 50)
-                results = Array(matches.filter { $0.tagType == .relationship }.prefix(capturedLimit))
+                results = await library.tagMatches(
+                    prefix: trimmed,
+                    limit: capturedLimit,
+                    roleMask: AO3TagRole.relationship.bitMask
+                )
             case .firstCharacter:
-                let matches = await library.tagMatches(prefix: trimmed, limit: 50)
-                results = Array(matches.filter { $0.tagType == .character }.prefix(capturedLimit))
+                results = await library.tagMatches(
+                    prefix: trimmed,
+                    limit: capturedLimit,
+                    roleMask: AO3TagRole.character.bitMask
+                )
             case .authorName:
                 results = await library.authorMatches(prefix: trimmed, limit: capturedLimit)
+            case .series:
+                results = await library.seriesMatches(prefix: trimmed, limit: capturedLimit)
             case .title:
                 let titles = await library.titleSuggestions(prefix: trimmed, limit: capturedLimit)
                 results = titles.map { SuggestionMatch(value: $0, matchClass: .substring) }
@@ -424,16 +435,13 @@ private struct FilterSuggestionListView: View {
         guard field == .tag, let type = match.tagType else {
             return .secondary
         }
-        switch type {
-        case .relationship: return .pink
-        case .character:    return .blue
-        case .fandom:       return .indigo
-        case .freeform:     return .secondary
-        case .rating:       return .orange
-        case .warning:      return .red
-        case .category:     return .purple
-        case .unknown:      return .secondary
-        }
+        let store = ThemePaletteStore.shared
+        return BadgeColorTable.colors(
+            for: match.value,
+            role: type,
+            palette: store.badgeColorPalette,
+            accent: store.appAccentPalette
+        ).foreground
     }
 
     private func accessibilityText(for match: SuggestionMatch) -> String {

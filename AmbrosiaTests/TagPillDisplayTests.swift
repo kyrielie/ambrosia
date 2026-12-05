@@ -34,11 +34,11 @@ final class TagPillDisplayTests: XCTestCase {
             hideFanworks: false
         )
 
-        let rel1 = pills.first { $0.role == TagPillDisplay.Role.relationship && $0.label == "Harry Potter/Draco Malfoy" }
-        let rel2 = pills.first { $0.role == TagPillDisplay.Role.relationship && $0.label == "Ron Weasley/Hermione Granger" }
-        let char1 = pills.first { $0.role == TagPillDisplay.Role.character && $0.label == "Harry Potter" }
-        let char2 = pills.first { $0.role == TagPillDisplay.Role.character && $0.label == "Draco Malfoy" }
-        let fandom = pills.first { $0.role == TagPillDisplay.Role.fandom }
+        let rel1 = pills.first { $0.role == .relationship && $0.label == "Harry Potter/Draco Malfoy" }
+        let rel2 = pills.first { $0.role == .relationship && $0.label == "Ron Weasley/Hermione Granger" }
+        let char1 = pills.first { $0.role == .character && $0.label == "Harry Potter" }
+        let char2 = pills.first { $0.role == .character && $0.label == "Draco Malfoy" }
+        let fandom = pills.first { $0.role == .fandom }
 
         XCTAssertEqual(rel1?.isFirstListed, true)
         XCTAssertEqual(rel2?.isFirstListed, false)

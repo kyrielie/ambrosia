@@ -5,7 +5,7 @@ import XCTest
 final class TagPillCapTests: XCTestCase {
 
     private func pills(_ count: Int) -> [TagPillDisplay] {
-        (0..<count).map { TagPillDisplay(label: "tag\($0)", field: .tag, role: .regular) }
+        (0..<count).map { TagPillDisplay(label: "tag\($0)", field: .tag, role: .freeform) }
     }
 
     func testUnderCapReturnsAllWithNoHidden() {

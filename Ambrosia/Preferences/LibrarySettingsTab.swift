@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 // ─────────────────────────────────────────────────────────────────────────────
 
 struct LibraryTab: View {
+    @Environment(LibrarySession.self) private var session
     @Bindable private var prefs = ReaderPreferences.shared
 
     var body: some View {
@@ -59,6 +60,29 @@ struct LibraryTab: View {
                     "(highest match score first) and restores your previous sort order when the search is cleared."
                 )
                 .font(.caption).foregroundStyle(.secondary)
+            }
+
+            Section {
+                Toggle("Hide blacklisted works", isOn: $prefs.hideBlockedBooks)
+                    .onChange(of: prefs.hideBlockedBooks) { _, _ in
+                        session.bumpVisibilityVersion()
+                    }
+                Toggle("Keep Liked & Read Later works visible", isOn: $prefs.keepInteractedWorksVisible)
+                    .onChange(of: prefs.keepInteractedWorksVisible) { _, _ in
+                        Task { await session.refreshVisibilityRules() }
+                    }
+                HStack {
+                    Text("Manage blacklist and whitelist rules for tags, authors, series, and works.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Visibility Rules…") {
+                        VisibilityRulesWindowController.show(session: session)
+                    }
+                    .controlSize(.small)
+                }
+            } header: {
+                Label("Visibility Rules", systemImage: "eye.slash").font(.headline)
             }
 
             Section {

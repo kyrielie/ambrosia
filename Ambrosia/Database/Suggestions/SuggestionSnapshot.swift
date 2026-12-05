@@ -16,8 +16,14 @@ public final class SuggestionSnapshot: Sendable {
     /// Usage count (number of linked books) per candidate.
     private let frequencies: [UInt32]
 
-    /// Compact 1-byte representation of `SuggestionTagType`.
-    private let tagTypes: [UInt8]
+    /// Compact 1-byte representation of primary `AO3TagRole`.
+    private let primaryRoles: [UInt8]
+
+    /// Bitmask of all `AO3TagRole`s held by each tag.
+    private let roleMasks: [UInt8]
+
+    /// FNV-1a hash of folded tag name -> candidate indices for O(1) `tagRoles(for:)`.
+    private let foldedHashToIndices: [UInt64: [Int32]]
 
     /// Original-case display strings packed as flat UTF-8 bytes + offsets.
     private let originalUTF8: ContiguousArray<UInt8>
@@ -30,20 +36,33 @@ public final class SuggestionSnapshot: Sendable {
         return String(bytes: originalUTF8[start..<end], encoding: .utf8) ?? ""
     }
 
-    /// Returns the known `SuggestionTagType` roles for `tagName` (case-insensitive) in memory.
-    public func tagRoles(for tagName: String) -> Set<SuggestionTagType> {
-        guard !tagTypes.isEmpty, !tagName.isEmpty else { return [] }
-        let targetByteCount = tagName.utf8.count
-        var roles: Set<SuggestionTagType> = []
-        let total = count
-        for index in 0..<total {
-            let start = Int(originalOffsets[index])
-            let end = Int(originalOffsets[index + 1])
-            let byteLen = end - start
-            // Skip obvious length mismatches without allocating a String.
-            guard byteLen <= targetByteCount * 3 + 4 && targetByteCount <= byteLen * 3 + 4 else { continue }
-            if originalString(at: index).caseInsensitiveCompare(tagName) == .orderedSame {
-                if index < tagTypes.count, let role = SuggestionTagType(rawValue: tagTypes[index]) {
+    private static func fnv1a64(_ bytes: some Sequence<UInt8>) -> UInt64 {
+        var hash: UInt64 = 14695981039346656037
+        for byte in bytes {
+            hash ^= UInt64(byte)
+            hash &*= 1099511628211
+        }
+        return hash
+    }
+
+    /// Returns the known `AO3TagRole` roles for `tagName` (case-insensitive) in O(1).
+    public func tagRoles(for tagName: String) -> Set<AO3TagRole> {
+        guard !primaryRoles.isEmpty, !tagName.isEmpty else { return [] }
+        let folded = SuggestionNormalizer.fold(tagName)
+        let hash = Self.fnv1a64(folded.utf8)
+        guard let indices = foldedHashToIndices[hash] else { return [] }
+        var roles: Set<AO3TagRole> = []
+        for idx32 in indices {
+            let index = Int(idx32)
+            let start = Int(offsets[index])
+            let len = Int(lengths[index])
+            if blob[start..<(start + len)].elementsEqual(folded.utf8) {
+                let mask = roleMasks[index]
+                if mask != 0 {
+                    for role in AO3TagRole.allCases where role != .unknown && (mask & role.bitMask) != 0 {
+                        roles.insert(role)
+                    }
+                } else if let role = AO3TagRole(rawValue: primaryRoles[index]), role != .unknown {
                     roles.insert(role)
                 }
             }
@@ -66,16 +85,29 @@ public final class SuggestionSnapshot: Sendable {
     private let initialsPostingData: [Int32]
     private let initialsPostingOffsets: [Int32]
 
+    public convenience init(
+        originals: [String],
+        frequencies: [Int],
+        types: [AO3TagRole]? = nil
+    ) {
+        let primary = types ?? Array(repeating: .unknown, count: originals.count)
+        let masks = primary.map(\.bitMask)
+        self.init(originals: originals, frequencies: frequencies, primaryRoles: primary, roleMasks: masks)
+    }
+
     public init(
         originals: [String],
         frequencies: [Int],
-        types: [SuggestionTagType]? = nil
+        primaryRoles: [AO3TagRole],
+        roleMasks: [UInt8]
     ) {
         var blobBytes: [UInt8] = []
         var offsetArr: [UInt32] = []
         var lengthArr: [UInt16] = []
         var freqArr: [UInt32] = []
-        var typeArr: [UInt8] = []
+        var primaryArr: [UInt8] = []
+        var maskArr: [UInt8] = []
+        var hashMap: [UInt64: [Int32]] = [:]
         var initialsArr: [UInt32] = []
         var origBytes: ContiguousArray<UInt8> = []
         var origOffs: [Int32] = []
@@ -86,7 +118,9 @@ public final class SuggestionSnapshot: Sendable {
         offsetArr.reserveCapacity(originals.count)
         lengthArr.reserveCapacity(originals.count)
         freqArr.reserveCapacity(originals.count)
-        typeArr.reserveCapacity(originals.count)
+        primaryArr.reserveCapacity(originals.count)
+        maskArr.reserveCapacity(originals.count)
+        hashMap.reserveCapacity(originals.count)
         initialsArr.reserveCapacity(originals.count)
         origBytes.reserveCapacity(originals.count * 16)
         origOffs.reserveCapacity(originals.count + 1)
@@ -97,6 +131,7 @@ public final class SuggestionSnapshot: Sendable {
 
             let folded = SuggestionNormalizer.fold(original)
             let foldedBytes = Array(folded.utf8)
+            hashMap[Self.fnv1a64(foldedBytes), default: []].append(Int32(index))
 
             let startOffset = UInt32(blobBytes.count)
             offsetArr.append(startOffset)
@@ -107,8 +142,10 @@ public final class SuggestionSnapshot: Sendable {
             let freqVal = index < frequencies.count ? max(1, frequencies[index]) : 1
             freqArr.append(UInt32(min(Int(UInt32.max), freqVal)))
 
-            let tagType: SuggestionTagType = (types != nil && index < types?.count ?? 0) ? (types?[index] ?? .unknown) : .unknown
-            typeArr.append(tagType.rawValue)
+            let tagType: AO3TagRole = index < primaryRoles.count ? primaryRoles[index] : .unknown
+            let mask: UInt8 = index < roleMasks.count ? roleMasks[index] : tagType.bitMask
+            primaryArr.append(tagType.rawValue)
+            maskArr.append(mask)
 
             // Acronym initials
             let tokens = SuggestionNormalizer.tokens(of: folded)
@@ -173,7 +210,9 @@ public final class SuggestionSnapshot: Sendable {
         self.offsets = offsetArr
         self.lengths = lengthArr
         self.frequencies = freqArr
-        self.tagTypes = typeArr
+        self.primaryRoles = primaryArr
+        self.roleMasks = maskArr
+        self.foldedHashToIndices = hashMap
         self.originalUTF8 = origBytes
         self.originalOffsets = origOffs
         self.packedInitials = initialsArr
@@ -192,7 +231,7 @@ public final class SuggestionSnapshot: Sendable {
     }
 
     /// Searches the snapshot using the multi-tier ranking pipeline.
-    public func search(query rawQuery: String, limit: Int = 8) -> [SuggestionMatch] {
+    public func search(query rawQuery: String, limit: Int = 8, roleMask: UInt8? = nil) -> [SuggestionMatch] {
         let trimmed = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
 
@@ -205,12 +244,13 @@ public final class SuggestionSnapshot: Sendable {
         searchSubstrings(
             foldedQuery: foldedQuery,
             queryTokens: queryTokens,
+            roleMask: roleMask,
             collector: &collector
         )
 
         // Tier 2: Acronym matching (e.g. "au" -> "alternate universe")
         if collector.hasCapacity(forClass: .acronym) && queryTokens.count == 1 && foldedQuery.count >= 2 && foldedQuery.count <= 4 {
-            searchAcronyms(foldedQuery: foldedQuery, collector: &collector)
+            searchAcronyms(foldedQuery: foldedQuery, roleMask: roleMask, collector: &collector)
         }
 
         // Tier 3: Relationship / Token-Set permutation matching
@@ -223,15 +263,20 @@ public final class SuggestionSnapshot: Sendable {
         }
 
         if isExplicitRel || collector.hasCapacity(forClass: .relationshipPermuted) {
-            searchRelationshipPermutations(relQuery: relQuery, queryTokens: queryTokens, collector: &collector)
+            searchRelationshipPermutations(relQuery: relQuery, queryTokens: queryTokens, roleMask: roleMask, collector: &collector)
         }
 
         // Tier 4: Fuzzy typo matching on token vocabulary
         if collector.hasCapacity(forClass: .fuzzyDistance1) && !queryTokens.isEmpty {
-            searchFuzzyVocabulary(queryTokens: queryTokens, relQuery: relQuery, collector: &collector)
+            searchFuzzyVocabulary(queryTokens: queryTokens, relQuery: relQuery, roleMask: roleMask, collector: &collector)
         }
 
         return collector.finalized()
+    }
+
+    private func matchesRoleMask(_ candidateIndex: Int, roleMask: UInt8?) -> Bool {
+        guard let roleMask else { return true }
+        return (roleMasks[candidateIndex] & roleMask) != 0
     }
 
     // MARK: - Search Tiers
@@ -239,6 +284,7 @@ public final class SuggestionSnapshot: Sendable {
     private func searchSubstrings(
         foldedQuery: String,
         queryTokens: [String],
+        roleMask: UInt8?,
         collector: inout SuggestionCollector
     ) {
         let queryBytes = Array(foldedQuery.utf8)
@@ -254,7 +300,7 @@ public final class SuggestionSnapshot: Sendable {
             }
 
             let candidateIndex = findCandidateIndex(forOffset: matchOffset)
-            if candidateIndex >= 0 && candidateIndex < count {
+            if candidateIndex >= 0 && candidateIndex < count && matchesRoleMask(candidateIndex, roleMask: roleMask) {
                 let candStart = Int(offsets[candidateIndex])
                 let candLen = Int(lengths[candidateIndex])
                 let isExact = (matchOffset == candStart && qLen == candLen)
@@ -271,7 +317,7 @@ public final class SuggestionSnapshot: Sendable {
                     matchClass = .substring
                 }
 
-                let tagType = SuggestionTagType(rawValue: tagTypes[candidateIndex])
+                let tagType = AO3TagRole(rawValue: primaryRoles[candidateIndex])
                 let foldedStr = String(bytes: blob[candStart..<(candStart + candLen)], encoding: .utf8) ?? ""
                 collector.insert(SuggestionMatch(
                     value: originalString(at: candidateIndex),
@@ -286,14 +332,14 @@ public final class SuggestionSnapshot: Sendable {
         }
     }
 
-    private func searchAcronyms(foldedQuery: String, collector: inout SuggestionCollector) {
+    private func searchAcronyms(foldedQuery: String, roleMask: UInt8?, collector: inout SuggestionCollector) {
         var expectedPacked: UInt32 = 0
         for (idx, byte) in foldedQuery.utf8.prefix(4).enumerated() {
             expectedPacked |= (UInt32(byte) << (idx * 8))
         }
 
-        for idx in 0..<packedInitials.count where packedInitials[idx] == expectedPacked {
-            let tagType = SuggestionTagType(rawValue: tagTypes[idx])
+        for idx in 0..<packedInitials.count where packedInitials[idx] == expectedPacked && matchesRoleMask(idx, roleMask: roleMask) {
+            let tagType = AO3TagRole(rawValue: primaryRoles[idx])
             collector.insert(SuggestionMatch(
                 value: originalString(at: idx),
                 matchClass: .acronym,
@@ -306,6 +352,7 @@ public final class SuggestionSnapshot: Sendable {
     private func searchRelationshipPermutations(
         relQuery: RelationshipQuery,
         queryTokens: [String],
+        roleMask: UInt8?,
         collector: inout SuggestionCollector
     ) {
         guard !queryTokens.isEmpty else { return }
@@ -352,10 +399,11 @@ public final class SuggestionSnapshot: Sendable {
         let candidatesToCheck = candidateSet ?? Set()
         for candIdx32 in candidatesToCheck {
             let candIdx = Int(candIdx32)
+            guard matchesRoleMask(candIdx, roleMask: roleMask) else { continue }
             let original = originalString(at: candIdx)
             let (matches, maxDist, _) = relQuery.matches(candidateName: original, allowTypos: false)
             if matches {
-                let tagType = SuggestionTagType(rawValue: tagTypes[candIdx])
+                let tagType = AO3TagRole(rawValue: primaryRoles[candIdx])
                 let matchClass: SuggestionMatchClass = (maxDist == 0) ? .relationshipPermuted : .fuzzyDistance1
                 collector.insert(SuggestionMatch(
                     value: original,
@@ -370,20 +418,30 @@ public final class SuggestionSnapshot: Sendable {
     private func searchFuzzyVocabulary(
         queryTokens: [String],
         relQuery: RelationshipQuery,
+        roleMask: UInt8?,
         collector: inout SuggestionCollector
     ) {
         var expandedCandidates = Set<Int32>()
         let vocabCount = max(0, tokenByteOffsets.count - 1)
+        var scratch = TypoDistance.ScratchBuffers()
 
         for qToken in queryTokens where qToken.count >= 4 {
+            let qBytes = Array(qToken.utf8)
+            let qLen = qBytes.count
             let maxDist = TypoDistance.maxDistance(forQueryLength: qToken.count)
             guard maxDist > 0 else { continue }
 
             for vocabIdx in 0..<vocabCount {
                 let tStart = Int(tokenByteOffsets[vocabIdx])
                 let tEnd = Int(tokenByteOffsets[vocabIdx + 1])
-                let vocabToken = String(bytes: tokenUTF8[tStart..<tEnd], encoding: .utf8) ?? ""
-                let dist = TypoDistance.prefixDistance(query: qToken, candidate: vocabToken, maxDistance: maxDist)
+                let cLen = tEnd - tStart
+                guard cLen >= qLen - maxDist else { continue }
+                let dist = TypoDistance.prefixDistance(
+                    queryBytes: qBytes,
+                    candidateSlice: tokenUTF8[tStart..<tEnd],
+                    maxDistance: maxDist,
+                    scratch: &scratch
+                )
                 if dist <= maxDist {
                     let pStart = Int(postingOffsets[vocabIdx])
                     let pEnd = Int(postingOffsets[vocabIdx + 1])
@@ -394,6 +452,7 @@ public final class SuggestionSnapshot: Sendable {
 
         for candIdx32 in expandedCandidates {
             let candIdx = Int(candIdx32)
+            guard matchesRoleMask(candIdx, roleMask: roleMask) else { continue }
             let original = originalString(at: candIdx)
             let (matches, maxDist, isPrefix) = relQuery.matches(candidateName: original, allowTypos: true)
             if matches && (maxDist > 0 || isPrefix) {
@@ -403,7 +462,7 @@ public final class SuggestionSnapshot: Sendable {
                 } else {
                     matchClass = (maxDist == 1) ? .fuzzyDistance1 : .fuzzyDistance2
                 }
-                let tagType = SuggestionTagType(rawValue: tagTypes[candIdx])
+                let tagType = AO3TagRole(rawValue: primaryRoles[candIdx])
                 collector.insert(SuggestionMatch(
                     value: original,
                     matchClass: matchClass,
@@ -484,15 +543,16 @@ public final class SuggestionSnapshot: Sendable {
         let prefixBytes = Array(prefix.utf8)
         let vocabCount = max(0, tokenByteOffsets.count - 1)
         let startIndex = Self.lowerBound(prefixUTF8: prefixBytes, keyUTF8: tokenUTF8, keyOffsets: tokenByteOffsets)
-
-        if startIndex < vocabCount {
-            let tokStart = Int(tokenByteOffsets[startIndex])
-            let tokEnd = Int(tokenByteOffsets[startIndex + 1])
-            if tokenUTF8[tokStart..<tokEnd].elementsEqual(prefixBytes) {
-                return Array(postingData[Int(postingOffsets[startIndex])..<Int(postingOffsets[startIndex + 1])])
+        guard prefix.count >= 2 else {
+            if startIndex < vocabCount {
+                let tokStart = Int(tokenByteOffsets[startIndex])
+                let tokEnd = Int(tokenByteOffsets[startIndex + 1])
+                if tokenUTF8[tokStart..<tokEnd].elementsEqual(prefixBytes) {
+                    return Array(postingData[Int(postingOffsets[startIndex])..<Int(postingOffsets[startIndex + 1])])
+                }
             }
+            return []
         }
-        guard prefix.count >= 2 else { return [] }
 
         var results: [Int32] = []
         var seen = Set<Int32>()

@@ -40,17 +40,17 @@ final class ThemePalettesTests: XCTestCase {
     }
 
     func testBadgeColorTableCoversAllPalettesAndRoles() {
-        let roles: [TagPillDisplay.Role] = [
-            .rating, .fandom, .relationship, .character, .category, .warning, .regular
+        let roles: [AO3TagRole] = [
+            .rating, .fandom, .relationship, .character, .category, .warning, .freeform
         ]
-        let sampleLabels: [TagPillDisplay.Role: String] = [
+        let sampleLabels: [AO3TagRole: String] = [
             .rating: "Explicit",
             .fandom: "Test Fandom",
             .relationship: "A/B",
             .character: "Character A",
             .category: "M/M",
             .warning: "Major Character Death",
-            .regular: "Angst"
+            .freeform: "Angst"
         ]
 
         for palette in BadgeColorPalette.allCases {
@@ -62,7 +62,7 @@ final class ThemePalettesTests: XCTestCase {
                     palette: palette,
                     accent: .rosePine
                 )
-                if palette == .tinted && role != .regular {
+                if palette == .tinted && !role.isNeutralRole {
                     XCTAssertNotNil(resolved.border, "Tinted non-regular pills should include a border")
                 } else {
                     XCTAssertNil(resolved.border)

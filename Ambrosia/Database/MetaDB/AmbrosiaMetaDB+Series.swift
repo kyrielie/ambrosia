@@ -387,23 +387,27 @@ extension AmbrosiaMetaDB {
     /// `LibraryRootView.rebuildItems` exactly, or the two layers can disagree
     /// about which book is the leader of a given series.
     static let seriesLeadershipCTE = """
-    WITH ordered AS (
-        SELECT calibre_id,
-               series_id,
-               ROW_NUMBER() OVER (
-                   PARTITION BY series_id
-                   ORDER BY series_index ASC, calibre_id ASC
-               ) AS rn,
-               COUNT(*) OVER (
-                   PARTITION BY series_id
-               ) AS series_count,
-               MAX(is_anthology) OVER (
-                   PARTITION BY series_id
-               ) AS anthology
+    WITH series_totals AS (
+        SELECT series_id,
+               COUNT(*) AS series_count,
+               MAX(is_anthology) AS anthology
         FROM series_cache
+        GROUP BY series_id
+    ),
+    ordered AS (
+        SELECT sc.calibre_id,
+               sc.series_id,
+               ROW_NUMBER() OVER (
+                   PARTITION BY sc.series_id
+                   ORDER BY sc.series_index ASC, sc.calibre_id ASC
+               ) AS rn
+        FROM series_cache sc
     ),
     qualifying AS (
-        SELECT calibre_id, rn FROM ordered WHERE series_count > 1 AND anthology = 0
+        SELECT o.calibre_id, o.rn
+        FROM ordered o
+        JOIN series_totals st ON st.series_id = o.series_id
+        WHERE st.series_count > 1 AND st.anthology = 0
     ),
     leadership AS (
         SELECT calibre_id, MIN(rn) AS best_rn FROM qualifying GROUP BY calibre_id

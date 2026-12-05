@@ -131,13 +131,13 @@ struct SearchSuggestion: Identifiable {
     let id = UUID()
     let kind: SuggestionKind
     let value: String
-    var tagType: SuggestionTagType?
+    var tagType: AO3TagRole?
     var matchClass: SuggestionMatchClass
 
     init(
         kind: SuggestionKind,
         value: String,
-        tagType: SuggestionTagType? = nil,
+        tagType: AO3TagRole? = nil,
         matchClass: SuggestionMatchClass = .substring
     ) {
         self.kind = kind
@@ -189,16 +189,13 @@ private struct SuggestionRowView: View {
         guard suggestion.kind == .tag, let type = suggestion.tagType else {
             return .secondary
         }
-        switch type {
-        case .relationship: return .pink
-        case .character:    return .blue
-        case .fandom:       return .indigo
-        case .freeform:     return .secondary
-        case .rating:       return .orange
-        case .warning:      return .red
-        case .category:     return .purple
-        case .unknown:      return .secondary
-        }
+        let store = ThemePaletteStore.shared
+        return BadgeColorTable.colors(
+            for: suggestion.value,
+            role: type,
+            palette: store.badgeColorPalette,
+            accent: store.appAccentPalette
+        ).foreground
     }
 
     private var accessibilityText: String {

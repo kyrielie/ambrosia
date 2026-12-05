@@ -67,13 +67,7 @@ struct BookRowDisplayModel: Equatable, Sendable {
         let tooltip = capped.hiddenCount > 0
             ? pills.dropFirst(capped.shown.count).map(\.label).joined(separator: ", ")
             : ""
-        let stats = LibraryStats(
-            chapterText: ao3Metadata.flatMap(Self.chapterText),
-            isComplete: ao3Metadata?.isComplete == true,
-            wordText: (ao3Metadata?.wordCount ?? book.wordCount).map(WordCountFormatting.label),
-            publishedText: Self.nonEmpty(ao3Metadata?.publishedDate),
-            updatedText: Self.nonEmpty(ao3Metadata?.updatedDate)
-        )
+        let stats = Self.makeStats(book: book, ao3Metadata: ao3Metadata)
         let description: RowDescriptionContent?
         if let comment = book.displayComment, !comment.isEmpty {
             description = .single(comment)
@@ -86,6 +80,16 @@ struct BookRowDisplayModel: Equatable, Sendable {
             hiddenPillCount: capped.hiddenCount,
             hiddenPillsTooltip: tooltip,
             description: description
+        )
+    }
+
+    static func makeStats(book: CalibreBook, ao3Metadata: AO3MetadataRecord?) -> LibraryStats {
+        LibraryStats(
+            chapterText: ao3Metadata.flatMap(Self.chapterText),
+            isComplete: ao3Metadata?.isComplete == true,
+            wordText: (ao3Metadata?.wordCount ?? book.wordCount).map(WordCountFormatting.label),
+            publishedText: Self.nonEmpty(ao3Metadata?.publishedDate),
+            updatedText: Self.nonEmpty(ao3Metadata?.updatedDate)
         )
     }
 
@@ -559,22 +563,12 @@ struct LibraryStatsRow: View {
 }
 
 struct TagPillDisplay: Identifiable, Equatable {
-    enum Role: Equatable, Sendable {
-        case rating
-        case fandom
-        case relationship
-        case character
-        case category
-        case warning
-        case regular
-    }
-
     let label: String
     let field: FilterField
-    let role: Role
+    let role: AO3TagRole
     var isFirstListed: Bool = false
 
-    var id: String { "\(role)-\(label)" }
+    var id: String { "\(role.rawValue)-\(label)" }
 
     var color: Color? {
         switch role {
@@ -584,7 +578,8 @@ struct TagPillDisplay: Identifiable, Equatable {
         case .character:    return .teal
         case .category:     return .blue
         case .warning:      return .red
-        case .regular:      return nil
+        case .freeform, .unknown:
+            return nil
         }
     }
 
@@ -598,7 +593,7 @@ struct TagPillDisplay: Identifiable, Equatable {
         let firstRelationship = ao3Metadata?.relationships.first
         let firstCharacter = ao3Metadata?.characters.first
 
-        func append(_ tags: [String], role: Role, field: FilterField = .tag) {
+        func append(_ tags: [String], role: AO3TagRole, field: FilterField = .tag) {
             for tag in tags where shouldShow(tag, hideFanworks: hideFanworks) {
                 guard seen.insert(tag).inserted else { continue }
                 let isFirst = (role == .relationship && tag == firstRelationship)
@@ -617,13 +612,13 @@ struct TagPillDisplay: Identifiable, Equatable {
             append(ao3Metadata.categories, role: .category, field: .category)
             append(buckets.categories, role: .category, field: .category)
             append(buckets.warnings, role: .warning, field: .warning)
-            append(ao3Metadata.additionalTags, role: .regular)
+            append(ao3Metadata.additionalTags, role: .freeform)
         } else {
             append(buckets.categories, role: .category, field: .category)
             append(buckets.warnings, role: .warning, field: .warning)
         }
 
-        append(buckets.regular, role: .regular)
+        append(buckets.regular, role: .freeform)
         return pills
     }
 
@@ -667,7 +662,7 @@ struct TagPillDisplay: Identifiable, Equatable {
         var seen = Set<String>()
         var pills: [TagPillDisplay] = []
 
-        func append(_ values: [String], role: Role, field: FilterField = .tag) {
+        func append(_ values: [String], role: AO3TagRole, field: FilterField = .tag) {
             for value in values where shouldShow(value, hideFanworks: hideFanworks) {
                 guard seen.insert(value).inserted else { continue }
                 pills.append(TagPillDisplay(label: value, field: field, role: role))
@@ -680,8 +675,8 @@ struct TagPillDisplay: Identifiable, Equatable {
         append(characters, role: .character)
         append(categories + buckets.categories, role: .category, field: .category)
         append(warnings + buckets.warnings, role: .warning, field: .warning)
-        append(additionalTags, role: .regular)
-        append(regularTags, role: .regular)
+        append(additionalTags, role: .freeform)
+        append(regularTags, role: .freeform)
         return pills
     }
 

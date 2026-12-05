@@ -129,8 +129,11 @@ struct AO3FilterSidebarView: View {
         guard let metaDB = session.metaDB, let library = session.library else { return }
         let liveDigest = AO3FilterPopupDigest.current(toolbarState: toolbarState)
         if liveDigest != state.capturedDigest {
+            session.ensureSuggestionSnapshotsLoaded()
             let newState = AO3FilterPopupState(capturedDigest: liveDigest)
-            newState.syncPassthrough(from: toolbarState.filterExpression)
+            newState.hydrate(from: toolbarState.filterExpression) { tagName in
+                library.suggestionStore.tagRoles(for: tagName)
+            }
             state = newState
             displayController.cachedAO3FilterPopupState = newState
         }
@@ -162,6 +165,7 @@ struct AO3FilterSidebarView: View {
         AO3FilterPopupWindowController.open(
             anchorWindow: window,
             toolbarState: toolbarState,
+            displayController: displayController,
             dependencies: AO3FilterPopupWindowController.LibraryDependencies(
                 metaDB: metaDB,
                 library: library,

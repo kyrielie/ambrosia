@@ -15,6 +15,7 @@ extension AmbrosiaMetaDB {
         try createErrorLog(db: db)
         try createBookState(db: db)
         try createReadingGoals(db: db)
+        try createVisibilityRules(db: db)
         try createSchemaMigrations(db: db)
         try createLibraryState(db: db)
         try createMaintenanceDismissals(db: db)
@@ -578,6 +579,22 @@ extension AmbrosiaMetaDB {
         );
 
         CREATE INDEX IF NOT EXISTS idx_reading_goals_period ON reading_goals(period_start, period_end);
+        """)
+    }
+
+    static func createVisibilityRules(db: Connection) throws {
+        try db.execute("""
+        CREATE TABLE IF NOT EXISTS visibility_rules (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            rule_type   TEXT    NOT NULL,
+            field       TEXT    NOT NULL,
+            value       TEXT    NOT NULL,
+            match_mode  TEXT    NOT NULL DEFAULT 'exact',
+            created_at  REAL    NOT NULL DEFAULT (strftime('%s', 'now')),
+            enabled     INTEGER NOT NULL DEFAULT 1
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_visibility_rules_enabled ON visibility_rules(enabled, rule_type);
         """)
     }
 

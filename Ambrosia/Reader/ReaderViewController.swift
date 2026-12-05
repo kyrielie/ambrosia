@@ -96,6 +96,7 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
     // MARK: - Private: reader state
 
     var webView: ReaderMenuWebView!
+    var errorHostingView: NSView?
     /// One EPUBParser per work in the reading target, in ReadingTarget order.
     /// A `.singleBook` target has exactly one entry. Populated once by
     /// loadEPUB(); never mutated after (EPUBParser is a struct, so "the
@@ -307,15 +308,17 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
         target: ReadingTarget,
         initialJumpSnippet: FTSOccurrenceSnippet? = nil,
         initialJumpPassage: SemanticPassageMatch? = nil,
+        initialJumpAnnotation: Annotation? = nil,
         initialSearchQuery: String? = nil
     ) {
         self.target = target
         self.book   = target.primaryBook
+        super.init(nibName: nil, bundle: nil)
         if let initialJumpSnippet {
             self.pendingFTSJump = (initialJumpSnippet, initialSearchQuery)
         }
         self.pendingPassageJump = initialJumpPassage
-        super.init(nibName: nil, bundle: nil)
+        self.pendingAnnotationJump = initialJumpAnnotation
     }
 
     @available(*, unavailable)
@@ -578,6 +581,14 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
         if let pendingPassage = pendingPassageJump {
             pendingPassageJump = nil
             jumpToPassage(pendingPassage)
+        }
+        if let pendingAnn = pendingAnnotationJump {
+            if currentMode == .scroll {
+                pendingAnnotationJump = nil
+                jumpToAnnotation(pendingAnn)
+            } else if !annotationBelongsToCurrentSpineItem(pendingAnn) {
+                jumpToAnnotation(pendingAnn)
+            }
         }
         onReaderContentReady?()
     }
@@ -940,13 +951,41 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
 
     @MainActor
     func showError(_ message: String) {
-        let escaped = xmlEscape(message)
-        let html = """
-        <html><body style="font-family:system-ui;color:#999;padding:40px;text-align:center">
-        <p style="font-size:48px">📖</p><p>\(escaped)</p>
-        </body></html>
-        """
-        webView.loadHTMLString(html, baseURL: nil)
+        clearErrorView()
+        let errorView = VStack(spacing: 14) {
+            Image(systemName: "book.closed")
+                .font(.system(size: 48))
+                .foregroundStyle(.quaternary)
+            Text("Could Not Open Book")
+                .font(.title3)
+                .foregroundStyle(.tertiary)
+            Text(message)
+                .font(.callout)
+                .foregroundStyle(.quaternary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 320)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .preferredColorScheme(ReaderPreferences.shared.resolvedLibraryColorScheme)
+
+        let host = NSHostingView(rootView: errorView)
+        host.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(host)
+        NSLayoutConstraint.activate([
+            host.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            host.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            host.topAnchor.constraint(equalTo: view.topAnchor),
+            host.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+        ])
+        errorHostingView = host
+        webView.isHidden = true
+    }
+
+    @MainActor
+    func clearErrorView() {
+        errorHostingView?.removeFromSuperview()
+        errorHostingView = nil
+        webView?.isHidden = false
     }
 
     // MARK: - Context menu actions

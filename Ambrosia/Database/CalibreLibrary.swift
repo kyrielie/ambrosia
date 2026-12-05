@@ -412,16 +412,22 @@ actor CalibreLibrary {
         userDefaults.set(String(next), forKey: Self.randomSeedKey(for: root))
     }
 
-    /// Sort an array of calibre IDs using a stable seeded shuffle (Xorshift64 + Fisher-Yates).
-    /// Deterministic for the same seed — same session always sees the same order.
+    private static func splitmix64(_ value: UInt64) -> UInt64 {
+        var hash = value &+ 0x9E3779B97F4A7C15
+        hash = (hash ^ (hash >> 30)) &* 0xBF58476D1CE4E5B9
+        hash = (hash ^ (hash >> 27)) &* 0x94D049BB133111EB
+        return hash ^ (hash >> 31)
+    }
+
+    /// Sort an array of calibre IDs using deterministic per-ID `splitmix64` hashing.
+    /// Guarantees subset invariance and input-order invariance for a given `randomSeed`.
     func sortedRandomly(_ ids: [Int]) -> [Int] {
-        var rng = SeededRNG(seed: randomSeed)
-        var arr = ids
-        for currentIndex in stride(from: arr.count - 1, through: 1, by: -1) {
-            let swapIndex = Int(rng.next() % UInt64(currentIndex + 1))
-            arr.swapAt(currentIndex, swapIndex)
+        let seed = randomSeed
+        return ids.sorted { lhs, rhs in
+            let hL = Self.splitmix64(seed ^ UInt64(bitPattern: Int64(lhs)))
+            let hR = Self.splitmix64(seed ^ UInt64(bitPattern: Int64(rhs)))
+            return hL != hR ? hL < hR : lhs < rhs
         }
-        return arr
     }
 
     // MARK: - §6: orderByClause — updated with new sort cases
@@ -2060,28 +2066,6 @@ extension CalibreLibrary {
         let contents = (try? FileManager.default.contentsOfDirectory(
                             at: itemURL, includingPropertiesForKeys: nil)) ?? []
         return contents.first { $0.pathExtension.lowercased() == "epub" }
-    }
-}
-
-// MARK: - §6: Seeded RNG (Xorshift64)
-
-/// A simple deterministic random number generator using the xorshift64 algorithm.
-/// Not cryptographically secure — used only for reproducible random sort orders.
-struct SeededRNG {
-    private var state: UInt64
-
-    init(seed: UInt64) {
-        // Avoid zero state (xorshift64 returns 0 forever if seeded with 0)
-        self.state = seed == 0 ? 6364136223846793005 : seed
-    }
-
-    mutating func next() -> UInt64 {
-        var x = state
-        x ^= x << 13
-        x ^= x >> 7
-        x ^= x << 17
-        state = x
-        return x
     }
 }
 

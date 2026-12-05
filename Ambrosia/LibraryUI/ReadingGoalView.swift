@@ -21,6 +21,31 @@ enum InsightsMetric: String, CaseIterable, Identifiable {
 /// Modern macOS reading dashboard conforming to Apple HIG.
 /// Combines goal pacing, reading velocity, streaks, day-by-day activity heatmap,
 /// monthly reading volume, and StoryGraph reading analytics ported from Nectar.
+@MainActor
+final class ReadingGoalWindowController: ToolWindowController {
+    static let shared = ReadingGoalWindowController()
+
+    private init() {
+        super.init(
+            title: "Reading Goals & Insights",
+            initialSize: NSSize(width: 720, height: 560),
+            minSize: NSSize(width: 680, height: 520),
+            autosaveName: "AmbrosiaReadingGoalWindow"
+        )
+    }
+
+    override func windowWillClose(_ notification: Notification) {
+        clearRootView()
+    }
+
+    static func show(session: LibrarySession) {
+        if !shared.hasRootView {
+            shared.setRootView(ReadingGoalView().environment(session))
+        }
+        shared.presentWindow()
+    }
+}
+
 struct ReadingGoalView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(LibrarySession.self) private var session
@@ -58,7 +83,6 @@ struct ReadingGoalView: View {
         }
         .frame(minWidth: 680, minHeight: 520)
         .preventInitialButtonFocus()
-        .onExitCommand { doDismiss() }
         .task {
             await loadData()
         }
@@ -78,11 +102,6 @@ struct ReadingGoalView: View {
                 .font(.headline)
 
             Spacer()
-
-            Button("Done") {
-                doDismiss()
-            }
-            .keyboardShortcut(.cancelAction)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
@@ -902,21 +921,30 @@ struct ReadingGoalView: View {
         return counts
     }
 
-    private func dayKey(for date: Date) -> String {
+    private static let dayKeyFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.string(from: date)
-    }
+        return formatter
+    }()
 
-    private var dateFormatter: DateFormatter {
+    private static let mediumDateFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateStyle = .medium
         return formatter
+    }()
+
+    private static let monthShortFormatter = DateFormatter()
+
+    private func dayKey(for date: Date) -> String {
+        Self.dayKeyFormatter.string(from: date)
+    }
+
+    private var dateFormatter: DateFormatter {
+        Self.mediumDateFormatter
     }
 
     private func monthShortName(_ month: Int) -> String {
-        let formatter = DateFormatter()
-        return formatter.shortMonthSymbols[max(0, min(11, month - 1))]
+        Self.monthShortFormatter.shortMonthSymbols[max(0, min(11, month - 1))]
     }
 
     private func formatWords(_ count: Int) -> String {

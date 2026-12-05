@@ -5,8 +5,8 @@ import SwiftUI
 // MARK: - Search Mode
 
 enum FTSSearchMode: String, CaseIterable, Identifiable {
-    case lexical = "Exact (FTS5)"
-    case semantic = "Semantic (Passages)"
+    case lexical = "Exact"
+    case semantic = "Scenes"
 
     var id: String { rawValue }
 }
@@ -118,6 +118,17 @@ final class FTSSearchViewModel {
     }
 
     private func resetSearchState() {
+        cancelActiveTasks()
+        results = []
+        passageResults = []
+        totalOccurrences = 0
+        hasSearched = false
+        errorMessage = nil
+    }
+
+    /// Releases result arrays and cancels active tasks when the window closes,
+    /// while preserving `queryText`, `scope`, and `mode` in memory for reopen.
+    func clearResultsOnWindowClose() {
         cancelActiveTasks()
         results = []
         passageResults = []
@@ -427,7 +438,8 @@ final class FTSSearchViewModel {
 
 struct FTSSearchResultsView: View {
     @Environment(\.colorScheme) private var colorScheme
-    @State private var viewModel = FTSSearchViewModel()
+    @Bindable var viewModel: FTSSearchViewModel
+    @FocusState private var isSearchFieldFocused: Bool
     @State private var readLaterIDs: Set<Int> = AppDelegate.shared?.session.effectiveReadLaterIDs ?? []
 
     var body: some View {
@@ -438,13 +450,11 @@ struct FTSSearchResultsView: View {
             Divider()
             contentArea
         }
-        .frame(minWidth: 550, minHeight: 450)
-        .preferredColorScheme(ReaderPreferences.shared.resolvedLibraryColorScheme)
+        .frame(minWidth: 560, minHeight: 460)
         .surfaceBackground(.window, fallback: Color(nsColor: .windowBackgroundColor))
-        .appAccentTint()
-        .preventInitialButtonFocus()
         .onAppear {
             syncSessionState()
+            isSearchFieldFocused = true
         }
         .onChange(of: AppDelegate.shared?.session.activePath) { _, _ in
             syncSessionState()
@@ -495,8 +505,15 @@ struct FTSSearchResultsView: View {
 
                 TextField(placeholderText, text: $viewModel.queryText)
                     .textFieldStyle(.plain)
+                    .focused($isSearchFieldFocused)
                     .onSubmit {
                         viewModel.performSearch()
+                    }
+                    .onExitCommand {
+                        if !viewModel.queryText.isEmpty {
+                            viewModel.queryText = ""
+                            viewModel.performSearch()
+                        }
                     }
 
                 if !viewModel.queryText.isEmpty {
@@ -623,17 +640,22 @@ struct FTSSearchResultsView: View {
     }
 
     private func unavailableOrErrorView(message: String, isError: Bool) -> some View {
-        VStack(spacing: 8) {
-            Image(systemName: isError ? "exclamationmark.triangle" : "info.circle")
-                .font(.system(size: 28))
-                .foregroundColor(isError ? .orange : .secondary)
+        ContentUnavailableView {
+            Label(
+                isError ? "Search Error" : "Index Unavailable",
+                systemImage: isError ? "exclamationmark.triangle" : "externaldrive.badge.exclamationmark"
+            )
+        } description: {
             Text(message)
-                .font(.callout)
-                .foregroundColor(.secondary)
-                .multilineTextAlignment(.center)
+        } actions: {
+            if !isError && viewModel.mode == .lexical {
+                Button("Open Data Settings…") {
+                    PreferencesWindowController.show(tab: .data)
+                }
+                .buttonStyle(.borderedProminent)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding()
     }
 
     // MARK: - Semantic Results List
@@ -728,22 +750,15 @@ struct FTSSearchResultsView: View {
     }
 
     private var emptyPromptView: some View {
-        VStack(spacing: 12) {
-            Image(systemName: viewModel.mode == .semantic ? "sparkles" : "text.book.closed")
-                .font(.system(size: 38))
-                .foregroundColor(.secondary.opacity(0.8))
-
-            Text(viewModel.mode == .semantic ? "Semantic Passage Search" : "Full-Text Search")
-                .font(.headline)
-
-            Text(viewModel.mode == .semantic
-                 ? "Search scenes, narrative arcs, and conceptual tropes.\nReturns ranked passages matching narrative themes across your entire library."
-                 : "Search full EPUB text across books in your library.\nSupports exact phrases with \"quotes\" and wildcard prefixes like run*.")
-                .font(.subheadline)
-                .foregroundColor(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 40)
-        }
+        ContentUnavailableView(
+            viewModel.mode == .semantic ? "Scene Search" : "Search Book Text",
+            systemImage: viewModel.mode == .semantic ? "sparkles" : "text.book.closed",
+            description: Text(
+                viewModel.mode == .semantic
+                    ? "Search scenes, narrative arcs, and conceptual tropes.\nReturns ranked passages matching narrative themes across your library."
+                    : "Search full EPUB text across books in your library.\nSupports exact phrases with \"quotes\" and wildcard prefixes like run*."
+            )
+        )
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -770,7 +785,14 @@ struct FTSSearchResultsView: View {
         lwc.showWindow(nil)
         lwc.window?.makeKeyAndOrderFront(nil)
         if let lvc = lwc.contentViewController as? LibraryViewController {
-            lvc.displayController.selectedItemID = "book-\(book.id)"
+            let itemID = "book-\(book.id)"
+            let isOnCurrentPage = lvc.displayController.books.contains { $0.id == book.id }
+            if !isOnCurrentPage {
+                lvc.displayController.addOrReplaceRule(
+                    FilterRule(field: .title, op: .equals, value: book.title)
+                )
+            }
+            lvc.displayController.selectedItemID = itemID
         }
     }
 

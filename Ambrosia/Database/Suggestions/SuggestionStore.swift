@@ -65,7 +65,7 @@ public final class SuggestionStore: Sendable {
     }
 
     /// Synchronously resolves tag roles from the in-memory tag snapshot.
-    public func tagRoles(for tagName: String) -> Set<SuggestionTagType> {
+    public func tagRoles(for tagName: String) -> Set<AO3TagRole> {
         tagSnapshot?.tagRoles(for: tagName) ?? []
     }
 }

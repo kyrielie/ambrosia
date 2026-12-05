@@ -312,5 +312,15 @@ final class StandaloneCalibreTests: XCTestCase {
         let lib3 = try CalibreLibrary(root: tempDir, userDefaults: ud)
         let order3 = await lib3.sortedRandomly(ids)
         XCTAssertEqual(orderAfterReshuffle, order3)
+
+        // Input-order invariance: permuting input IDs produces identical output
+        let reversedOrder = await lib3.sortedRandomly(ids.reversed())
+        XCTAssertEqual(reversedOrder, order3)
+
+        // Subset invariance: filtering a subset preserves relative order
+        let subset = Set(stride(from: 2, through: 30, by: 3))
+        let subsetSorted = await lib3.sortedRandomly(Array(subset))
+        let expectedRelative = order3.filter { subset.contains($0) }
+        XCTAssertEqual(subsetSorted, expectedRelative)
     }
 }

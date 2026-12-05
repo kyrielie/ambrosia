@@ -250,6 +250,7 @@ struct SeriesGroup: Identifiable, Hashable {
     let latestUpdated: Date?
     let workIndices: [Int]
     let missingIndices: [Int]
+    let hiddenIndices: [Int]
     let isComplete: Bool
 
     init(
@@ -277,6 +278,7 @@ struct SeriesGroup: Identifiable, Hashable {
         latestUpdated: Date?,
         workIndices: [Int],
         missingIndices: [Int],
+        hiddenIndices: [Int] = [],
         isComplete: Bool
     ) {
         precondition(!works.isEmpty, "SeriesGroup must be constructed with at least one work")
@@ -304,6 +306,7 @@ struct SeriesGroup: Identifiable, Hashable {
         self.latestUpdated = latestUpdated
         self.workIndices = workIndices
         self.missingIndices = missingIndices
+        self.hiddenIndices = hiddenIndices
         self.isComplete = isComplete
     }
 

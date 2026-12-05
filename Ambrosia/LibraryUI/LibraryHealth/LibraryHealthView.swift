@@ -5,37 +5,23 @@ import UniformTypeIdentifiers
 
 // MARK: - Library Health Window Controller
 
-final class LibraryHealthWindowController: NSWindowController, NSWindowDelegate {
+final class LibraryHealthWindowController: ToolWindowController {
 
     static let shared = LibraryHealthWindowController()
 
     private var viewModel = LibraryHealthViewModel()
 
     private init() {
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 920, height: 660),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
-            backing: .buffered,
-            defer: false
+        super.init(
+            title: "Library Health & File Management",
+            initialSize: NSSize(width: 920, height: 660),
+            minSize: NSSize(width: 740, height: 500),
+            autosaveName: "AmbrosiaLibraryHealthWindow"
         )
-        window.title = "Library Health & File Management"
-        window.minSize = NSSize(width: 740, height: 500)
-        window.isReleasedWhenClosed = false
-        window.isRestorable = false
-        window.setFrameAutosaveName("AmbrosiaLibraryHealthWindow")
-        if !window.setFrameUsingName("AmbrosiaLibraryHealthWindow") {
-            window.center()
-        }
-
-        super.init(window: window)
-        window.delegate = self
     }
 
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
-
-    func windowWillClose(_ notification: Notification) {
-        window?.contentView = nil
+    override func windowWillClose(_ notification: Notification) {
+        clearRootView()
         viewModel = LibraryHealthViewModel()
     }
 
@@ -44,15 +30,10 @@ final class LibraryHealthWindowController: NSWindowController, NSWindowDelegate 
         if let tab {
             shared.viewModel.selectedTab = tab
         }
-        if shared.window?.contentView == nil, let session = AppDelegate.shared?.session {
-            shared.window?.contentView = NSHostingView(
-                rootView: LibraryHealthView(session: session, viewModel: shared.viewModel)
-                    .preferredColorScheme(ReaderPreferences.shared.resolvedLibraryColorScheme)
-            )
+        if !shared.hasRootView, let session = AppDelegate.shared?.session {
+            shared.setRootView(LibraryHealthView(session: session, viewModel: shared.viewModel))
         }
-        shared.showWindow(nil)
-        shared.window?.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        shared.presentWindow()
     }
 }
 

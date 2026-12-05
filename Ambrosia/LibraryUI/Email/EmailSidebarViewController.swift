@@ -8,7 +8,7 @@ import SwiftUI
 // Layout (top to bottom):
 //   ┌──────────────────────┐
 //   │  NSScrollView        │  fills all space
-//   │  └─ NSTableView      │  90pt rows: title / author+stats / AO3 pills / progress
+//   │  └─ NSTableView      │  title / author / stats / series info / AO3 pills / progress
 //   └──────────────────────┘
 //
 // No per-row SwiftData access — bookStates dict is populated by the parent.
@@ -139,7 +139,7 @@ final class EmailSidebarViewController: NSViewController,
         tableView.headerView = nil
         tableView.allowsMultipleSelection = true
         tableView.selectionHighlightStyle = .regular
-        tableView.rowHeight  = 90
+        tableView.rowHeight  = 109
         tableView.intercellSpacing = NSSize(width: 0, height: 0)
         tableView.usesAutomaticRowHeights = false
 
@@ -326,7 +326,21 @@ final class EmailSidebarViewController: NSViewController,
         SystemCollectionID.seriesOrMergedName
     ]
 
-    func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat { 90 }
+    func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
+        guard row >= 0, row < items.count else { return 109 }
+        let item = items[row]
+        let meta = ao3Metadata[item.primaryBook.id]
+        let hasSearchBadge = searchMatchBadges[item.primaryBook.id] != nil
+        let hasPills: Bool
+        if hasSearchBadge {
+            hasPills = true
+        } else if ReaderPreferences.shared.emailPillsShowCollections {
+            hasPills = !manualCollectionPills(for: item).isEmpty
+        } else {
+            hasPills = EmailBookCellView.hasMetadataPills(for: item, ao3Metadata: meta)
+        }
+        return EmailBookCellView.rowHeight(for: item, ao3Metadata: meta, hasPills: hasPills)
+    }
 
     func tableViewSelectionDidChange(_ notification: Notification) {
         guard !isRestoringSelection else { return }
@@ -429,6 +443,16 @@ final class EmailSidebarViewController: NSViewController,
             removeItem.target = self
             removeItem.representedObject = ["books": selectedBooks, "collectionID": activeCollectionID] as [String: Any]
             menu.addItem(removeItem)
+        }
+
+        if !isBulk,
+           let blockMenuItem = BlockedMenuBuilder.makeSubmenuItem(
+               for: selectedBooks,
+               ao3Metadata: ao3Metadata[book.id],
+               session: AppDelegate.shared?.session
+           ) {
+            menu.addItem(.separator())
+            menu.addItem(blockMenuItem)
         }
 
         return menu
@@ -563,20 +587,24 @@ final class EmailSidebarViewController: NSViewController,
 
 // MARK: - EmailBookCellView
 
-/// Fixed 90pt table cell: title / author+metadata / AO3 pills / inline progress row.
+/// Multi-line sidebar card: title / author / stats / optional series info / AO3 pills / inline progress row.
 /// `likeButton`/`readLaterButton` are 34×34pt and centered on the cell's own
 /// `centerYAnchor` (not `titleLabel`'s) so they sit in the middle of the full
 /// row height rather than clustering near the top edge next to the title.
 final class EmailBookCellView: NSTableCellView {
 
-    private let titleLabel    = NSTextField(labelWithString: "")
-    private let authorLabel   = NSTextField(labelWithString: "")
-    private let metadataClip  = NSView()
-    private let metadataStack = NSStackView()
-    private let progressLabel = NSTextField(labelWithString: "")
-    private let progressTrack = NSView()
-    private let progressFill  = NSView()
-    private let likeButton = NSButton()
+    private let contentStack    = NSStackView()
+    private let titleLabel      = NSTextField(labelWithString: "")
+    private let authorLabel     = NSTextField(labelWithString: "")
+    private let statsClip       = NSView()
+    private let statsStack      = NSStackView()
+    private let seriesInfoLabel = NSTextField(labelWithString: "")
+    private let metadataClip    = NSView()
+    private let metadataStack   = NSStackView()
+    private let progressLabel   = NSTextField(labelWithString: "")
+    private let progressTrack   = NSView()
+    private let progressFill    = NSView()
+    private let likeButton      = NSButton()
     private let readLaterButton = NSButton()
     private var representedContextBooks: [CalibreBook] = []
     private var representedItem: LibraryItem?
@@ -593,12 +621,18 @@ final class EmailBookCellView: NSTableCellView {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     private func setupSubviews() {
+        contentStack.orientation = .vertical
+        contentStack.alignment = .leading
+        contentStack.spacing = 4
+        contentStack.detachesHiddenViews = true
+        contentStack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(contentStack)
+
         titleLabel.font = NSFont.systemFont(ofSize: 13, weight: .semibold)
         titleLabel.textColor = .labelColor
         titleLabel.lineBreakMode = .byTruncatingTail
         titleLabel.maximumNumberOfLines = 1
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(titleLabel)
 
         likeButton.isBordered = false
         likeButton.bezelStyle = .regularSquare
@@ -620,13 +654,32 @@ final class EmailBookCellView: NSTableCellView {
         authorLabel.textColor = .secondaryLabelColor
         authorLabel.lineBreakMode = .byTruncatingTail
         authorLabel.maximumNumberOfLines = 1
+        authorLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        authorLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
         authorLabel.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(authorLabel)
+
+        statsClip.wantsLayer = true
+        statsClip.layer?.masksToBounds = true
+        statsClip.translatesAutoresizingMaskIntoConstraints = false
+
+        statsStack.orientation = .horizontal
+        statsStack.alignment = .centerY
+        statsStack.spacing = 10
+        statsStack.distribution = .gravityAreas
+        statsStack.translatesAutoresizingMaskIntoConstraints = false
+        statsClip.addSubview(statsStack)
+
+        seriesInfoLabel.font = NSFont.systemFont(ofSize: 11)
+        seriesInfoLabel.textColor = .secondaryLabelColor
+        seriesInfoLabel.lineBreakMode = .byTruncatingTail
+        seriesInfoLabel.maximumNumberOfLines = 1
+        seriesInfoLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        seriesInfoLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        seriesInfoLabel.translatesAutoresizingMaskIntoConstraints = false
 
         metadataClip.wantsLayer = true
         metadataClip.layer?.masksToBounds = true
         metadataClip.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(metadataClip)
 
         metadataStack.orientation = .horizontal
         metadataStack.alignment = .centerY
@@ -634,6 +687,13 @@ final class EmailBookCellView: NSTableCellView {
         metadataStack.distribution = .gravityAreas
         metadataStack.translatesAutoresizingMaskIntoConstraints = false
         metadataClip.addSubview(metadataStack)
+
+        contentStack.addArrangedSubview(titleLabel)
+        contentStack.addArrangedSubview(authorLabel)
+        contentStack.addArrangedSubview(statsClip)
+        contentStack.addArrangedSubview(seriesInfoLabel)
+        contentStack.addArrangedSubview(metadataClip)
+        contentStack.setCustomSpacing(2, after: titleLabel)
 
         progressLabel.font      = NSFont.systemFont(ofSize: 10)
         progressLabel.textColor = .tertiaryLabelColor
@@ -655,9 +715,21 @@ final class EmailBookCellView: NSTableCellView {
         progressTrack.addSubview(progressFill)
 
         NSLayoutConstraint.activate([
-            titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
-            titleLabel.trailingAnchor.constraint(equalTo: readLaterButton.leadingAnchor, constant: -9),
-            titleLabel.topAnchor.constraint(equalTo: topAnchor, constant: 9),
+            contentStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            contentStack.trailingAnchor.constraint(equalTo: readLaterButton.leadingAnchor, constant: -9),
+            contentStack.topAnchor.constraint(equalTo: topAnchor, constant: 9),
+
+            titleLabel.widthAnchor.constraint(lessThanOrEqualTo: contentStack.widthAnchor),
+            authorLabel.widthAnchor.constraint(lessThanOrEqualTo: contentStack.widthAnchor),
+            statsClip.widthAnchor.constraint(equalTo: contentStack.widthAnchor),
+            statsClip.heightAnchor.constraint(equalToConstant: 15),
+            seriesInfoLabel.widthAnchor.constraint(lessThanOrEqualTo: contentStack.widthAnchor),
+            metadataClip.widthAnchor.constraint(equalTo: contentStack.widthAnchor),
+            metadataClip.heightAnchor.constraint(equalToConstant: 18),
+
+            statsStack.leadingAnchor.constraint(equalTo: statsClip.leadingAnchor),
+            statsStack.centerYAnchor.constraint(equalTo: statsClip.centerYAnchor),
+            statsStack.heightAnchor.constraint(lessThanOrEqualTo: statsClip.heightAnchor),
 
             readLaterButton.trailingAnchor.constraint(equalTo: likeButton.leadingAnchor, constant: -7),
             readLaterButton.centerYAnchor.constraint(equalTo: centerYAnchor),
@@ -669,36 +741,20 @@ final class EmailBookCellView: NSTableCellView {
             likeButton.widthAnchor.constraint(equalToConstant: 34),
             likeButton.heightAnchor.constraint(equalToConstant: 34),
 
-            authorLabel.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
-            authorLabel.trailingAnchor.constraint(equalTo: titleLabel.trailingAnchor),
-            authorLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 2),
-
-            metadataClip.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
-            metadataClip.trailingAnchor.constraint(equalTo: titleLabel.trailingAnchor),
-            metadataClip.topAnchor.constraint(equalTo: authorLabel.bottomAnchor, constant: 5),
-            metadataClip.heightAnchor.constraint(equalToConstant: 18),
-
             metadataStack.leadingAnchor.constraint(equalTo: metadataClip.leadingAnchor),
             metadataStack.centerYAnchor.constraint(equalTo: metadataClip.centerYAnchor),
             metadataStack.heightAnchor.constraint(lessThanOrEqualTo: metadataClip.heightAnchor),
 
-            progressLabel.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
-            progressLabel.topAnchor.constraint(equalTo: metadataClip.bottomAnchor, constant: 5),
+            progressLabel.leadingAnchor.constraint(equalTo: contentStack.leadingAnchor),
+            progressLabel.topAnchor.constraint(equalTo: contentStack.bottomAnchor, constant: 5),
             progressLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 42),
 
             progressTrack.leadingAnchor.constraint(equalTo: progressLabel.trailingAnchor, constant: 8),
-            // Not tied to titleLabel.trailing: that anchor is squeezed by the
-            // like/read-later icon row above (title row only), which has no
-            // bearing on this row's own layout. Tying progressTrack's ≥56pt
-            // minimum width to that already-constrained anchor produced an
-            // unsatisfiable pair of constraints at the cell's fixed 168pt
-            // width (progressLabel ≥42 + 8pt gap + progressTrack ≥56 needs
-            // more horizontal room than titleLabel.trailing left available),
-            // which AppKit could only resolve by breaking the ≥56 constraint
-            // at runtime. Pinning to the cell's own trailing edge (matching
-            // likeButton's -10 inset) gives this row the same margin as every
-            // other row without inheriting a constraint that belongs to a
-            // different row.
+            // Not tied to contentStack.trailing: that anchor is squeezed by the
+            // like/read-later icon row above, which has no bearing on this row's
+            // own layout. Pinning to the cell's own trailing edge (matching
+            // likeButton's -10 inset) gives this row the full margin without
+            // unsatisfiable constraints on narrow sidebars.
             progressTrack.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -10),
             progressTrack.centerYAnchor.constraint(equalTo: progressLabel.centerYAnchor),
             progressTrack.widthAnchor.constraint(greaterThanOrEqualToConstant: 56),
@@ -760,7 +816,7 @@ final class EmailBookCellView: NSTableCellView {
         switch item {
         case .book(let book):
             titleLabel.stringValue = book.displayTitle
-            authorLabel.attributedStringValue = Self.authorLine(for: book, ao3Metadata: ao3Metadata)
+            authorLabel.stringValue = book.displayAuthors
             if showCollectionPills {
                 configureCollectionPills(collectionPills)
             } else {
@@ -768,21 +824,23 @@ final class EmailBookCellView: NSTableCellView {
             }
         case .series(let series):
             titleLabel.stringValue = series.seriesName
-            authorLabel.attributedStringValue = Self.seriesLine(for: series)
+            authorLabel.stringValue = series.displayAuthors
             if showCollectionPills {
                 configureCollectionPills(collectionPills)
             } else {
                 configureSeriesPills(series)
             }
-        case .orphanedSeriesEntry(let book, let warning):
-            titleLabel.stringValue = "\(book.displayTitle) (\(warning.seriesName) #\(warning.seriesIndex))"
-            authorLabel.attributedStringValue = Self.authorLine(for: book, ao3Metadata: ao3Metadata)
+        case .orphanedSeriesEntry(let book, _):
+            titleLabel.stringValue = book.displayTitle
+            authorLabel.stringValue = book.displayAuthors
             if showCollectionPills {
                 configureCollectionPills(collectionPills)
             } else {
                 configureMetadataPills(ao3Metadata)
             }
         }
+        configureStatsRow(Self.stats(for: item, ao3Metadata: ao3Metadata))
+        configureSeriesInfo(Self.seriesInfoAttributedString(for: item))
 
         if let searchBadge = content.searchBadge {
             metadataClip.isHidden = false
@@ -877,14 +935,14 @@ final class EmailBookCellView: NSTableCellView {
         let accent = store.appAccentPalette
         var seen = Set<String>()
         let pills = [
-            (series.allRatings, TagPillDisplay.Role.rating),
-            (series.allFandoms, TagPillDisplay.Role.fandom),
-            (series.allRelationships, TagPillDisplay.Role.relationship),
-            (series.allCharacters, TagPillDisplay.Role.character),
-            (series.allCategories, TagPillDisplay.Role.category),
-            (series.allWarnings, TagPillDisplay.Role.warning),
-            (series.allAdditionalTags, TagPillDisplay.Role.regular),
-            (series.allTags, TagPillDisplay.Role.regular)
+            (series.allRatings, AO3TagRole.rating),
+            (series.allFandoms, AO3TagRole.fandom),
+            (series.allRelationships, AO3TagRole.relationship),
+            (series.allCharacters, AO3TagRole.character),
+            (series.allCategories, AO3TagRole.category),
+            (series.allWarnings, AO3TagRole.warning),
+            (series.allAdditionalTags, AO3TagRole.freeform),
+            (series.allTags, AO3TagRole.freeform)
         ].flatMap { values, role in
             values.compactMap { value -> (String, BadgeColorTable.ResolvedColors)? in
                 let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -915,9 +973,9 @@ final class EmailBookCellView: NSTableCellView {
         let accent = store.appAccentPalette
         var seen = Set<String>()
         let pills = [
-            (metadata.fandoms, TagPillDisplay.Role.fandom),
-            (metadata.relationships, TagPillDisplay.Role.relationship),
-            (metadata.characters, TagPillDisplay.Role.character)
+            (metadata.fandoms, AO3TagRole.fandom),
+            (metadata.relationships, AO3TagRole.relationship),
+            (metadata.characters, AO3TagRole.character)
         ].flatMap { values, role in
             values.compactMap { value -> (String, BadgeColorTable.ResolvedColors)? in
                 let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -933,68 +991,160 @@ final class EmailBookCellView: NSTableCellView {
         }
     }
 
-    private static func authorLine(for book: CalibreBook, ao3Metadata: AO3MetadataRecord?) -> NSAttributedString {
-        let result = NSMutableAttributedString(
-            string: book.displayAuthors,
-            attributes: [
-                .font: NSFont.systemFont(ofSize: 11),
-                .foregroundColor: NSColor.secondaryLabelColor
-            ]
-        )
-
-        let details = [
-            (ao3Metadata?.wordCount ?? book.wordCount).map(WordCountFormatting.label),
-            completionStatus(for: ao3Metadata)
-        ].compactMap { $0 }
-
-        guard !details.isEmpty else { return result }
-        result.append(NSAttributedString(
-            string: "  \(details.joined(separator: "  "))",
-            attributes: [
-                .font: NSFont.systemFont(ofSize: 10),
-                .foregroundColor: NSColor.tertiaryLabelColor
-            ]
-        ))
-        return result
-    }
-
-    private static func seriesLine(for series: SeriesGroup) -> NSAttributedString {
-        let authorsRaw = series.displayAuthors
-        let truncatedAuthors = authorsRaw.count > 24 ? String(authorsRaw.prefix(23)) + "…" : authorsRaw
-        let result = NSMutableAttributedString(
-            string: truncatedAuthors,
-            attributes: [
-                .font: NSFont.systemFont(ofSize: 11),
-                .foregroundColor: NSColor.secondaryLabelColor
-            ]
-        )
-        let status = series.isComplete
-            ? AO3CompletionStatus.complete.rawValue
-            : AO3CompletionStatus.workInProgress.rawValue
-        let details = [
-            "\(series.works.count) works",
-            series.displayWordCount.isEmpty ? nil : series.displayWordCount,
-            series.displayChapterCount.isEmpty ? nil : series.displayChapterCount,
-            status
-        ].compactMap { $0 }
-        if !details.isEmpty {
-            result.append(NSAttributedString(
-                string: "  ·  \(details.joined(separator: "  ·  "))",
-                attributes: [
-                    .font: NSFont.systemFont(ofSize: 10),
-                    .foregroundColor: NSColor.tertiaryLabelColor
-                ]
-            ))
+    private func configureStatsRow(_ stats: LibraryStats) {
+        statsStack.arrangedSubviews.forEach { view in
+            statsStack.removeArrangedSubview(view)
+            view.removeFromSuperview()
         }
-        return result
+        statsClip.isHidden = stats.isEmpty
+        guard !stats.isEmpty else { return }
+
+        if let chapterText = stats.chapterText {
+            statsStack.addArrangedSubview(
+                Self.statChip(label: chapterText, systemImage: stats.isComplete ? "checkmark.circle" : "clock")
+            )
+        }
+        if let wordText = stats.wordText {
+            statsStack.addArrangedSubview(
+                Self.statChip(label: wordText, systemImage: "text.word.spacing")
+            )
+        }
+        if let publishedText = stats.publishedText {
+            statsStack.addArrangedSubview(
+                Self.statChip(label: "Pub \(publishedText)", systemImage: "calendar")
+            )
+        }
+        if let updatedText = stats.normalizedUpdatedText {
+            statsStack.addArrangedSubview(
+                Self.statChip(label: "Upd \(updatedText)", systemImage: "arrow.triangle.2.circlepath")
+            )
+        }
     }
 
-    private static func completionStatus(for metadata: AO3MetadataRecord?) -> String? {
-        guard let current = metadata?.chapterCurrent else { return nil }
-        guard let total = metadata?.chapterTotal else { return AO3CompletionStatus.workInProgress.rawValue }
-        return current == total
-            ? AO3CompletionStatus.complete.rawValue         // §5
-            : AO3CompletionStatus.workInProgress.rawValue   // §5
+    private func configureSeriesInfo(_ attributedText: NSAttributedString?) {
+        guard let attributedText, attributedText.length > 0 else {
+            seriesInfoLabel.stringValue = ""
+            seriesInfoLabel.isHidden = true
+            return
+        }
+        seriesInfoLabel.attributedStringValue = attributedText
+        seriesInfoLabel.isHidden = false
+    }
+
+    static func stats(for item: LibraryItem, ao3Metadata: AO3MetadataRecord?) -> LibraryStats {
+        switch item {
+        case .book(let book), .orphanedSeriesEntry(let book, _):
+            return BookRowDisplayModel.makeStats(book: book, ao3Metadata: ao3Metadata)
+        case .series(let series):
+            return SeriesRowDisplayModel.makeStats(series: series, formatDate: SeriesListRow.formatDate)
+        }
+    }
+
+    static func seriesInfoAttributedString(for item: LibraryItem) -> NSAttributedString? {
+        switch item {
+        case .series(let series):
+            let result = NSMutableAttributedString(
+                string: "\(series.works.count) works",
+                attributes: [
+                    .font: NSFont.systemFont(ofSize: 11),
+                    .foregroundColor: NSColor.secondaryLabelColor
+                ]
+            )
+            if !series.indexRangeText.isEmpty {
+                result.append(NSAttributedString(
+                    string: "  ·  ",
+                    attributes: [
+                        .font: NSFont.systemFont(ofSize: 11),
+                        .foregroundColor: NSColor.tertiaryLabelColor
+                    ]
+                ))
+                result.append(NSAttributedString(
+                    string: series.indexRangeText,
+                    attributes: [
+                        .font: NSFont.systemFont(ofSize: 11, weight: .semibold),
+                        .foregroundColor: series.missingIndices.isEmpty
+                            ? NSColor.secondaryLabelColor
+                            : NSColor.systemOrange
+                    ]
+                ))
+            }
+            return result
+        case .book(let book):
+            guard let series = book.displaySeries, !series.isEmpty else { return nil }
+            return NSAttributedString(
+                string: series,
+                attributes: [
+                    .font: NSFont.systemFont(ofSize: 11),
+                    .foregroundColor: NSColor.secondaryLabelColor
+                ]
+            )
+        case .orphanedSeriesEntry(let book, let warning):
+            let text = book.displaySeries ?? "\(warning.seriesName) #\(warning.seriesIndex)"
+            return NSAttributedString(
+                string: text,
+                attributes: [
+                    .font: NSFont.systemFont(ofSize: 11),
+                    .foregroundColor: NSColor.secondaryLabelColor
+                ]
+            )
+        }
+    }
+
+    static func hasMetadataPills(for item: LibraryItem, ao3Metadata: AO3MetadataRecord?) -> Bool {
+        switch item {
+        case .series(let series):
+            return !series.allRatings.isEmpty
+                || !series.allFandoms.isEmpty
+                || !series.allRelationships.isEmpty
+                || !series.allCharacters.isEmpty
+                || !series.allCategories.isEmpty
+                || !series.allWarnings.isEmpty
+                || !series.allAdditionalTags.isEmpty
+                || !series.allTags.isEmpty
+        case .book, .orphanedSeriesEntry:
+            guard let ao3Metadata else { return false }
+            return !ao3Metadata.fandoms.isEmpty
+                || !ao3Metadata.relationships.isEmpty
+                || !ao3Metadata.characters.isEmpty
+        }
+    }
+
+    static func rowHeight(
+        for item: LibraryItem,
+        ao3Metadata: AO3MetadataRecord?,
+        hasPills: Bool
+    ) -> CGFloat {
+        let hasStats = !stats(for: item, ao3Metadata: ao3Metadata).isEmpty
+        let hasSeriesInfo = seriesInfoAttributedString(for: item) != nil
+        return 68
+            + (hasStats ? 19 : 0)
+            + (hasSeriesInfo ? 18 : 0)
+            + (hasPills ? 22 : 0)
+    }
+
+    private static func statChip(label: String, systemImage: String) -> NSStackView {
+        let iconView = NSImageView()
+        iconView.image = NSImage(systemSymbolName: systemImage, accessibilityDescription: nil)?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 9.5, weight: .regular))
+        iconView.contentTintColor = .tertiaryLabelColor
+        iconView.setContentCompressionResistancePriority(.required, for: .horizontal)
+        iconView.setContentHuggingPriority(.required, for: .horizontal)
+
+        let textField = NSTextField(labelWithString: label)
+        textField.font = NSFont.systemFont(ofSize: 10)
+        textField.textColor = .tertiaryLabelColor
+        textField.lineBreakMode = .byClipping
+        textField.maximumNumberOfLines = 1
+        textField.setContentCompressionResistancePriority(.required, for: .horizontal)
+        textField.setContentHuggingPriority(.required, for: .horizontal)
+
+        let chip = NSStackView(views: [iconView, textField])
+        chip.orientation = .horizontal
+        chip.alignment = .centerY
+        chip.spacing = 3
+        chip.setContentCompressionResistancePriority(.required, for: .horizontal)
+        chip.setContentHuggingPriority(.required, for: .horizontal)
+        return chip
     }
 
     private static func metadataPill(label: String, color: NSColor) -> NSTextField {

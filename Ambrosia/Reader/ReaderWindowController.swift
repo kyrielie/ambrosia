@@ -85,9 +85,16 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
         book: CalibreBook,
         jumpToSnippet: FTSOccurrenceSnippet? = nil,
         jumpToPassage: SemanticPassageMatch? = nil,
+        jumpToAnnotation: Annotation? = nil,
         searchQuery: String? = nil
     ) {
-        open(target: .singleBook(book), jumpToSnippet: jumpToSnippet, jumpToPassage: jumpToPassage, searchQuery: searchQuery)
+        open(
+            target: .singleBook(book),
+            jumpToSnippet: jumpToSnippet,
+            jumpToPassage: jumpToPassage,
+            jumpToAnnotation: jumpToAnnotation,
+            searchQuery: searchQuery
+        )
     }
 
     @MainActor
@@ -95,12 +102,15 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
         target: ReadingTarget,
         jumpToSnippet: FTSOccurrenceSnippet? = nil,
         jumpToPassage: SemanticPassageMatch? = nil,
+        jumpToAnnotation: Annotation? = nil,
         searchQuery: String? = nil
     ) {
         if let existing = openWindows[target.windowKey] {
             existing.showWindow(nil)
             existing.window?.makeKeyAndOrderFront(nil)
-            if let passage = jumpToPassage {
+            if let annotation = jumpToAnnotation {
+                existing.readerViewController?.jumpToAnnotation(annotation)
+            } else if let passage = jumpToPassage {
                 existing.readerViewController?.jumpToPassage(passage)
             } else if let snippet = jumpToSnippet {
                 existing.readerViewController?.jumpToSnippet(snippet, query: searchQuery)
@@ -114,6 +124,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
             target: target,
             initialJumpSnippet: jumpToSnippet,
             initialJumpPassage: jumpToPassage,
+            initialJumpAnnotation: jumpToAnnotation,
             initialSearchQuery: searchQuery
         )
         openWindows[target.windowKey] = wc
@@ -124,6 +135,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
         target: ReadingTarget,
         initialJumpSnippet: FTSOccurrenceSnippet? = nil,
         initialJumpPassage: SemanticPassageMatch? = nil,
+        initialJumpAnnotation: Annotation? = nil,
         initialSearchQuery: String? = nil
     ) {
         self.target = target
@@ -149,6 +161,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
             target: target,
             initialJumpSnippet: initialJumpSnippet,
             initialJumpPassage: initialJumpPassage,
+            initialJumpAnnotation: initialJumpAnnotation,
             initialSearchQuery: initialSearchQuery
         )
         self.readerViewController = vc

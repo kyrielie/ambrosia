@@ -138,12 +138,12 @@ extension CalibreLibrary {
 
     /// Returns structured tag matches with match class, tag type, and link frequency.
     /// Fast nonisolated path reads from `suggestionStore` snapshot off-actor.
-    nonisolated func tagMatches(prefix: String, limit: Int = 8) async -> [SuggestionMatch] {
+    nonisolated func tagMatches(prefix: String, limit: Int = 8, roleMask: UInt8? = nil) async -> [SuggestionMatch] {
         let trimmed = prefix.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
 
         if let snapshot = suggestionStore.tagSnapshot {
-            return snapshot.search(query: trimmed, limit: limit)
+            return snapshot.search(query: trimmed, limit: limit, roleMask: roleMask)
         }
         return await _tagSuggestionsFallback(prefix: trimmed, limit: limit)
     }

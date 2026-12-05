@@ -301,7 +301,9 @@ enum AO3OmnibusBuilder {
                 </header>
                 <dl class="tags">
                     <dt>Series:</dt><dd>\(xmlEscapeIncludingApostrophe(series.seriesName))</dd>
-                    <dt>Works:</dt><dd>\(parts.count) parts (\(report.presentIndices.count) present, \(report.missingIndices.count) missing)</dd>
+                    <dt>Works:</dt><dd>\(parts.count) parts (\(report.presentIndices.count) present, \(report.missingIndices.count) missing\(
+                        report.hiddenIndices.isEmpty ? "" : ", \(report.hiddenIndices.count) hidden"
+                    ))</dd>
                     <dt>Word Count:</dt><dd>\(formatNumber(series.totalWordCount)) words</dd>
                     \(fandomsTag)
                     \(relationshipsTag)

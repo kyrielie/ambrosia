@@ -32,13 +32,7 @@ struct SeriesRowDisplayModel: Equatable, Sendable {
         let tooltip = capped.hiddenCount > 0
             ? pills.dropFirst(capped.shown.count).map(\.label).joined(separator: ", ")
             : ""
-        let stats = LibraryStats(
-            chapterText: series.displayChapterCount.nilIfEmptyForLibraryRow,
-            isComplete: series.isComplete,
-            wordText: series.displayWordCount.nilIfEmptyForLibraryRow,
-            publishedText: series.earliestPublished.map(formatDate),
-            updatedText: series.latestUpdated.map(formatDate)
-        )
+        let stats = Self.makeStats(series: series, formatDate: formatDate)
         let description = RowDescriptionContent.series(works: series.works)
         return SeriesRowDisplayModel(
             stats: stats,
@@ -46,6 +40,16 @@ struct SeriesRowDisplayModel: Equatable, Sendable {
             hiddenPillCount: capped.hiddenCount,
             hiddenPillsTooltip: tooltip,
             description: description
+        )
+    }
+
+    static func makeStats(series: SeriesGroup, formatDate: (Date) -> String) -> LibraryStats {
+        LibraryStats(
+            chapterText: series.displayChapterCount.nilIfEmptyForLibraryRow,
+            isComplete: series.isComplete,
+            wordText: series.displayWordCount.nilIfEmptyForLibraryRow,
+            publishedText: series.earliestPublished.map(formatDate),
+            updatedText: series.latestUpdated.map(formatDate)
         )
     }
 }
@@ -234,7 +238,7 @@ struct SeriesListRow: View, Equatable {
                         .accessibilityAddTraits(.isButton)
                 }
                 if displayModel.hiddenPillCount > 0 {
-                    tagPill("+\(displayModel.hiddenPillCount)", role: .regular, isSelected: isSelected)
+                    tagPill("+\(displayModel.hiddenPillCount)", role: .freeform, isSelected: isSelected)
                         .help(displayModel.hiddenPillsTooltip)
                 }
             }
@@ -255,7 +259,7 @@ struct SeriesListRow: View, Equatable {
         ymdFormatter.string(from: date)
     }
 
-    private func tagPill(_ label: String, role: TagPillDisplay.Role, isSelected: Bool) -> some View {
+    private func tagPill(_ label: String, role: AO3TagRole, isSelected: Bool) -> some View {
         let store = ThemePaletteStore.shared
         let resolved = BadgeColorTable.colors(
             for: label,

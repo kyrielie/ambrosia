@@ -1,0 +1,142 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import Foundation
+
+enum VisibilityRuleType: String, CaseIterable, Codable, Sendable, Identifiable {
+    case block = "blacklist"
+    case allow = "whitelist"
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .block: return "Blacklist"
+        case .allow: return "Whitelist"
+        }
+    }
+}
+
+enum VisibilityRuleField: String, CaseIterable, Codable, Sendable, Identifiable {
+    case tag
+    case author
+    case series
+    case workID = "work_id"
+    case rating
+    case warning
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .tag:     return "Tag"
+        case .author:  return "Author"
+        case .series:  return "Series"
+        case .workID:  return "Work ID"
+        case .rating:  return "Rating"
+        case .warning: return "Warning"
+        }
+    }
+}
+
+enum VisibilityMatchMode: String, CaseIterable, Codable, Sendable, Identifiable {
+    case exact
+    case contains
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .exact:    return "Exact"
+        case .contains: return "Contains"
+        }
+    }
+}
+
+struct VisibilityRule: Identifiable, Codable, Equatable, Sendable {
+    let id: Int64
+    var ruleType: VisibilityRuleType
+    var field: VisibilityRuleField
+    var value: String
+    var matchMode: VisibilityMatchMode
+    var createdAt: Date
+    var enabled: Bool
+}
+
+/// Pure, actor-free evaluator for Blacklist / Whitelist visibility rules.
+///
+/// Evaluation order:
+/// 1. If `keepInteractedWorksVisible` is true and `protectedIDs.contains(bookID)`
+///    (where `protectedIDs` comes from **explicit** Liked / Read Later IDs only,
+///    never `effectiveLikedIDs` / `effectiveReadLaterIDs` per D5), the work is kept visible.
+/// 2. If any enabled whitelist rule matches the work, it overrides blacklist rules and
+///    keeps the work visible.
+/// 3. Otherwise, if any enabled blacklist rule matches the work, it is hidden.
+enum VisibilityRuleEngine {
+
+    struct WorkInput: Sendable {
+        let calibreID: Int
+        let tags: [String]
+        let authors: [String]
+        let seriesNames: [String]
+        let workID: String?
+        let rating: String?
+        let warnings: [String]
+    }
+
+    static func evaluateBlockedIDs(
+        works: [WorkInput],
+        rules: [VisibilityRule],
+        protectedIDs: Set<Int>,
+        keepInteractedWorksVisible: Bool
+    ) -> (blockedIDs: Set<Int>, protectedCount: Int) {
+        let enabledRules = rules.filter { $0.enabled && !$0.value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        let blockRules = enabledRules.filter { $0.ruleType == .block }
+        guard !blockRules.isEmpty else { return ([], 0) }
+        let allowRules = enabledRules.filter { $0.ruleType == .allow }
+
+        var blocked: Set<Int> = []
+        var protectedCount = 0
+
+        for work in works {
+            let matchesBlock = blockRules.contains { matches($0, work: work) }
+            guard matchesBlock else { continue }
+
+            if keepInteractedWorksVisible && protectedIDs.contains(work.calibreID) {
+                protectedCount += 1
+                continue
+            }
+            if allowRules.contains(where: { matches($0, work: work) }) {
+                continue
+            }
+            blocked.insert(work.calibreID)
+        }
+        return (blocked, protectedCount)
+    }
+
+    static func matches(_ rule: VisibilityRule, work: WorkInput) -> Bool {
+        let needle = rule.value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !needle.isEmpty else { return false }
+
+        let candidates: [String]
+        switch rule.field {
+        case .tag:
+            candidates = work.tags
+        case .author:
+            candidates = work.authors
+        case .series:
+            candidates = work.seriesNames
+        case .workID:
+            candidates = work.workID.map { [$0] } ?? []
+        case .rating:
+            candidates = work.rating.map { [$0] } ?? []
+        case .warning:
+            candidates = work.warnings
+        }
+
+        switch rule.matchMode {
+        case .exact:
+            return candidates.contains { $0.caseInsensitiveCompare(needle) == .orderedSame }
+        case .contains:
+            return candidates.contains { $0.localizedCaseInsensitiveContains(needle) }
+        }
+    }
+}

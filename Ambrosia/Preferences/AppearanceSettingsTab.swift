@@ -507,7 +507,7 @@ struct AppearanceSettingsTab: View {
 
     private func badgeSwatchButton(_ palette: BadgeColorPalette) -> some View {
         let isSelected = themeStore.badgeColorPalette == palette
-        let sampleRoles: [(String, TagPillDisplay.Role)] = [
+        let sampleRoles: [(String, AO3TagRole)] = [
             ("Explicit", .rating),
             ("M/M", .category),
             ("Fandom", .fandom)
@@ -607,14 +607,14 @@ struct AppearanceSettingsTab: View {
     }
 
     private var badgePreviewStrip: some View {
-        let samples: [(String, TagPillDisplay.Role)] = [
+        let samples: [(String, AO3TagRole)] = [
             ("Explicit", .rating),
             ("Major Character Death", .warning),
             ("M/M", .category),
             ("Fandom", .fandom),
             ("A/B", .relationship),
             ("Character", .character),
-            ("Angst", .regular)
+            ("Angst", .freeform)
         ]
 
         return FlowLayout(spacing: 6) {

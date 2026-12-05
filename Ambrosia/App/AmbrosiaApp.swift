@@ -147,6 +147,11 @@ struct AmbrosiaApp: App {
                 .keyboardShortcut("a", modifiers: [.command, .shift])
                 .disabled(session.activePath == nil)
 
+                Button("Visibility Rules…") {
+                    VisibilityRulesWindowController.show(session: session)
+                }
+                .disabled(session.activePath == nil)
+
                 Divider()
 
                 Menu("Export") {

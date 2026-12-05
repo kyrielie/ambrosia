@@ -45,12 +45,12 @@ enum BadgeColorTable {
 
     static func colors(
         for label: String,
-        role: TagPillDisplay.Role,
+        role: AO3TagRole,
         palette: BadgeColorPalette,
         accent: AppAccentPalette,
         isSelected: Bool = false
     ) -> ResolvedColors {
-        if palette == .monochrome || role == .regular {
+        if palette == .monochrome || role.isNeutralRole {
             let bg = isSelected
                 ? Color.secondary.opacity(0.28)
                 : Color(nsColor: .controlBackgroundColor)
@@ -122,7 +122,7 @@ enum BadgeColorTable {
 
     // MARK: - Helpers
 
-    private static func defaultNSColor(for role: TagPillDisplay.Role) -> NSColor {
+    private static func defaultNSColor(for role: AO3TagRole) -> NSColor {
         switch role {
         case .rating:       return .systemOrange
         case .fandom:       return .systemPurple
@@ -130,11 +130,12 @@ enum BadgeColorTable {
         case .character:    return .systemTeal
         case .category:     return .systemBlue
         case .warning:      return .systemRed
-        case .regular:      return .secondaryLabelColor
+        case .freeform, .unknown:
+            return .secondaryLabelColor
         }
     }
 
-    private static func semanticNSColor(for label: String, role: TagPillDisplay.Role) -> NSColor {
+    private static func semanticNSColor(for label: String, role: AO3TagRole) -> NSColor {
         switch role {
         case .rating:
             return semanticRatingHex[label].flatMap { NSColor(cssHex: $0) } ?? .systemOrange
@@ -148,12 +149,12 @@ enum BadgeColorTable {
             return .systemPink
         case .character:
             return .systemTeal
-        case .regular:
+        case .freeform, .unknown:
             return .secondaryLabelColor
         }
     }
 
-    private static func accentNSColor(for role: TagPillDisplay.Role, accent: AppAccentPalette) -> NSColor {
+    private static func accentNSColor(for role: AO3TagRole, accent: AppAccentPalette) -> NSColor {
         let baseHex = accent.primaryHex ?? "#3e8fb0"
         guard let base = NSColor(cssHex: baseHex)?.usingColorSpace(.sRGB) else {
             return defaultNSColor(for: role)
@@ -172,15 +173,16 @@ enum BadgeColorTable {
         case .relationship: offset = 0.40
         case .character:    offset = 0.55
         case .warning:      offset = 0.50
-        case .regular:      return .secondaryLabelColor
+        case .freeform, .unknown:
+            return .secondaryLabelColor
         }
 
         let rotated = (hue + offset).truncatingRemainder(dividingBy: 1.0)
         return NSColor(hue: rotated < 0 ? rotated + 1.0 : rotated, saturation: sat, brightness: bri, alpha: 1.0)
     }
 
-    private static func customNSColor(for role: TagPillDisplay.Role, palette: BadgeColorPalette) -> NSColor {
-        let hexMap: [TagPillDisplay.Role: String]
+    private static func customNSColor(for role: AO3TagRole, palette: BadgeColorPalette) -> NSColor {
+        let hexMap: [AO3TagRole: String]
         switch palette {
         case .editorial:
             hexMap = [
