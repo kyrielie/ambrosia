@@ -681,6 +681,11 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
             closeSuggestionPanel()
             return false  // let NSSearchToolbarItem handle the Cancel button normally
         }
+        if commandSelector == #selector(NSResponder.moveDown(_:)),
+           suggestionPanel?.isVisible != true {
+            focusLibraryList(selectFirstIfEmpty: true)
+            return true
+        }
         return false
     }
 
@@ -728,7 +733,7 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
                         self.commitFilterRule(rule)
                     }
                 }
-                self.searchToolbarItem?.searchField.window?.makeFirstResponder(nil)
+                self.focusLibraryList(selectFirstIfEmpty: false)
                 self.closeSuggestionPanel()
             }
             return
@@ -753,7 +758,7 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
                     self.clearSearchField()
                     self.commitFilterRule(rule)
                 }
-                self.searchToolbarItem?.searchField.window?.makeFirstResponder(nil)
+                self.focusLibraryList(selectFirstIfEmpty: false)
                 self.closeSuggestionPanel()
             }
             return
@@ -775,7 +780,7 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
         }
 
         closeSuggestionPanel()
-        field.window?.makeFirstResponder(nil)
+        focusLibraryList(selectFirstIfEmpty: false)
     }
 
     /// Commits a suggestion row tap: always produces a filter rule and clears the field.
@@ -784,7 +789,7 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
             let semanticQuery = "semantic:\(suggestion.value)"
             searchToolbarItem?.searchField.stringValue = semanticQuery
             toolbarState?.searchText = semanticQuery
-            searchToolbarItem?.searchField.window?.makeFirstResponder(nil)
+            focusLibraryList(selectFirstIfEmpty: false)
             closeSuggestionPanel()
             return
         }
@@ -802,7 +807,7 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
             self.toolbarState?.suppressNextSearchTextReload()
             self.clearSearchField()
             self.commitFilterRule(rule)
-            self.searchToolbarItem?.searchField.window?.makeFirstResponder(nil)
+            self.focusLibraryList(selectFirstIfEmpty: false)
             self.closeSuggestionPanel()
         }
     }
@@ -1147,6 +1152,30 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
         window.makeFirstResponder(searchField)
     }
 
+    @objc func focusLibraryList(selectFirstIfEmpty: Bool = true) {
+        guard let window = self.window,
+              let rootView = contentViewController?.view,
+              let tableView = Self.firstDescendantTableView(in: rootView) else { return }
+        window.makeKeyAndOrderFront(nil)
+        window.makeFirstResponder(tableView)
+        if selectFirstIfEmpty && tableView.selectedRowIndexes.isEmpty && tableView.numberOfRows > 0 {
+            tableView.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+            tableView.scrollRowToVisible(0)
+        }
+    }
+
+    private static func firstDescendantTableView(in view: NSView) -> NSTableView? {
+        if let tableView = view as? NSTableView, !tableView.isHiddenOrHasHiddenAncestor {
+            return tableView
+        }
+        for subview in view.subviews {
+            if let found = firstDescendantTableView(in: subview) {
+                return found
+            }
+        }
+        return nil
+    }
+
     var libraryViewController: LibraryViewController? {
         window?.contentViewController as? LibraryViewController
     }
@@ -1156,10 +1185,14 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
     }
 
     var currentSelectedBook: CalibreBook? {
-        if toolbarState?.viewMode == .email {
+        switch toolbarState?.viewMode {
+        case .email:
             return currentReaderVC?.activeBook ?? libraryViewController?.activeEmailVC?.selectedBook
+        case .list:
+            return libraryViewController?.displayController.selectedBook
+        case .ranking, nil:
+            return nil
         }
-        return nil
     }
 
     @objc func showBookInfoAction(_ sender: Any?) {

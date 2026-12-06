@@ -42,7 +42,28 @@ final class LibraryDisplayController {
             updateSelectedBook()
         }
     }
-    private(set) var selectedBook: CalibreBook?
+    var selectedItemIDs: Set<String> = [] {
+        didSet {
+            let singleID = selectedItemIDs.count == 1 ? selectedItemIDs.first : nil
+            if selectedItemID != singleID {
+                selectedItemID = singleID
+            } else {
+                updateSelectedBook()
+            }
+        }
+    }
+    private(set) var selectedBook: CalibreBook? {
+        didSet {
+            DispatchQueue.main.async {
+                AppDelegate.shared?.updateReaderMenuState()
+            }
+        }
+    }
+
+    var selectedItems: [LibraryItem] {
+        guard !selectedItemIDs.isEmpty else { return [] }
+        return items.filter { selectedItemIDs.contains($0.id) }
+    }
 
     // MARK: - Pagination & Offset State
 
@@ -519,7 +540,7 @@ final class LibraryDisplayController {
     // MARK: - Selection Resolution
 
     private func updateSelectedBook() {
-        guard let id = selectedItemID else {
+        guard let id = selectedItemID ?? selectedItemIDs.first(where: { _ in selectedItemIDs.count == 1 }) else {
             selectedBook = nil
             return
         }

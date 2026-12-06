@@ -253,6 +253,7 @@ struct AmbrosiaApp: App {
                 Button("Clear All Filters") {
                     AppDelegate.shared?.libraryWindowController?.clearAllFilters()
                 }
+                .keyboardShortcut(.delete, modifiers: [.command, .option])
                 .disabled(AppDelegate.shared?.libraryWindowController?.toolbarStateForCommands?.hasActiveFilter != true)
 
                 Button("Show Failed Metadata Extractions") {
@@ -287,10 +288,39 @@ struct AmbrosiaApp: App {
                 }
                 .keyboardShortcut("d", modifiers: [.command, .option])
 
+                Toggle("Show Filter Ribbon", isOn: Binding(
+                    get: { ReaderPreferences.shared.showFilterRibbon },
+                    set: { ReaderPreferences.shared.showFilterRibbon = $0 }
+                ))
+                .keyboardShortcut("f", modifiers: [.command, .control])
+
+                Button("Focus Library List") {
+                    AppDelegate.shared?.libraryWindowController?.focusLibraryList(selectFirstIfEmpty: true)
+                }
+                .keyboardShortcut("l", modifiers: [.command])
+                .disabled(session.activePath == nil)
+
+                Divider()
+
+                Button("Previous Page") {
+                    AppDelegate.shared?.libraryWindowController?.libraryViewController?.displayController.previousPage()
+                }
+                .keyboardShortcut(.leftArrow, modifiers: [.command, .control])
+                .disabled(AppDelegate.shared?.libraryWindowController?.libraryViewController?.displayController.hasPreviousPage != true)
+
+                Button("Next Page") {
+                    AppDelegate.shared?.libraryWindowController?.libraryViewController?.displayController.nextPage()
+                }
+                .keyboardShortcut(.rightArrow, modifiers: [.command, .control])
+                .disabled(AppDelegate.shared?.libraryWindowController?.libraryViewController?.displayController.hasNextPage != true)
+
+                Divider()
+
                 Toggle("Group by Series", isOn: Binding(
                     get: { ReaderPreferences.shared.groupBySeries },
                     set: { ReaderPreferences.shared.groupBySeries = $0 }
                 ))
+                .keyboardShortcut("g", modifiers: [.command, .option])
             }
 
             CommandGroup(after: .windowArrangement) {
@@ -304,11 +334,17 @@ struct AmbrosiaApp: App {
 
             CommandMenu("Reader") {
                 Button("Get Info…") {
-                    NSApp.sendAction(#selector(ReaderWindowController.showBookInfoAction(_:)),
-                                     to: nil, from: nil)
+                    if let libraryWindowController = AppDelegate.shared?.libraryWindowController,
+                       libraryWindowController.window?.isKeyWindow == true,
+                       !readerMenuState.isReaderFocused {
+                        libraryWindowController.showBookInfoAction(nil)
+                    } else {
+                        NSApp.sendAction(#selector(ReaderWindowController.showBookInfoAction(_:)),
+                                         to: nil, from: nil)
+                    }
                 }
                 .keyboardShortcut("i", modifiers: [.command])
-                .disabled(!readerMenuState.isReaderFocused)
+                .disabled(!readerMenuState.isReaderFocused && !readerMenuState.hasSelectedLibraryBook)
 
                 Divider()
 
@@ -554,6 +590,47 @@ struct AmbrosiaApp: App {
                     ReaderWindowController.resetAllToDefaultSize()
                 }
                 .disabled(!readerMenuState.isReaderFocused)
+            }
+        }
+        .commands {
+            CommandMenu("Library") {
+                Button("Toggle Like") {
+                    AppDelegate.shared?.libraryWindowController?.toolbarStateForCommands?.listCommandHandler?(.toggleLike)
+                }
+                .keyboardShortcut("l", modifiers: [.command, .shift])
+                .disabled(!readerMenuState.hasLibrarySelection)
+
+                Button("Toggle Read Later") {
+                    AppDelegate.shared?.libraryWindowController?.toolbarStateForCommands?.listCommandHandler?(.toggleReadLater)
+                }
+                .keyboardShortcut("b", modifiers: [.command, .shift])
+                .disabled(!readerMenuState.hasLibrarySelection)
+
+                Button("Mark as Read") {
+                    AppDelegate.shared?.libraryWindowController?.toolbarStateForCommands?.listCommandHandler?(.markRead)
+                }
+                .keyboardShortcut("m", modifiers: [.command, .shift])
+                .disabled(!readerMenuState.hasLibrarySelection)
+
+                Button("Skip") {
+                    AppDelegate.shared?.libraryWindowController?.toolbarStateForCommands?.listCommandHandler?(.skip)
+                }
+                .keyboardShortcut("k", modifiers: [.command, .shift])
+                .disabled(!readerMenuState.hasLibrarySelection)
+
+                Divider()
+
+                Button("Add to Collection…") {
+                    AppDelegate.shared?.libraryWindowController?.toolbarStateForCommands?.listCommandHandler?(.addToCollection)
+                }
+                .keyboardShortcut("c", modifiers: [.command, .option])
+                .disabled(!readerMenuState.hasLibrarySelection)
+
+                Button("Show Series Works") {
+                    AppDelegate.shared?.libraryWindowController?.toolbarStateForCommands?.listCommandHandler?(.showSeriesWorks)
+                }
+                .keyboardShortcut("w", modifiers: [.command, .option])
+                .disabled(!readerMenuState.hasSelectedSeries)
             }
         }
     }

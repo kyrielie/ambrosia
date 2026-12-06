@@ -583,6 +583,10 @@ final class ReaderPreferences {
         didSet { userDefaults.set(groupBySeries, forKey: Keys.groupBySeries) }
     }
 
+    var showFilterRibbon: Bool {
+        didSet { userDefaults.set(showFilterRibbon, forKey: Keys.showFilterRibbon) }
+    }
+
     /// Context menu configuration — not persisted.
     var contextMenu: ContextMenuPreferences = ContextMenuPreferences()
 
@@ -674,6 +678,7 @@ final class ReaderPreferences {
             SystemCollectionID.seriesOrMerged
         ]
         static let groupBySeries               = false
+        static let showFilterRibbon            = true
         static let defaultReadingMode          = ReadingMode.scroll
         static let ao3WorkLayoutOrder          = AO3WorkLayoutOrder.ao3Web
         static let preferredReader             = PreferredReaderOption.inbuilt
@@ -738,6 +743,7 @@ final class ReaderPreferences {
         // Deliberately the same literal key `LibraryToolbarState` already uses —
         // not a new namespaced key. See the `groupBySeries` property comment.
         static let groupBySeries               = "groupBySeries"
+        static let showFilterRibbon            = "rp.showFilterRibbon"
         static let defaultReadingMode          = "rp.defaultReadingMode"
         static let ao3WorkLayoutOrder          = "rp.ao3WorkLayoutOrder"
         static let preferredReader             = "rp.preferredReader"
@@ -883,6 +889,10 @@ final class ReaderPreferences {
             ? ud.bool(forKey: Keys.groupBySeries)
             : Defaults.groupBySeries
 
+        showFilterRibbon = ud.object(forKey: Keys.showFilterRibbon) != nil
+            ? ud.bool(forKey: Keys.showFilterRibbon)
+            : Defaults.showFilterRibbon
+
         let rawMode = ud.string(forKey: Keys.defaultReadingMode) ?? Defaults.defaultReadingMode.rawValue
         defaultReadingMode = ReadingMode(rawValue: rawMode) ?? .scroll
 
@@ -995,6 +1005,7 @@ final class ReaderPreferences {
             || keepInteractedWorksVisible != Defaults.keepInteractedWorksVisible
             || emailPillsShowCollections != Defaults.emailPillsShowCollections
             || groupBySeries != Defaults.groupBySeries
+            || showFilterRibbon != Defaults.showFilterRibbon
             || enableFullTextSearch != Defaults.enableFullTextSearch
             || enableSemanticSearch != Defaults.enableSemanticSearch
             || correctCalibreAmpEntities != Defaults.correctCalibreAmpEntities
@@ -1067,6 +1078,7 @@ final class ReaderPreferences {
         keepInteractedWorksVisible  = Defaults.keepInteractedWorksVisible
         emailPillsShowCollections   = Defaults.emailPillsShowCollections
         groupBySeries               = Defaults.groupBySeries
+        showFilterRibbon            = Defaults.showFilterRibbon
         enableFullTextSearch        = Defaults.enableFullTextSearch
         enableSemanticSearch        = Defaults.enableSemanticSearch
         correctCalibreAmpEntities   = Defaults.correctCalibreAmpEntities

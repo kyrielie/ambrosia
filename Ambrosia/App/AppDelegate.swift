@@ -199,6 +199,19 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if let lvc = libraryWindowController?.contentViewController as? LibraryViewController {
             ReaderMenuState.shared.libraryViewMode = lvc.toolbarState.viewMode
+            let isLibraryKey = libraryWindowController?.window?.isKeyWindow == true
+            let selected = lvc.displayController.selectedItems
+            ReaderMenuState.shared.hasSelectedLibraryBook = isLibraryKey && (libraryWindowController?.currentSelectedBook != nil)
+            ReaderMenuState.shared.hasLibrarySelection = isLibraryKey && lvc.toolbarState.viewMode == .list && !selected.isEmpty
+            if isLibraryKey, lvc.toolbarState.viewMode == .list, selected.count == 1, case .series = selected.first {
+                ReaderMenuState.shared.hasSelectedSeries = true
+            } else {
+                ReaderMenuState.shared.hasSelectedSeries = false
+            }
+        } else {
+            ReaderMenuState.shared.hasSelectedLibraryBook = false
+            ReaderMenuState.shared.hasLibrarySelection = false
+            ReaderMenuState.shared.hasSelectedSeries = false
         }
         if let rvc, case .series(let series) = rvc.target, let session {
             ReaderMenuState.shared.isSeriesReader = focused
@@ -826,6 +839,9 @@ final class ReaderMenuState {
     var seriesLikeState: SeriesLikeState = .none
     var seriesReadLaterState: SeriesLikeState = .none
     var libraryViewMode: LibraryViewMode = .list
+    var hasSelectedLibraryBook: Bool = false
+    var hasLibrarySelection: Bool = false
+    var hasSelectedSeries: Bool = false
 }
 
 @MainActor

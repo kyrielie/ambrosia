@@ -320,14 +320,34 @@ final class LibraryItemNSTableView: NSTableView {
     }
 
     override func keyDown(with event: NSEvent) {
+        let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         switch event.keyCode {
         case 36, 76: // Return / Enter
+            if modifiers.contains(.control) {
+                showContextMenuForSelectedRow()
+            } else {
+                handler?.openSelectedItems()
+            }
+        case 49 where modifiers.isEmpty: // Spacebar (Quick-open selected item)
             handler?.openSelectedItems()
         case 53: // Escape
             handler?.clearSelection()
+        case 109 where modifiers.contains(.shift), 110: // Shift+F10 or Menu key
+            showContextMenuForSelectedRow()
         default:
             super.keyDown(with: event)
         }
+    }
+
+    private func showContextMenuForSelectedRow() {
+        let row = selectedRow >= 0 ? selectedRow : (selectedRowIndexes.first ?? -1)
+        guard row >= 0, let menu = handler?.contextMenu(for: row) else { return }
+        let rowRect = rect(ofRow: row)
+        let visible = rowRect.intersection(visibleRect)
+        let anchor = visible.isNull
+            ? NSPoint(x: bounds.midX, y: visibleRect.midY)
+            : NSPoint(x: visible.minX + 24, y: visible.midY)
+        menu.popUp(positioning: nil, at: anchor, in: self)
     }
 
     override func validateProposedFirstResponder(_ responder: NSResponder, for event: NSEvent?) -> Bool {

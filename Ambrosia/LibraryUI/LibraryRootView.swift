@@ -92,6 +92,24 @@ struct LibraryRootView: View {
             .foregroundStyle(libraryTextColor)
             .tint(themeStore.appAccentPalette == .default ? nil : themeStore.appAccentPalette.primaryColor)
             .preferredColorScheme(prefs.resolvedLibraryColorScheme))
+            .onAppear {
+                toolbarState.listCommandHandler = handleListCommand
+            }
+            .onChange(of: selection) { _, newSelection in
+                if displayController.selectedItemIDs != newSelection {
+                    displayController.selectedItemIDs = newSelection
+                }
+            }
+            .onChange(of: displayController.items) { _, newItems in
+                let validIDs = Set(newItems.map(\.id))
+                let pruned = selection.intersection(validIDs)
+                if pruned != selection {
+                    selection = pruned
+                }
+                if displayController.selectedItemIDs != pruned {
+                    displayController.selectedItemIDs = pruned
+                }
+            }
     }
 
     private var mainLayout: some View {
@@ -118,7 +136,8 @@ struct LibraryRootView: View {
                 searchFailureBanner(message: "Search failed: \(message)", canRetry: false)
             }
             let showingHidden = !prefs.hideBlockedBooks && !session.cachedBlockedIDs.isEmpty
-            if toolbarState.hasActiveFilter || displayController.activeFullTextPhrase != nil || showingHidden {
+            let hasFilterRibbonContent = toolbarState.hasActiveFilter || displayController.activeFullTextPhrase != nil || showingHidden
+            if prefs.showFilterRibbon && hasFilterRibbonContent {
                 activeFilterChip(
                     count: toolbarState.activeFilterResult?.totalCount,
                     countPending: toolbarState.isFilterCountPending
@@ -204,46 +223,59 @@ struct LibraryRootView: View {
                 .buttonStyle(.borderless)
                 .font(.caption)
                 .foregroundStyle(.secondary)
+                Button {
+                    prefs.showFilterRibbon = false
+                } label: {
+                    Image(systemName: "chevron.up")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.borderless)
+                .help("Hide Filter Ribbon (⌃⌘F)")
             }
-            let flowContent = FlowLayout(spacing: 4) {
-                ForEach(completeRules) { rule in
-                    FilterRulePillView(
-                        rule: rule,
-                        suggestionStore: session.library?.suggestionStore,
-                        onRemove: { displayController.removeRule(id: rule.id) },
-                        onToggleNegation: { displayController.toggleRuleNegation(id: rule.id) },
-                        onConvertToFirstRelationship: { displayController.convertTagRule(id: rule.id, to: .firstRelationship) },
-                        onConvertToFirstCharacter: { displayController.convertTagRule(id: rule.id, to: .firstCharacter) },
-                        onConvertToTag: { displayController.convertPositionRuleToTag(id: rule.id) },
-                        onToggleVariants: { displayController.setRuleVariants(id: rule.id, enabled: $0) },
-                        onEditInDrawer: { toolbarState.showFilterDrawer = true },
-                        onClearAll: { displayController.clearAllFilters() }
-                    )
+            let hasAnyPill = !completeRules.isEmpty
+                || displayController.activeFullTextPhrase != nil
+                || toolbarState.pendingFullTextSearch != nil
+                || (!prefs.hideBlockedBooks && !session.cachedBlockedIDs.isEmpty)
+            if hasAnyPill {
+                let flowContent = FlowLayout(spacing: 4) {
+                    ForEach(completeRules) { rule in
+                        FilterRulePillView(
+                            rule: rule,
+                            suggestionStore: session.library?.suggestionStore,
+                            onRemove: { displayController.removeRule(id: rule.id) },
+                            onToggleNegation: { displayController.toggleRuleNegation(id: rule.id) },
+                            onConvertToFirstRelationship: { displayController.convertTagRule(id: rule.id, to: .firstRelationship) },
+                            onConvertToFirstCharacter: { displayController.convertTagRule(id: rule.id, to: .firstCharacter) },
+                            onConvertToTag: { displayController.convertPositionRuleToTag(id: rule.id) },
+                            onToggleVariants: { displayController.setRuleVariants(id: rule.id, enabled: $0) },
+                            onEditInDrawer: { toolbarState.showFilterDrawer = true },
+                            onClearAll: { displayController.clearAllFilters() }
+                        )
+                    }
+                    if let phrase = displayController.activeFullTextPhrase {
+                        FullTextPillView(
+                            phrase: phrase,
+                            onRemove: { displayController.removeFullTextPhrase() }
+                        )
+                    }
+                    if let pending = toolbarState.pendingFullTextSearch {
+                        PendingFullTextPillView(
+                            phrase: pending.phrase,
+                            onCancel: { displayController.cancelPendingFullText() }
+                        )
+                    }
+                    if !prefs.hideBlockedBooks && !session.cachedBlockedIDs.isEmpty {
+                        HiddenByRulePillView(
+                            count: session.cachedBlockedIDs.count,
+                            onReenable: {
+                                prefs.hideBlockedBooks = true
+                            }
+                        )
+                    }
                 }
-                if let phrase = displayController.activeFullTextPhrase {
-                    FullTextPillView(
-                        phrase: phrase,
-                        onRemove: { displayController.removeFullTextPhrase() }
-                    )
-                }
-                if let pending = toolbarState.pendingFullTextSearch {
-                    PendingFullTextPillView(
-                        phrase: pending.phrase,
-                        onCancel: { displayController.cancelPendingFullText() }
-                    )
-                }
-                if !prefs.hideBlockedBooks && !session.cachedBlockedIDs.isEmpty {
-                    HiddenByRulePillView(
-                        count: session.cachedBlockedIDs.count,
-                        onReenable: {
-                            prefs.hideBlockedBooks = true
-                        }
-                    )
-                }
-            }
-            let maxRibbonHeight: CGFloat = 78 // 3 rows × 22pt pill height + 2 × 4pt spacing + 2pt stroke padding
-            ScrollView(.vertical, showsIndicators: true) {
-                flowContent
+                let maxRibbonHeight: CGFloat = 78 // 3 rows × 22pt pill height + 2 × 4pt spacing + 2pt stroke padding
+                let measuredFlow = flowContent
                     .padding(.vertical, 1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .onGeometryChange(for: CGFloat.self) { proxy in
@@ -253,12 +285,22 @@ struct LibraryRootView: View {
                             filterRibbonContentHeight = newHeight
                         }
                     }
+
+                if filterRibbonContentHeight > maxRibbonHeight {
+                    ScrollView(.vertical, showsIndicators: true) {
+                        measuredFlow
+                    }
+                    .frame(height: maxRibbonHeight)
+                } else {
+                    measuredFlow
+                }
             }
-            .frame(height: filterRibbonContentHeight > 0 ? min(filterRibbonContentHeight, maxRibbonHeight) : nil)
-            .frame(maxHeight: maxRibbonHeight)
         }
         .padding(.horizontal, 16).padding(.vertical, 8)
         .filterBarBackground()
+        .onDisappear {
+            filterRibbonContentHeight = 0
+        }
     }
 
     // MARK: - Item List
@@ -307,6 +349,61 @@ struct LibraryRootView: View {
                 buildContextMenu(clicked: clicked, selected: selected)
             }
         )
+    }
+
+    private func handleListCommand(_ command: LibraryListCommand) {
+        let selected = displayController.selectedItems
+        guard !selected.isEmpty else { return }
+        let targetBooks = selected.flatMap(\.contextBooks)
+
+        switch command {
+        case .openSelected:
+            openItems(selected)
+        case .toggleLike:
+            if selected.count == 1, let first = selected.first {
+                switch first {
+                case .series(let series):
+                    if series.isFlaggable { toggleLike(for: series) }
+                case .book(let book), .orphanedSeriesEntry(let book, _):
+                    toggleLike(for: book)
+                }
+            } else {
+                for item in selected {
+                    switch item {
+                    case .series(let series):
+                        if series.isFlaggable { toggleLike(for: series) }
+                    case .book(let book), .orphanedSeriesEntry(let book, _):
+                        toggleLike(for: book)
+                    }
+                }
+            }
+        case .toggleReadLater:
+            if selected.count == 1, let first = selected.first {
+                switch first {
+                case .series(let series):
+                    if series.isFlaggable { toggleReadLater(for: series) }
+                case .book(let book), .orphanedSeriesEntry(let book, _):
+                    toggleReadLater(for: book)
+                }
+            } else {
+                addToReadLater(targetBooks)
+            }
+        case .markRead:
+            markRead(targetBooks)
+        case .skip:
+            skip(targetBooks)
+        case .addToCollection:
+            guard let anchorItem = selected.first else { return }
+            showCollectionPickerPopover(for: targetBooks.map(\.id), itemID: anchorItem.id)
+        case .showSeriesWorks:
+            guard selected.count == 1, case .series(let series) = selected.first else { return }
+            popoverController.show(
+                SeriesIndexPopoverView(series: series),
+                forItemID: selected[0].id,
+                session: session,
+                colorScheme: prefs.resolvedLibraryColorScheme
+            )
+        }
     }
 
     private func openItems(_ targets: [LibraryItem]) {
@@ -671,21 +768,35 @@ struct LibraryRootView: View {
             }
             .disabled(!displayController.hasPreviousPage)
             .buttonStyle(.borderless)
+            .help("Previous Page (⌃⌘←)")
             Spacer()
             if session.isOpen {
-                if displayController.shouldGroupSeriesRows {
-                    if let total = displayController.visibleTotalCount {
-                        let totalPages = max(1, Int(ceil(Double(total) / Double(displayController.pageSize))))
-                        Text("Page \(displayController.offsetState.currentPage + 1) of \(totalPages)")
-                            .font(.callout).foregroundStyle(.secondary)
+                HStack(spacing: 10) {
+                    if displayController.shouldGroupSeriesRows {
+                        if let total = displayController.visibleTotalCount {
+                            let totalPages = max(1, Int(ceil(Double(total) / Double(displayController.pageSize))))
+                            Text("Page \(displayController.offsetState.currentPage + 1) of \(totalPages)")
+                                .font(.callout).foregroundStyle(.secondary)
+                        } else {
+                            Text("\(displayController.items.count) item\(displayController.items.count == 1 ? "" : "s") on this page")
+                                .font(.callout).foregroundStyle(.secondary)
+                        }
                     } else {
-                        Text("\(displayController.items.count) item\(displayController.items.count == 1 ? "" : "s") on this page")
-                            .font(.callout).foregroundStyle(.secondary)
+                        let start = displayController.books.isEmpty ? 0 : displayController.offsetState.currentPage * displayController.pageSize + 1
+                        let end   = displayController.offsetState.currentPage * displayController.pageSize + displayController.books.count
+                        Text("\(start)–\(end) of \(displayController.visibleTotalCount ?? displayCount)").font(.callout).foregroundStyle(.secondary)
                     }
-                } else {
-                    let start = displayController.books.isEmpty ? 0 : displayController.offsetState.currentPage * displayController.pageSize + 1
-                    let end   = displayController.offsetState.currentPage * displayController.pageSize + displayController.books.count
-                    Text("\(start)–\(end) of \(displayController.visibleTotalCount ?? displayCount)").font(.callout).foregroundStyle(.secondary)
+                    let showingHidden = !prefs.hideBlockedBooks && !session.cachedBlockedIDs.isEmpty
+                    if !prefs.showFilterRibbon && (toolbarState.hasActiveFilter || displayController.activeFullTextPhrase != nil || showingHidden) {
+                        Button {
+                            prefs.showFilterRibbon = true
+                        } label: {
+                            Label("Show Filters", systemImage: "line.3.horizontal.decrease.circle")
+                                .font(.caption)
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Show Filter Ribbon (⌃⌘F)")
+                    }
                 }
             }
             Spacer()
@@ -699,6 +810,7 @@ struct LibraryRootView: View {
             }
             .disabled(!displayController.hasNextPage)
             .buttonStyle(.borderless)
+            .help("Next Page (⌃⌘→)")
         }
         .padding(.horizontal, 16).padding(.vertical, 8)
         .background(libraryBGColor)

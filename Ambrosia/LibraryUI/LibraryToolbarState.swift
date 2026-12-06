@@ -9,6 +9,16 @@ enum LibraryViewMode: Int {
     case ranking = 2
 }
 
+enum LibraryListCommand: Sendable {
+    case openSelected
+    case toggleLike
+    case toggleReadLater
+    case markRead
+    case skip
+    case addToCollection
+    case showSeriesWorks
+}
+
 // MARK: - LibraryToolbarState
 
 @Observable
@@ -79,6 +89,7 @@ final class LibraryToolbarState {
     var showEmailReaderSidebar: Bool = false
     var isEmailReaderSidebarVisible: Bool = false
     var emailReaderSidebarMode: EmailReaderSidebarMode = .annotations
+    @ObservationIgnored var listCommandHandler: ((LibraryListCommand) -> Void)?
 
     // MARK: - Filter state
 

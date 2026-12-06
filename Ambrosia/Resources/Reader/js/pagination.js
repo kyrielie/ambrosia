@@ -138,6 +138,8 @@
 
     window.ambrosiaScrollToColumn = function (n) {
     if (!_ready) return;
+    document.documentElement.style.transform = '';
+    document.body.style.transform = '';
     var max = window.ambrosiaColumnCount() - 1;
     var col = Math.max(0, Math.min(Math.round(n), max));
     var target = col * _colAndGap;
@@ -146,10 +148,10 @@
     // WebKit undercounts html's trailing padding-right in scrollWidth once
     // content overflows, so the native scroll clamp can land short of `target`
     // — visible only on the terminal column of a spine.
-    // Compensate visually by shifting body, NOT html (html carries the themed background).
+    // Shift html (not body, which gets clipped against html's column box on
+    // the left); webView.underPageBackgroundColor fills the trailing strip.
     var shortfall = target - window.scrollX;
-    document.documentElement.style.transform = '';
-    document.body.style.transform = shortfall > 0
+    document.documentElement.style.transform = shortfall > 0
     ? 'translateX(-' + shortfall + 'px)'
     : '';
     };
@@ -208,6 +210,7 @@
 
     window.ambrosiaNavigateToOffset = function (charOffset) {
     if (!_ready) return;
+    document.documentElement.style.transform = '';
     document.body.style.transform = '';
     var pos = _nodeAtChar(charOffset);
     if (!pos) return;
@@ -227,6 +230,7 @@
 
     window.ambrosiaScrollToAnchor = function (id) {
     if (!_ready) return;
+    document.documentElement.style.transform = '';
     document.body.style.transform = '';
     var el = document.getElementById(id)
     || document.querySelector('[name="' + id + '"]');

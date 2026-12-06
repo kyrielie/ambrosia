@@ -51,6 +51,7 @@ reflect implementation progress.
 | [`on-device-ai-reading-aids-plan.md`](on-device-ai-reading-aids-plan.md) | **On-Device Apple Intelligence Reading Aids (Proposed 📋)**<br/>macOS 26+ isolated `AIAssistantService`, WIP Chapter Recap, bounded passage Explain/Summarize with explicit save | `Ambrosia/Intelligence/` &bull; `Ambrosia/Reader/` | [docs/reader.md](../reader.md) &bull; [docs/guides/local-dev-references.md](../guides/local-dev-references.md) |
 | [`ambrosia-nectar-library-seeding-plan.md`](ambrosia-nectar-library-seeding-plan.md) | **Ambrosia to Nectar Library Seeding (Proposed)**<br/>Filtered subset seeding (up to 70k works / ~30 GB) into Nectar | Cross-app | [docs/local-feed-server.md](../local-feed-server.md) |
 | [`ambrosia-nectar-synced-architecture-plan.md`](ambrosia-nectar-synced-architecture-plan.md) | **Ambrosia ↔ Nectar Synced Architecture (Draft)**<br/>Shared `AO3Core` module and bidirectional metadata/state sync | Cross-app | [docs/guides/three-app-suite-framework.md](../guides/three-app-suite-framework.md) |
+| [`library-keyboard-controls-plan.md`](library-keyboard-controls-plan.md) | **Library Keyboard Controls & Multi-Key Bindings (Proposed 📋)**<br/>WASD / Vim (`j`/`k`) row navigation schemes in `LibraryItemTable`, `[KeyBinding]` multi-binding support, optional `⌘K` Command Palette | `Ambrosia/LibraryUI/` &bull; `Ambrosia/Reader/` &bull; `Ambrosia/Preferences/` | [docs/library-ui.md](../library-ui.md) |
 
 ## Planning Registers and Guides
 
