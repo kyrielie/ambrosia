@@ -203,7 +203,6 @@ final class PaginationEngine: NSObject {
             let fraction = dict["f"] ?? 0
             let col = Int(dict["c"] ?? 0)
             let total = Int(dict["t"] ?? 1)
-            self?.positionDidChange?(col, total)
             completion(fraction, col, total)
         }
     }

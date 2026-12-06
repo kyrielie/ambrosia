@@ -324,6 +324,8 @@ extension ReaderViewController {
                 completion?()
                 return
             }
+            self.currentColumn = col
+            self.totalColumns = total
             guard let ref = self.spineMap.ref(atGlobalIndex: self.currentSpineIndex) else {
                 completion?()
                 return

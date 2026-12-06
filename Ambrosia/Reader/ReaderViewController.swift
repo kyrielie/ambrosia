@@ -362,7 +362,6 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
             guard let self else { return }
             self.currentColumn = col
             self.totalColumns = total
-            self.savePaginatedProgress()
             self.onReadingProgressChanged?()
         }
         engine.spineDidLoad = { [weak self] total in

@@ -492,9 +492,8 @@ final class EmailLibraryViewController: NSViewController {
         let rvc = ReaderViewController(target: target)
         currentReaderVC = rvc
         rvc.view.appearance = ReaderPreferences.shared.resolvedLibraryNSAppearance
-        rvc.onReadingProgressChanged = { [weak self] in
+        rvc.onReadingProgressChanged = {
             DispatchQueue.main.async {
-                self?.displayController.refreshBookStates()
                 AppDelegate.shared?.updateReaderMenuState()
             }
         }
