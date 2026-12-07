@@ -158,7 +158,10 @@ extension ReaderViewController {
             self.onAnnotationsChanged?(previousAnnotations)
             self.refreshSidebarIfVisible()
             if !deleted.isPointAnnotation {
-                HighlightBridge.restoreHighlights([deleted], into: self.webView)
+                HighlightBridge.clearHighlights(from: self.webView) { [weak self] in
+                    guard let self else { return }
+                    self.restoreVisibleHighlights(from: previousAnnotations)
+                }
             } else {
                 self.webView.evaluateJavaScript("window.ambrosiaHighlight(\(deleted.startChar));", completionHandler: nil)
             }

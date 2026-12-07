@@ -140,29 +140,47 @@ extension ReaderPreferences {
         strong, b { font-weight: bold; }
         h1, h2, h3, h4, h5, h6 { font-weight: bold; margin: 1em 0 0.5em; line-height: 1.2; }
         mark.ambrosia-highlight {
-            background-color: color-mix(in srgb, var(--ambrosia-hl-yellow, #FFCC00) var(--ambrosia-hl-opacity, 72%), transparent);
+            background-color: color-mix(in srgb,
+                var(--ambrosia-hl-yellow, #FFCC00) var(--ambrosia-hl-opacity, 72%),
+                var(--ambrosia-hl-surface, var(--ambrosia-bg))
+            );
             color: inherit;
             border-radius: 0.15em;
-            padding: min(0.1em, max(0em, (var(--ambrosia-line-height, 1.4) - 1) * 0.5em)) 0.05em;
+            padding: min(0.1em, max(0em, (var(--ambrosia-line-height, 1.4) - 1.2) * 0.5em)) 0.05em;
             -webkit-box-decoration-break: clone;
             box-decoration-break: clone;
             line-height: inherit;
             cursor: pointer;
         }
         mark.ambrosia-highlight[data-annotation-color="yellow"] {
-            background-color: color-mix(in srgb, var(--ambrosia-hl-yellow, #FFCC00) var(--ambrosia-hl-opacity, 72%), transparent);
+            background-color: color-mix(in srgb,
+                var(--ambrosia-hl-yellow, #FFCC00) var(--ambrosia-hl-opacity, 72%),
+                var(--ambrosia-hl-surface, var(--ambrosia-bg))
+            );
         }
         mark.ambrosia-highlight[data-annotation-color="red"] {
-            background-color: color-mix(in srgb, var(--ambrosia-hl-red, #FF3B30) var(--ambrosia-hl-opacity, 72%), transparent);
+            background-color: color-mix(in srgb,
+                var(--ambrosia-hl-red, #FF3B30) var(--ambrosia-hl-opacity, 72%),
+                var(--ambrosia-hl-surface, var(--ambrosia-bg))
+            );
         }
         mark.ambrosia-highlight[data-annotation-color="green"] {
-            background-color: color-mix(in srgb, var(--ambrosia-hl-green, #34C759) var(--ambrosia-hl-opacity, 72%), transparent);
+            background-color: color-mix(in srgb,
+                var(--ambrosia-hl-green, #34C759) var(--ambrosia-hl-opacity, 72%),
+                var(--ambrosia-hl-surface, var(--ambrosia-bg))
+            );
         }
         mark.ambrosia-highlight[data-annotation-color="blue"] {
-            background-color: color-mix(in srgb, var(--ambrosia-hl-blue, #007AFF) var(--ambrosia-hl-opacity, 72%), transparent);
+            background-color: color-mix(in srgb,
+                var(--ambrosia-hl-blue, #007AFF) var(--ambrosia-hl-opacity, 72%),
+                var(--ambrosia-hl-surface, var(--ambrosia-bg))
+            );
         }
         mark.ambrosia-highlight[data-annotation-color="purple"] {
-            background-color: color-mix(in srgb, var(--ambrosia-hl-purple, #AF52DE) var(--ambrosia-hl-opacity, 72%), transparent);
+            background-color: color-mix(in srgb,
+                var(--ambrosia-hl-purple, #AF52DE) var(--ambrosia-hl-opacity, 72%),
+                var(--ambrosia-hl-surface, var(--ambrosia-bg))
+            );
         }
         mark.ambrosia-highlight[data-overlap="underline"] {
             background-color: transparent !important;
@@ -183,6 +201,10 @@ extension ReaderPreferences {
         }
         mark.ambrosia-highlight[data-overlap="underline"][data-annotation-color="purple"] {
             text-decoration-color: var(--ambrosia-hl-purple, #AF52DE);
+        }
+        /* Prevent nested highlights from stacking alpha and becoming more opaque. */
+        mark.ambrosia-highlight:not([data-overlap="underline"]) mark.ambrosia-highlight {
+            background-color: transparent !important;
         }
         @keyframes ambrosia-highlight-flash {
             0% { box-shadow: 0 0 0 3px rgba(10, 132, 255, 0.6); }
@@ -222,6 +244,7 @@ extension ReaderPreferences {
             border-radius: 6px;
             box-shadow: 1px 1px 4px rgba(0, 0, 0, 0.08);
             background-color: var(--ao3-preface-background-color);
+            --ambrosia-hl-surface: var(--ao3-preface-background-color);
             color: var(--ao3-preface-text-color);
             font-size: 0.95em;
             line-height: 1.5;
@@ -419,20 +442,27 @@ extension ReaderPreferences {
 
         let availableWidth = vw - 2 * marginHInt
 
-        var colGap = max(1, Int((marginH * 2).rounded()))
+        // Keep horizontal padding off `html` and on `body` instead:
+        // WebKit drops `html`'s trailing `padding-right` from `scrollWidth`
+        // once columns overflow, clamping the final column `marginHInt` px short.
+        // Sizing columns to the full viewport (`colWidth = vw`, `colGap = 0` in
+        // single-column) with `body { padding: 0 marginHInt }` makes
+        // `scrollWidth == n * colWidth` so `window.scrollX` reaches every
+        // column exactly with zero shortfall.
+        let colGap: Int
         let colWidth: Int
         if colsPerScreen <= 1 {
-            colWidth = availableWidth
+            colGap = 0
+            colWidth = vw
         } else {
-            let raw = availableWidth + colGap
-            let overhang = raw % colsPerScreen
-            if overhang != 0 { colGap += colsPerScreen - overhang }
-            colWidth = (availableWidth + colGap) / colsPerScreen - colGap
+            let overhang = vw % colsPerScreen
+            colGap = overhang
+            colWidth = (vw - overhang) / colsPerScreen
         }
 
         let capSingleColumn = colsPerScreen <= 1 && maxWidth < availableWidth
         let bodyWidthCSS = capSingleColumn
-            ? "max-width: \(maxWidth)px !important; margin: 0 auto !important;"
+            ? "max-width: \(maxWidth + 2 * marginHInt)px !important; margin: 0 auto !important;"
             : "max-width: none !important; margin: 0 !important;"
 
         #if DEBUG
@@ -455,8 +485,8 @@ extension ReaderPreferences {
             max-height: \(vh)px !important;
             min-width: \(vw)px !important;
             min-height: \(vh)px !important;
-            padding-left: \(marginHInt)px !important;
-            padding-right: \(marginHInt)px !important;
+            padding-left: 0px !important;
+            padding-right: 0px !important;
             padding-top: \(Int(marginV))px !important;
             padding-bottom: \(Int(marginV))px !important;
             column-width: \(colWidth)px !important;
@@ -471,6 +501,7 @@ extension ReaderPreferences {
         body {
             width: 100% !important;
             \(bodyWidthCSS)
+            padding: 0 \(marginHInt)px !important;
             height: auto !important;
             overflow: visible !important;
             box-sizing: border-box !important;

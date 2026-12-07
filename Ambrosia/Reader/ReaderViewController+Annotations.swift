@@ -372,7 +372,10 @@ extension ReaderViewController {
         ) { [weak self] merged, _ in
             guard let self else { return }
             self.onAnnotationsChanged?(merged)
-            self.restoreVisibleHighlights(from: merged)
+            HighlightBridge.clearHighlights(from: self.webView) { [weak self] in
+                guard let self else { return }
+                self.restoreVisibleHighlights(from: merged)
+            }
             self.refreshSidebarIfVisible()
             self.refreshTOCSidebarIfVisible()
         }
