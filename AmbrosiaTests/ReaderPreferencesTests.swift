@@ -381,4 +381,37 @@ final class ReaderPreferencesTests: XCTestCase {
         c2.cancel()
     }
 
+    func testPaginatedColumnCSSKeepsHorizontalPaddingOffHTMLAndMatchesViewportPitch() {
+        let suiteName = "com.ambrosia.test-prefs-\(UUID().uuidString)"
+        guard let ud = UserDefaults(suiteName: suiteName) else {
+            return XCTFail("Failed to create test UserDefaults suite")
+        }
+        defer { ud.removePersistentDomain(forName: suiteName) }
+
+        let prefs = ReaderPreferences(userDefaults: ud)
+        prefs.paddingH = 48
+
+        prefs.colsPerScreen = .one
+        let oneColCSS = prefs.paginatedColumnCSS(viewportWidth: 800, viewportHeight: 600)
+        XCTAssertTrue(oneColCSS.contains("padding-left: 0px !important;"))
+        XCTAssertTrue(oneColCSS.contains("padding-right: 0px !important;"))
+        XCTAssertTrue(oneColCSS.contains("padding: 0 48px !important;"))
+        XCTAssertTrue(oneColCSS.contains("column-width: 800px !important;"))
+        XCTAssertTrue(oneColCSS.contains("column-gap: 0px !important;"))
+
+        prefs.colsPerScreen = .two
+        let twoColOddCSS = prefs.paginatedColumnCSS(viewportWidth: 801, viewportHeight: 600)
+        XCTAssertTrue(twoColOddCSS.contains("padding-left: 0px !important;"))
+        XCTAssertTrue(twoColOddCSS.contains("padding-right: 0px !important;"))
+        XCTAssertTrue(twoColOddCSS.contains("column-width: 400px !important;"))
+        XCTAssertTrue(twoColOddCSS.contains("column-gap: 1px !important;"))
+
+        prefs.colsPerScreen = .three
+        let threeColCSS = prefs.paginatedColumnCSS(viewportWidth: 800, viewportHeight: 600)
+        XCTAssertTrue(threeColCSS.contains("padding-left: 0px !important;"))
+        XCTAssertTrue(threeColCSS.contains("padding-right: 0px !important;"))
+        XCTAssertTrue(threeColCSS.contains("column-width: 266px !important;"))
+        XCTAssertTrue(threeColCSS.contains("column-gap: 2px !important;"))
+    }
+
 }

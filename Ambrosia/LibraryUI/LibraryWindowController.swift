@@ -116,7 +116,12 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
+    private var surfacePaletteObserver: NSObjectProtocol?
+
     deinit {
+        if let surfacePaletteObserver {
+            NotificationCenter.default.removeObserver(surfacePaletteObserver)
+        }
         removeSuggestionMouseMonitor()
         removeSearchDismissMouseMonitor()
         removeWindowMoveResizeObservers()
@@ -129,15 +134,52 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
         window?.appearance = appearance
         window?.contentView?.appearance = appearance
         suggestionPanel?.appearance = appearance
+        applyLibraryTitlebarTint()
+    }
+
+    private func applyLibraryTitlebarTint() {
+        guard let window else { return }
+        let store = ThemePaletteStore.shared
+        let isDark = window.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        if store.tintLibraryTitlebar,
+           ReaderPreferences.shared.libraryColorMode == .systemDefault,
+           let hexSet = store.resolvedSurfaceHexSet(isDark: isDark),
+           let color = NSColor(cssHex: hexSet.toolbarBackground) {
+            window.titlebarAppearsTransparent = true
+            window.backgroundColor = color
+            if let searchField = searchToolbarItem?.searchField {
+                searchField.drawsBackground = true
+                searchField.backgroundColor = NSColor(cssHex: hexSet.searchFieldBackground)
+            }
+        } else {
+            window.titlebarAppearsTransparent = false
+            window.backgroundColor = .windowBackgroundColor
+            if let searchField = searchToolbarItem?.searchField {
+                searchField.drawsBackground = false
+                searchField.backgroundColor = nil
+            }
+        }
     }
 
     private func startObservingAppearance() {
         withObservationTracking {
             _ = ReaderPreferences.shared.libraryAppearanceMode
+            _ = ReaderPreferences.shared.libraryColorMode
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 self?.applyLibraryAppearance()
                 self?.startObservingAppearance()
+            }
+        }
+        if surfacePaletteObserver == nil {
+            surfacePaletteObserver = NotificationCenter.default.addObserver(
+                forName: .surfacePaletteDidChange,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.applyLibraryTitlebarTint()
+                }
             }
         }
     }
@@ -265,6 +307,7 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
             item.searchField.target = self
             item.searchField.action = #selector(searchFieldChanged(_:))
             searchToolbarItem = item
+            applyLibraryTitlebarTint()
             DispatchQueue.main.async { [weak self] in self?.repositionSuggestionPanelIfNeeded() }
             return item
 

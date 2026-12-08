@@ -334,8 +334,8 @@ struct VisibilityRulesView: View {
                         Button("Whitelist") {
                             Task {
                                 let ao3 = (try? await session.metaDB?.ao3Metadata(for: [book.id]))?[book.id]
-                                let field: VisibilityRuleField = (ao3?.workID != nil) ? .workID : .series
-                                let value = ao3?.workID ?? book.title
+                                let field: VisibilityRuleField = (ao3?.workID != nil) ? .workID : .calibreID
+                                let value = ao3?.workID ?? String(book.id)
                                 _ = try? await session.metaDB?.addVisibilityRule(
                                     ruleType: .allow,
                                     field: field,

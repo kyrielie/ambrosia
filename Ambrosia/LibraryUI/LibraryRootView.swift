@@ -36,8 +36,6 @@ struct LibraryRootView: View {
         switch prefs.libraryColorMode {
         case .systemDefault:
             return themeStore.resolvedWindowBackground(isDark: effectiveIsDark)
-        case .accentColor:
-            return themeStore.appAccentPalette.primaryColor.opacity(0.08)
         case .custom:
             return Color(hex: effectiveIsDark
                          ? prefs.libraryDarkBackgroundColor
@@ -48,7 +46,7 @@ struct LibraryRootView: View {
 
     private var libraryTextColor: Color {
         switch prefs.libraryColorMode {
-        case .systemDefault, .accentColor:
+        case .systemDefault:
             if let hex = themeStore.resolvedSurfaceHexSet(isDark: effectiveIsDark)?.vibrantText,
                let color = Color(hex: hex) {
                 return color
@@ -309,9 +307,15 @@ struct LibraryRootView: View {
         switch prefs.libraryColorMode {
         case .systemDefault:
             return themeStore.resolvedListBackground(isDark: effectiveIsDark)
-        case .accentColor, .custom:
+        case .custom:
             return libraryBGColor
         }
+    }
+
+    private var libraryHairlineColor: Color {
+        prefs.libraryColorMode == .systemDefault
+            ? themeStore.resolvedHairline(isDark: effectiveIsDark)
+            : Color(nsColor: .separatorColor)
     }
 
     private var rowContentVersion: Int {
@@ -321,7 +325,8 @@ struct LibraryRootView: View {
         hasher.combine(displayController.singletonSeriesWarnings.count)
         hasher.combine(displayController.searchMatchBadges.count)
         hasher.combine(themeStore.useInsetCards)
-        hasher.combine(themeStore.cardCornerStyle)
+        hasher.combine(themeStore.showCardBorder)
+        hasher.combine(themeStore.rowDensity)
         hasher.combine(prefs.hideFanworksTagPill)
         hasher.combine(prefs.correctCalibreAmpEntities)
         hasher.combine(activeCollectionID)
@@ -335,6 +340,8 @@ struct LibraryRootView: View {
             items: displayController.items,
             selection: $selection,
             useInsetCards: themeStore.useInsetCards,
+            rowDensity: themeStore.rowDensity,
+            hairlineColor: libraryHairlineColor,
             contentVersion: rowContentVersion,
             scrollResetKey: scrollResetKey,
             listBackground: listContainerBackground,
@@ -559,11 +566,13 @@ struct LibraryRootView: View {
     }
 
     private var rowCardBackground: Color {
+        if prefs.libraryColorMode == .custom {
+            return themeStore.useInsetCards ? libraryBGColor : .clear
+        }
         if themeStore.useInsetCards {
             return themeStore.resolvedCardBackground(isDark: effectiveIsDark)
         }
-        guard prefs.libraryColorMode == .systemDefault,
-              themeStore.surfacePalette != .default else {
+        guard themeStore.surfacePalette != .default else {
             return .clear
         }
         return themeStore.resolvedCardBackground(isDark: effectiveIsDark)
@@ -619,8 +628,11 @@ struct LibraryRootView: View {
         .equatable()
         .modifier(RowCardStyleModifier(
             useInsetCards: themeStore.useInsetCards,
-            cornerRadius: themeStore.cardCornerStyle.cornerRadius,
-            background: rowCardBackground
+            showCardBorder: themeStore.showCardBorder,
+            rowDensity: themeStore.rowDensity,
+            cornerRadius: ChromeStyleDefaults.insetCardCornerRadius,
+            background: rowCardBackground,
+            hairlineColor: libraryHairlineColor
         ))
     }
 
@@ -674,8 +686,11 @@ struct LibraryRootView: View {
         .equatable()
         .modifier(RowCardStyleModifier(
             useInsetCards: themeStore.useInsetCards,
-            cornerRadius: themeStore.cardCornerStyle.cornerRadius,
-            background: rowCardBackground
+            showCardBorder: themeStore.showCardBorder,
+            rowDensity: themeStore.rowDensity,
+            cornerRadius: ChromeStyleDefaults.insetCardCornerRadius,
+            background: rowCardBackground,
+            hairlineColor: libraryHairlineColor
         ))
     }
 
@@ -1134,21 +1149,26 @@ struct LibraryRootView: View {
 
 private struct RowCardStyleModifier: ViewModifier {
     let useInsetCards: Bool
+    let showCardBorder: Bool
+    let rowDensity: RowDensity
     let cornerRadius: CGFloat
     let background: Color
+    let hairlineColor: Color
 
     func body(content: Content) -> some View {
         let base = content
             .padding(.horizontal, 16)
-            .padding(.vertical, 10)
+            .padding(.vertical, rowDensity.rowVerticalPadding)
             .background(background)
 
         if useInsetCards {
             base
                 .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
                 .overlay {
-                    RoundedRectangle(cornerRadius: cornerRadius)
-                        .stroke(Color(nsColor: .separatorColor).opacity(0.6), lineWidth: 0.5)
+                    if showCardBorder {
+                        RoundedRectangle(cornerRadius: cornerRadius)
+                            .stroke(hairlineColor.opacity(0.85), lineWidth: 0.5)
+                    }
                 }
                 .padding(.horizontal, 12)
         } else {

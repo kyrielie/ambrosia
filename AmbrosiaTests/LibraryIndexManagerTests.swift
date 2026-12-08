@@ -391,4 +391,22 @@ final class LibraryIndexManagerTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: dbDir.path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: orphanDir.path))
     }
+
+    func testRelinkToSameURLPreservesMetadataDirectory() throws {
+        let base = tempDir.appendingPathComponent("RelinkSameURL")
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        AmbrosiaMetaDB.baseDirectoryOverride = base
+        defer { AmbrosiaMetaDB.baseDirectoryOverride = nil }
+
+        let libURL = tempDir.appendingPathComponent("SameLib")
+        try FileManager.default.createDirectory(at: libURL, withIntermediateDirectories: true)
+        let hash = Ambrosia.libraryHash(for: libURL)
+        let dir = base.appendingPathComponent(hash)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let sentinel = dir.appendingPathComponent("ambrosia_meta.db")
+        try Data("sentinel".utf8).write(to: sentinel)
+
+        try LibraryIndexManager.shared.relink(oldHash: hash, newLibraryURL: libURL)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: sentinel.path))
+    }
 }

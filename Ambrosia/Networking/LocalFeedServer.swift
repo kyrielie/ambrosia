@@ -77,10 +77,11 @@ extension CurrentSearchSnapshot {
 private struct HTMLCacheKey: Hashable {
     let calibreID: Int
     let epubMtime: Date
-    // Included so flipping "Remove paragraph indents" busts previously-cached
-    // merged HTML instead of serving stale indentation until epubMtime changes
-    // or the entry is evicted. See EPUBParser.stripLeadingIndentWhitespace.
+    // Included so flipping "Remove paragraph indents" or AO3 work layout order
+    // busts previously-cached merged HTML instead of serving stale HTML until
+    // epubMtime changes or the entry is evicted.
     let removeParagraphIndents: Bool
+    let ao3Order: AO3WorkLayoutOrder
 }
 
 // MARK: - EPUB-parse concurrency governor (§9 Nectar interop fix)
@@ -173,24 +174,8 @@ actor LocalFeedServer {
     private var htmlCacheTotalBytes: Int = 0
     private let htmlCacheMaxBytes = 128_000_000            // 128 MB budget
     private var htmlInFlight: [HTMLCacheKey: Task<String?, Never>] = [:]
-
-    /// Calibre's null-pubdate sentinel: 2000-12-31 00:00:00 UTC.
-    /// `CalibreLibrary.parseDate` parses this successfully into a `Date`, so any
-    /// book with no real pubdate set still produces a non-nil `publishedDate`.
-    /// Items must be filtered against this value or every undated book renders
-    /// a "Sat, 31 Dec 2000" pubDate.
-    private static let calibrePubdateSentinel: Date = {
-        var components = DateComponents()
-        components.year = 2000; components.month = 12; components.day = 31
-        components.hour = 0; components.minute = 0; components.second = 0
-        components.timeZone = TimeZone(identifier: "UTC")
-        // These components are fixed, valid, and known at compile time, so
-        // Calendar.date(from:) cannot realistically return nil here -- but a
-        // real Date is still required for this to typecheck as `Date`, so
-        // fall back to .distantPast (which will never match a real pubdate)
-        // rather than force-unwrapping, per this repo's no-force-unwrap rule.
-        return Calendar(identifier: .gregorian).date(from: components) ?? .distantPast
-    }()
+    private var cacheGeneration: Int = 0
+    private var explicitBlockedIDs: Set<Int> = []
 
     // MARK: - MainActor-readable mirrors
     //
@@ -240,13 +225,17 @@ actor LocalFeedServer {
         var ptr: UnsafeMutablePointer<ifaddrs>? = first
         while let current = ptr {
             let ifa = current.pointee
-            if ifa.ifa_addr.pointee.sa_family == UInt8(AF_INET) {
+            guard let addrPtr = ifa.ifa_addr else {
+                ptr = ifa.ifa_next
+                continue
+            }
+            if addrPtr.pointee.sa_family == UInt8(AF_INET) {
                 let name = String(cString: ifa.ifa_name)
                 // en0 = Wi-Fi, en1 = Ethernet on most Macs; skip loopback (lo0).
                 if name.hasPrefix("en") {
-                    var addr = ifa.ifa_addr.pointee
+                    var addr = addrPtr.pointee
                     var hostname = [CChar](repeating: 0, count: Int(NI_MAXHOST))
-                    if getnameinfo(&addr, socklen_t(ifa.ifa_addr.pointee.sa_len),
+                    if getnameinfo(&addr, socklen_t(addrPtr.pointee.sa_len),
                                    &hostname, socklen_t(NI_MAXHOST),
                                    nil, 0, NI_NUMERICHOST) == 0 {
                         let ip = String(cString: hostname)
@@ -308,9 +297,8 @@ actor LocalFeedServer {
         library = nil
         metaDB  = nil
         collectionStore = nil
-        htmlCache.removeAll()
-        htmlCacheOrder.removeAll()
-        htmlCacheTotalBytes = 0
+        explicitBlockedIDs = []
+        invalidateAllCaches()
     }
 
     /// Replace library references on a library switch without restarting the task.
@@ -320,7 +308,24 @@ actor LocalFeedServer {
         self.library = library
         self.metaDB  = metaDB
         self.collectionStore = collectionStore
-        htmlCache.removeAll()   // stale EPUB cache
+        explicitBlockedIDs = []
+        invalidateAllCaches()
+    }
+
+    func updateBlockedIDs(_ ids: Set<Int>) {
+        explicitBlockedIDs = ids
+    }
+
+    private func invalidateAllCaches() {
+        cacheGeneration &+= 1
+        for task in htmlInFlight.values {
+            task.cancel()
+        }
+        htmlInFlight.removeAll()
+        feedUnitsCache.removeAll()
+        sqliteWalkCache.removeAll()
+        feedWalkAccumulators.removeAll()
+        htmlCache.removeAll()
         htmlCacheOrder.removeAll()
         htmlCacheTotalBytes = 0
     }
@@ -331,14 +336,14 @@ actor LocalFeedServer {
         serverTask?.cancel()
         let capturedSelf = self
         let port = config.port
+        let server = HTTPServer(address: .inet(port: port))
+        httpServer = server
         serverTask = Task {
             do {
                 // Starting the server always makes it reachable on the local
                 // network — that's the whole point of "Start". A loopback-only
                 // mode was tried and removed: it let Start silently not do
                 // that, which contradicted the feature's own contract.
-                let server = HTTPServer(address: .inet(port: port))
-                httpServer = server
 
                 // All routes are unauthenticated. Anything on the local
                 // network that knows (or guesses) a feed URL can fetch it —
@@ -389,7 +394,15 @@ actor LocalFeedServer {
                     try await capturedSelf.handleOPML()
                 })
                 try await server.run()
+                if httpServer === server {
+                    _isRunning = false
+                    httpServer = nil
+                }
             } catch {
+                if httpServer === server {
+                    _isRunning = false
+                    httpServer = nil
+                }
                 if !Task.isCancelled {
                     #if DEBUG
                     print("[LocalFeedServer] Server stopped with error: \(error)")
@@ -766,17 +779,30 @@ actor LocalFeedServer {
         // is a separate, narrower concern — whether a book counts toward a
         // group — and is intentionally not folded into this policy.
         let skippedIDs = Set((try? await collectionStore?.members(of: SystemCollectionID.skipped)) ?? [])
+        let prefsSnapshot = await MainActor.run {
+            let sessionBlocked = (AppDelegate.shared?.session.library === library)
+                ? (AppDelegate.shared?.session.cachedBlockedIDs ?? [])
+                : []
+            return (
+                showSkipped: ReaderPreferences.shared.showSkippedCollection,
+                hideNonAO3: ReaderPreferences.shared.hideNonAO3PublisherBooks,
+                hideAnthology: ReaderPreferences.shared.hideAnthologyBooks,
+                hideDuplicates: ReaderPreferences.shared.hideDuplicateBooks,
+                sessionBlocked: sessionBlocked
+            )
+        }
         let policy = LibraryVisibilityPolicy(
-            showSkippedCollection: ReaderPreferences.shared.showSkippedCollection,
+            showSkippedCollection: prefsSnapshot.showSkipped,
             shouldGroupSeriesRows: false,
-            hideNonAO3PublisherBooks: ReaderPreferences.shared.hideNonAO3PublisherBooks,
-            hideAnthologyBooks: ReaderPreferences.shared.hideAnthologyBooks,
-            hideDuplicateBooks: ReaderPreferences.shared.hideDuplicateBooks,
+            hideNonAO3PublisherBooks: prefsSnapshot.hideNonAO3,
+            hideAnthologyBooks: prefsSnapshot.hideAnthology,
+            hideDuplicateBooks: prefsSnapshot.hideDuplicates,
             skippedIDs: skippedIDs,
             seriesOrMergedIDs: [],
             ao3PublisherIDs: await library.ao3PublisherBookIDs(),
             anthologyIDs: await library.anthologyBookIDs(),
-            duplicateLoserIDs: await library.duplicateLoserBookIDs()
+            duplicateLoserIDs: await library.duplicateLoserBookIDs(),
+            blockedIDs: explicitBlockedIDs.union(prefsSnapshot.sessionBlocked)
         )
         let effectiveIDs = policy.filter(calibreIDs)
         guard !effectiveIDs.isEmpty else { return [] }
@@ -828,7 +854,8 @@ actor LocalFeedServer {
         let pairByID = LibraryQueryHelpers.indexed(pairs.map { ($0.book.id, $0) })
         let entries = pairs.flatMap { $0.seriesEntries }
         let anthologyIDs = Set(pairs.filter { $0.book.isDescriptionAnthology }.map { $0.book.id })
-        let duplicateLoserIDs = ReaderPreferences.shared.hideDuplicateBooks
+        let hideDuplicateBooks = await MainActor.run { ReaderPreferences.shared.hideDuplicateBooks }
+        let duplicateLoserIDs = hideDuplicateBooks
             ? await library.duplicateLoserBookIDs()
             : []
 
@@ -1789,7 +1816,7 @@ actor LocalFeedServer {
         if let ao3Date = ao3?.publishedDate, !ao3Date.isEmpty {
             datePublished = FeedDateFormatter.iso8601DateString(from: ao3Date)
         } else if let calibreDate = book.publishedDate,
-                  calibreDate > Self.calibrePubdateSentinel {
+                  calibreDate > FeedDateFormatter.calibrePubdateSentinel {
             datePublished = FeedDateFormatter.iso8601DateString(from: calibreDate)
         } else {
             datePublished = nil
@@ -1934,7 +1961,8 @@ actor LocalFeedServer {
         let cacheKey = HTMLCacheKey(
             calibreID: book.id,
             epubMtime: mtime,
-            removeParagraphIndents: prefsSnapshot.removeParagraphIndents
+            removeParagraphIndents: prefsSnapshot.removeParagraphIndents,
+            ao3Order: prefsSnapshot.ao3Order
         )
 
         if let cached = htmlCache[cacheKey] { return cached }
@@ -1942,6 +1970,7 @@ actor LocalFeedServer {
             return await inFlightTask.value ?? ""
         }
 
+        let generation = cacheGeneration
         let parseTask = Task<String?, Never> {
             let result = await EPUBParseGovernor.shared.run {
                 await Task.detached(priority: .utility) { () -> String? in
@@ -1966,6 +1995,9 @@ actor LocalFeedServer {
 
         guard let html = parsedHTML else {
             return ""
+        }
+        guard generation == cacheGeneration else {
+            return html
         }
 
         if let old = htmlCache.removeValue(forKey: cacheKey) {

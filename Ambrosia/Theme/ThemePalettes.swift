@@ -152,9 +152,6 @@ public enum SurfacePalette: Int, CaseIterable, Codable, Identifiable, Sendable {
     case forest = 3
     case berry = 4
     case rosePine = 5
-    case nordicFrost = 6
-    case warmLinen = 7
-    case twilight = 8
     case monochromeInk = 9
 
     public var id: Int { rawValue }
@@ -167,10 +164,20 @@ public enum SurfacePalette: Int, CaseIterable, Codable, Identifiable, Sendable {
         case .forest:        return "Forest"
         case .berry:         return "Berry"
         case .rosePine:      return "Rosé Pine"
-        case .nordicFrost:   return "Nordic Frost"
-        case .warmLinen:     return "Warm Linen"
-        case .twilight:      return "Twilight"
         case .monochromeInk: return "Monochrome Ink"
+        }
+    }
+
+    /// The curated `AppAccentPalette` that pairs with this surface palette.
+    public var matchingAccent: AppAccentPalette {
+        switch self {
+        case .default:       return .default
+        case .slate:         return .slate
+        case .sepia:         return .sepia
+        case .forest:        return .forest
+        case .berry:         return .berry
+        case .rosePine:      return .rosePine
+        case .monochromeInk: return .graphite
         }
     }
 
@@ -182,6 +189,8 @@ public enum SurfacePalette: Int, CaseIterable, Codable, Identifiable, Sendable {
         public let searchFieldBackground: String
         public let toolbarBackground: String
         public let vibrantText: String
+        public let secondaryText: String
+        public let hairline: String
     }
 
     public var lightHexSet: HexSet? {
@@ -196,7 +205,9 @@ public enum SurfacePalette: Int, CaseIterable, Codable, Identifiable, Sendable {
                 cardBackground: "#F0F2F5",
                 searchFieldBackground: "#E4E7EB",
                 toolbarBackground: "#E4E7EB",
-                vibrantText: "#20242B"
+                vibrantText: "#20242B",
+                secondaryText: "#4E5766",
+                hairline: "#C2C9D4"
             )
         case .sepia:
             return HexSet(
@@ -206,7 +217,9 @@ public enum SurfacePalette: Int, CaseIterable, Codable, Identifiable, Sendable {
                 cardBackground: "#F7EFDE",
                 searchFieldBackground: "#EDE4D3",
                 toolbarBackground: "#EDE4D3",
-                vibrantText: "#3A2E1D"
+                vibrantText: "#3A2E1D",
+                secondaryText: "#6E5B42",
+                hairline: "#CEBFA2"
             )
         case .forest:
             return HexSet(
@@ -216,7 +229,9 @@ public enum SurfacePalette: Int, CaseIterable, Codable, Identifiable, Sendable {
                 cardBackground: "#EEF3EA",
                 searchFieldBackground: "#E2E8DE",
                 toolbarBackground: "#E2E8DE",
-                vibrantText: "#22301F"
+                vibrantText: "#22301F",
+                secondaryText: "#4D6048",
+                hairline: "#BCCAB5"
             )
         case .berry:
             return HexSet(
@@ -226,7 +241,9 @@ public enum SurfacePalette: Int, CaseIterable, Codable, Identifiable, Sendable {
                 cardBackground: "#F5EAEF",
                 searchFieldBackground: "#EDE1E6",
                 toolbarBackground: "#EDE1E6",
-                vibrantText: "#3D2030"
+                vibrantText: "#3D2030",
+                secondaryText: "#6E495D",
+                hairline: "#CBB4C0"
             )
         case .rosePine:
             return HexSet(
@@ -236,37 +253,9 @@ public enum SurfacePalette: Int, CaseIterable, Codable, Identifiable, Sendable {
                 cardBackground: "#FAF4ED",
                 searchFieldBackground: "#EAE0D5",
                 toolbarBackground: "#EAE0D5",
-                vibrantText: "#575279"
-            )
-        case .nordicFrost:
-            return HexSet(
-                windowBackground: "#E3E9F0",
-                sidebarBackground: "#EBF0F5",
-                listBackground: "#E3E9F0",
-                cardBackground: "#F5F8FB",
-                searchFieldBackground: "#EBF0F5",
-                toolbarBackground: "#EBF0F5",
-                vibrantText: "#1E293B"
-            )
-        case .warmLinen:
-            return HexSet(
-                windowBackground: "#ECE8E0",
-                sidebarBackground: "#F2EFE9",
-                listBackground: "#ECE8E0",
-                cardBackground: "#FAF8F4",
-                searchFieldBackground: "#F2EFE9",
-                toolbarBackground: "#F2EFE9",
-                vibrantText: "#2C2825"
-            )
-        case .twilight:
-            return HexSet(
-                windowBackground: "#E4E0EC",
-                sidebarBackground: "#ECE9F2",
-                listBackground: "#E4E0EC",
-                cardBackground: "#F6F4FA",
-                searchFieldBackground: "#ECE9F2",
-                toolbarBackground: "#ECE9F2",
-                vibrantText: "#2B2538"
+                vibrantText: "#575279",
+                secondaryText: "#797593",
+                hairline: "#DFD5CC"
             )
         case .monochromeInk:
             return HexSet(
@@ -276,7 +265,9 @@ public enum SurfacePalette: Int, CaseIterable, Codable, Identifiable, Sendable {
                 cardBackground: "#FAFAFC",
                 searchFieldBackground: "#F0F0F2",
                 toolbarBackground: "#F0F0F2",
-                vibrantText: "#18181B"
+                vibrantText: "#18181B",
+                secondaryText: "#52525B",
+                hairline: "#D0D0D5"
             )
         }
     }
@@ -293,7 +284,9 @@ public enum SurfacePalette: Int, CaseIterable, Codable, Identifiable, Sendable {
                 cardBackground: "#262B33",
                 searchFieldBackground: "#20242B",
                 toolbarBackground: "#20242B",
-                vibrantText: "#F5F6F8"
+                vibrantText: "#F5F6F8",
+                secondaryText: "#9CA5B4",
+                hairline: "#343B46"
             )
         case .sepia:
             return HexSet(
@@ -303,7 +296,9 @@ public enum SurfacePalette: Int, CaseIterable, Codable, Identifiable, Sendable {
                 cardBackground: "#332A1D",
                 searchFieldBackground: "#2B2318",
                 toolbarBackground: "#2B2318",
-                vibrantText: "#F3E7CE"
+                vibrantText: "#F3E7CE",
+                secondaryText: "#B8A689",
+                hairline: "#433726"
             )
         case .forest:
             return HexSet(
@@ -313,7 +308,9 @@ public enum SurfacePalette: Int, CaseIterable, Codable, Identifiable, Sendable {
                 cardBackground: "#26331F",
                 searchFieldBackground: "#22301F",
                 toolbarBackground: "#22301F",
-                vibrantText: "#EAF1E5"
+                vibrantText: "#EAF1E5",
+                secondaryText: "#9CB096",
+                hairline: "#33432B"
             )
         case .berry:
             return HexSet(
@@ -323,7 +320,9 @@ public enum SurfacePalette: Int, CaseIterable, Codable, Identifiable, Sendable {
                 cardBackground: "#32202A",
                 searchFieldBackground: "#3D2030",
                 toolbarBackground: "#3D2030",
-                vibrantText: "#F3E2EA"
+                vibrantText: "#F3E2EA",
+                secondaryText: "#B995A8",
+                hairline: "#48303E"
             )
         case .rosePine:
             return HexSet(
@@ -333,37 +332,9 @@ public enum SurfacePalette: Int, CaseIterable, Codable, Identifiable, Sendable {
                 cardBackground: "#26233A",
                 searchFieldBackground: "#1F1D2E",
                 toolbarBackground: "#1F1D2E",
-                vibrantText: "#E0DEF4"
-            )
-        case .nordicFrost:
-            return HexSet(
-                windowBackground: "#131922",
-                sidebarBackground: "#1B2330",
-                listBackground: "#131922",
-                cardBackground: "#232D3D",
-                searchFieldBackground: "#1B2330",
-                toolbarBackground: "#1B2330",
-                vibrantText: "#E6EDF5"
-            )
-        case .warmLinen:
-            return HexSet(
-                windowBackground: "#1A1816",
-                sidebarBackground: "#23201D",
-                listBackground: "#1A1816",
-                cardBackground: "#2D2925",
-                searchFieldBackground: "#23201D",
-                toolbarBackground: "#23201D",
-                vibrantText: "#EDE8E0"
-            )
-        case .twilight:
-            return HexSet(
-                windowBackground: "#171522",
-                sidebarBackground: "#201D2E",
-                listBackground: "#171522",
-                cardBackground: "#29253B",
-                searchFieldBackground: "#201D2E",
-                toolbarBackground: "#201D2E",
-                vibrantText: "#ECE8F5"
+                vibrantText: "#E0DEF4",
+                secondaryText: "#908CAA",
+                hairline: "#393552"
             )
         case .monochromeInk:
             return HexSet(
@@ -373,7 +344,9 @@ public enum SurfacePalette: Int, CaseIterable, Codable, Identifiable, Sendable {
                 cardBackground: "#222226",
                 searchFieldBackground: "#18181B",
                 toolbarBackground: "#18181B",
-                vibrantText: "#F4F4F5"
+                vibrantText: "#F4F4F5",
+                secondaryText: "#A1A1AA",
+                hairline: "#303036"
             )
         }
     }
@@ -479,129 +452,84 @@ public enum FilterBarStyle: Int, CaseIterable, Codable, Identifiable, Sendable {
     case standard = 0
     case deep = 1
     case glass = 2
-    case glossy = 3
-    case toolbarMatch = 4
 
     public var id: Int { rawValue }
 
     public var displayName: String {
         switch self {
-        case .standard:     return "Default"
-        case .deep:         return "Deep Contrast"
-        case .glass:        return "Glassy"
-        case .glossy:       return "Glossy (Lickable)"
-        case .toolbarMatch: return "Match Toolbar"
+        case .standard: return "Default"
+        case .deep:     return "Deep Contrast"
+        case .glass:    return "Glassy"
         }
     }
 
     public var summaryDescription: String {
         switch self {
         case .standard:
-            return "Distinct header strip separated from the book list by a crisp hairline."
+            return "Clean header strip matched to the window toolbar surface."
         case .deep:
             return "Higher-contrast surface that anchors the filter ribbon above the rows."
         case .glass:
             return "Translucent frosted glass material that softly blends underlying tones."
-        case .glossy:
-            return "Aqua-inspired glossy sheen with top highlight and subtle depth gradient."
-        case .toolbarMatch:
-            return "Matches the window toolbar surface for a unified top chrome plane."
         }
     }
 }
 
-// MARK: - CardCornerStyle
+// MARK: - RowDensity
 
-/// Corner radius style for inset book & series cards in the library list.
-public enum CardCornerStyle: Int, CaseIterable, Codable, Identifiable, Sendable {
-    case crisp = 0
-    case standard = 1
-    case soft = 2
+/// Vertical padding and spacing density for library rows and the email sidebar.
+public enum RowDensity: Int, CaseIterable, Codable, Identifiable, Sendable {
+    case compact = 0
+    case comfortable = 1
 
     public var id: Int { rawValue }
 
     public var displayName: String {
         switch self {
-        case .crisp:    return "Crisp"
-        case .standard: return "Rounded"
-        case .soft:     return "Soft"
+        case .compact:     return "Compact"
+        case .comfortable: return "Comfortable"
         }
     }
 
-    public var cornerRadius: CGFloat {
+    public var rowVerticalPadding: CGFloat {
         switch self {
-        case .crisp:    return 4
-        case .standard: return 10
-        case .soft:     return 16
+        case .compact:     return 6
+        case .comfortable: return 10
+        }
+    }
+
+    public var insetCardSpacing: CGFloat {
+        switch self {
+        case .compact:     return 5
+        case .comfortable: return 8
+        }
+    }
+
+    public var emailSidebarIntercellSpacing: CGFloat {
+        switch self {
+        case .compact:     return 0
+        case .comfortable: return 3
         }
     }
 }
 
-// MARK: - FilterPillStyle
+/// Shared visual constants for inset cards and active filter ribbon pills.
+enum ChromeStyleDefaults {
+    static let insetCardCornerRadius: CGFloat = 10
 
-/// Boldness / prominence presets for active filter tags in the filter ribbon.
-public enum FilterPillStyle: Int, CaseIterable, Codable, Identifiable, Sendable {
-    case subtle = 0
-    case bold = 1
-    case solid = 2
-
-    public var id: Int { rawValue }
-
-    public var displayName: String {
-        switch self {
-        case .subtle: return "Subtle"
-        case .bold:   return "Bold"
-        case .solid:  return "Solid"
-        }
+    static func filterPillFillColor(accent: Color, isNegated: Bool) -> Color {
+        (isNegated ? Color.red : accent).opacity(isNegated ? 0.22 : 0.28)
     }
 
-    public var summaryDescription: String {
-        switch self {
-        case .subtle:
-            return "Light translucent tint with a hairline border."
-        case .bold:
-            return "Richer tinted fill and stronger border contrast."
-        case .solid:
-            return "High-contrast solid badge fill with crisp white text."
-        }
+    static func filterPillBorderColor(accent: Color, isNegated: Bool) -> Color {
+        (isNegated ? Color.red : accent).opacity(0.60)
     }
 
-    func fillColor(accent: Color, isNegated: Bool) -> Color {
-        let base = isNegated ? Color.red : accent
-        switch self {
-        case .subtle: return base.opacity(isNegated ? 0.08 : 0.12)
-        case .bold:   return base.opacity(isNegated ? 0.22 : 0.28)
-        case .solid:  return base.opacity(0.88)
-        }
-    }
+    static let filterPillBorderWidth: CGFloat = 1.0
+    static let filterPillPrimaryText: Color = .primary
+    static let filterPillSecondaryText: Color = .secondary
 
-    func borderColor(accent: Color, isNegated: Bool) -> Color {
-        let base = isNegated ? Color.red : accent
-        switch self {
-        case .subtle: return base.opacity(0.30)
-        case .bold:   return base.opacity(0.60)
-        case .solid:  return base.opacity(0.95)
-        }
-    }
-
-    var borderWidth: CGFloat {
-        switch self {
-        case .subtle: return 0.5
-        case .bold:   return 1.0
-        case .solid:  return 0.5
-        }
-    }
-
-    var primaryTextColor: Color {
-        self == .solid ? .white : .primary
-    }
-
-    var secondaryTextColor: Color {
-        self == .solid ? .white.opacity(0.85) : .secondary
-    }
-
-    func dismissIconColor(isNegated: Bool) -> Color {
-        if self == .solid { return .white.opacity(0.85) }
-        return isNegated ? Color.red.opacity(0.8) : .secondary
+    static func filterPillDismissIconColor(isNegated: Bool) -> Color {
+        isNegated ? Color.red.opacity(0.8) : .secondary
     }
 }

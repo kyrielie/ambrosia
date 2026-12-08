@@ -344,20 +344,20 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
         }
 
         let currentPct = readerViewController?.bookState?.totalReadPercent ?? 0.0
+        let activeID = readerViewController?.activeCalibreID ?? book.id
         readerViewController?.teardownWebView()
         readerViewController?.sessionState.currentHTML = ""
         NotificationCenter.default.post(
             name: .bookStateDidChange,
             object: nil,
-            userInfo: ["calibreID": book.id, "totalReadPercent": currentPct]
+            userInfo: ["calibreID": activeID, "totalReadPercent": currentPct]
         )
 
         // Accumulate reading session time into BookState.totalReadingTimeSeconds
         let elapsed   = Date().timeIntervalSince(sessionStartDate)
-        let calibreID = book.id
         Task {
             if let metaDB = AppDelegate.shared?.session.metaDB {
-                try? await metaDB.addReadingTime(calibreID: calibreID, seconds: elapsed)
+                try? await metaDB.addReadingTime(calibreID: activeID, seconds: elapsed)
             }
         }
     }

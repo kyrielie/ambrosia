@@ -97,9 +97,9 @@ final class LowRiskReaderAndMaintenanceTests: XCTestCase {
 
         let db = PassageDatabase(databaseURL: dbURL)
         XCTAssertNil(db)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: dbURL.path))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: walURL.path))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: shmURL.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dbURL.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: walURL.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: shmURL.path))
     }
 
     func testExtractImagesIncludesAVIF() throws {

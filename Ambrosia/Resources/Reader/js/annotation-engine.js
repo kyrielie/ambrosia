@@ -444,25 +444,31 @@
 
             for (var i = 0; i < items.length; i++) {
                 var item = items[i];
-                var res = resolveAnnotationAnchor(index.fullText, item);
+                var localItem = pageStart > 0 ? Object.assign({}, item, {
+                    startChar: (typeof item.startChar === 'number') ? (item.startChar - pageStart) : item.startChar,
+                    endChar: (typeof item.endChar === 'number') ? (item.endChar - pageStart) : item.endChar
+                }) : item;
+                var res = resolveAnnotationAnchor(index.fullText, localItem);
                 if (!res.matched) {
                     orphanedIDs.push(item.id);
                     continue;
                 }
+                var globalStart = res.startChar + pageStart;
+                var globalEnd = res.endChar + pageStart;
                 if (res.moved || item.needsReanchor) {
                     var ctx = extractContext(index.fullText, res.startChar, res.endChar);
                     reanchored.push({
                         id: item.id,
-                        startChar: res.startChar,
-                        endChar: res.endChar,
+                        startChar: globalStart,
+                        endChar: globalEnd,
                         quotePrefix: ctx.quotePrefix,
                         quoteSuffix: ctx.quoteSuffix
                     });
                 }
                 resolved.push({
                     item: item,
-                    startChar: res.startChar,
-                    endChar: res.endChar
+                    startChar: globalStart,
+                    endChar: globalEnd
                 });
             }
 

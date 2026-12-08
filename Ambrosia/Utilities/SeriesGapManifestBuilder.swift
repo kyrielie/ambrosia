@@ -30,6 +30,16 @@ enum SeriesGapManifestBuilder {
         return lines.joined(separator: "\n") + "\n"
     }
 
+    private static func htmlRowStatus(for item: SeriesGapItem) -> (badge: String, rowClass: String) {
+        if item.isPresent {
+            return ("<span class=\"badge present\">In Library</span>", "row-present")
+        } else if item.isHidden {
+            return ("<span class=\"badge badge-hidden\">Hidden</span>", "row-hidden")
+        } else {
+            return ("<span class=\"badge missing\">Missing</span>", "row-missing")
+        }
+    }
+
     /// Generates a styled, self-contained, offline interactive HTML dashboard.
     static func generateHTMLManifest(report: SeriesGapReport) -> String {
         let authors = report.authors.isEmpty ? "Unknown Author" : report.authors.joined(separator: ", ")
@@ -39,9 +49,7 @@ enum SeriesGapManifestBuilder {
 
         var tableRows = ""
         for item in report.items {
-            let statusBadge = item.isPresent
-                ? "<span class=\"badge present\">In Library</span>"
-                : "<span class=\"badge missing\">Missing</span>"
+            let (statusBadge, rowClass) = htmlRowStatus(for: item)
 
             let words = item.wordCount.map { "\($0) words" } ?? "—"
             let linkHTML: String
@@ -52,7 +60,7 @@ enum SeriesGapManifestBuilder {
             }
 
             tableRows += """
-            <tr class="\(item.isPresent ? "row-present" : "row-missing")">
+            <tr class="\(rowClass)">
                 <td class="part-col">Part \(item.partIndex)</td>
                 <td class="status-col">\(statusBadge)</td>
                 <td class="title-col">\(xmlEscape(item.title))</td>
@@ -198,6 +206,10 @@ enum SeriesGapManifestBuilder {
                 .badge.missing {
                     background: var(--red-bg);
                     color: var(--red);
+                }
+                .badge.badge-hidden {
+                    background: var(--border);
+                    color: var(--muted);
                 }
                 .muted {
                     color: var(--muted);

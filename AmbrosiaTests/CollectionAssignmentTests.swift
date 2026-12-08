@@ -14,8 +14,11 @@ final class CollectionAssignmentTests: XCTestCase {
     }
 
     override func tearDown() async throws {
-        session?.close()
+        await session?.closeAndDrain()
         session = nil
+        if let root = libraryRoot {
+            try? FileManager.default.removeItem(at: root)
+        }
         libraryRoot = nil
     }
 

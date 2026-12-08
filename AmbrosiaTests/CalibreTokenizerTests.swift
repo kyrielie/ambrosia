@@ -209,4 +209,21 @@ final class CalibreTokenizerTests: XCTestCase {
                 + "this machine's runtime differs): \(failures.prefix(10))"
         )
     }
+
+    func testShrinkAfterLargeDocumentPreservesByteOffsetCapacity() {
+        let largeDoc = String(repeating: "alpha beta gamma delta ", count: 2_000)
+        let largeTokens = CalibreTokenizer.tokenize(largeDoc, mode: .document, removeDiacritics: true)
+        XCTAssertFalse(largeTokens.isEmpty)
+
+        let mediumDoc = String(repeating: "epsilon zeta eta theta ", count: 600)
+        let mediumTokens = CalibreTokenizer.tokenize(mediumDoc, mode: .document, removeDiacritics: true)
+        XCTAssertFalse(mediumTokens.isEmpty)
+        var prevEnd = 0
+        for tok in mediumTokens where !tok.colocated {
+            XCTAssertGreaterThanOrEqual(tok.start, prevEnd)
+            XCTAssertGreaterThan(tok.end, tok.start)
+            XCTAssertLessThanOrEqual(tok.end, mediumDoc.utf8.count)
+            prevEnd = tok.end
+        }
+    }
 }

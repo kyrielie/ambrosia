@@ -92,6 +92,7 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
     let book: CalibreBook
     var onReaderContentReady: (() -> Void)?
     var isReaderContentReady = false
+    var didPaginatedSpineLoadForCurrentLoad = false
 
     // MARK: - Private: reader state
 
@@ -366,6 +367,7 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
         }
         engine.spineDidLoad = { [weak self] total in
             guard let self else { return }
+            self.didPaginatedSpineLoadForCurrentLoad = true
             self.totalColumns = total
             // Re-inject highlights for the newly loaded spine item.
         let ranged = self.annotations
@@ -560,6 +562,7 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
         #endif
 
         if currentMode == .paginated {
+            didPaginatedSpineLoadForCurrentLoad = false
             // CSS was pre-loaded. Just inject JS and restore position.
             paginationEngine?.applyLayout(restorePosition: pendingRestorePosition)
         } else {
@@ -568,7 +571,7 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
         }
 
         HighlightBridge.injectSelectionListener(into: webView)
-        restoreAnnotations()
+        restoreAnnotations(injectHighlights: currentMode != .paginated)
 
         startAutoSave()
         isReaderContentReady = true

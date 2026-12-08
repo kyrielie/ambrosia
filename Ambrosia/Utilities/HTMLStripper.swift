@@ -56,16 +56,8 @@ enum HTMLStripper {
             options: .regularExpression
         )
 
-        // Decode common HTML entities
-        result = result
-            .replacingOccurrences(of: "&amp;", with: "&")
-            .replacingOccurrences(of: "&lt;", with: "<")
-            .replacingOccurrences(of: "&gt;", with: ">")
-            .replacingOccurrences(of: "&quot;", with: "\"")
-            .replacingOccurrences(of: "&#39;", with: "'")
-            .replacingOccurrences(of: "&apos;", with: "'")
-            .replacingOccurrences(of: "&nbsp;", with: " ")
-            .replacingOccurrences(of: "&#8203;", with: "") // zero-width space
+        // Decode common HTML entities in a single pass
+        result = decodeHTMLEntities(result)
 
         // Collapse runs of whitespace/newlines
         result = result
@@ -74,6 +66,83 @@ enum HTMLStripper {
 
         cache.setObject(result as NSString, forKey: key)
         return result
+    }
+
+    private static let entityRegex: NSRegularExpression? = try? NSRegularExpression(
+        pattern: #"&(#\d+|#[xX][0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]*);"#
+    )
+
+    private static let namedEntities: [String: String] = [
+        "amp": "&",
+        "lt": "<",
+        "gt": ">",
+        "quot": "\"",
+        "apos": "'",
+        "nbsp": " ",
+        "mdash": "\u{2014}",
+        "ndash": "\u{2013}",
+        "hellip": "\u{2026}",
+        "lsquo": "\u{2018}",
+        "rsquo": "\u{2019}",
+        "ldquo": "\u{201C}",
+        "rdquo": "\u{201D}",
+        "bull": "\u{2022}",
+        "middot": "\u{00B7}",
+        "times": "\u{00D7}",
+        "copy": "\u{00A9}",
+        "reg": "\u{00AE}",
+        "trade": "\u{2122}",
+        "ensp": "\u{2002}",
+        "emsp": "\u{2003}",
+        "thinsp": "\u{2009}"
+    ]
+
+    private static func decodeHTMLEntities(_ text: String) -> String {
+        guard text.contains("&"), let regex = entityRegex else { return text }
+        let nsText = text as NSString
+        let matches = regex.matches(in: text, range: NSRange(location: 0, length: nsText.length))
+        guard !matches.isEmpty else { return text }
+
+        var output = ""
+        output.reserveCapacity(text.count)
+        var cursor = 0
+
+        for match in matches {
+            let fullRange = match.range
+            if fullRange.location > cursor {
+                output += nsText.substring(with: NSRange(location: cursor, length: fullRange.location - cursor))
+            }
+            let token = nsText.substring(with: match.range(at: 1))
+            if let decoded = decodeEntityToken(token) {
+                output += decoded
+            } else {
+                output += nsText.substring(with: fullRange)
+            }
+            cursor = fullRange.location + fullRange.length
+        }
+
+        if cursor < nsText.length {
+            output += nsText.substring(from: cursor)
+        }
+        return output
+    }
+
+    private static func decodeEntityToken(_ token: String) -> String? {
+        if token.hasPrefix("#x") || token.hasPrefix("#X") {
+            let hex = String(token.dropFirst(2))
+            guard let codePoint = UInt32(hex, radix: 16), codePoint > 0 else { return nil }
+            if codePoint == 0x200B { return "" }
+            guard let scalar = UnicodeScalar(codePoint) else { return nil }
+            return String(scalar)
+        }
+        if token.hasPrefix("#") {
+            let dec = String(token.dropFirst(1))
+            guard let codePoint = UInt32(dec, radix: 10), codePoint > 0 else { return nil }
+            if codePoint == 8203 { return "" }
+            guard let scalar = UnicodeScalar(codePoint) else { return nil }
+            return String(scalar)
+        }
+        return namedEntities[token]
     }
 }
 

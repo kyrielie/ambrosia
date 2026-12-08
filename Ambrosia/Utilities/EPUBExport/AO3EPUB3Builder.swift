@@ -159,7 +159,12 @@ enum AO3EPUB3Builder {
 
         for item in options.additionalManifestItems {
             let propAttr = item.properties.map { " properties=\"\($0)\"" } ?? ""
-            manifestItems.append("<item id=\"\(item.id)\" href=\"\(item.href)\" media-type=\"\(item.mediaType)\"\(propAttr)/>")
+            let itemID = xmlEscapeIncludingApostrophe(item.id)
+            let itemHref = xmlEscapeIncludingApostrophe(item.href)
+            let itemType = xmlEscapeIncludingApostrophe(item.mediaType)
+            manifestItems.append(
+                "<item id=\"\(itemID)\" href=\"\(itemHref)\" media-type=\"\(itemType)\"\(propAttr)/>"
+            )
         }
 
         var spineItems: [String] = []
@@ -180,7 +185,7 @@ enum AO3EPUB3Builder {
         <?xml version="1.0" encoding="utf-8"?>
         <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="pub-id">
             <metadata xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:opf="http://www.idpf.org/2007/opf">
-                <dc:identifier id="pub-id">\(identifierURL)</dc:identifier>
+                <dc:identifier id="pub-id">\(xmlEscape(identifierURL))</dc:identifier>
                 <dc:title id="title">\(xmlEscapeIncludingApostrophe(options.title))</dc:title>
                 <dc:language>\(bcp47)</dc:language>
                 <dc:publisher id="pub">Archive of Our Own</dc:publisher>
@@ -321,7 +326,7 @@ enum AO3EPUB3Builder {
         <?xml version="1.0" encoding="UTF-8"?>
         <ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">
           <head>
-            <meta name="dtb:uid" content="\(identifierURL)"/>
+            <meta name="dtb:uid" content="\(xmlEscapeIncludingApostrophe(identifierURL))"/>
             <meta name="dtb:depth" content="2"/>
             <meta name="dtb:generator" content="Ambrosia"/>
             <meta name="dtb:totalPageCount" content="0"/>

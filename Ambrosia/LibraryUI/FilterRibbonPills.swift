@@ -33,24 +33,23 @@ struct FilterRulePillView: View {
     }
 
     var body: some View {
-        let pillStyle = ThemePaletteStore.shared.filterPillStyle
-        return HStack(spacing: 3) {
+        HStack(spacing: 3) {
             if isNegated {
                 Text("NOT")
                     .font(.caption2.bold())
                     .foregroundStyle(.white)
                     .padding(.horizontal, 4)
                     .padding(.vertical, 1)
-                    .background(pillStyle == .solid ? Color.black.opacity(0.28) : Color.red.opacity(0.85))
+                    .background(Color.red.opacity(0.85))
                     .clipShape(Capsule())
             }
             Text(rule.displayLabel)
                 .font(.caption2)
-                .foregroundStyle(pillStyle.secondaryTextColor)
+                .foregroundStyle(ChromeStyleDefaults.filterPillSecondaryText)
             if !rule.value.isEmpty {
                 Text(rule.value)
                     .font(.caption2.bold())
-                    .foregroundStyle(pillStyle.primaryTextColor)
+                    .foregroundStyle(ChromeStyleDefaults.filterPillPrimaryText)
                     .lineLimit(1)
             }
             Button {
@@ -58,7 +57,7 @@ struct FilterRulePillView: View {
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 8, weight: .bold))
-                    .foregroundStyle(pillStyle.dismissIconColor(isNegated: isNegated))
+                    .foregroundStyle(ChromeStyleDefaults.filterPillDismissIconColor(isNegated: isNegated))
                     .frame(width: 16, height: 16)
                     .contentShape(Rectangle())
             }
@@ -156,21 +155,20 @@ struct HiddenByRulePillView: View {
     let onReenable: () -> Void
 
     var body: some View {
-        let pillStyle = ThemePaletteStore.shared.filterPillStyle
-        return HStack(spacing: 4) {
+        HStack(spacing: 4) {
             Image(systemName: "eye")
                 .font(.caption2)
                 .foregroundStyle(.orange)
             Text("Showing \(count) Hidden by Blacklist")
                 .font(.caption2.bold())
-                .foregroundStyle(pillStyle.primaryTextColor)
+                .foregroundStyle(ChromeStyleDefaults.filterPillPrimaryText)
                 .lineLimit(1)
             Button {
                 onReenable()
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 8, weight: .bold))
-                    .foregroundStyle(pillStyle.dismissIconColor(isNegated: false))
+                    .foregroundStyle(ChromeStyleDefaults.filterPillDismissIconColor(isNegated: false))
                     .frame(width: 16, height: 16)
                     .contentShape(Rectangle())
             }
@@ -188,21 +186,20 @@ struct FullTextPillView: View {
     let onRemove: () -> Void
 
     var body: some View {
-        let pillStyle = ThemePaletteStore.shared.filterPillStyle
-        return HStack(spacing: 3) {
+        HStack(spacing: 3) {
             Text("Full Text")
                 .font(.caption2)
-                .foregroundStyle(pillStyle.secondaryTextColor)
+                .foregroundStyle(ChromeStyleDefaults.filterPillSecondaryText)
             Text(phrase)
                 .font(.caption2.bold())
-                .foregroundStyle(pillStyle.primaryTextColor)
+                .foregroundStyle(ChromeStyleDefaults.filterPillPrimaryText)
                 .lineLimit(1)
             Button {
                 onRemove()
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 8, weight: .bold))
-                    .foregroundStyle(pillStyle.dismissIconColor(isNegated: false))
+                    .foregroundStyle(ChromeStyleDefaults.filterPillDismissIconColor(isNegated: false))
                     .frame(width: 16, height: 16)
                     .contentShape(Rectangle())
             }
@@ -240,23 +237,22 @@ struct PendingFullTextPillView: View {
     let onCancel: () -> Void
 
     var body: some View {
-        let pillStyle = ThemePaletteStore.shared.filterPillStyle
-        return HStack(spacing: 3) {
+        HStack(spacing: 3) {
             ProgressView()
                 .controlSize(.mini)
             Text("Searching")
                 .font(.caption2)
-                .foregroundStyle(pillStyle.secondaryTextColor)
+                .foregroundStyle(ChromeStyleDefaults.filterPillSecondaryText)
             Text(phrase)
                 .font(.caption2.bold())
-                .foregroundStyle(pillStyle.primaryTextColor)
+                .foregroundStyle(ChromeStyleDefaults.filterPillPrimaryText)
                 .lineLimit(1)
             Button {
                 onCancel()
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 8, weight: .bold))
-                    .foregroundStyle(pillStyle.dismissIconColor(isNegated: false))
+                    .foregroundStyle(ChromeStyleDefaults.filterPillDismissIconColor(isNegated: false))
                     .frame(width: 16, height: 16)
                     .contentShape(Rectangle())
             }
@@ -287,17 +283,16 @@ private struct FilterPillChromeModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         let accent = themeStore.appAccentPalette.primaryColor
-        let style = themeStore.filterPillStyle
         content
             .padding(.leading, 7)
             .padding(.trailing, 4)
             .padding(.vertical, 3)
-            .background(style.fillColor(accent: accent, isNegated: isNegated))
+            .background(ChromeStyleDefaults.filterPillFillColor(accent: accent, isNegated: isNegated))
             .clipShape(Capsule())
             .overlay(
                 Capsule().stroke(
-                    style.borderColor(accent: accent, isNegated: isNegated),
-                    lineWidth: style.borderWidth
+                    ChromeStyleDefaults.filterPillBorderColor(accent: accent, isNegated: isNegated),
+                    lineWidth: ChromeStyleDefaults.filterPillBorderWidth
                 )
             )
             .contentShape(Capsule())

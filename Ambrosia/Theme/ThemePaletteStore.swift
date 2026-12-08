@@ -27,11 +27,12 @@ final class ThemePaletteStore {
         static let surfacePalette = "theme.surfacePalette"
         static let badgeColorPalette = "theme.badgeColorPalette"
         static let useInsetCards = "theme.useInsetCards"
-        static let cardCornerStyle = "theme.cardCornerStyle"
         static let useDeepFilterBar = "theme.useDeepFilterBar"
         static let filterBarStyle = "theme.filterBarStyle"
-        static let filterPillStyle = "theme.filterPillStyle"
         static let readerToolbarStyle = "theme.readerToolbarStyle"
+        static let tintLibraryTitlebar = "theme.tintLibraryTitlebar"
+        static let showCardBorder = "theme.showCardBorder"
+        static let rowDensity = "theme.rowDensity"
     }
 
     var appAccentPalette: AppAccentPalette {
@@ -65,24 +66,10 @@ final class ThemePaletteStore {
         }
     }
 
-    var cardCornerStyle: CardCornerStyle {
-        didSet {
-            guard oldValue != cardCornerStyle else { return }
-            userDefaults.set(cardCornerStyle.rawValue, forKey: Keys.cardCornerStyle)
-        }
-    }
-
     var filterBarStyle: FilterBarStyle {
         didSet {
             guard oldValue != filterBarStyle else { return }
             userDefaults.set(filterBarStyle.rawValue, forKey: Keys.filterBarStyle)
-        }
-    }
-
-    var filterPillStyle: FilterPillStyle {
-        didSet {
-            guard oldValue != filterPillStyle else { return }
-            userDefaults.set(filterPillStyle.rawValue, forKey: Keys.filterPillStyle)
         }
     }
 
@@ -91,6 +78,29 @@ final class ThemePaletteStore {
             guard oldValue != readerToolbarStyle else { return }
             userDefaults.set(readerToolbarStyle.rawValue, forKey: Keys.readerToolbarStyle)
             NotificationCenter.default.post(name: .readerToolbarStyleDidChange, object: self)
+        }
+    }
+
+    var tintLibraryTitlebar: Bool {
+        didSet {
+            guard oldValue != tintLibraryTitlebar else { return }
+            userDefaults.set(tintLibraryTitlebar, forKey: Keys.tintLibraryTitlebar)
+            NotificationCenter.default.post(name: .surfacePaletteDidChange, object: self)
+        }
+    }
+
+    var showCardBorder: Bool {
+        didSet {
+            guard oldValue != showCardBorder else { return }
+            userDefaults.set(showCardBorder, forKey: Keys.showCardBorder)
+        }
+    }
+
+    var rowDensity: RowDensity {
+        didSet {
+            guard oldValue != rowDensity else { return }
+            userDefaults.set(rowDensity.rawValue, forKey: Keys.rowDensity)
+            NotificationCenter.default.post(name: .surfacePaletteDidChange, object: self)
         }
     }
 
@@ -122,13 +132,6 @@ final class ThemePaletteStore {
         }
 
         self.useInsetCards = userDefaults.bool(forKey: Keys.useInsetCards)
-        if userDefaults.object(forKey: Keys.cardCornerStyle) != nil {
-            self.cardCornerStyle = CardCornerStyle(
-                rawValue: userDefaults.integer(forKey: Keys.cardCornerStyle)
-            ) ?? .standard
-        } else {
-            self.cardCornerStyle = .standard
-        }
         if userDefaults.object(forKey: Keys.filterBarStyle) != nil {
             self.filterBarStyle = FilterBarStyle(
                 rawValue: userDefaults.integer(forKey: Keys.filterBarStyle)
@@ -138,19 +141,25 @@ final class ThemePaletteStore {
         } else {
             self.filterBarStyle = .standard
         }
-        if userDefaults.object(forKey: Keys.filterPillStyle) != nil {
-            self.filterPillStyle = FilterPillStyle(
-                rawValue: userDefaults.integer(forKey: Keys.filterPillStyle)
-            ) ?? .bold
-        } else {
-            self.filterPillStyle = .bold
-        }
         if userDefaults.object(forKey: Keys.readerToolbarStyle) != nil {
             self.readerToolbarStyle = ReaderToolbarStyle(
                 rawValue: userDefaults.integer(forKey: Keys.readerToolbarStyle)
             ) ?? .default
         } else {
             self.readerToolbarStyle = .default
+        }
+        self.tintLibraryTitlebar = userDefaults.bool(forKey: Keys.tintLibraryTitlebar)
+        if userDefaults.object(forKey: Keys.showCardBorder) != nil {
+            self.showCardBorder = userDefaults.bool(forKey: Keys.showCardBorder)
+        } else {
+            self.showCardBorder = true
+        }
+        if userDefaults.object(forKey: Keys.rowDensity) != nil {
+            self.rowDensity = RowDensity(
+                rawValue: userDefaults.integer(forKey: Keys.rowDensity)
+            ) ?? .comfortable
+        } else {
+            self.rowDensity = .comfortable
         }
     }
 
@@ -200,16 +209,33 @@ final class ThemePaletteStore {
         return Color(nsColor: .controlBackgroundColor)
     }
 
+    func resolvedSecondaryText(isDark: Bool) -> Color {
+        if let hex = resolvedSurfaceHexSet(isDark: isDark)?.secondaryText,
+           let color = Color(hex: hex) {
+            return color
+        }
+        return .secondary
+    }
+
+    func resolvedHairline(isDark: Bool) -> Color {
+        if let hex = resolvedSurfaceHexSet(isDark: isDark)?.hairline,
+           let color = Color(hex: hex) {
+            return color
+        }
+        return Color(nsColor: .separatorColor)
+    }
+
     func resetToDefaults() {
         appAccentPalette = .default
         surfacePalette = .default
         badgeColorPalette = .default
         useInsetCards = false
-        cardCornerStyle = .standard
         filterBarStyle = .standard
-        filterPillStyle = .bold
         userDefaults.removeObject(forKey: Keys.useDeepFilterBar)
         readerToolbarStyle = .default
+        tintLibraryTitlebar = false
+        showCardBorder = true
+        rowDensity = .comfortable
     }
 }
 
@@ -297,14 +323,20 @@ private struct FilterBarBackgroundModifier: ViewModifier {
         content
             .background(backgroundLayer)
             .overlay(alignment: .top) {
-                if themeStore.filterBarStyle == .glossy || themeStore.filterBarStyle == .glass {
+                if themeStore.filterBarStyle == .glass {
                     Rectangle()
                         .fill(Color.white.opacity(isDark ? 0.14 : 0.6))
                         .frame(height: 1)
                 }
             }
             .overlay(alignment: .bottom) {
-                Divider()
+                if hasSurfacePalette {
+                    Rectangle()
+                        .fill(themeStore.resolvedHairline(isDark: isDark))
+                        .frame(height: 1)
+                } else {
+                    Divider()
+                }
             }
     }
 
@@ -335,35 +367,6 @@ private struct FilterBarBackgroundModifier: ViewModifier {
                         themeStore.resolvedToolbarBackground(isDark: isDark).opacity(0.28)
                     }
                 }
-
-        case .glossy:
-            let base = hasSurfacePalette
-                ? themeStore.resolvedToolbarBackground(isDark: isDark)
-                : Color(nsColor: .windowBackgroundColor)
-            let accentWash = themeStore.appAccentPalette == .default
-                ? Color.clear
-                : themeStore.appAccentPalette.primaryColor.opacity(isDark ? 0.10 : 0.07)
-            base
-                .overlay(accentWash)
-                .overlay(
-                    LinearGradient(
-                        stops: [
-                            .init(color: Color.white.opacity(isDark ? 0.14 : 0.62), location: 0.0),
-                            .init(color: Color.white.opacity(isDark ? 0.03 : 0.16), location: 0.48),
-                            .init(color: Color.black.opacity(isDark ? 0.22 : 0.07), location: 0.52),
-                            .init(color: Color.black.opacity(isDark ? 0.12 : 0.03), location: 1.0)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
-
-        case .toolbarMatch:
-            if hasSurfacePalette {
-                themeStore.resolvedToolbarBackground(isDark: isDark)
-            } else {
-                Rectangle().fill(.bar)
-            }
         }
     }
 }

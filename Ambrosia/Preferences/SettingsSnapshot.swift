@@ -32,10 +32,13 @@ struct AppearancePresetSnapshot: Codable, Equatable {
     var surfacePaletteRaw: Int
     var badgeColorPaletteRaw: Int
     var useInsetCards: Bool
-    var cardCornerStyleRaw: Int
+    var cardCornerStyleRaw: Int?
     var filterBarStyleRaw: Int
-    var filterPillStyleRaw: Int
+    var filterPillStyleRaw: Int?
     var readerToolbarStyleRaw: Int
+    var tintLibraryTitlebar: Bool?
+    var showCardBorder: Bool?
+    var rowDensityRaw: Int?
 }
 
 struct LibraryVisibilitySnapshot: Codable, Equatable {
@@ -170,10 +173,13 @@ extension ReaderPreferences {
             surfacePaletteRaw: themeStore.surfacePalette.rawValue,
             badgeColorPaletteRaw: themeStore.badgeColorPalette.rawValue,
             useInsetCards: themeStore.useInsetCards,
-            cardCornerStyleRaw: themeStore.cardCornerStyle.rawValue,
+            cardCornerStyleRaw: nil,
             filterBarStyleRaw: themeStore.filterBarStyle.rawValue,
-            filterPillStyleRaw: themeStore.filterPillStyle.rawValue,
-            readerToolbarStyleRaw: themeStore.readerToolbarStyle.rawValue
+            filterPillStyleRaw: nil,
+            readerToolbarStyleRaw: themeStore.readerToolbarStyle.rawValue,
+            tintLibraryTitlebar: themeStore.tintLibraryTitlebar,
+            showCardBorder: themeStore.showCardBorder,
+            rowDensityRaw: themeStore.rowDensity.rawValue
         )
         return AmbrosiaSettingsBundle(
             schemaVersion: AmbrosiaSettingsBundle.currentSchemaVersion,
@@ -224,17 +230,21 @@ extension ThemePaletteStore {
             badgeColorPalette = badge
         }
         useInsetCards = snapshot.useInsetCards
-        if let corner = CardCornerStyle(rawValue: snapshot.cardCornerStyleRaw) {
-            cardCornerStyle = corner
-        }
         if let bar = FilterBarStyle(rawValue: snapshot.filterBarStyleRaw) {
             filterBarStyle = bar
         }
-        if let pill = FilterPillStyle(rawValue: snapshot.filterPillStyleRaw) {
-            filterPillStyle = pill
-        }
         if let toolbar = ReaderToolbarStyle(rawValue: snapshot.readerToolbarStyleRaw) {
             readerToolbarStyle = toolbar
+        }
+        if let tintLibraryTitlebar = snapshot.tintLibraryTitlebar {
+            self.tintLibraryTitlebar = tintLibraryTitlebar
+        }
+        if let showCardBorder = snapshot.showCardBorder {
+            self.showCardBorder = showCardBorder
+        }
+        if let rowDensityRaw = snapshot.rowDensityRaw,
+           let density = RowDensity(rawValue: rowDensityRaw) {
+            self.rowDensity = density
         }
     }
 }

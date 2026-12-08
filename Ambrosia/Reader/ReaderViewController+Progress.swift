@@ -142,10 +142,13 @@ extension ReaderViewController {
     ) {
         guard let report, !report.reanchored.isEmpty || !report.orphanedIDs.isEmpty else { return }
         let now = Date()
+        var reanchoredUpdates: [(id: UUID, update: AmbrosiaMetaDB.ReanchorUpdate)] = []
         for item in report.reanchored {
             if let idx = annotations.firstIndex(where: { $0.id == item.id }) {
-                annotations[idx].spineIndex = spineIndex
-                if !spineHref.isEmpty { annotations[idx].spineHref = spineHref }
+                let resolvedSpineIndex = annotations[idx].spineIndex
+                let resolvedSpineHref = annotations[idx].spineHref.isEmpty ? spineHref : annotations[idx].spineHref
+                annotations[idx].spineIndex = resolvedSpineIndex
+                annotations[idx].spineHref = resolvedSpineHref
                 annotations[idx].startChar = item.startChar
                 annotations[idx].endChar = item.endChar
                 annotations[idx].quotePrefix = item.quotePrefix
@@ -153,6 +156,18 @@ extension ReaderViewController {
                 annotations[idx].needsReanchor = false
                 annotations[idx].lastReanchoredAt = now
                 annotations[idx].orphanedAt = nil
+                reanchoredUpdates.append((
+                    id: item.id,
+                    update: .init(
+                        spineIndex: resolvedSpineIndex,
+                        spineHref: resolvedSpineHref,
+                        startChar: item.startChar,
+                        endChar: item.endChar,
+                        quotePrefix: item.quotePrefix,
+                        quoteSuffix: item.quoteSuffix,
+                        chapterTitle: nil
+                    )
+                ))
             }
         }
         for orphanID in report.orphanedIDs {
@@ -167,19 +182,11 @@ extension ReaderViewController {
         refreshSidebarIfVisible()
         Task {
             guard let metaDB = AppDelegate.shared?.session.metaDB else { return }
-            for item in report.reanchored {
+            for entry in reanchoredUpdates {
                 do {
                     try await metaDB.reanchorAnnotation(
-                        id: item.id,
-                        update: .init(
-                            spineIndex: spineIndex,
-                            spineHref: spineHref,
-                            startChar: item.startChar,
-                            endChar: item.endChar,
-                            quotePrefix: item.quotePrefix,
-                            quoteSuffix: item.quoteSuffix,
-                            chapterTitle: nil
-                        )
+                        id: entry.id,
+                        update: entry.update
                     )
                 } catch {
                     try? await metaDB.logError(

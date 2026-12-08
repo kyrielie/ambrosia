@@ -53,6 +53,8 @@ struct LibraryItemTable<Row: View>: NSViewRepresentable {
     let items: [LibraryItem]
     @Binding var selection: Set<String>
     let useInsetCards: Bool
+    let rowDensity: RowDensity
+    let hairlineColor: Color
     let contentVersion: Int
     let scrollResetKey: String
     let listBackground: Color
@@ -71,8 +73,9 @@ struct LibraryItemTable<Row: View>: NSViewRepresentable {
         tableView.allowsMultipleSelection = true
         tableView.selectionHighlightStyle = .regular
         tableView.usesAutomaticRowHeights = false
-        tableView.intercellSpacing = NSSize(width: 0, height: useInsetCards ? 8 : 0)
+        tableView.intercellSpacing = NSSize(width: 0, height: useInsetCards ? rowDensity.insetCardSpacing : 0)
         tableView.gridStyleMask = useInsetCards ? [] : .solidHorizontalGridLineMask
+        tableView.gridColor = NSColor(hairlineColor)
         tableView.backgroundColor = .clear
         tableView.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
 
@@ -111,7 +114,7 @@ struct LibraryItemTable<Row: View>: NSViewRepresentable {
         guard let tableView = coordinator.tableView else { return }
 
         scrollView.backgroundColor = NSColor(listBackground)
-        let desiredSpacing = NSSize(width: 0, height: useInsetCards ? 8 : 0)
+        let desiredSpacing = NSSize(width: 0, height: useInsetCards ? rowDensity.insetCardSpacing : 0)
         if tableView.intercellSpacing != desiredSpacing {
             tableView.intercellSpacing = desiredSpacing
         }
@@ -119,6 +122,7 @@ struct LibraryItemTable<Row: View>: NSViewRepresentable {
         if tableView.gridStyleMask != desiredGrid {
             tableView.gridStyleMask = desiredGrid
         }
+        tableView.gridColor = NSColor(hairlineColor)
 
         let width = max(200, Int(scrollView.contentSize.width.rounded()))
         let itemsChanged = coordinator.items != items

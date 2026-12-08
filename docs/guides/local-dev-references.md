@@ -31,6 +31,25 @@ All paths below are local to this machine. Because `swiftreference` is outside t
 | **`Nectar`** | [`../nectar`](~/Documents/Applications/nectar) | Companion iOS reader: CSS theme engine (`.nnwtheme`), live CSS variable updates, annotations, AO3 HTML extraction, reading progress, SQLite transfer. |
 | **`Honeycrisp`** | [`../honeycrisp`](~/Documents/Applications/honeycrisp) | Companion macOS reader: Standalone file reader, named themes popover, cosmetic vs structural reload separation. |
 
+### 1.1 Markdown, Writing & Rich Text References (`swiftreference/markdownstuff` & `random`)
+
+| Repository / Directory | Path | Primary Architectural Value |
+| :--- | :--- | :--- |
+| **`markdownkit`** | [`../swiftreference/markdownstuff/markdownkit`](~/Documents/Applications/swiftreference/markdownstuff/markdownkit) | **TextKit 2 WYSIWYM Markdown editor** (macOS AppKit + iOS UIKit bridged to SwiftUI, Apache 2.0): inline formatting with syntax markers revealed on the active line, editable tables, formatting API; forked from `swift-markdown-engine`. |
+| **`swift-markdown-engine`** | [`../swiftreference/markdownstuff/swift-markdown-engine`](~/Documents/Applications/swiftreference/markdownstuff/swift-markdown-engine) | **Zero-dependency TextKit 2 AppKit Markdown editor** (Apache 2.0): protocol-driven adapters (`WikiLinkResolver`, `EmbeddedImageProvider`, `SyntaxHighlighter`, `LatexRenderer`), live styling, embedded images. |
+| **`swift-markdown`** | [`../swiftreference/markdownstuff/swift-markdown`](~/Documents/Applications/swiftreference/markdownstuff/swift-markdown) | **Official Apple `cmark-gfm` AST library** (Apache 2.0): immutable copy-on-write value-type markup tree (`MarkupVisitor`/`MarkupRewriter`) for parsing, analyzing, and transforming Markdown. |
+| **`Down`** | [`../swiftreference/markdownstuff/Down`](~/Documents/Applications/swiftreference/markdownstuff/Down) | **Fast `cmark` renderer** (MIT): Markdown → HTML, `NSAttributedString`, XML, and CommonMark AST. |
+| **`Ink`** | [`../swiftreference/markdownstuff/Ink`](~/Documents/Applications/swiftreference/markdownstuff/Ink) | **Lightweight pure-Swift Markdown → HTML parser** (MIT): modifier hooks for custom HTML post-processing without C dependencies. |
+| **`textual`** | [`../swiftreference/markdownstuff/textual`](~/Documents/Applications/swiftreference/markdownstuff/textual) | **SwiftUI rich attributed text renderer**: successor to MarkdownUI for rendering structured/formatted prose in SwiftUI. |
+| **`onyx`** | [`../swiftreference/markdownstuff/onyx`](~/Documents/Applications/swiftreference/markdownstuff/onyx) | **Typeset macOS Obsidian-vault reader/editor**: book-grade typesetting (small caps, sidenotes, hyphenation), Markdown linter, drag/drop/paste image attachments, Mozilla Readability web clipper. |
+| **`inkstone`** | [`../swiftreference/markdownstuff/inkstone`](~/Documents/Applications/swiftreference/markdownstuff/inkstone) | **Native SwiftUI Obsidian-class notes app** (macOS 26 / iOS 26): plain Markdown files on disk, wikilinks, graph, canvas, daily notes. |
+| **`markdown-prism`** | [`../swiftreference/markdownstuff/markdown-prism`](~/Documents/Applications/swiftreference/markdownstuff/markdown-prism) | **Split-pane live-preview Markdown editor** (macOS 14+): bidirectional scroll sync between editor and `WKWebView` preview, line numbers, Mermaid diagrams, regex find/replace, Quick Look extension. |
+| **`MiaoYan`** | [`../swiftreference/markdownstuff/MiaoYan`](~/Documents/Applications/swiftreference/markdownstuff/MiaoYan) | **Swift 6 three-pane Markdown notebook** (macOS 12+): `swift-cmark-gfm` + `Highlightr` + `Prettier` + `KeyboardShortcuts`, 60fps bidirectional scroll sync, iCloud Drive friendly. |
+| **`Markfops`** | [`../swiftreference/markdownstuff/Markfops`](~/Documents/Applications/swiftreference/markdownstuff/Markfops) | **Lightweight native macOS Markdown editor/reader** (macOS 14+, SwiftUI + AppKit). |
+| **`Pine`** | [`../swiftreference/markdownstuff/Pine`](~/Documents/Applications/swiftreference/markdownstuff/Pine) | **Document-based (`NSDocument`) macOS Markdown editor** following Apple HIG. |
+| **`present`** | [`../swiftreference/random/present`](~/Documents/Applications/swiftreference/random/present) | **Split-pane URL/HTML/SVG slide presenter**: `WKWebView` preview + fullscreen mode, `.svg`/image rendering, embedded HTTP remote control. |
+| **`bandwidther`** | [`../swiftreference/random/bandwidther`](~/Documents/Applications/swiftreference/random/bandwidther) | **SwiftUI menu bar app**: `nettop`-based per-process network bandwidth monitor and sparkline graph. |
+
 ---
 
 ## 2. Deep Dive: Search & Indexing Subsystems

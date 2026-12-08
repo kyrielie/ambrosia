@@ -79,56 +79,85 @@ struct AppearanceSettingsTab: View {
                     ForEach(SurfacePalette.allCases) { palette in
                         surfaceSwatchButton(palette)
                     }
+                    customSurfaceButton
                 }
                 .padding(.vertical, 4)
 
-                Picker("Background override", selection: $prefs.libraryColorMode) {
-                    ForEach(LibraryColorMode.allCases) { mode in
-                        Text(mode == .systemDefault ? "Use Surface Palette" : mode.label).tag(mode)
+                if prefs.libraryColorMode == .custom {
+                    customColourPairs
+                } else if themeStore.surfacePalette != .default,
+                          themeStore.appAccentPalette != themeStore.surfacePalette.matchingAccent {
+                    HStack {
+                        Text("Pair with \(themeStore.surfacePalette.matchingAccent.displayName) accent")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Match Accent") {
+                            themeStore.appAccentPalette = themeStore.surfacePalette.matchingAccent
+                        }
+                        .controlSize(.small)
                     }
                 }
 
-                if prefs.libraryColorMode == .custom {
-                    customColourPairs
+                Picker("Row style", selection: $themeStore.useInsetCards) {
+                    Text("List").tag(false)
+                    Text("Cards").tag(true)
                 }
+                .pickerStyle(.segmented)
 
-                Toggle("Inset book & series cards", isOn: $themeStore.useInsetCards)
-
-                if themeStore.useInsetCards {
-                    Picker("Card corners", selection: $themeStore.cardCornerStyle) {
-                        ForEach(CardCornerStyle.allCases) { style in
-                            Text(style.displayName).tag(style)
+                DisclosureGroup("Library & Window Chrome") {
+                    Picker("Row density", selection: $themeStore.rowDensity) {
+                        ForEach(RowDensity.allCases) { density in
+                            Text(density.displayName).tag(density)
                         }
                     }
                     .pickerStyle(.segmented)
-                }
 
-                Picker("Filter ribbon style", selection: $themeStore.filterBarStyle) {
-                    ForEach(FilterBarStyle.allCases) { style in
-                        Text(style.displayName).tag(style)
+                    if themeStore.useInsetCards {
+                        Toggle("Card hairline border", isOn: $themeStore.showCardBorder)
                     }
-                }
-                Text(themeStore.filterBarStyle.summaryDescription)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
 
-                Picker("Filter tag boldness", selection: $themeStore.filterPillStyle) {
-                    ForEach(FilterPillStyle.allCases) { style in
-                        Text(style.displayName).tag(style)
+                    Picker("Filter ribbon", selection: $themeStore.filterBarStyle) {
+                        ForEach(FilterBarStyle.allCases) { style in
+                            Text(style.displayName).tag(style)
+                        }
                     }
+                    Text(themeStore.filterBarStyle.summaryDescription)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
+                    Toggle("Tint library titlebar", isOn: $themeStore.tintLibraryTitlebar)
+                        .disabled(prefs.libraryColorMode == .custom || themeStore.surfacePalette == .default)
+
+                    Picker("Reader titlebar", selection: $themeStore.readerToolbarStyle) {
+                        ForEach(ReaderToolbarStyle.allCases) { style in
+                            Text(style.displayName).tag(style)
+                        }
+                    }
+                    Text(themeStore.readerToolbarStyle.summaryDescription)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
-                .pickerStyle(.segmented)
-                Text(themeStore.filterPillStyle.summaryDescription)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
 
                 surfacePreviewCard
             } header: {
-                Label("Surface Palette & Chrome", systemImage: "rectangle.3.group").font(.headline)
+                HStack {
+                    Label("Surface Palette & Chrome", systemImage: "rectangle.3.group").font(.headline)
+                    Spacer()
+                    Picker("Preview appearance", selection: $previewAppearance) {
+                        ForEach(PreviewAppearance.allCases) { mode in
+                            Text(mode.label).tag(mode)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .controlSize(.mini)
+                    .frame(width: 150)
+                }
             } footer: {
                 Text(
                     "Tints library, sidebar, and card surfaces with coordinated container-to-card contrast, " +
-                    "independent of the Reader paper theme. Custom or Accent overrides take precedence over Surface Palette."
+                    "independent of the Reader paper theme."
                 )
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -318,11 +347,23 @@ struct AppearanceSettingsTab: View {
             switch prefs.libraryColorMode {
             case .systemDefault:
                 return themeStore.resolvedListBackground(isDark: isDark)
-            case .accentColor:
-                return themeStore.appAccentPalette.primaryColor.opacity(0.08)
             case .custom:
                 return isDark ? darkBG : lightBG
             }
+        }()
+        let sidebar: Color = {
+            if prefs.libraryColorMode == .custom {
+                return isDark ? darkBG : lightBG
+            }
+            return themeStore.resolvedSidebarBackground(isDark: isDark)
+        }()
+        let toolbar: Color = {
+            if prefs.libraryColorMode == .systemDefault,
+               themeStore.tintLibraryTitlebar,
+               themeStore.surfacePalette != .default {
+                return themeStore.resolvedToolbarBackground(isDark: isDark)
+            }
+            return Color(nsColor: .windowBackgroundColor)
         }()
         let card: Color = {
             if prefs.libraryColorMode == .custom {
@@ -340,97 +381,174 @@ struct AppearanceSettingsTab: View {
             }
             return isDark ? .white : .black
         }()
-        let cardRadius: CGFloat = themeStore.useInsetCards ? themeStore.cardCornerStyle.cornerRadius : 6
-
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("Preview")
-                    .font(.caption2.weight(.medium))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Picker("Preview appearance", selection: $previewAppearance) {
-                    ForEach(PreviewAppearance.allCases) { mode in
-                        Text(mode.label).tag(mode)
-                    }
-                }
-                .labelsHidden()
-                .pickerStyle(.segmented)
-                .controlSize(.mini)
-                .frame(width: 150)
+        let secondaryTextColor: Color = {
+            if prefs.libraryColorMode == .custom {
+                return textColor.opacity(0.75)
             }
+            return themeStore.resolvedSecondaryText(isDark: isDark)
+        }()
+        let hairlineColor: Color = {
+            if prefs.libraryColorMode == .custom {
+                return Color(nsColor: .separatorColor)
+            }
+            return themeStore.resolvedHairline(isDark: isDark)
+        }()
+        let cardRadius: CGFloat = themeStore.useInsetCards ? ChromeStyleDefaults.insetCardCornerRadius : 6
+        let cardPadding: CGFloat = themeStore.rowDensity == .compact ? 7 : 10
 
+        return VStack(alignment: .leading, spacing: 6) {
             VStack(spacing: 0) {
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "line.3.horizontal.decrease.circle")
-                            .font(.caption2)
-                        Text("Active filter ribbon")
-                            .font(.caption2.weight(.medium))
-                        Spacer()
-                        Text(themeStore.filterBarStyle.displayName)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                    HStack(spacing: 5) {
-                        previewFilterPill(label: "Tag", value: "Slow Burn", isNegated: false)
-                        previewFilterPill(label: "Rating", value: "Explicit", isNegated: true)
-                    }
-                }
-                .foregroundStyle(textColor.opacity(0.85))
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .filterBarBackground(forcedDark: isDark)
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Sample Work Title")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(textColor)
-                    Text("Container vs. Card contrast preview")
+                // Mini titlebar / toolbar strip
+                HStack(spacing: 5) {
+                    Circle().fill(Color.secondary.opacity(0.35)).frame(width: 6, height: 6)
+                    Circle().fill(Color.secondary.opacity(0.35)).frame(width: 6, height: 6)
+                    Circle().fill(Color.secondary.opacity(0.35)).frame(width: 6, height: 6)
+                    Spacer()
+                    Text(themeStore.tintLibraryTitlebar ? "Tinted Titlebar" : "System Titlebar")
                         .font(.caption2)
-                        .foregroundStyle(textColor.opacity(0.75))
+                        .foregroundStyle(secondaryTextColor)
                 }
-                .padding(10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(card)
-                .clipShape(RoundedRectangle(cornerRadius: cardRadius))
-                .overlay {
-                    if themeStore.useInsetCards {
-                        RoundedRectangle(cornerRadius: cardRadius)
-                            .stroke(Color(nsColor: .separatorColor).opacity(0.6), lineWidth: 0.5)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(toolbar)
+                .overlay(alignment: .bottom) {
+                    Rectangle().fill(hairlineColor).frame(height: 1)
+                }
+
+                HStack(spacing: 0) {
+                    // Mini sidebar strip
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Library")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(textColor.opacity(0.85))
+                        Text("Liked")
+                            .font(.caption2)
+                            .foregroundStyle(secondaryTextColor)
+                        Spacer(minLength: 0)
                     }
+                    .padding(8)
+                    .frame(width: 78, alignment: .leading)
+                    .background(sidebar)
+                    .overlay(alignment: .trailing) {
+                        Rectangle().fill(hairlineColor).frame(width: 1)
+                    }
+
+                    // Mini filter ribbon + list/card
+                    VStack(spacing: 0) {
+                        HStack(spacing: 5) {
+                            previewFilterPill(label: "Tag", value: "Slow Burn", isNegated: false)
+                            previewFilterPill(label: "Rating", value: "Explicit", isNegated: true)
+                            Spacer(minLength: 0)
+                        }
+                        .foregroundStyle(textColor.opacity(0.85))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .filterBarBackground(forcedDark: isDark)
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Sample Work Title")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(textColor)
+                            Text("Container vs. Card contrast preview")
+                                .font(.caption2)
+                                .foregroundStyle(secondaryTextColor)
+                        }
+                        .padding(cardPadding)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(card)
+                        .clipShape(RoundedRectangle(cornerRadius: cardRadius))
+                        .overlay {
+                            if themeStore.useInsetCards && themeStore.showCardBorder {
+                                RoundedRectangle(cornerRadius: cardRadius)
+                                    .stroke(hairlineColor.opacity(0.85), lineWidth: 0.5)
+                            }
+                        }
+                        .padding(themeStore.useInsetCards ? themeStore.rowDensity.insetCardSpacing : 4)
+                    }
+                    .background(bg)
                 }
-                .padding(themeStore.useInsetCards ? 8 : 4)
             }
-            .background(bg)
             .clipShape(RoundedRectangle(cornerRadius: 10))
             .overlay(
                 RoundedRectangle(cornerRadius: 10)
-                    .stroke(Color(nsColor: .separatorColor), lineWidth: 0.5)
+                    .stroke(hairlineColor, lineWidth: 0.5)
             )
             .environment(\.colorScheme, isDark ? .dark : .light)
         }
     }
 
     private func previewFilterPill(label: String, value: String, isNegated: Bool) -> some View {
-        let style = themeStore.filterPillStyle
-        return HStack(spacing: 3) {
+        HStack(spacing: 3) {
             if isNegated {
                 Text("NOT")
                     .font(.caption2.bold())
                     .foregroundStyle(.white)
                     .padding(.horizontal, 4)
                     .padding(.vertical, 1)
-                    .background(style == .solid ? Color.black.opacity(0.28) : Color.red.opacity(0.85))
+                    .background(Color.red.opacity(0.85))
                     .clipShape(Capsule())
             }
             Text(label)
                 .font(.caption2)
-                .foregroundStyle(style.secondaryTextColor)
+                .foregroundStyle(ChromeStyleDefaults.filterPillSecondaryText)
             Text(value)
                 .font(.caption2.bold())
-                .foregroundStyle(style.primaryTextColor)
+                .foregroundStyle(ChromeStyleDefaults.filterPillPrimaryText)
         }
         .filterPillChrome(isNegated: isNegated)
+    }
+
+    private var customSurfaceButton: some View {
+        let isSelected = prefs.libraryColorMode == .custom
+        let bgChip = previewIsDark ? darkBG : lightBG
+        let textChip = previewIsDark ? darkText : lightText
+
+        return Button {
+            prefs.libraryColorMode = .custom
+        } label: {
+            HStack(spacing: 8) {
+                HStack(spacing: 1) {
+                    bgChip.frame(width: 14, height: 18)
+                    textChip.frame(width: 14, height: 18)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 4))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 4)
+                        .stroke(Color(nsColor: .separatorColor), lineWidth: 0.6)
+                )
+
+                Text("Custom…")
+                    .font(.caption)
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+
+                Spacer(minLength: 0)
+
+                if isSelected {
+                    Image(systemName: "checkmark")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(themeStore.appAccentPalette.primaryColor)
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .background(
+                RoundedRectangle(cornerRadius: 7)
+                    .fill(
+                        isSelected
+                            ? themeStore.appAccentPalette.primaryColor.opacity(0.14)
+                            : Color(nsColor: .controlBackgroundColor)
+                    )
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 7)
+                    .stroke(
+                        isSelected ? themeStore.appAccentPalette.primaryColor : Color(nsColor: .separatorColor),
+                        lineWidth: isSelected ? 1.25 : 0.5
+                    )
+            )
+        }
+        .buttonStyle(.plain)
     }
 
     private func surfaceSwatchButton(_ palette: SurfacePalette) -> some View {

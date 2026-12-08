@@ -20,9 +20,11 @@ final class ThemePalettesTests: XCTestCase {
 
             for hex in [
                 light.windowBackground, light.sidebarBackground, light.listBackground,
-                light.cardBackground, light.searchFieldBackground, light.toolbarBackground, light.vibrantText,
+                light.cardBackground, light.searchFieldBackground, light.toolbarBackground,
+                light.vibrantText, light.secondaryText, light.hairline,
                 dark.windowBackground, dark.sidebarBackground, dark.listBackground,
-                dark.cardBackground, dark.searchFieldBackground, dark.toolbarBackground, dark.vibrantText
+                dark.cardBackground, dark.searchFieldBackground, dark.toolbarBackground,
+                dark.vibrantText, dark.secondaryText, dark.hairline
             ] {
                 XCTAssertNotNil(NSColor(cssHex: hex), "Invalid hex \(hex) in \(palette)")
             }
@@ -112,31 +114,36 @@ final class ThemePalettesTests: XCTestCase {
         XCTAssertNil(store.resolvedSurfaceHexSet(isDark: true))
         XCTAssertEqual(store.readerToolbarStyle, .default)
         XCTAssertEqual(store.filterBarStyle, .standard)
-        XCTAssertEqual(store.filterPillStyle, .bold)
-        XCTAssertEqual(store.cardCornerStyle, .standard)
+        XCTAssertFalse(store.tintLibraryTitlebar)
+        XCTAssertTrue(store.showCardBorder)
+        XCTAssertEqual(store.rowDensity, .comfortable)
 
         store.surfacePalette = .rosePine
         store.readerToolbarStyle = .tinted
-        store.filterBarStyle = .glossy
-        store.filterPillStyle = .solid
+        store.filterBarStyle = .glass
         store.useInsetCards = true
-        store.cardCornerStyle = .soft
+        store.tintLibraryTitlebar = true
+        store.showCardBorder = false
+        store.rowDensity = .compact
 
         let reloaded = ThemePaletteStore(userDefaults: defaults)
         XCTAssertEqual(reloaded.readerToolbarStyle, .tinted)
-        XCTAssertEqual(reloaded.filterBarStyle, .glossy)
-        XCTAssertEqual(reloaded.filterPillStyle, .solid)
+        XCTAssertEqual(reloaded.filterBarStyle, .glass)
         XCTAssertTrue(reloaded.useInsetCards)
-        XCTAssertEqual(reloaded.cardCornerStyle, .soft)
+        XCTAssertTrue(reloaded.tintLibraryTitlebar)
+        XCTAssertFalse(reloaded.showCardBorder)
+        XCTAssertEqual(reloaded.rowDensity, .compact)
         XCTAssertEqual(reloaded.resolvedSurfaceHexSet(isDark: false), SurfacePalette.rosePine.lightHexSet)
         XCTAssertEqual(reloaded.resolvedSurfaceHexSet(isDark: true), SurfacePalette.rosePine.darkHexSet)
+        XCTAssertEqual(SurfacePalette.rosePine.matchingAccent, .rosePine)
 
         reloaded.resetToDefaults()
         XCTAssertEqual(reloaded.readerToolbarStyle, .default)
         XCTAssertEqual(reloaded.filterBarStyle, .standard)
-        XCTAssertEqual(reloaded.filterPillStyle, .bold)
         XCTAssertFalse(reloaded.useInsetCards)
-        XCTAssertEqual(reloaded.cardCornerStyle, .standard)
+        XCTAssertFalse(reloaded.tintLibraryTitlebar)
+        XCTAssertTrue(reloaded.showCardBorder)
+        XCTAssertEqual(reloaded.rowDensity, .comfortable)
 
         defaults.removeObject(forKey: "theme.filterBarStyle")
         defaults.set(true, forKey: "theme.useDeepFilterBar")

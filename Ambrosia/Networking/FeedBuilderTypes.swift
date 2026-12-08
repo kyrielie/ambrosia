@@ -21,18 +21,42 @@ func dedupPreservingOrder(_ values: [String]) -> [String] {
 
 /// Date formatting utilities shared across RSS and JSON feed generation.
 enum FeedDateFormatter {
+    /// Calibre's null-pubdate sentinel: 2000-12-31 00:00:00 UTC.
+    static let calibrePubdateSentinel: Date = {
+        var components = DateComponents()
+        components.year = 2000; components.month = 12; components.day = 31
+        components.hour = 0; components.minute = 0; components.second = 0
+        components.timeZone = TimeZone(identifier: "UTC")
+        return Calendar(identifier: .gregorian).date(from: components) ?? .distantPast
+    }()
+
+    private static let formatterLock = NSLock()
+    private static let fallbackDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd"
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        return formatter
+    }()
+    private static let rfc822Formatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss Z"
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier: "UTC")
+        return formatter
+    }()
+
     /// Tries ISO 8601 with fractional seconds, then without, then a bare
     /// yyyy-MM-dd date.
     static func parseFlexibleDate(_ isoString: String) -> Date? {
-        let iso = ISO8601DateFormatter()
-        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = iso.date(from: isoString) { return date }
-        iso.formatOptions = [.withInternetDateTime]
-        if let date = iso.date(from: isoString) { return date }
-        let fallbackFormatter = DateFormatter()
-        fallbackFormatter.dateFormat = "yyyy-MM-dd"
-        fallbackFormatter.locale = Locale(identifier: "en_US_POSIX")
-        return fallbackFormatter.date(from: isoString)
+        if let date = try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(isoString) {
+            return date
+        }
+        if let date = try? Date.ISO8601FormatStyle(includingFractionalSeconds: false).parse(isoString) {
+            return date
+        }
+        formatterLock.lock()
+        defer { formatterLock.unlock() }
+        return fallbackDateFormatter.date(from: isoString)
     }
 
     static func rfc822Date(from isoString: String) -> String {
@@ -40,11 +64,9 @@ enum FeedDateFormatter {
     }
 
     static func rfc822Date(from date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss Z"
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(identifier: "UTC")
-        return formatter.string(from: date)
+        formatterLock.lock()
+        defer { formatterLock.unlock() }
+        return rfc822Formatter.string(from: date)
     }
 
     static func iso8601DateString(from isoString: String) -> String {
@@ -52,7 +74,7 @@ enum FeedDateFormatter {
     }
 
     static func iso8601DateString(from date: Date) -> String {
-        ISO8601DateFormatter().string(from: date)
+        date.formatted(.iso8601)
     }
 }
 

@@ -520,6 +520,14 @@ final class LibrarySession {
         backgroundTasks.removeAll()
     }
 
+    func closeAndDrain() async {
+        let tasks = [extractionTask].compactMap { $0 } + Array(backgroundTasks.values)
+        close()
+        for task in tasks {
+            _ = await task.value
+        }
+    }
+
     private func recordFailedFulltext(key: String, message: String) {
         if failedFulltextKeys[key] == nil && failedFulltextKeys.count >= failedFulltextKeysLimit,
            let firstKey = failedFulltextKeys.keys.first {
@@ -684,6 +692,17 @@ final class LibrarySession {
     /// Rapid focus toggles inside this window do not repeat the aggregate query.
     private static let libraryCheckMinimumInterval: TimeInterval = 2
 
+    deinit {
+        if let activationObserver {
+            NotificationCenter.default.removeObserver(activationObserver)
+        }
+        if let token = cacheRegistryToken {
+            Task { @MainActor in
+                CacheRegistry.shared.unregister(token)
+            }
+        }
+    }
+
     private func installActivationObserverIfNeeded() {
         guard activationObserver == nil else { return }
         activationObserver = NotificationCenter.default.addObserver(
@@ -708,9 +727,9 @@ final class LibrarySession {
     /// and extraction scan (the stored markers differ, so both run), and, for a
     /// content change, posts `.libraryContentsDidChange` so the surfaces
     /// revalidate. An unchanged fingerprint does nothing and posts nothing.
-    func checkForLibraryChanges() async {
+    func checkForLibraryChanges(force: Bool = false) async {
         guard snapshotsReady, !isCheckingLibrary, let library, metaDB != nil else { return }
-        if let last = lastLibraryCheckAt, Date().timeIntervalSince(last) < Self.libraryCheckMinimumInterval { return }
+        if !force, let last = lastLibraryCheckAt, Date().timeIntervalSince(last) < Self.libraryCheckMinimumInterval { return }
         isCheckingLibrary = true
         defer { isCheckingLibrary = false }
         let checkSignpost = LaunchSignposts.begin("libraryChange.check")
@@ -940,6 +959,7 @@ final class LibrarySession {
     }
 
     private var isWarmingSuggestions = false
+    private var warmSuggestionsToken = UUID()
 
     /// Lazily builds suggestion snapshots only when autocomplete/search is first used.
     func ensureSuggestionSnapshotsLoaded() {
@@ -950,13 +970,16 @@ final class LibrarySession {
     /// Builds fast in-memory suggestion snapshots for tags, authors, and series off-actor.
     func warmSuggestionSnapshots() {
         guard let library, let metaDB else { return }
+        let token = UUID()
+        warmSuggestionsToken = token
         isWarmingSuggestions = true
         let calibreRoot = library.root
         let generation = library.suggestionStore.currentGeneration
         let task = Task.detached(priority: .utility) { [weak self, weak library, weak metaDB] in
             defer {
                 Task { @MainActor [weak self] in
-                    self?.isWarmingSuggestions = false
+                    guard let self, self.warmSuggestionsToken == token else { return }
+                    self.isWarmingSuggestions = false
                 }
             }
             guard let library, let metaDB, !Task.isCancelled else { return }
@@ -1136,7 +1159,7 @@ final class LibrarySession {
         return await engine.search(query: query, isEnabled: isEnabled, minSimilarity: minSimilarity, topK: topK)
     }
 
-    private var cacheRegistryToken: UUID?
+    @ObservationIgnored nonisolated(unsafe) private var cacheRegistryToken: UUID?
 
     private func registerCachePressureHandlerIfNeeded() {
         guard cacheRegistryToken == nil else { return }
@@ -1838,8 +1861,9 @@ final class LibrarySession {
             let seedSignpost = LaunchSignposts.begin("importAO3TagSeeds")
             defer { LaunchSignposts.end("importAO3TagSeeds", seedSignpost) }
             do {
+                let isEnabled = await MainActor.run { AO3TagSeedDatabaseConfig.shared.isEnabled }
+                guard isEnabled else { return }
                 _ = try? await metaDB.syncTagCanonicalMapIfNeeded()
-                guard AO3TagSeedDatabaseConfig.shared.isEnabled else { return }
                 let counts = try await metaDB.ao3TagSeedCounts()
                 #if DEBUG
                 print("""

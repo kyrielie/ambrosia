@@ -1,8 +1,6 @@
 import Foundation
 
 enum RSSFeedBuilder {
-    static let calibrePubdateSentinel = Date(timeIntervalSince1970: 0)
-
     static func buildFeed(
         title: String,
         feedDescription: String,
@@ -51,7 +49,7 @@ enum RSSFeedBuilder {
         if let ao3Date = ao3?.publishedDate, !ao3Date.isEmpty {
             pubDateStr = FeedDateFormatter.rfc822Date(from: ao3Date)
         } else if let calibreDate = book.publishedDate,
-                  calibreDate > calibrePubdateSentinel {
+                  calibreDate > FeedDateFormatter.calibrePubdateSentinel {
             pubDateStr = FeedDateFormatter.rfc822Date(from: calibreDate)
         } else {
             pubDateStr = ""
@@ -102,7 +100,7 @@ enum RSSFeedBuilder {
         var xml = """
             <item>
               <title>\(xmlEscape(group.seriesName))</title>
-              <guid isPermaLink="false">ambrosia-series-\(group.seriesKey)</guid>
+              <guid isPermaLink="false">ambrosia-series-\(xmlEscape(group.seriesKey))</guid>
         """
         let leaderAO3 = members.first?.ao3
         let link: String?

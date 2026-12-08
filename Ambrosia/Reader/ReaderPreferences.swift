@@ -8,15 +8,13 @@ import SwiftUI
 
 /// Controls how the library background and text colours are determined.
 enum LibraryColorMode: String, CaseIterable, Identifiable {
-    case systemDefault  // NSColor.windowBackgroundColor (default)
-    case accentColor    // subtle system accent colour tint
-    case custom          // user picks separate light/dark colour pairs
+    case systemDefault  // NSColor.windowBackgroundColor / SurfacePalette (default)
+    case custom         // user picks separate light/dark colour pairs
 
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .systemDefault: return "System Default"
-        case .accentColor:   return "Use Accent Color"
+        case .systemDefault: return "Surface Palette"
         case .custom:        return "Custom"
         }
     }

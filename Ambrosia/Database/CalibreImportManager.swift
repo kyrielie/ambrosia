@@ -133,7 +133,7 @@ enum CalibreImportManager {
             }.value
         }
 
-        await session.checkForLibraryChanges()
+        await session.checkForLibraryChanges(force: true)
         return CalibreImportResult(
             addedIDs: addedIDs,
             updatedIDs: updatedIDs,
@@ -198,74 +198,62 @@ enum CalibreImportManager {
         mode: LibraryMutationMode,
         calibredbURL: URL?
     ) async throws {
-        // Trash old EPUB first if present, keeping restore URL for rollback
-        var trashedOldPair: (original: URL, trashed: URL)?
-        if let oldURL = targetBook.epubURL, FileManager.default.fileExists(atPath: oldURL.path) {
-            var resultingURL: NSURL?
-            try FileManager.default.trashItem(at: oldURL, resultingItemURL: &resultingURL)
-            if let restored = resultingURL as URL? {
-                trashedOldPair = (original: oldURL, trashed: restored)
-            }
-        }
-
-        do {
-            if mode == .calibreManaged, let calibredbURL {
-                let (code, stdout, stderr) = try await CalibreCLIBridge.runCalibredb(
-                    binaryURL: calibredbURL,
-                    libraryRoot: rootURL,
-                    arguments: ["add_format", "--replace", String(targetBook.calibreID), incomingURL.path]
+        if mode == .calibreManaged, let calibredbURL {
+            let (code, stdout, stderr) = try await CalibreCLIBridge.runCalibredb(
+                binaryURL: calibredbURL,
+                libraryRoot: rootURL,
+                arguments: ["add_format", "--replace", String(targetBook.calibreID), incomingURL.path]
+            )
+            guard code == 0 else {
+                let msg = stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+                throw NSError(
+                    domain: "CalibreImportManager",
+                    code: Int(code),
+                    userInfo: [NSLocalizedDescriptionKey: msg.isEmpty ? stdout : msg]
                 )
-                guard code == 0 else {
-                    let msg = stderr.trimmingCharacters(in: .whitespacesAndNewlines)
-                    throw NSError(
-                        domain: "CalibreImportManager",
-                        code: Int(code),
-                        userInfo: [NSLocalizedDescriptionKey: msg.isEmpty ? stdout : msg]
-                    )
-                }
-                return
             }
-
-            try await Task.detached(priority: .userInitiated) {
-                let dbURL = rootURL.appendingPathComponent("metadata.db")
-                let fm = FileManager.default
-                let destinationURL: URL
-                if let existingURL = targetBook.epubURL {
-                    destinationURL = existingURL
-                } else {
-                    destinationURL = try copyIntoStandaloneFolderIfNeeded(sourceURL: incomingURL, rootURL: rootURL)
-                }
-                if destinationURL.standardizedFileURL != incomingURL.standardizedFileURL {
-                    if fm.fileExists(atPath: destinationURL.path) {
-                        try fm.removeItem(at: destinationURL)
-                    }
-                    try fm.copyItem(at: incomingURL, to: destinationURL)
-                }
-
-                let newSize = fileSize(of: destinationURL)
-                let isoFormatter = ISO8601DateFormatter()
-                isoFormatter.formatOptions = [.withInternetDateTime, .withDashSeparatorInDate, .withColonSeparatorInTime]
-                let nowStr = isoFormatter.string(from: Date())
-
-                let conn = try Connection(dbURL.path)
-                conn.busyTimeout = 5.0
-                CalibreFunctions.register(on: conn)
-                try conn.execute("PRAGMA foreign_keys = ON;")
-                try conn.transaction {
-                    try conn.run("UPDATE books SET last_modified = ? WHERE id = ?", nowStr, targetBook.calibreID)
-                    try conn.run(
-                        "UPDATE data SET uncompressed_size = ? WHERE book = ? AND format = 'EPUB'",
-                        newSize,
-                        targetBook.calibreID
-                    )
-                }
-            }.value
-        } catch {
-            if let pair = trashedOldPair {
-                try? FileManager.default.moveItem(at: pair.trashed, to: pair.original)
-            }
-            throw error
+            return
         }
+
+        try await Task.detached(priority: .userInitiated) {
+            let dbURL = rootURL.appendingPathComponent("metadata.db")
+            let fm = FileManager.default
+            let destinationURL: URL
+            if let existingURL = targetBook.epubURL {
+                destinationURL = existingURL
+            } else {
+                destinationURL = try copyIntoStandaloneFolderIfNeeded(sourceURL: incomingURL, rootURL: rootURL)
+            }
+            if destinationURL.standardizedFileURL != incomingURL.standardizedFileURL {
+                let stagedURL = destinationURL.deletingLastPathComponent()
+                    .appendingPathComponent(".\(UUID().uuidString)-\(destinationURL.lastPathComponent)")
+                defer { try? fm.removeItem(at: stagedURL) }
+                try fm.copyItem(at: incomingURL, to: stagedURL)
+                if fm.fileExists(atPath: destinationURL.path) {
+                    _ = try fm.replaceItemAt(destinationURL, withItemAt: stagedURL)
+                } else {
+                    try fm.moveItem(at: stagedURL, to: destinationURL)
+                }
+            }
+
+            let newSize = fileSize(of: destinationURL)
+            let isoFormatter = ISO8601DateFormatter()
+            isoFormatter.formatOptions = [.withInternetDateTime, .withDashSeparatorInDate, .withColonSeparatorInTime]
+            let nowStr = isoFormatter.string(from: Date())
+
+            let conn = try Connection(dbURL.path)
+            conn.busyTimeout = 5.0
+            CalibreFunctions.register(on: conn)
+            try conn.execute("PRAGMA foreign_keys = ON;")
+            try conn.transaction {
+                try conn.run("UPDATE books SET last_modified = ? WHERE id = ?", nowStr, targetBook.calibreID)
+                try conn.run(
+                    "UPDATE data SET uncompressed_size = ? WHERE book = ? AND format = 'EPUB'",
+                    newSize,
+                    targetBook.calibreID
+                )
+            }
+        }.value
     }
 
     // MARK: - Helpers

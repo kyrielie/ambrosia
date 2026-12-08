@@ -278,9 +278,9 @@ struct ReadingGoalView: View {
     ]
 
     private var metricsPlatterGrid: some View {
-        let words = (insightsHorizon == .allTime) ? totalWordsRead : insights.totalWords
-        let wph = insights.wordsPerHour > 0 ? insights.wordsPerHour : (totalActiveHours > 0 ? Double(totalWordsRead) / totalActiveHours : 0.0)
-        let hours = (insightsHorizon == .allTime) ? totalActiveHours : (insights.activeSeconds / 3600.0)
+        let words = insights.totalWords
+        let hours = insights.activeSeconds / 3600.0
+        let wph = insights.wordsPerHour > 0 ? insights.wordsPerHour : (hours > 0 ? Double(words) / hours : 0.0)
         let streak = currentStreakDays
 
         return LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {

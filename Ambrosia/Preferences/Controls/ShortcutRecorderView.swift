@@ -39,6 +39,8 @@ struct ShortcutRecorderView: NSViewRepresentable {
 
         deinit {
             if let monitor { NSEvent.removeMonitor(monitor) }
+            if let mouseDownMonitor { NSEvent.removeMonitor(mouseDownMonitor) }
+            if let windowResignObserver { NotificationCenter.default.removeObserver(windowResignObserver) }
         }
 
         func updateTitle(binding: KeyBinding?) {

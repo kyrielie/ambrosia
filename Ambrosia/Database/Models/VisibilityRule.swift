@@ -20,6 +20,7 @@ enum VisibilityRuleField: String, CaseIterable, Codable, Sendable, Identifiable 
     case author
     case series
     case workID = "work_id"
+    case calibreID = "calibre_id"
     case rating
     case warning
 
@@ -29,9 +30,10 @@ enum VisibilityRuleField: String, CaseIterable, Codable, Sendable, Identifiable 
         switch self {
         case .tag:     return "Tag"
         case .author:  return "Author"
-        case .series:  return "Series"
-        case .workID:  return "Work ID"
-        case .rating:  return "Rating"
+        case .series:    return "Series"
+        case .workID:    return "Work ID"
+        case .calibreID: return "Calibre ID"
+        case .rating:    return "Rating"
         case .warning: return "Warning"
         }
     }
@@ -126,6 +128,8 @@ enum VisibilityRuleEngine {
             candidates = work.seriesNames
         case .workID:
             candidates = work.workID.map { [$0] } ?? []
+        case .calibreID:
+            candidates = [String(work.calibreID)]
         case .rating:
             candidates = work.rating.map { [$0] } ?? []
         case .warning:

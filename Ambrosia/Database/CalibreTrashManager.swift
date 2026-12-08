@@ -110,23 +110,15 @@ enum CalibreTrashManager {
             }
         }
 
-        // 3. Migrate reading state, annotations, and collection memberships to winners
-        if let metaDB = session.metaDB {
-            for loserID in uniqueLosers {
-                if let winnerID = winnerByLoserID[loserID] {
-                    try await metaDB.transferBookState(fromLoserID: loserID, toWinnerID: winnerID)
-                }
-            }
+        // 3. Preflight mutation mode & Calibre app lock before any ambrosia_meta.db mutation
+        let mode = CalibreCLIBridge.detectMutationMode(at: rootURL)
+        if mode == .calibreManaged, CalibreCLIBridge.isCalibreAppRunning() {
+            throw CalibreTrashError.calibreAppRunning
         }
 
         // 4. Execute deletion via Tier 1, Tier 2, or Tier 3
-        let mode = CalibreCLIBridge.detectMutationMode(at: rootURL)
         let result: CalibreTrashResult
-
         if mode == .calibreManaged {
-            if CalibreCLIBridge.isCalibreAppRunning() {
-                throw CalibreTrashError.calibreAppRunning
-            }
             if let calibredbURL = CalibreCLIBridge.resolveCalibredbURL() {
                 result = try await trashViaCalibredb(
                     binaryURL: calibredbURL,
@@ -148,13 +140,18 @@ enum CalibreTrashManager {
             )
         }
 
-        // 5. Clean up derived rows in ambrosia_meta.db
+        // 5. Migrate reading state, annotations, and collection memberships to winners after removal succeeds
         if let metaDB = session.metaDB {
+            for loserID in uniqueLosers {
+                if let winnerID = winnerByLoserID[loserID] {
+                    try await metaDB.transferBookState(fromLoserID: loserID, toWinnerID: winnerID)
+                }
+            }
             try? await metaDB.cleanupDeletedBooks(calibreIDs: uniqueLosers)
         }
 
         // 6. Refresh session caches and UI
-        await session.checkForLibraryChanges()
+        await session.checkForLibraryChanges(force: true)
         return result
     }
 

@@ -253,8 +253,14 @@ struct CollectionsView: View {
             let ids = str.split(separator: ",").compactMap { Int($0) }
             guard !ids.isEmpty else { return }
             Task { @MainActor in
-                try? await session.collectionStore?.bulkAdd(calibreIDs: ids, to: targetCollectionID)
+                if targetCollectionID == SystemCollectionID.liked || targetCollectionID == SystemCollectionID.readLater {
+                    let desired = Dictionary(ids.map { ($0, true) }, uniquingKeysWith: { _, new in new })
+                    _ = try? await session.collectionStore?.setWorkFlags(collectionID: targetCollectionID, desired: desired)
+                } else {
+                    try? await session.collectionStore?.bulkAdd(calibreIDs: ids, to: targetCollectionID)
+                }
                 session.bumpCollectionVersion()
+                await session.refreshCollectionSnapshots()
                 await reload()
             }
         }
@@ -696,6 +702,8 @@ struct CollectionsView: View {
         guard !trimmed.isEmpty else { renamingID = nil; return }
         Task {
             try? await session.collectionStore?.renameCollection(id: collection.id, name: trimmed)
+            session.bumpCollectionVersion()
+            await session.refreshCollectionSnapshots()
             await reload()
             renamingID = nil
         }

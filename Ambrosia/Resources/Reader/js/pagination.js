@@ -30,14 +30,6 @@
     _ready = true;
     window._colAndGap = _colAndGap;
 
-    console.log('[ambrosiaSetup] colWidth=' + colWidth + ' colGap=' + colGap +
-    ' colAndGap=' + _colAndGap + ' scrollWidth=' + document.documentElement.scrollWidth +
-    ' clientWidth=' + document.documentElement.clientWidth +
-    ' paddingLeft=' + cs.paddingLeft + ' paddingRight=' + cs.paddingRight +
-    ' innerWidth=' + window.innerWidth +
-    ' devicePixelRatio=' + window.devicePixelRatio +
-    ' htmlRect=' + JSON.stringify(document.documentElement.getBoundingClientRect()));
-
     // Prevent margin-collapse from creating a blank leading column.
     var first = _firstElementChild(document.body);
     if (first) {
@@ -60,74 +52,25 @@
 
     // ─── Column count ──────────────────────────────────────────────────────────
     //
-    // scrollWidth on :root is authoritative when columns are on :root, with
-    // one caveat introduced when the horizontal reading margin moved onto
-    // `html` (see ReaderPreferences.paginatedColumnCSS, "Fix: move the
-    // horizontal margin OFF body entirely and onto `html`"): `html` is now
-    // BOTH the padding host and the scrolling/column element this function
-    // measures. scrollWidth on a scrolling box with overflowing content
-    // reliably includes the box's *leading* padding, but WebKit does not
-    // count the *trailing* padding once content overflows past it. Before
-    // that CSS change, `html` had no padding at all, so raw scrollWidth was
-    // exactly `n*colAndGap - gap` and the formula below could use it
-    // directly. Now it is `padLeft + (n*colAndGap - gap)` (or possibly
-    // `padLeft + padRight + ...` if this WebKit version does count the
-    // trailing edge — see the diagnostic log below), which inflates the
-    // computed total and can strand the reader on a phantom trailing
-    // column that never satisfies `next >= total` in ambrosiaNextPage.
-    // Subtract the leading padding back out before dividing.
+    // scrollWidth on :root (`html`) is authoritative because `paginatedColumnCSS`
+    // keeps horizontal padding at 0 on `html` and places horizontal reading
+    // margins on `body` instead (`colWidth = vw, colGap = 0` in 1-col; `colGap =
+    // vw % colsPerScreen` in multi-col). With zero horizontal padding on `html`,
+    // `scrollWidth` is `n * colAndGap - gap`, so `window.scrollX` reaches the
+    // final column exactly with no trailing-padding clamp.
 
     window.ambrosiaColumnCount = function () {
     if (!_ready || _colAndGap <= 0) return 1;
-    var cs       = window.getComputedStyle(document.documentElement);
-    var gap      = parseFloat(cs.columnGap)    || 0;
-    var padLeft  = parseFloat(cs.paddingLeft)  || 0;
-    var padRight = parseFloat(cs.paddingRight) || 0;
-    var swRaw    = document.documentElement.scrollWidth;
-    var sw       = swRaw - padLeft;
-
-    var total = Math.max(1, Math.round((sw + gap) / _colAndGap));
-
-    // DIAGNOSTIC: if the leading-padding-only hypothesis above is wrong
-    // (e.g. this WebKit version counts trailing padding too, or counts
-    // neither), the three candidate totals below will disagree. If
-    // next-spine problems persist after this fix, check the console for
-    // this line: whichever candidate matches the actually-correct page
-    // count (count real pages by eye and compare) tells us which
-    // padding-counting model this WebKit build actually uses, and `sw`
-    // above should be changed to match (swRaw, swRaw - padLeft, or
-    // swRaw - padLeft - padRight).
-    var totalNoSub   = Math.max(1, Math.round((swRaw + gap) / _colAndGap));
-    var totalSubBoth = Math.max(1, Math.round((swRaw - padLeft - padRight + gap) / _colAndGap));
-    if (totalNoSub !== total || total !== totalSubBoth) {
-    console.log('[ambrosiaColumnCount] DIAGNOSTIC candidates disagree' +
-    ' swRaw=' + swRaw + ' padLeft=' + padLeft + ' padRight=' + padRight +
-    ' gap=' + gap + ' colAndGap=' + _colAndGap +
-    ' total(noSub)=' + totalNoSub +
-    ' total(subLeftOnly, IN USE)=' + total +
-    ' total(subBoth)=' + totalSubBoth);
-    }
-
-    return total;
+    var cs  = window.getComputedStyle(document.documentElement);
+    var gap = parseFloat(cs.columnGap) || 0;
+    var sw  = document.documentElement.scrollWidth;
+    return Math.max(1, Math.round((sw + gap) / _colAndGap));
     };
 
     // ─── Current column ───────────────────────────────────────────────────────
     //
-    // Uses round(), not floor(), on scrollX / colAndGap. Rationale: html now
-    // carries the horizontal reading margin as its own padding (see
-    // ReaderPreferences.paginatedColumnCSS) and is also the scrolling
-    // element. Because scrollWidth undercounts the trailing padding, the
-    // browser's native max-scroll clamp (scrollWidth - clientWidth) can land
-    // short of the ideal i*colAndGap grid position for the LAST column by an
-    // amount that depends on padding/gap — 24px in one observed trace. A
-    // fixed small bias (previously +2px under floor) can't absorb that; it
-    // silently floors the clamped position down to the second-to-last
-    // column, which makes ambrosiaNextPage's `next >= total` check never
-    // trigger and strands the reader (page-turn does nothing, forever).
-    // round() tolerates that shortfall (as long as it's under half a pitch)
-    // while still resolving exactly at on-grid positions (0, colAndGap,
-    // 2*colAndGap, ...), which is the only place this function is ever
-    // called with in normal (non-clamped) navigation.
+    // Uses round() on scrollX / colAndGap so sub-pixel rounding or minor scroll
+    // settling still resolves cleanly to the nearest column boundary.
 
     window.ambrosiaCurrentColumn = function () {
     if (!_ready || _colAndGap <= 0) return 0;
@@ -170,8 +113,6 @@
     var cur   = window.ambrosiaCurrentColumn();
     var total = window.ambrosiaColumnCount();
     var next  = cur + _colsPerScreen;
-    console.log('[ambrosiaNextPage] cur=' + cur + ' total=' + total +
-    ' next=' + next + ' scrollX=' + window.scrollX);
     if (next >= total) {
     _postPageAction('nextSpineItem');
     return;
@@ -183,7 +124,6 @@
     window.ambrosiaPrevPage = function () {
     if (!_ready) return;
     var cur = window.ambrosiaCurrentColumn();
-    console.log('[ambrosiaPrevPage] cur=' + cur + ' scrollX=' + window.scrollX);
     if (cur === 0) {
     _postPageAction('prevSpineItem');
     return;
@@ -223,7 +163,7 @@
     document.documentElement.style.transform = '';
     document.body.style.transform = '';
     var el = document.getElementById(id)
-    || document.querySelector('[name="' + id + '"]');
+    || document.getElementsByName(id)[0];
     if (!el) return;
     var docX = el.getBoundingClientRect().left + window.scrollX;
     var padLeft = parseFloat(getComputedStyle(document.documentElement).paddingLeft) || 0;
@@ -271,7 +211,9 @@
     (document.documentElement || document.body).appendChild(overlay);
     setTimeout(function () {
     overlay.style.opacity = '0';
-    setTimeout(function () { _clearOverlay(id); }, fadeMs);
+    setTimeout(function () {
+    if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+    }, fadeMs);
     }, holdMs);
     return true;
     }

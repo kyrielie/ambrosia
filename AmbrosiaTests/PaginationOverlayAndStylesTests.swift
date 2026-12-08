@@ -116,4 +116,62 @@ final class PaginationOverlayAndStylesTests: XCTestCase {
         XCTAssertEqual(landmarksDisplay, "none")
         XCTAssertEqual(storyDisplay, "block")
     }
+
+    func testPaginatedTerminalColumnScrollsWithoutShortfall() async throws {
+        let suiteName = "com.ambrosia.test-pagination-\(UUID().uuidString)"
+        guard let ud = UserDefaults(suiteName: suiteName) else {
+            return XCTFail("Failed to create test UserDefaults suite")
+        }
+        defer { ud.removePersistentDomain(forName: suiteName) }
+
+        let prefs = ReaderPreferences(userDefaults: ud)
+        prefs.colsPerScreen = .one
+        prefs.paddingH = 48
+        prefs.paddingV = 24
+        prefs.maxWidth = 2000
+
+        let viewport = NSRect(x: 0, y: 0, width: 800, height: 600)
+        let webView = WKWebView(frame: viewport)
+        let waiter = NavigationWaiter()
+
+        let paragraphs = (1...60).map { idx in
+            "<p>Paragraph \(idx): Pagination regression verification text repeated across enough lines to span multiple full viewport columns cleanly.</p>"
+        }.joined(separator: "\n")
+
+        let colCSS = prefs.paginatedColumnCSS(viewportWidth: viewport.width, viewportHeight: viewport.height)
+        let html = """
+        <!DOCTYPE html>
+        <html xmlns="http://www.w3.org/1999/xhtml">
+        <head>
+            <meta charset="utf-8"/>
+            <style>\(prefs.css(paginated: true))</style>
+            <style>\(colCSS)</style>
+        </head>
+        <body>\(paragraphs)</body>
+        </html>
+        """
+
+        await waiter.load(html, in: webView)
+        _ = try await webView.evaluateJavaScript(PaginationJS.script)
+        _ = try await webView.evaluateJavaScript("window.ambrosiaSetup(1);")
+
+        let total = try await webView.evaluateJavaScript("window.ambrosiaColumnCount()") as? Int ?? 0
+        XCTAssertGreaterThanOrEqual(total, 3)
+
+        let padLeft = try await webView.evaluateJavaScript("getComputedStyle(document.documentElement).paddingLeft") as? String
+        let padRight = try await webView.evaluateJavaScript("getComputedStyle(document.documentElement).paddingRight") as? String
+        XCTAssertEqual(padLeft, "0px")
+        XCTAssertEqual(padRight, "0px")
+
+        _ = try await webView.evaluateJavaScript("window.ambrosiaScrollToColumn(\(total - 1));")
+
+        let scrollX = try await webView.evaluateJavaScript("window.scrollX") as? Double ?? -1
+        let pitch = try await webView.evaluateJavaScript("window._colAndGap") as? Double ?? 0
+        let currentCol = try await webView.evaluateJavaScript("window.ambrosiaCurrentColumn()") as? Int ?? -1
+        let htmlTransform = try await webView.evaluateJavaScript("document.documentElement.style.transform") as? String
+
+        XCTAssertEqual(currentCol, total - 1)
+        XCTAssertEqual(scrollX, Double(total - 1) * pitch, accuracy: 1.0)
+        XCTAssertEqual(htmlTransform, "")
+    }
 }

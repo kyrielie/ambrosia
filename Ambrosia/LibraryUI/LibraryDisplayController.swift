@@ -293,14 +293,15 @@ final class LibraryDisplayController {
         let tagTerms = toolbarState.searchText.isEmpty
             ? []
             : SearchQueryParser.parse(toolbarState.searchText).tagTerms
-        if tagTerms != Array(resolvedTagExpansions.keys).sorted() {
-            resolveTagExpansionsIfNeeded()
-        }
+        let needsTagExpansion = tagTerms != Array(resolvedTagExpansions.keys).sorted()
         if toolbarState.filterExpression.hasCompleteRules {
             applyFilterRules()
         }
         let token = toolbarState.beginLibraryFilterApplication()
         Task {
+            if needsTagExpansion {
+                await resolveTagExpansionsIfNeeded()
+            }
             await scheduleLoadPage().value
             if toolbarState.searchText.isEmpty {
                 filteredCount = nil
@@ -1527,7 +1528,7 @@ final class LibraryDisplayController {
         }
     }
 
-    func resolveTagExpansionsIfNeeded() {
+    func resolveTagExpansionsIfNeeded() async {
         guard let metaDB = session.metaDB else { return }
         let rawQuery = SearchQueryParser.parse(toolbarState.searchText)
         let tagTerms = rawQuery.tagTerms
@@ -1535,11 +1536,10 @@ final class LibraryDisplayController {
             resolvedTagExpansions = [:]
             return
         }
-        Task {
-            let expansions = await TagExpansionResolver.resolvedTagExpansions(for: tagTerms, metaDB: metaDB)
-            guard !Task.isCancelled else { return }
-            self.resolvedTagExpansions = expansions
-        }
+        let expansions = await TagExpansionResolver.resolvedTagExpansions(for: tagTerms, metaDB: metaDB)
+        let currentTagTerms = SearchQueryParser.parse(toolbarState.searchText).tagTerms
+        guard currentTagTerms == tagTerms else { return }
+        self.resolvedTagExpansions = expansions
     }
 
     private func queryWithCachedFullText(_ rawQuery: SearchQuery) -> SearchQuery {

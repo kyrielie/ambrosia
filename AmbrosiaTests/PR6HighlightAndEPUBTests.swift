@@ -234,4 +234,45 @@ final class PR6HighlightAndEPUBTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: escapedTarget.path))
         try? FileManager.default.removeItem(at: imgBase)
     }
+
+    @MainActor
+    func testRenderBatchEncodedTranslatesPageStartOffsets() async throws {
+        let html = "<!DOCTYPE html><html><body><p>Hello target highlight world</p></body></html>"
+        let webView = WKWebView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+        let waiter = NavWaiter()
+        await waiter.load(html, in: webView)
+        _ = try await webView.evaluateJavaScript(AnnotationEngineJS.script)
+
+        // Page starts at global offset 50; "target" is at local [6, 12) -> global [56, 62).
+        let payload: [String: Any] = [
+            "annotations": [[
+                "id": UUID().uuidString,
+                "startChar": 56,
+                "endChar": 62,
+                "quotePrefix": "Hello ",
+                "quoteSuffix": " highlight",
+                "selectedText": "target",
+                "colorHex": "#FFD60A"
+            ]]
+        ]
+        let payloadData = try JSONSerialization.data(withJSONObject: payload)
+        let b64 = payloadData.base64EncodedString()
+        let reportJSON = try await webView.evaluateJavaScript(
+            """
+            window._ambrosiaPageStart = 50;
+            window._ambrosiaPageEnd = 100;
+            window.ambrosiaAnnotationEngine.renderBatchEncoded("\(b64)");
+            """
+        ) as? String
+        let reportData = try XCTUnwrap(reportJSON?.data(using: .utf8))
+        let report = try XCTUnwrap(try JSONSerialization.jsonObject(with: reportData) as? [String: Any])
+        let reanchored = report["reanchored"] as? [[String: Any]] ?? []
+        let orphanedIDs = report["orphanedIDs"] as? [String] ?? []
+        XCTAssertTrue(reanchored.isEmpty, "Unmoved highlight with _ambrosiaPageStart=50 should not reanchor")
+        XCTAssertTrue(orphanedIDs.isEmpty, "Highlight with _ambrosiaPageStart=50 should not be orphaned")
+        let markText = try await webView.evaluateJavaScript(
+            "document.querySelector('mark.ambrosia-highlight')?.textContent || ''"
+        ) as? String
+        XCTAssertEqual(markText, "target")
+    }
 }

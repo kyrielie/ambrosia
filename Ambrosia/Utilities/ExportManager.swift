@@ -231,13 +231,34 @@ struct ExportManager {
             return toolbarState?.filterExpression
         }()
 
-        let books = await library.fetchAllMatchingBooks(
+        var books = await library.fetchAllMatchingBooks(
             ids: restrictIDs,
             query: query,
             filter: activeFilter,
             sort: sort,
             ascending: ascending
         )
+
+        if case .ids = scope {
+            // Explicit IDs from FilterResult already respect LibraryVisibilityPolicy.
+        } else {
+            let policy = LibraryVisibilityPolicy(
+                showSkippedCollection: ReaderPreferences.shared.showSkippedCollection,
+                shouldGroupSeriesRows: false,
+                hideNonAO3PublisherBooks: ReaderPreferences.shared.hideNonAO3PublisherBooks,
+                hideAnthologyBooks: ReaderPreferences.shared.hideAnthologyBooks,
+                hideDuplicateBooks: ReaderPreferences.shared.hideDuplicateBooks,
+                hideBlockedBooks: ReaderPreferences.shared.hideBlockedBooks,
+                skippedIDs: session.cachedSkippedIDs,
+                seriesOrMergedIDs: session.cachedSeriesOrMergedIDs,
+                ao3PublisherIDs: session.cachedAO3PublisherIDs,
+                anthologyIDs: session.cachedAnthologyIDs,
+                duplicateLoserIDs: session.cachedDuplicateLoserIDs,
+                blockedIDs: session.cachedBlockedIDs
+            )
+            let allowedIDs = Set(policy.filter(books.map(\.id)))
+            books = books.filter { allowedIDs.contains($0.id) }
+        }
 
         // §2: Bulk-fetch AO3 metadata and collection membership (not per-book).
         // Sequential awaits on actor-isolated methods; optional-chain async-let

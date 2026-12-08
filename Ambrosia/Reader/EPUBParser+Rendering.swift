@@ -305,11 +305,12 @@ extension EPUBParser {
         }()
 
         let styleElement = Element(Tag("style"), "")
-        _ = try? styleElement.text(userCSS)
+        _ = try? styleElement.appendChild(DataNode(Array(userCSS.utf8), []))
         _ = try? head.appendChild(styleElement)
 
         let scriptElement = Element(Tag("script"), "")
-        _ = try? scriptElement.text("window.currentSpineIndex = \(spineIndex);")
+        let scriptText = "window.currentSpineIndex = \(spineIndex);"
+        _ = try? scriptElement.appendChild(DataNode(Array(scriptText.utf8), []))
         _ = try? head.appendChild(scriptElement)
 
         return (try? doc.outerHtml()) ?? xhtml

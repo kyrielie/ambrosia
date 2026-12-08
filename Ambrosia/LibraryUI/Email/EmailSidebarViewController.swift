@@ -230,13 +230,21 @@ final class EmailSidebarViewController: NSViewController,
 
     func reloadAppearance() {
         let isDark = view.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        if let hex = ThemePaletteStore.shared.resolvedSurfaceHexSet(isDark: isDark)?.listBackground,
-           let bgColor = NSColor(cssHex: hex) {
+        let store = ThemePaletteStore.shared
+        tableView?.intercellSpacing = NSSize(
+            width: 0,
+            height: store.rowDensity.emailSidebarIntercellSpacing
+        )
+        tableView?.gridStyleMask = .solidHorizontalGridLineMask
+        if let hexSet = store.resolvedSurfaceHexSet(isDark: isDark),
+           let bgColor = NSColor(cssHex: hexSet.sidebarBackground) ?? NSColor(cssHex: hexSet.listBackground) {
             tableView?.backgroundColor = bgColor
+            tableView?.gridColor = NSColor(cssHex: hexSet.hairline) ?? .separatorColor
             scrollView?.drawsBackground = true
             scrollView?.backgroundColor = bgColor
         } else {
             tableView?.backgroundColor = .controlBackgroundColor
+            tableView?.gridColor = .separatorColor
             scrollView?.drawsBackground = true
             scrollView?.backgroundColor = .controlBackgroundColor
         }

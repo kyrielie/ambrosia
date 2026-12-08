@@ -217,7 +217,13 @@ final class LibraryIndexManager {
     }
 
     func relink(oldHash: String, newLibraryURL: URL) throws {
+        lock.lock()
+        defer { lock.unlock() }
         let newHash = libraryHash(for: newLibraryURL)
+        if oldHash == newHash {
+            update(oldHash: oldHash, newHash: newHash, newURL: newLibraryURL)
+            return
+        }
         let base = try librariesBaseDirectory()
         let oldDir = base.appendingPathComponent(oldHash)
         let newDir = base.appendingPathComponent(newHash)

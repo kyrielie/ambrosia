@@ -173,11 +173,14 @@ extension ReaderViewController {
                 final.colorHex = payload.colorHex
                 final.hasHighlight = payload.hasHighlight
                 if let repl = payload.replacementText {
+                    let workAnnotations = self.annotations.filter {
+                        (self.annotationCalibreID[$0.id] ?? self.book.id) == calibreID
+                    }
                     if TextReplacementOffsetShift.hasOverlap(
                         startChar: pending.startChar,
                         endChar: pending.endChar,
                         spineIndex: localSpineIndex,
-                        annotations: self.annotations,
+                        annotations: workAnnotations,
                         excludingID: final.id
                     ) {
                         self.showHUD("Remove overlapping annotation before editing text")
@@ -255,11 +258,15 @@ extension ReaderViewController {
                 self.annotationPopover = nil
 
                 guard let idx = self.annotations.firstIndex(where: { $0.id == annotation.id }) else { return }
+                let activeWorkID = self.annotationCalibreID[annotation.id] ?? self.book.id
+                let workAnnotations = self.annotations.filter {
+                    (self.annotationCalibreID[$0.id] ?? self.book.id) == activeWorkID
+                }
                 if payload.replacementText != nil, TextReplacementOffsetShift.hasOverlap(
                     startChar: annotation.startChar,
                     endChar: annotation.endChar,
                     spineIndex: annotation.spineIndex,
-                    annotations: self.annotations,
+                    annotations: workAnnotations,
                     excludingID: annotation.id
                 ) {
                     self.showHUD("Remove overlapping annotation before editing text")
@@ -364,7 +371,7 @@ extension ReaderViewController {
     /// would — AnnotationSidebarView needs no changes, since it's agnostic
     /// to which work each entry came from. See ambrosia_series_fix_plan.md
     /// Task 2c step 8.
-    func restoreAnnotations() {
+    func restoreAnnotations(injectHighlights: Bool = true) {
         let workIDs = spineMap.workIDs.isEmpty ? [book.id] : spineMap.workIDs
         annotationCoordinator.restoreAll(
             workIDs: workIDs,
@@ -372,9 +379,11 @@ extension ReaderViewController {
         ) { [weak self] merged, _ in
             guard let self else { return }
             self.onAnnotationsChanged?(merged)
-            HighlightBridge.clearHighlights(from: self.webView) { [weak self] in
-                guard let self else { return }
-                self.restoreVisibleHighlights(from: merged)
+            if injectHighlights || self.didPaginatedSpineLoadForCurrentLoad {
+                HighlightBridge.clearHighlights(from: self.webView) { [weak self] in
+                    guard let self else { return }
+                    self.restoreVisibleHighlights(from: merged)
+                }
             }
             self.refreshSidebarIfVisible()
             self.refreshTOCSidebarIfVisible()

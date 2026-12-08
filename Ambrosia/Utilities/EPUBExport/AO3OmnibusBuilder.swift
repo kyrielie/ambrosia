@@ -101,7 +101,8 @@ enum AO3OmnibusBuilder {
             "png": "image/png",
             "gif": "image/gif",
             "svg": "image/svg+xml",
-            "webp": "image/webp"
+            "webp": "image/webp",
+            "avif": "image/avif"
         ]
 
         // Map works by part index

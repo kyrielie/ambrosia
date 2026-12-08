@@ -12,7 +12,7 @@ struct ResultCardContainer<Content: View>: View {
     }
 
     private var cardRadius: CGFloat {
-        ThemePaletteStore.shared.cardCornerStyle.cornerRadius
+        ChromeStyleDefaults.insetCardCornerRadius
     }
 
     var body: some View {

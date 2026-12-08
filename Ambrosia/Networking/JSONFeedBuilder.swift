@@ -99,8 +99,6 @@ struct JSONFeedDocument: Codable, Equatable {
 // MARK: - JSONFeedBuilder
 
 enum JSONFeedBuilder {
-    static let calibrePubdateSentinel = Date(timeIntervalSince1970: 0)
-
     static let encoder: JSONEncoder = {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .withoutEscapingSlashes]
@@ -119,7 +117,7 @@ enum JSONFeedBuilder {
         if let ao3Date = ao3?.publishedDate, !ao3Date.isEmpty {
             datePublished = FeedDateFormatter.iso8601DateString(from: ao3Date)
         } else if let calibreDate = book.publishedDate,
-                  calibreDate > calibrePubdateSentinel {
+                  calibreDate > FeedDateFormatter.calibrePubdateSentinel {
             datePublished = FeedDateFormatter.iso8601DateString(from: calibreDate)
         } else {
             datePublished = nil

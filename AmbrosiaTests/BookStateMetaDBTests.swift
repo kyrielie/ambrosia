@@ -281,13 +281,12 @@ final class BookStateMetaDBTests: XCTestCase {
     }
 
     func testMarkBookOpenedDoesNotInflateCompletedBooksCountInNextPeriod() async throws {
-        try await metaDB.markBookRead(calibreID: 301)
-
-        try await Task.sleep(nanoseconds: 1_100_000_000)
         let period2Start = Date()
+        try await metaDB.markBookRead(calibreID: 301, date: period2Start.addingTimeInterval(-10))
+
         let period2End = period2Start.addingTimeInterval(3600)
 
-        try await metaDB.markBookOpened(calibreID: 301, date: Date())
+        try await metaDB.markBookOpened(calibreID: 301, date: period2Start.addingTimeInterval(1))
         let count = try await metaDB.completedBooksCount(start: period2Start, end: period2End)
         XCTAssertEqual(count, 0)
     }
@@ -302,6 +301,9 @@ final class BookStateMetaDBTests: XCTestCase {
             end: Date().addingTimeInterval(60)
         )
         XCTAssertLessThan(insights.activeSeconds, 10)
+
+        let history = try await metaDB.recentReadingHistory(limit: 10)
+        XCTAssertTrue(history.contains(where: { $0.calibreID == 401 }))
     }
 
     func testUpdateReadingSessionUsesBookIndexWordCountFallback() async throws {

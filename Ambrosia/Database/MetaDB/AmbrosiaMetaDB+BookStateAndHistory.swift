@@ -15,7 +15,7 @@ extension AmbrosiaMetaDB {
         try run(
             """
             UPDATE reading_history
-            SET session_end = datetime(session_start, '+1 second')
+            SET session_end = strftime('%Y-%m-%dT%H:%M:%SZ', session_start, '+1 second')
             WHERE calibre_id = ? AND session_end = session_start
             """,
             [calibreID]
@@ -399,15 +399,16 @@ extension AmbrosiaMetaDB {
         bookStateCache.removeValue(forKey: calibreID)
     }
 
-    public func markBookRead(calibreID: Int) throws {
+    public func markBookRead(calibreID: Int, date: Date = Date()) throws {
+        let ts = Int64(date.timeIntervalSince1970)
         let stmt = """
         INSERT INTO book_state (calibre_id, total_read_percent, updated_at)
-        VALUES (?, 1.0, strftime('%s', 'now'))
+        VALUES (?, 1.0, ?)
         ON CONFLICT(calibre_id) DO UPDATE SET
             total_read_percent = 1.0,
             updated_at = excluded.updated_at;
         """
-        try db.run(stmt, calibreID)
+        try db.run(stmt, calibreID, ts)
         bookStateCache.removeValue(forKey: calibreID)
     }
 

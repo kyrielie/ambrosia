@@ -52,6 +52,7 @@ reflect implementation progress.
 | [`ambrosia-nectar-library-seeding-plan.md`](ambrosia-nectar-library-seeding-plan.md) | **Ambrosia to Nectar Library Seeding (Proposed)**<br/>Filtered subset seeding (up to 70k works / ~30 GB) into Nectar | Cross-app | [docs/local-feed-server.md](../local-feed-server.md) |
 | [`ambrosia-nectar-synced-architecture-plan.md`](ambrosia-nectar-synced-architecture-plan.md) | **Ambrosia ↔ Nectar Synced Architecture (Draft)**<br/>Shared `AO3Core` module and bidirectional metadata/state sync | Cross-app | [docs/guides/three-app-suite-framework.md](../guides/three-app-suite-framework.md) |
 | [`library-keyboard-controls-plan.md`](library-keyboard-controls-plan.md) | **Library Keyboard Controls & Multi-Key Bindings (Proposed 📋)**<br/>WASD / Vim (`j`/`k`) row navigation schemes in `LibraryItemTable`, `[KeyBinding]` multi-binding support, optional `⌘K` Command Palette | `Ambrosia/LibraryUI/` &bull; `Ambrosia/Reader/` &bull; `Ambrosia/Preferences/` | [docs/library-ui.md](../library-ui.md) |
+| [`fanfiction-writing-studio-plan.md`](fanfiction-writing-studio-plan.md) | **Fanfiction Writing Studio (Proposed 📋)**<br/>AO3-native multi-chapter TextKit 2 prose/Markdown editor, library-connected research/tag autocomplete, AO3 HTML copy, and live `AO3EPUB3Builder` reader preview (workskin/text-bubble tooling out of scope) | `Ambrosia/Writer/` &bull; `Ambrosia/Database/` &bull; `Ambrosia/Utilities/` | [docs/epub-export.md](../epub-export.md) |
 
 ## Planning Registers and Guides
 

@@ -77,7 +77,8 @@ enum AO3EPUB3Normalizer {
             "png": "image/png",
             "gif": "image/gif",
             "svg": "image/svg+xml",
-            "webp": "image/webp"
+            "webp": "image/webp",
+            "avif": "image/avif"
         ]
 
         var usedImageNames: Set<String> = []
@@ -473,9 +474,10 @@ enum AO3EPUB3Normalizer {
 
         // Safely move the verified archive to the destination path
         if FileManager.default.fileExists(atPath: destinationEPUB.path) {
-            try? FileManager.default.removeItem(at: destinationEPUB)
+            _ = try FileManager.default.replaceItemAt(destinationEPUB, withItemAt: tempDestination)
+        } else {
+            try FileManager.default.moveItem(at: tempDestination, to: destinationEPUB)
         }
-        try FileManager.default.moveItem(at: tempDestination, to: destinationEPUB)
     }
 }
 

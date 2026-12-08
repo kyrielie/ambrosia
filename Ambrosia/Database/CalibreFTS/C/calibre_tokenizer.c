@@ -395,10 +395,17 @@ static void ct_shrink_buffers(calibre_tokenizer *t) {
     const int32_t base_u16 = (16 * 1024) / (int32_t)sizeof(UChar);
     if (t->u16_cap > max_u16 && t->u16) {
         UChar *p = (UChar *)realloc(t->u16, (size_t)base_u16 * sizeof(UChar));
-        if (p) { t->u16 = p; }
+        if (p) {
+            t->u16 = p;
+            t->u16_cap = base_u16;
+        }
+    }
+    if (t->byte_off_cap > max_u16 && t->byte_off) {
         int32_t *bo = (int32_t *)realloc(t->byte_off, (size_t)base_u16 * sizeof(int32_t));
-        if (bo) { t->byte_off = bo; }
-        if (p && bo) { t->u16_cap = base_u16; }
+        if (bo) {
+            t->byte_off = bo;
+            t->byte_off_cap = base_u16;
+        }
     }
     ct_shrink_u16(&t->fold_buf, &t->fold_cap, max_u16, base_u16);
     ct_shrink_u16(&t->scratch1, &t->scratch1_cap, max_u16, base_u16);
