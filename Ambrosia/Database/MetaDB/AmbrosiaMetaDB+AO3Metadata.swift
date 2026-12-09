@@ -186,7 +186,7 @@ extension AmbrosiaMetaDB {
             matcher = terms.map { _ in "tag_name REGEXP ?" }.joined(separator: " OR ")
             args = terms.map { $0 as Binding? }
         case .ratingAtMost, .ratingAtLeast:
-            fatalError("handled above")
+            return []
         }
 
         var allArgs = args
@@ -769,5 +769,32 @@ extension AmbrosiaMetaDB {
             }
         }
         return (ao3ByID, seriesByID)
+    }
+
+    /// Returns freeform tags with distinct work counts restricted to `allowedBookIDs`.
+    func freeformTagCounts(
+        allowedBookIDs: Set<Int>,
+        limit: Int = 200
+    ) throws -> [(tag: String, count: Int)] {
+        guard !allowedBookIDs.isEmpty, limit > 0 else { return [] }
+        let sql = """
+        SELECT tag_name, COUNT(DISTINCT calibre_id) AS work_count
+        FROM book_tags
+        WHERE tag_type = 'freeform'
+          AND \(SQLIDList.clause(column: "calibre_id"))
+        GROUP BY tag_name
+        ORDER BY work_count DESC, tag_name ASC
+        LIMIT ?
+        """
+        let rows = try prepare(sql, [SQLIDList.binding(allowedBookIDs), limit])
+        var results: [(tag: String, count: Int)] = []
+        for row in rows {
+            guard let tag = row[metaSafe: 0] as? String,
+                  !tag.isEmpty,
+                  let count = row.int(at: 1),
+                  count > 0 else { continue }
+            results.append((tag: tag, count: count))
+        }
+        return results
     }
 }

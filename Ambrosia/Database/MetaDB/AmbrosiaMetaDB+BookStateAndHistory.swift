@@ -614,10 +614,12 @@ extension AmbrosiaMetaDB {
         VALUES (?, ?, ?, strftime('%s', 'now'));
         """
         try db.run(stmt, targetBooksCount, periodStart.timeIntervalSince1970, periodEnd.timeIntervalSince1970)
+        NotificationCenter.default.post(name: .readingGoalDidChange, object: nil)
     }
 
     public func deleteReadingGoal(id: Int64) throws {
         try db.run("DELETE FROM reading_goals WHERE id = ?", id)
+        NotificationCenter.default.post(name: .readingGoalDidChange, object: nil)
     }
 
     public func completedBooksCount(from start: Date, to end: Date) -> Int {

@@ -23,17 +23,27 @@ final class PreferencesTabViewController: NSTabViewController {
 
 final class PreferencesWindowController: NSWindowController {
 
-    static let shared = PreferencesWindowController()
+    private static var _shared: PreferencesWindowController?
 
-    private init() {
-        // `AppDelegate.shared` is set in `AppDelegate.applicationDidFinishLaunching`,
-        // which always runs well before `show()` (the only caller of this
-        // initializer) can be reached -- so this guard should never trip in
-        // practice, but a guard+fatalError documents that invariant and gives
-        // a real crash message instead of a silent force-unwrap.
-        guard let session = AppDelegate.shared?.session else {
-            fatalError("PreferencesWindowController initialized before AppDelegate.shared.session was set")
+    @MainActor
+    static var existingShared: PreferencesWindowController? {
+        _shared
+    }
+
+    @MainActor
+    private static func getOrCreateShared() -> PreferencesWindowController? {
+        if let existing = _shared {
+            return existing
         }
+        guard let session = AppDelegate.shared?.session else {
+            return nil
+        }
+        let controller = PreferencesWindowController(session: session)
+        _shared = controller
+        return controller
+    }
+
+    private init(session: LibrarySession) {
 
         let tabVC = PreferencesTabViewController()
         tabVC.tabStyle = .toolbar
@@ -96,16 +106,18 @@ final class PreferencesWindowController: NSWindowController {
 
     @MainActor
     static func show() {
-        shared.window?.appearance = ReaderPreferences.shared.resolvedLibraryNSAppearance
-        shared.showWindow(nil)
-        shared.window?.makeKeyAndOrderFront(nil)
-        shared.window?.makeFirstResponder(nil)
+        guard let controller = getOrCreateShared() else { return }
+        controller.window?.appearance = ReaderPreferences.shared.resolvedLibraryNSAppearance
+        controller.showWindow(nil)
+        controller.window?.makeKeyAndOrderFront(nil)
+        controller.window?.makeFirstResponder(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
 
     @MainActor
     static func show(tab: PrefTab) {
-        if let tabVC = shared.contentViewController as? PreferencesTabViewController,
+        guard let controller = getOrCreateShared() else { return }
+        if let tabVC = controller.contentViewController as? PreferencesTabViewController,
            let index = tabVC.tabViewItems.firstIndex(where: { ($0.identifier as? String) == tab.rawValue }) {
             tabVC.selectedTabViewItemIndex = index
             UserDefaults.standard.set(tab.rawValue, forKey: "lastPreferencesTab")

@@ -23,7 +23,6 @@ final class WidgetSuiteTests: XCTestCase {
           "libraryHash": "abc123",
           "libraryName": "TestLib",
           "theme": {
-            "appAppearance": "system",
             "accentPrimaryHex": "#112233",
             "accentSecondaryHex": "#445566",
             "surfaceLightHex": "#FFFFFF",
@@ -49,25 +48,22 @@ final class WidgetSuiteTests: XCTestCase {
             "activeMinutes": 10,
             "wordsRead": 1000,
             "currentStreakDays": 1,
-            "goalBooksCompleted": 0,
-            "goalBooksTarget": 12
+            "goalCompleted": 0,
+            "goalTarget": 12
           },
           "currentlyReading": [
             {
-              "id": 1,
+              "calibreID": 1,
               "libraryHash": "abc123",
               "title": "Sample",
               "author": "Author",
+              "primaryFandom": "Original Work",
               "wordCount": 5000,
-              "readPercent": 25,
-              "lastOffset": 100,
-              "fandom": null,
-              "relationship": null,
-              "seriesName": null,
-              "seriesIndex": null
+              "readPercent": 25
             }
           ],
           "insights": {
+            "wordsPerHour": 12000,
             "heatmapDays": [],
             "topFandoms": [],
             "topRelationships": [],
@@ -75,8 +71,9 @@ final class WidgetSuiteTests: XCTestCase {
           },
           "sentences": [],
           "readLaterPool": [],
-          "nextInSeries": null
-        }""".utf8)
+          "nextInSeries": []
+        }
+        """.utf8)
 
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
@@ -84,7 +81,11 @@ final class WidgetSuiteTests: XCTestCase {
 
         XCTAssertEqual(snap.theme.defaultWidgetStyle, .modern)
         XCTAssertEqual(snap.theme.vibrantPaletteKey, "default")
+        XCTAssertEqual(snap.theme.highlightColorsDark, snap.theme.highlightColors)
         let item = try XCTUnwrap(snap.currentlyReading.first)
+        XCTAssertEqual(item.calibreID, 1)
+        XCTAssertEqual(item.primaryFandom, "Original Work")
+        XCTAssertNil(item.lastOpenedDate)
         XCTAssertEqual(item.rating, "NR")
         XCTAssertEqual(item.category, "Gen")
         XCTAssertFalse(item.hasArchiveWarning)
@@ -106,10 +107,10 @@ final class WidgetSuiteTests: XCTestCase {
                     XCTAssertTrue((0..<5).contains(pos))
                 }
             }
-        }""".utf8)
+        }
     }
 
-    func testDailySeed() {
+    func testDailySeed() throws {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
 
@@ -236,5 +237,138 @@ final class WidgetSuiteTests: XCTestCase {
             offsetUTF16: 77
         )
         XCTAssertEqual(unannotatedSentence.deepLinkURL?.absoluteString, "ambrosia://book/h1/42?offset=77")
+    }
+
+    // MARK: - 5. WidgetSnapshotStore Private Cache Persistence
+
+    func testPrivateCacheCreatesMissingParentDirectory() throws {
+        let baseDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ambrosia-widget-cache-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: baseDir) }
+
+        let nestedCacheURL = baseDir
+            .appendingPathComponent("Library/Caches", isDirectory: true)
+            .appendingPathComponent("widget_snapshot.json")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: nestedCacheURL.deletingLastPathComponent().path))
+
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let data = try encoder.encode(WidgetSnapshot.placeholder)
+
+        try WidgetSnapshotStore.writePrivateCache(data, to: nestedCacheURL)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: nestedCacheURL.path))
+
+        let loaded = WidgetSnapshotStore.load(privateCacheURL: nestedCacheURL, groupSnapshotURL: nil)
+        XCTAssertEqual(loaded, WidgetSnapshot.placeholder)
+    }
+
+    // MARK: - 6. CSS Font Stack Resolution & Monochrome Ink
+
+    func testCSSFontStackResolution() {
+        XCTAssertEqual(
+            WidgetStylePalette.resolveReaderFont(from: "\"Iowan Old Style\", Georgia, serif"),
+            .custom("Iowan Old Style")
+        )
+        XCTAssertEqual(
+            WidgetStylePalette.resolveReaderFont(from: "'Palatino', serif"),
+            .custom("Palatino")
+        )
+        XCTAssertEqual(
+            WidgetStylePalette.resolveReaderFont(from: "serif"),
+            .system(.serif)
+        )
+        XCTAssertEqual(
+            WidgetStylePalette.resolveReaderFont(from: "-apple-system, sans-serif"),
+            .system(.default)
+        )
+        XCTAssertEqual(
+            WidgetStylePalette.resolveReaderFont(from: "monospace"),
+            .system(.monospaced)
+        )
+        XCTAssertEqual(
+            WidgetStylePalette.resolveReaderFont(from: "   "),
+            .system(.serif)
+        )
+    }
+
+    func testMonochromeRenderModeUsesAdaptiveReaderInk() {
+        let theme = WidgetSnapshot.placeholder.theme
+        let fullColorPalette = WidgetStylePalette.resolve(
+            style: .modern,
+            colorScheme: .light,
+            renderMode: .fullColor,
+            theme: theme
+        )
+        XCTAssertFalse(fullColorPalette.usesAdaptiveReaderInk)
+
+        for mode in [WidgetRenderModeKind.accented, .vibrant] {
+            let palette = WidgetStylePalette.resolve(
+                style: .modern,
+                colorScheme: .light,
+                renderMode: mode,
+                theme: theme
+            )
+            XCTAssertTrue(palette.usesAdaptiveReaderInk, "Non-full-color mode \(mode) must use adaptive ink")
+        }
+    }
+
+    // MARK: - 7. Multi-Library Merger & Freeform Tag Deep Links
+
+    func testSnapshotMergerRoundRobinAndStatsSummation() throws {
+        let workA1 = WidgetWorkItem(calibreID: 1, libraryHash: "libA", title: "A1", author: "Auth", primaryFandom: "F1", wordCount: 5000, readPercent: 10, lastOpenedDate: Date(timeIntervalSince1970: 100))
+        let workA2 = WidgetWorkItem(calibreID: 2, libraryHash: "libA", title: "A2", author: "Auth", primaryFandom: "F1", wordCount: 6000, readPercent: 20, lastOpenedDate: nil)
+        let workB1 = WidgetWorkItem(calibreID: 1, libraryHash: "libB", title: "B1", author: "Auth", primaryFandom: "F2", wordCount: 7000, readPercent: 30, lastOpenedDate: Date(timeIntervalSince1970: 500))
+
+        let snapA = WidgetSnapshot(
+            libraryHash: "libA",
+            libraryName: "Library A",
+            theme: .defaultTheme,
+            today: WidgetTodayStats(activeMinutes: 15, wordsRead: 2000, currentStreakDays: 3, goalCompleted: 2, goalTarget: 10),
+            currentlyReading: [workA1],
+            insights: WidgetInsightsSnapshot(
+                wordsPerHour: 10000,
+                heatmapDays: [WidgetHeatmapDay(dateISO: "2026-12-09", words: 2000, level: 2)],
+                topFandoms: [WidgetFandomStat(name: "F1", words: 2000, works: 1)],
+                topRelationships: [],
+                monthlyWords: [WidgetMonthlyStat(monthIndex: 12, label: "D", words: 2000)]
+            ),
+            sentences: [],
+            readLaterPool: [workA1, workA2],
+            freeformTags: [WidgetTagItem(tag: "Slow Burn", workCount: 5, libraryHash: "libA")]
+        )
+
+        let snapB = WidgetSnapshot(
+            libraryHash: "libB",
+            libraryName: "Library B",
+            theme: .defaultTheme,
+            today: WidgetTodayStats(activeMinutes: 25, wordsRead: 3000, currentStreakDays: 7, goalCompleted: 4, goalTarget: 20),
+            currentlyReading: [workB1],
+            insights: WidgetInsightsSnapshot(
+                wordsPerHour: 14000,
+                heatmapDays: [WidgetHeatmapDay(dateISO: "2026-12-09", words: 3000, level: 3)],
+                topFandoms: [WidgetFandomStat(name: "F2", words: 3000, works: 1)],
+                topRelationships: [],
+                monthlyWords: [WidgetMonthlyStat(monthIndex: 12, label: "D", words: 3000)]
+            ),
+            sentences: [],
+            readLaterPool: [workB1],
+            freeformTags: [WidgetTagItem(tag: "Mutual Pining", workCount: 2, libraryHash: "libB")]
+        )
+
+        let merged = try XCTUnwrap(WidgetSnapshotMerger.merge(snapshots: [snapB, snapA], theme: .defaultTheme))
+        XCTAssertEqual(merged.libraryHash, "all")
+        XCTAssertEqual(merged.today.activeMinutes, 40)
+        XCTAssertEqual(merged.today.wordsRead, 5000)
+        XCTAssertEqual(merged.today.currentStreakDays, 7)
+        XCTAssertEqual(merged.currentlyReading.first?.id, workB1.id, "Most recently opened book across libraries should be first")
+        XCTAssertEqual(merged.readLaterPool.map(\.title), ["A1", "B1", "A2"], "Round-robin interleave should alternate libraries")
+        XCTAssertEqual(merged.insights.heatmapDays.first?.words, 5000)
+        XCTAssertEqual(merged.insights.monthlyWords.first?.words, 5000)
+        XCTAssertEqual(merged.freeformTags.count, 2)
+    }
+
+    func testFreeformTagDeepLinkURL() {
+        let item = WidgetTagItem(tag: "Mutual Pining", workCount: 14, libraryHash: "abc123")
+        XCTAssertEqual(item.deepLinkURL?.absoluteString, "ambrosia://search?library=abc123&tag=Mutual%20Pining")
     }
 }

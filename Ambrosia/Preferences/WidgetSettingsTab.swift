@@ -7,11 +7,154 @@ struct WidgetSettingsTab: View {
 
     @State private var defaultStyle: WidgetStyle = WidgetDefaultStylePreference.current()
     @State private var ratingCeiling: WidgetRatingCeiling = WidgetRatingCeilingPreference.current()
+    @State private var libraryScopeValue: String = WidgetPreferences.libraryScope.storageValue
+    @State private var bookFilter: FilterExpression = WidgetPreferences.bookFilter
+    @State private var onThisDayOnly: Bool = WidgetPreferences.onThisDayOnly
+    @State private var quoteField: WidgetQuoteField = WidgetPreferences.quoteField
+    @State private var quoteBookFilter: FilterExpression = WidgetPreferences.quoteBookFilter
+    @State private var tagMode: WidgetTagMode = WidgetPreferences.tagMode
+
+    @State private var showingBookFilterSheet = false
+    @State private var showingQuoteFilterSheet = false
     @State private var isRefreshing = false
     @State private var lastRefreshedAt: Date?
 
+    private var indexedLibraries: [LibraryIndexEntry] {
+        LibraryIndexManager.shared.entries()
+    }
+
+    private func triggerForceRefresh() {
+        Task {
+            await WidgetSnapshotWriter.shared.flushNow(session: session, force: true)
+            lastRefreshedAt = Date()
+        }
+    }
+
+    private func filterDescription(_ expr: FilterExpression) -> String {
+        expr.hasCompleteRules ? FilterSummary.humanReadable(expression: expr) : "Entire Library"
+    }
+
     var body: some View {
         Form {
+            Section("Library Scope") {
+                Picker("Libraries", selection: $libraryScopeValue) {
+                    Text("All Libraries").tag("all")
+                    ForEach(indexedLibraries) { entry in
+                        Text(entry.displayName).tag(entry.hash)
+                    }
+                }
+                .onChange(of: libraryScopeValue) { _, newValue in
+                    WidgetPreferences.libraryScope = WidgetLibraryScope(storageValue: newValue)
+                    triggerForceRefresh()
+                }
+
+                Text("Each library keeps its own cached widget snapshot on disk so switching libraries never clears pinned or All Libraries widgets.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section("Random Books & Discovery") {
+                LabeledContent("Active Filter") {
+                    Text(filterDescription(bookFilter))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.trailing)
+                }
+
+                HStack(spacing: 8) {
+                    Button("Edit Filter…") {
+                        showingBookFilterSheet = true
+                    }
+                    Button("Use Current Library Filter") {
+                        if let active = AppDelegate.shared?.libraryWindowController?.toolbarStateForCommands?.filterExpression {
+                            bookFilter = active
+                            WidgetPreferences.bookFilter = active
+                            triggerForceRefresh()
+                        }
+                    }
+                    Menu("Presets") {
+                        Button("Read Later") {
+                            bookFilter = WidgetPreferences.readLaterPreset()
+                            WidgetPreferences.bookFilter = bookFilter
+                            triggerForceRefresh()
+                        }
+                        Button("Entire Library") {
+                            bookFilter = WidgetPreferences.entireLibraryPreset()
+                            WidgetPreferences.bookFilter = bookFilter
+                            triggerForceRefresh()
+                        }
+                        Button("Liked") {
+                            bookFilter = WidgetPreferences.likedPreset()
+                            WidgetPreferences.bookFilter = bookFilter
+                            triggerForceRefresh()
+                        }
+                        Button("Complete Only") {
+                            bookFilter = WidgetPreferences.completeOnlyPreset()
+                            WidgetPreferences.bookFilter = bookFilter
+                            triggerForceRefresh()
+                        }
+                    }
+                }
+
+                Toggle("On This Day Only (Published / Updated Anniversaries)", isOn: $onThisDayOnly)
+                    .onChange(of: onThisDayOnly) { _, newValue in
+                        WidgetPreferences.onThisDayOnly = newValue
+                        triggerForceRefresh()
+                    }
+            }
+
+            Section("Random Quotes") {
+                Picker("Quote Field", selection: $quoteField) {
+                    ForEach(WidgetQuoteField.allCases) { field in
+                        Text(field.displayName).tag(field)
+                    }
+                }
+                .onChange(of: quoteField) { _, newValue in
+                    WidgetPreferences.quoteField = newValue
+                    triggerForceRefresh()
+                }
+
+                if quoteField != .highlights {
+                    LabeledContent("Quote Book Filter") {
+                        Text(filterDescription(quoteBookFilter))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.trailing)
+                    }
+
+                    HStack(spacing: 8) {
+                        Button("Edit Quote Filter…") {
+                            showingQuoteFilterSheet = true
+                        }
+                        Button("Use Current Library Filter") {
+                            if let active = AppDelegate.shared?.libraryWindowController?.toolbarStateForCommands?.filterExpression {
+                                quoteBookFilter = active
+                                WidgetPreferences.quoteBookFilter = active
+                                triggerForceRefresh()
+                            }
+                        }
+                    }
+
+                    if quoteField == .fulltext {
+                        Text("Samples indexed passages from PassageDatabase without unpacking EPUBs. Defaulting to Liked or Completed works avoids spoilers.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+
+            Section("Random Freeform Tags") {
+                Picker("Tag Mode", selection: $tagMode) {
+                    ForEach(WidgetTagMode.allCases) { mode in
+                        Text(mode.displayName).tag(mode)
+                    }
+                }
+                .onChange(of: tagMode) { _, newValue in
+                    WidgetPreferences.tagMode = newValue
+                    triggerForceRefresh()
+                }
+            }
+
             Section("Desktop Widget Style") {
                 Picker("Default Style", selection: $defaultStyle) {
                     ForEach(WidgetStyle.allCases) { style in
@@ -21,7 +164,7 @@ struct WidgetSettingsTab: View {
                 .pickerStyle(.segmented)
                 .onChange(of: defaultStyle) { _, newValue in
                     WidgetDefaultStylePreference.set(newValue)
-                    Task { await WidgetSnapshotWriter.shared.flushNow(session: session) }
+                    triggerForceRefresh()
                 }
 
                 livePreviewStrip
@@ -36,10 +179,10 @@ struct WidgetSettingsTab: View {
                 }
                 .onChange(of: ratingCeiling) { _, newValue in
                     WidgetRatingCeilingPreference.set(newValue)
-                    Task { await WidgetSnapshotWriter.shared.flushNow(session: session) }
+                    triggerForceRefresh()
                 }
 
-                Text("Works rated above this ceiling, blocked works, skipped works, and duplicate losers are never shown in desktop widgets.")
+                Text("Works rated above this ceiling, blocked works, skipped works, duplicate losers, and blocked tag rules are never shown in desktop widgets.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -49,7 +192,7 @@ struct WidgetSettingsTab: View {
                     Button(isRefreshing ? "Refreshing…" : "Refresh Widgets Now") {
                         isRefreshing = true
                         Task {
-                            await WidgetSnapshotWriter.shared.flushNow(session: session)
+                            await WidgetSnapshotWriter.shared.flushNow(session: session, force: true)
                             lastRefreshedAt = Date()
                             isRefreshing = false
                         }
@@ -68,6 +211,48 @@ struct WidgetSettingsTab: View {
         }
         .formStyle(.grouped)
         .padding()
+        .sheet(isPresented: $showingBookFilterSheet) {
+            FilterDrawerView(
+                expression: $bookFilter,
+                onApply: {
+                    WidgetPreferences.bookFilter = bookFilter
+                    showingBookFilterSheet = false
+                    triggerForceRefresh()
+                },
+                onClear: {
+                    bookFilter = FilterExpression()
+                    WidgetPreferences.bookFilter = bookFilter
+                    showingBookFilterSheet = false
+                    triggerForceRefresh()
+                },
+                onDismiss: {
+                    showingBookFilterSheet = false
+                }
+            )
+            .environment(session)
+            .frame(minWidth: 620, minHeight: 420)
+        }
+        .sheet(isPresented: $showingQuoteFilterSheet) {
+            FilterDrawerView(
+                expression: $quoteBookFilter,
+                onApply: {
+                    WidgetPreferences.quoteBookFilter = quoteBookFilter
+                    showingQuoteFilterSheet = false
+                    triggerForceRefresh()
+                },
+                onClear: {
+                    quoteBookFilter = FilterExpression()
+                    WidgetPreferences.quoteBookFilter = quoteBookFilter
+                    showingQuoteFilterSheet = false
+                    triggerForceRefresh()
+                },
+                onDismiss: {
+                    showingQuoteFilterSheet = false
+                }
+            )
+            .environment(session)
+            .frame(minWidth: 620, minHeight: 420)
+        }
     }
 
     private var livePreviewStrip: some View {

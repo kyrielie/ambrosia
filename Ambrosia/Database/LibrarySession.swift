@@ -19,6 +19,11 @@ extension Notification.Name {
     static let libraryVolumeDidDisconnect = Notification.Name("Ambrosia.libraryVolumeDidDisconnect")
     static let libraryVolumeDidReconnect = Notification.Name("Ambrosia.libraryVolumeDidReconnect")
     static let bookStateDidChange = Notification.Name("Ambrosia.bookStateDidChange")
+    static let collectionsDidChange = Notification.Name("Ambrosia.collectionsDidChange")
+    static let visibilityRulesDidChange = Notification.Name("Ambrosia.visibilityRulesDidChange")
+    static let annotationsDidChange = Notification.Name("Ambrosia.annotationsDidChange")
+    static let readingGoalDidChange = Notification.Name("Ambrosia.readingGoalDidChange")
+    static let libraryDidClose = Notification.Name("Ambrosia.libraryDidClose")
 }
 
 /// Holds the active CalibreLibrary connection for the current session.
@@ -1063,6 +1068,7 @@ final class LibrarySession {
         cachedBlockedProtectedCount = 0
         cachedVisibilityRules = []
         stopFeedServer()                                     // §4
+        NotificationCenter.default.post(name: .libraryDidClose, object: nil)
     }
 
     /// Cancels the AO3 extraction task without the rest of close()'s teardown
@@ -1259,6 +1265,7 @@ final class LibrarySession {
         LaunchSignposts.membershipBump(
             caller: caller, visibilityVersion: visibilityVersion, collectionVersion: collectionVersion
         )
+        NotificationCenter.default.post(name: .visibilityRulesDidChange, object: nil)
     }
 
     func bumpCollectionVersion(caller: String = #function) {
@@ -1266,6 +1273,7 @@ final class LibrarySession {
         LaunchSignposts.membershipBump(
             caller: caller, visibilityVersion: visibilityVersion, collectionVersion: collectionVersion
         )
+        NotificationCenter.default.post(name: .collectionsDidChange, object: nil)
     }
 
     func noteOptimisticCollectionMutation(caller: String = #function) {

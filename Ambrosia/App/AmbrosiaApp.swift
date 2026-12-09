@@ -11,7 +11,7 @@ struct AmbrosiaApp: App {
     init() {
         appDelegate.session = session
         if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
-            WidgetLoopbackServer.shared.start()
+            Task { await WidgetLoopbackServer.shared.start() }
         }
     }
 

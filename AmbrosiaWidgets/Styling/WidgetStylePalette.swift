@@ -202,3 +202,60 @@ public extension Color {
         self.init(.sRGB, red: red, green: green, blue: blue, opacity: 1.0)
     }
 }
+
+public enum WidgetResolvedFont: Equatable, Sendable {
+    case custom(String)
+    case system(Font.Design)
+
+    public func swiftUIFont(size: CGFloat) -> Font {
+        switch self {
+        case .custom(let name):
+            return .custom(name, size: size)
+        case .system(let design):
+            return .system(size: size, design: design)
+        }
+    }
+}
+
+public extension WidgetStylePalette {
+    static func resolveReaderFont(from cssStack: String) -> WidgetResolvedFont {
+        let quoteAndSpace = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\"\'"))
+        let tokens = cssStack
+            .split(separator: ",")
+            .map { $0.trimmingCharacters(in: quoteAndSpace) }
+            .filter { !$0.isEmpty }
+
+        guard let primary = tokens.first else {
+            return .system(.serif)
+        }
+
+        switch primary.lowercased() {
+        case "serif", "ui-serif":
+            return .system(.serif)
+        case "monospace", "ui-monospace":
+            return .system(.monospaced)
+        case "rounded", "ui-rounded":
+            return .system(.rounded)
+        case "sans-serif", "system-ui", "-apple-system", "blinkmacsystemfont", "ui-sans-serif":
+            return .system(.default)
+        default:
+            return .custom(primary)
+        }
+    }
+
+    var resolvedReaderFont: WidgetResolvedFont {
+        Self.resolveReaderFont(from: readerFontFamily)
+    }
+
+    var usesAdaptiveReaderInk: Bool {
+        !renderMode.isFullColor
+    }
+
+    var readerForegroundColor: Color {
+        renderMode.isFullColor ? Color(widgetHex: readerForegroundHex) : .primary
+    }
+
+    var secondaryTextColor: Color {
+        renderMode.isFullColor ? Color(widgetHex: secondaryTextHex) : .secondary
+    }
+}

@@ -31,7 +31,7 @@ struct WidgetCycleButton<IntentType: AppIntent>: View {
                     }
                 }
         }
-        .contentShape(Circle())
+        .contentShape(palette.style == .ao3 ? AnyShape(RoundedRectangle(cornerRadius: 5, style: .continuous)) : AnyShape(Circle()))
         .buttonStyle(.plain)
         .accessibilityLabel(accessibilityLabel)
     }

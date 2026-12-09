@@ -15,7 +15,7 @@ struct PlainSentenceProvider: AppIntentTimelineProvider {
     }
 
     func snapshot(for configuration: SentenceWidgetIntent, in context: Context) async -> PlainSentenceEntry {
-        let snap = await WidgetSnapshotStore.loadWithLoopbackRefresh(timeout: 0.5) ?? .placeholder
+        let snap = await WidgetSnapshotStore.loadWithLoopbackRefresh(timeout: 1.5) ?? .placeholder
         let cursor = WidgetSnapshotStore.cursor(forKey: WidgetAppGroup.sentenceCursorKey)
         return PlainSentenceEntry(date: Date(), snapshot: snap, styleOption: configuration.style, cursor: cursor)
     }
@@ -78,18 +78,18 @@ private struct PlainSentenceWidgetView: View {
                 if let item {
                     Spacer(minLength: 0)
                     Text(highlightedAttributedString(for: item))
-                        .font(.custom(palette.readerFontFamily, size: family == .systemLarge ? 16 : 13.5))
+                        .font(palette.resolvedReaderFont.swiftUIFont(size: family == .systemLarge ? 16 : 13.5))
                         .lineSpacing(3.5)
                         .multilineTextAlignment(sentenceAlignment)
                         .frame(maxWidth: .infinity, alignment: sentenceFrameAlignment)
-                        .foregroundStyle(Color(widgetHex: palette.readerForegroundHex))
+                        .foregroundStyle(palette.readerForegroundColor)
                         .lineLimit(family == .systemLarge ? 9 : 4)
                     Spacer(minLength: 0)
 
                     HStack(spacing: 8) {
                         Text("\(item.title) · \(item.author)")
                             .font(.system(size: 10.5, weight: .medium))
-                            .foregroundStyle(Color(widgetHex: palette.secondaryTextHex))
+                            .foregroundStyle(palette.secondaryTextColor)
                             .lineLimit(1)
                         Spacer()
                         WidgetCycleButton(
@@ -101,8 +101,8 @@ private struct PlainSentenceWidgetView: View {
                 } else {
                     Spacer()
                     Text("Highlight passages while reading in Ambrosia to feature them here.")
-                        .font(.custom(palette.readerFontFamily, size: 13))
-                        .foregroundStyle(Color(widgetHex: palette.secondaryTextHex))
+                        .font(palette.resolvedReaderFont.swiftUIFont(size: 13))
+                        .foregroundStyle(palette.secondaryTextColor)
                     Spacer()
                 }
             }

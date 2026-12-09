@@ -52,6 +52,7 @@ public enum WidgetKindID {
     public static let readingInsights  = "com.kyrielie.ambrosia.widgets.reading-insights"
     public static let plainSentence    = "com.kyrielie.ambrosia.widgets.plain-sentence"
     public static let readLater        = "com.kyrielie.ambrosia.widgets.read-later"
+    public static let randomTag        = "com.kyrielie.ambrosia.widgets.random-tag"
 }
 
 // MARK: - WidgetSnapshotWriter
@@ -65,7 +66,8 @@ final class WidgetSnapshotWriter {
 
     var hasPendingWrite: Bool { debounceTask != nil }
 
-    private let debounceNanoseconds: UInt64 = 8_000_000_000
+    private let debounceNanoseconds: UInt64
+    private let onReloadTimelines: ([String]?) -> Void
     private var debounceTask: Task<Void, Never>?
     private var pendingKinds: Set<String> = []
     private var reloadAllPending = false
@@ -74,7 +76,21 @@ final class WidgetSnapshotWriter {
     private var observerTokens: [NSObjectProtocol] = []
     private var cancellables = Set<AnyCancellable>()
 
-    private init() {}
+    init(
+        debounceNanoseconds: UInt64 = 8_000_000_000,
+        onReloadTimelines: (([String]?) -> Void)? = nil
+    ) {
+        self.debounceNanoseconds = debounceNanoseconds
+        self.onReloadTimelines = onReloadTimelines ?? { kinds in
+            if let kinds, !kinds.isEmpty {
+                for kind in kinds {
+                    WidgetCenter.shared.reloadTimelines(ofKind: kind)
+                }
+            } else {
+                WidgetCenter.shared.reloadAllTimelines()
+            }
+        }
+    }
 
     func startObserving(session: LibrarySession) {
         for token in observerTokens {
@@ -85,6 +101,11 @@ final class WidgetSnapshotWriter {
         let names: [Notification.Name] = [
             .libraryContentsDidChange,
             .bookStateDidChange,
+            .collectionsDidChange,
+            .visibilityRulesDidChange,
+            .annotationsDidChange,
+            .readingGoalDidChange,
+            .seriesOrMergedCollectionDidChange,
             .appAccentDidChange,
             .surfacePaletteDidChange,
             .badgePaletteDidChange
@@ -106,15 +127,22 @@ final class WidgetSnapshotWriter {
             forName: .librarySnapshotsDidBecomeReady, object: nil, queue: .main
         ) { [weak self, weak session] _ in
             guard let self, let session else { return }
-            Task { @MainActor in await self.flushNow(session: session) }
+            Task { @MainActor in await self.flushNow(session: session, force: true) }
         }
         observerTokens.append(readyToken)
+        let closeToken = NotificationCenter.default.addObserver(
+            forName: .libraryDidClose, object: nil, queue: .main
+        ) { [weak self] _ in
+            guard let self else { return }
+            Task { @MainActor in self.clearSnapshot() }
+        }
+        observerTokens.append(closeToken)
         cancellables.removeAll()
         ReaderPreferences.shared.preferenceChangeKind
             .receive(on: DispatchQueue.main)
             .sink { [weak self, weak session] _ in
                 guard let self, let session else { return }
-                self.scheduleWrite(session: session, affectedKinds: [WidgetKindID.plainSentence])
+                self.scheduleWrite(session: session)
             }
             .store(in: &cancellables)
         if session.library != nil, session.metaDB != nil {
@@ -143,7 +171,101 @@ final class WidgetSnapshotWriter {
         }
     }
 
-    func flushNow(session: LibrarySession?, affectedKinds: [String]? = nil) async {
+    func clearSnapshot() {
+        debounceTask?.cancel()
+        debounceTask = nil
+        pendingKinds.removeAll()
+        reloadAllPending = false
+        lastContentHash = nil
+
+        // Preserve per-library cached JSON files on library close/switch so pinned
+        // and All Libraries widgets stay populated. Prune only removed libraries.
+        pruneRemovedLibraryCaches()
+        if let resolved = resolveMergedSnapshot(currentLibrarySnapshot: nil, theme: buildThemeSnapshot()) {
+            Task { @MainActor in
+                await writeCanonicalSnapshot(resolved, affectedKinds: nil, force: true)
+            }
+        } else {
+            for url in [WidgetAppGroup.appSupportSnapshotURL, WidgetAppGroup.snapshotURL].compactMap({ $0 }) {
+                try? FileManager.default.removeItem(at: url)
+            }
+            onReloadTimelines(nil)
+        }
+    }
+
+    private func persistPerLibrarySnapshot(_ snapshot: WidgetSnapshot) {
+        guard snapshot.libraryHash != "all",
+              snapshot.libraryHash != "sample",
+              let url = WidgetAppGroup.perLibrarySnapshotURL(for: snapshot.libraryHash) else {
+            return
+        }
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        guard let data = try? encoder.encode(snapshot) else { return }
+        try? FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        try? data.write(to: url, options: [.atomic])
+    }
+
+    private func pruneRemovedLibraryCaches() {
+        guard let dir = WidgetAppGroup.perLibraryCacheDirectoryURL,
+              let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else {
+            return
+        }
+        let knownHashes = Set(LibraryIndexManager.shared.entries().map(\.hash))
+        guard !knownHashes.isEmpty else { return }
+        for file in files where file.lastPathComponent.hasPrefix("library_") && file.pathExtension == "json" {
+            let hash = file.deletingPathExtension().lastPathComponent.replacingOccurrences(of: "library_", with: "")
+            if !knownHashes.contains(hash) {
+                try? FileManager.default.removeItem(at: file)
+            }
+        }
+    }
+
+    private func loadCachedLibrarySnapshot(hash: String) -> WidgetSnapshot? {
+        guard let url = WidgetAppGroup.perLibrarySnapshotURL(for: hash),
+              let data = try? Data(contentsOf: url) else {
+            return nil
+        }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try? decoder.decode(WidgetSnapshot.self, from: data)
+    }
+
+    private func resolveMergedSnapshot(
+        currentLibrarySnapshot: WidgetSnapshot?,
+        theme: WidgetThemeSnapshot
+    ) -> WidgetSnapshot? {
+        switch WidgetPreferences.libraryScope {
+        case .specific(let targetHash):
+            if let current = currentLibrarySnapshot, current.libraryHash == targetHash {
+                return WidgetSnapshotMerger.withTheme(current, theme: theme)
+            }
+            if let cached = loadCachedLibrarySnapshot(hash: targetHash) {
+                return WidgetSnapshotMerger.withTheme(cached, theme: theme)
+            }
+            return currentLibrarySnapshot
+        case .allLibraries:
+            var byHash: [String: WidgetSnapshot] = [:]
+            for entry in LibraryIndexManager.shared.entries() {
+                if let cached = loadCachedLibrarySnapshot(hash: entry.hash) {
+                    byHash[entry.hash] = cached
+                }
+            }
+            if let current = currentLibrarySnapshot {
+                byHash[current.libraryHash] = current
+            }
+            return WidgetSnapshotMerger.merge(snapshots: Array(byHash.values), theme: theme)
+        }
+    }
+
+    func flushNow(
+        session: LibrarySession?,
+        affectedKinds: [String]? = nil,
+        force: Bool = false
+    ) async {
         debounceTask?.cancel()
         debounceTask = nil
 
@@ -151,11 +273,39 @@ final class WidgetSnapshotWriter {
         pendingKinds.removeAll()
         reloadAllPending = false
 
-        guard let session,
-              let snapshot = await buildSnapshot(session: session) else {
+        let currentSnapshot: WidgetSnapshot?
+        if let session {
+            currentSnapshot = await buildSnapshot(session: session)
+        } else {
+            currentSnapshot = nil
+        }
+
+        if let currentSnapshot {
+            persistPerLibrarySnapshot(currentSnapshot)
+            pruneRemovedLibraryCaches()
+        }
+
+        let theme = currentSnapshot?.theme ?? buildThemeSnapshot()
+        guard let resolved = resolveMergedSnapshot(currentLibrarySnapshot: currentSnapshot, theme: theme) else {
             return
         }
 
+        await writeCanonicalSnapshot(resolved, affectedKinds: kindsToReload, force: force)
+    }
+
+    func writeSnapshot(
+        _ snapshot: WidgetSnapshot,
+        affectedKinds: [String]? = nil,
+        force: Bool = false
+    ) async {
+        await writeCanonicalSnapshot(snapshot, affectedKinds: affectedKinds, force: force)
+    }
+
+    private func writeCanonicalSnapshot(
+        _ snapshot: WidgetSnapshot,
+        affectedKinds: [String]? = nil,
+        force: Bool = false
+    ) async {
         let hashEncoder = JSONEncoder()
         hashEncoder.dateEncodingStrategy = .iso8601
         hashEncoder.outputFormatting = [.sortedKeys]
@@ -171,13 +321,17 @@ final class WidgetSnapshotWriter {
             insights: snapshot.insights,
             sentences: snapshot.sentences,
             readLaterPool: snapshot.readLaterPool,
-            nextInSeries: snapshot.nextInSeries
+            nextInSeries: snapshot.nextInSeries,
+            freeformTags: snapshot.freeformTags,
+            anniversaryWorksByMonthDay: snapshot.anniversaryWorksByMonthDay
         )
 
         guard let hashData = try? hashEncoder.encode(normalizedForHash) else { return }
         let digest = SHA256.hash(data: hashData)
         let contentHash = digest.map { String(format: "%02x", $0) }.joined()
-        guard contentHash != lastContentHash else { return }
+        if !force && contentHash == lastContentHash {
+            return
+        }
 
         let writeEncoder = JSONEncoder()
         writeEncoder.dateEncodingStrategy = .iso8601
@@ -201,13 +355,10 @@ final class WidgetSnapshotWriter {
             }
             lastContentHash = contentHash
 
-            if let kindsToReload, !kindsToReload.isEmpty {
-                for kind in kindsToReload {
-                    WidgetCenter.shared.reloadTimelines(ofKind: kind)
-                }
-            } else {
-                WidgetCenter.shared.reloadAllTimelines()
+            if !AppEnvironment.isRunningTests {
+                _ = await WidgetLoopbackServer.shared.waitUntilListening(timeout: 2.0)
             }
+            onReloadTimelines(affectedKinds)
         } catch {
             #if DEBUG
             print("[WidgetSnapshotWriter] Failed to write snapshot: \(error)")
@@ -259,9 +410,9 @@ final class WidgetSnapshotWriter {
         for id in sortedInProgressIDs {
             guard currentlyReading.count < 5, let book = bookByID[id] else { continue }
             let meta = inProgressAO3[id]
-            guard isWithinRatingCeiling(meta: meta, ceilingLevel: ratingCeiling) else { continue }
+            guard Self.isWithinRatingCeiling(meta: meta, ceilingLevel: ratingCeiling) else { continue }
             let state = inProgressStates[id]
-            currentlyReading.append(makeWorkItem(
+            currentlyReading.append(Self.makeWorkItem(
                 book: book,
                 meta: meta,
                 state: state,
@@ -269,35 +420,67 @@ final class WidgetSnapshotWriter {
             ))
         }
 
-        // 2. Read Later Pool (Up to 60 filtered TBR works)
-        let readLaterRaw = session.effectiveReadLaterIDs.subtracting(excludedIDs).sorted()
-        let readLaterBooks = readLaterRaw.isEmpty
+        // 2. Random Book / Discovery Pool (FilterExpression + optional On This Day)
+        let cal = Calendar.current
+        let now = Date()
+        let bookFilter = WidgetPreferences.bookFilter
+        let matchedBookIDs = await evaluateFilterIDs(
+            expression: bookFilter,
+            session: session,
+            excludedIDs: excludedIDs
+        )
+
+        let sampledIDs = matchedBookIDs.count > 240 ? Array(matchedBookIDs.shuffled().prefix(240)) : matchedBookIDs
+        let discoveryBooks = sampledIDs.isEmpty
             ? []
             : await calibre.books(
-                ids: Array(readLaterRaw.prefix(120)),
+                ids: sampledIDs,
                 offset: 0,
-                limit: 120,
+                limit: sampledIDs.count,
                 sort: .title,
                 ascending: true,
-                context: "widget-read-later"
+                context: "widget-book-discovery"
             )
-        let readLaterAO3 = (try? await metaDB.ao3Metadata(for: readLaterBooks.map(\.id))) ?? [:]
+        let discoveryAO3 = (try? await metaDB.ao3Metadata(for: discoveryBooks.map(\.id))) ?? [:]
+
+        let anniversaryWorksByMonthDay: [String: [WidgetWorkItem]]
+        if WidgetPreferences.onThisDayOnly {
+            anniversaryWorksByMonthDay = Self.buildAnniversaryWorks(
+                books: discoveryBooks,
+                ao3ByID: discoveryAO3,
+                calendar: cal,
+                now: now,
+                libraryHash: libraryHash,
+                windowDays: 30,
+                ratingCeilingLevel: ratingCeiling
+            )
+        } else {
+            anniversaryWorksByMonthDay = [:]
+        }
+
         var readLaterPool: [WidgetWorkItem] = []
-        for book in readLaterBooks {
-            guard readLaterPool.count < 60 else { break }
-            let meta = readLaterAO3[book.id]
-            guard isWithinRatingCeiling(meta: meta, ceilingLevel: ratingCeiling) else { continue }
-            readLaterPool.append(makeWorkItem(
-                book: book,
-                meta: meta,
-                state: nil,
-                libraryHash: libraryHash
-            ))
+        if WidgetPreferences.onThisDayOnly {
+            readLaterPool = Self.resolveAnniversaryPool(
+                from: anniversaryWorksByMonthDay,
+                calendar: cal,
+                now: now
+            )
+        } else {
+            let sortedBooks = discoveryBooks.sorted { $0.id < $1.id }
+            for book in sortedBooks {
+                guard readLaterPool.count < 60 else { break }
+                let meta = discoveryAO3[book.id]
+                guard Self.isWithinRatingCeiling(meta: meta, ceilingLevel: ratingCeiling) else { continue }
+                readLaterPool.append(Self.makeWorkItem(
+                    book: book,
+                    meta: meta,
+                    state: nil,
+                    libraryHash: libraryHash
+                ))
+            }
         }
 
         // 3. Today & Insights
-        let cal = Calendar.current
-        let now = Date()
         let startOfToday = cal.startOfDay(for: now)
         let history = (try? await metaDB.recentReadingHistory(limit: 5000)) ?? []
         let todayEntries = history.filter { $0.sessionStart >= startOfToday }
@@ -326,7 +509,7 @@ final class WidgetSnapshotWriter {
 
         let thirtyDaysAgo = cal.date(byAdding: .day, value: -30, to: now)
         let metaInsights = (try? await metaDB.readingStatsInsights(start: thirtyDaysAgo, end: now)) ?? ReadingStatsInsights()
-        let heatmapDays = buildHeatmapDays(history: history, calendar: cal, now: now)
+        let heatmapDays = Self.buildHeatmapDays(history: history, calendar: cal, now: now)
         let monthlyWords = buildMonthlyStats(history: history, calendar: cal, now: now)
 
         let insights = WidgetInsightsSnapshot(
@@ -341,65 +524,34 @@ final class WidgetSnapshotWriter {
             monthlyWords: monthlyWords
         )
 
-        // 4. Sentences (Up to 50 from recent ranged annotations)
-        let recentAnnotations = (try? await metaDB.recentAnnotations(limit: 120)) ?? []
-        let rangedAnnotations = recentAnnotations.filter { item in
-            !excludedIDs.contains(item.calibreID)
-                && !item.annotation.selectedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        }
-        let annotatedBookIDs = Array(Set(rangedAnnotations.map(\.calibreID)))
-        let annotatedBooks = annotatedBookIDs.isEmpty
-            ? []
-            : await calibre.books(
-                ids: annotatedBookIDs,
-                offset: 0,
-                limit: annotatedBookIDs.count,
-                sort: .title,
-                ascending: true,
-                context: "widget-sentences"
-            )
-        let annotatedBookMap = Dictionary(uniqueKeysWithValues: annotatedBooks.map { ($0.id, $0) })
+        // 4. Sentences / Quotes (Highlights, Summaries, or Fulltext Passages)
+        let sentences = await buildSentencePool(
+            session: session,
+            calibre: calibre,
+            metaDB: metaDB,
+            libraryHash: libraryHash,
+            excludedIDs: excludedIDs,
+            ratingCeiling: ratingCeiling
+        )
 
-        let annotatedAO3 = (try? await metaDB.ao3Metadata(for: annotatedBookIDs)) ?? [:]
-
-        var sentences: [WidgetSentenceItem] = []
-        for entry in rangedAnnotations {
-            guard sentences.count < 50 else { break }
-            guard let book = annotatedBookMap[entry.calibreID] else { continue }
-            let meta = annotatedAO3[entry.calibreID]
-            guard isWithinRatingCeiling(meta: meta, ceilingLevel: ratingCeiling) else { continue }
-
-            let extracted = SentenceContext.extract(
-                quotePrefix: entry.annotation.quotePrefix,
-                selectedText: entry.annotation.selectedText,
-                quoteSuffix: entry.annotation.quoteSuffix
-            )
-            guard !extracted.sentence.isEmpty else { continue }
-
-            var hlStart: Int?
-            var hlLength: Int?
-            if let range = extracted.highlightRange {
-                let prefix = String(extracted.sentence[..<range.lowerBound])
-                let match = String(extracted.sentence[range])
-                hlStart = prefix.utf16.count
-                hlLength = match.utf16.count
-            }
-
-            let author = book.authors.first ?? "Unknown"
-            sentences.append(WidgetSentenceItem(
-                id: entry.annotation.id.uuidString,
-                calibreID: entry.calibreID,
-                libraryHash: libraryHash,
-                title: book.displayTitle,
-                author: author,
-                sentence: extracted.sentence,
-                highlightStartUTF16: hlStart,
-                highlightLengthUTF16: hlLength,
-                colorKey: entry.annotation.colorKey.rawValue,
-                annotationID: entry.annotation.id.uuidString,
-                offsetUTF16: entry.annotation.startChar
-            ))
-        }
+        // 5. Freeform Tags (Privacy-filtered by rating ceiling & blocked tag rules)
+        let tagCandidateIDs = Set(matchedBookIDs)
+        let tagAO3 = (try? await metaDB.ao3Metadata(for: Array(tagCandidateIDs))) ?? [:]
+        let ratingSafeTagBookIDs = Set(tagCandidateIDs.filter { id in
+            Self.isWithinRatingCeiling(meta: tagAO3[id], ceilingLevel: ratingCeiling)
+        })
+        let blockedTagValues = Set(
+            session.cachedVisibilityRules
+                .filter { $0.enabled && $0.ruleType == .blacklist && $0.field == .tag }
+                .map { $0.value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+        )
+        let rawFreeformTags = (try? await metaDB.freeformTagCounts(allowedBookIDs: ratingSafeTagBookIDs, limit: 250)) ?? []
+        let freeformTags = Self.filterFreeformTags(
+            rawFreeformTags,
+            mode: WidgetPreferences.tagMode,
+            blockedTags: blockedTagValues,
+            libraryHash: libraryHash
+        )
 
         return WidgetSnapshot(
             schemaVersion: 1,
@@ -412,7 +564,9 @@ final class WidgetSnapshotWriter {
             insights: insights,
             sentences: sentences,
             readLaterPool: readLaterPool,
-            nextInSeries: []
+            nextInSeries: [],
+            freeformTags: freeformTags,
+            anniversaryWorksByMonthDay: anniversaryWorksByMonthDay
         )
     }
 
@@ -478,16 +632,400 @@ final class WidgetSnapshotWriter {
         )
     }
 
-    private func isWithinRatingCeiling(meta: AO3MetadataRecord?, ceilingLevel: Int) -> Bool {
+    func evaluateFilterIDs(
+        expression: FilterExpression,
+        session: LibrarySession,
+        excludedIDs: Set<Int>
+    ) async -> [Int] {
+        guard let calibre = session.library else { return [] }
+        if !expression.hasCompleteRules {
+            let allIDs = await calibre.allBookIDs()
+            return allIDs.filter { !excludedIDs.contains($0) }
+        }
+        let evaluator = FilterEvaluator(
+            library: calibre,
+            ftsLibrary: session.ftsLibrary,
+            metaDB: session.metaDB,
+            collectionStore: session.collectionStore,
+            ruleMatchCache: session.ruleMatchCache,
+            bookTagsRevision: session.bookTagsRevision
+        )
+        guard let output = await evaluator.evaluate(
+            expression: expression,
+            fulltextMap: session.resolvedFulltextCache
+        ) else {
+            return []
+        }
+        return output.result.calibreIDs.filter { !excludedIDs.contains($0) }
+    }
+
+    static func extractSummaryQuote(from rawHTML: String?, maxChars: Int = 240) -> String? {
+        guard let rawHTML, !rawHTML.isEmpty else { return nil }
+        var text = HTMLStripper.strip(rawHTML)
+            .replacingOccurrences(of: "\r", with: " ")
+            .replacingOccurrences(of: "\n", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+
+        while text.contains("  ") {
+            text = text.replacingOccurrences(of: "  ", with: " ")
+        }
+
+        let lowered = text.lowercased()
+        if lowered.hasPrefix("summary:") {
+            text = String(text.dropFirst("summary:".count)).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        guard text.count >= 20 else { return nil }
+        return clipAtSentenceBoundary(text, maxChars: maxChars)
+    }
+
+    static func cleanPassageQuote(_ raw: String, maxChars: Int = 240) -> String? {
+        var text = raw
+            .replacingOccurrences(of: "\r", with: " ")
+            .replacingOccurrences(of: "\n", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        while text.contains("  ") {
+            text = text.replacingOccurrences(of: "  ", with: " ")
+        }
+        guard text.count >= 40 else { return nil }
+
+        let lowered = text.lowercased()
+        let boilerplatePrefixes = ["chapter ", "archive of our own", "notes:", "rating:", "table of contents"]
+        if boilerplatePrefixes.contains(where: { lowered.hasPrefix($0) }) {
+            return nil
+        }
+        return clipAtSentenceBoundary(text, maxChars: maxChars)
+    }
+
+    private static func clipAtSentenceBoundary(_ text: String, maxChars: Int) -> String {
+        guard text.count > maxChars else { return text }
+        let prefix = String(text.prefix(maxChars))
+        if let lastPunct = prefix.lastIndex(where: { $0 == "." || $0 == "!" || $0 == "?" }),
+           prefix.distance(from: prefix.startIndex, to: lastPunct) >= 40 {
+            return String(prefix[...lastPunct]).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if let lastSpace = prefix.lastIndex(of: " ") {
+            return String(prefix[..<lastSpace]).trimmingCharacters(in: .whitespacesAndNewlines) + "…"
+        }
+        return prefix + "…"
+    }
+
+    private func buildSentencePool(
+        session: LibrarySession,
+        calibre: CalibreLibrary,
+        metaDB: AmbrosiaMetaDB,
+        libraryHash: String,
+        excludedIDs: Set<Int>,
+        ratingCeiling: Int
+    ) async -> [WidgetSentenceItem] {
+        switch WidgetPreferences.quoteField {
+        case .highlights:
+            let recentAnnotations = (try? await metaDB.recentAnnotations(limit: 120)) ?? []
+            let rangedAnnotations = recentAnnotations.filter { item in
+                !excludedIDs.contains(item.calibreID)
+                    && !item.annotation.selectedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            }
+            let annotatedBookIDs = Array(Set(rangedAnnotations.map(\.calibreID)))
+            let annotatedBooks = annotatedBookIDs.isEmpty
+                ? []
+                : await calibre.books(
+                    ids: annotatedBookIDs,
+                    offset: 0,
+                    limit: annotatedBookIDs.count,
+                    sort: .title,
+                    ascending: true,
+                    context: "widget-sentences"
+                )
+            let annotatedBookMap = Dictionary(uniqueKeysWithValues: annotatedBooks.map { ($0.id, $0) })
+            let annotatedAO3 = (try? await metaDB.ao3Metadata(for: annotatedBookIDs)) ?? [:]
+
+            var sentences: [WidgetSentenceItem] = []
+            for entry in rangedAnnotations {
+                guard sentences.count < 50 else { break }
+                guard let book = annotatedBookMap[entry.calibreID] else { continue }
+                let meta = annotatedAO3[entry.calibreID]
+                guard Self.isWithinRatingCeiling(meta: meta, ceilingLevel: ratingCeiling) else { continue }
+
+                let extracted = SentenceContext.extract(
+                    quotePrefix: entry.annotation.quotePrefix,
+                    selectedText: entry.annotation.selectedText,
+                    quoteSuffix: entry.annotation.quoteSuffix
+                )
+                guard !extracted.sentence.isEmpty else { continue }
+
+                var hlStart: Int?
+                var hlLength: Int?
+                if let range = extracted.highlightRange {
+                    let prefix = String(extracted.sentence[..<range.lowerBound])
+                    let match = String(extracted.sentence[range])
+                    hlStart = prefix.utf16.count
+                    hlLength = match.utf16.count
+                }
+
+                let author = book.authors.first ?? "Unknown"
+                sentences.append(WidgetSentenceItem(
+                    id: entry.annotation.id.uuidString,
+                    calibreID: entry.calibreID,
+                    libraryHash: libraryHash,
+                    title: book.displayTitle,
+                    author: author,
+                    sentence: extracted.sentence,
+                    highlightStartUTF16: hlStart,
+                    highlightLengthUTF16: hlLength,
+                    colorKey: entry.annotation.colorKey.rawValue,
+                    annotationID: entry.annotation.id.uuidString,
+                    offsetUTF16: entry.annotation.startChar,
+                    sourceLabel: "Highlight"
+                ))
+            }
+            return sentences
+
+        case .summaries:
+            let eligibleIDs = await evaluateFilterIDs(
+                expression: WidgetPreferences.quoteBookFilter,
+                session: session,
+                excludedIDs: excludedIDs
+            )
+            let sampledIDs = eligibleIDs.count > 120 ? Array(eligibleIDs.shuffled().prefix(120)) : eligibleIDs
+            let books = sampledIDs.isEmpty
+                ? []
+                : await calibre.books(
+                    ids: sampledIDs,
+                    offset: 0,
+                    limit: sampledIDs.count,
+                    sort: .title,
+                    ascending: true,
+                    context: "widget-summary-quotes"
+                )
+            let ao3Map = (try? await metaDB.ao3Metadata(for: books.map(\.id))) ?? [:]
+            var quotes: [WidgetSentenceItem] = []
+            for book in books.sorted(by: { $0.id < $1.id }) {
+                guard quotes.count < 50 else { break }
+                let meta = ao3Map[book.id]
+                guard Self.isWithinRatingCeiling(meta: meta, ceilingLevel: ratingCeiling) else { continue }
+                guard let summary = Self.extractSummaryQuote(from: book.comment) else { continue }
+                quotes.append(WidgetSentenceItem(
+                    id: "summary-\(libraryHash)-\(book.id)",
+                    calibreID: book.id,
+                    libraryHash: libraryHash,
+                    title: book.displayTitle,
+                    author: book.authors.first ?? "Unknown",
+                    sentence: summary,
+                    highlightStartUTF16: nil,
+                    highlightLengthUTF16: nil,
+                    colorKey: "yellow",
+                    annotationID: nil,
+                    offsetUTF16: 0,
+                    sourceLabel: "Summary"
+                ))
+            }
+            return quotes
+
+        case .fulltext:
+            guard let passageDB = session.passageDB else { return [] }
+            let eligibleIDs = await evaluateFilterIDs(
+                expression: WidgetPreferences.quoteBookFilter,
+                session: session,
+                excludedIDs: excludedIDs
+            )
+            guard !eligibleIDs.isEmpty else { return [] }
+            let samples = await passageDB.randomPassages(bookIDs: eligibleIDs, limit: 120)
+            let sampleBookIDs = Array(Set(samples.map(\.bookID)))
+            let books = sampleBookIDs.isEmpty
+                ? []
+                : await calibre.books(
+                    ids: sampleBookIDs,
+                    offset: 0,
+                    limit: sampleBookIDs.count,
+                    sort: .title,
+                    ascending: true,
+                    context: "widget-fulltext-quotes"
+                )
+            let bookMap = Dictionary(uniqueKeysWithValues: books.map { ($0.id, $0) })
+            let ao3Map = (try? await metaDB.ao3Metadata(for: sampleBookIDs)) ?? [:]
+
+            var quotes: [WidgetSentenceItem] = []
+            var seenBookOffsets: Set<String> = []
+            for sample in samples {
+                guard quotes.count < 50 else { break }
+                guard let book = bookMap[sample.bookID] else { continue }
+                let meta = ao3Map[sample.bookID]
+                guard Self.isWithinRatingCeiling(meta: meta, ceilingLevel: ratingCeiling) else { continue }
+                guard let cleaned = Self.cleanPassageQuote(sample.text) else { continue }
+                let dedupeKey = "\(sample.bookID)-\(sample.startOffset)"
+                guard seenBookOffsets.insert(dedupeKey).inserted else { continue }
+
+                quotes.append(WidgetSentenceItem(
+                    id: "passage-\(libraryHash)-\(dedupeKey)",
+                    calibreID: sample.bookID,
+                    libraryHash: libraryHash,
+                    title: book.displayTitle,
+                    author: book.authors.first ?? "Unknown",
+                    sentence: cleaned,
+                    highlightStartUTF16: nil,
+                    highlightLengthUTF16: nil,
+                    colorKey: "yellow",
+                    annotationID: nil,
+                    offsetUTF16: sample.startOffset,
+                    sourceLabel: "Passage"
+                ))
+            }
+            return quotes
+        }
+    }
+
+    static func filterFreeformTags(
+        _ raw: [(tag: String, count: Int)],
+        mode: WidgetTagMode,
+        blockedTags: Set<String>,
+        libraryHash: String,
+        limit: Int = 60
+    ) -> [WidgetTagItem] {
+        let filtered = raw.filter { entry in
+            let lowered = entry.tag.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            guard !lowered.isEmpty, !blockedTags.contains(lowered) else { return false }
+            switch mode {
+            case .any:
+                return true
+            case .popular:
+                return entry.count >= 3
+            case .deepCuts:
+                return entry.count <= 2 || entry.tag.count >= 25
+            }
+        }
+        return filtered.prefix(limit).map { entry in
+            WidgetTagItem(
+                tag: entry.tag,
+                workCount: entry.count,
+                libraryHash: libraryHash
+            )
+        }
+    }
+
+    static func parseYearMonthDay(_ raw: String?) -> (year: Int, month: Int, day: Int)? {
+        guard let raw else { return nil }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count >= 10 else { return nil }
+        let prefix = String(trimmed.prefix(10))
+        let parts = prefix.split(separator: "-")
+        guard parts.count == 3,
+              let year = Int(parts[0]),
+              let month = Int(parts[1]),
+              let day = Int(parts[2]),
+              (1...12).contains(month),
+              (1...31).contains(day) else {
+            return nil
+        }
+        return (year, month, day)
+    }
+
+    static func buildAnniversaryWorks(
+        books: [CalibreBook],
+        ao3ByID: [Int: AO3MetadataRecord],
+        calendar: Calendar,
+        now: Date,
+        libraryHash: String,
+        windowDays: Int = 30,
+        ratingCeilingLevel: Int
+    ) -> [String: [WidgetWorkItem]] {
+        let today = calendar.startOfDay(for: now)
+        let currentYear = calendar.component(.year, from: today)
+        var targetMonthDays: Set<String> = []
+        for offset in -3..<max(1, windowDays) {
+            if let day = calendar.date(byAdding: .day, value: offset, to: today) {
+                let m = calendar.component(.month, from: day)
+                let d = calendar.component(.day, from: day)
+                targetMonthDays.insert(String(format: "%02d-%02d", m, d))
+            }
+        }
+
+        var grouped: [String: [WidgetWorkItem]] = [:]
+        for book in books.sorted(by: { $0.id < $1.id }) {
+            let meta = ao3ByID[book.id]
+            guard isWithinRatingCeiling(meta: meta, ceilingLevel: ratingCeilingLevel) else { continue }
+
+            var matched: (monthDay: String, yearsAgo: Int, kind: String)?
+            if let pub = parseYearMonthDay(meta?.publishedDate), pub.year < currentYear {
+                let key = String(format: "%02d-%02d", pub.month, pub.day)
+                if targetMonthDays.contains(key) {
+                    matched = (key, currentYear - pub.year, "published")
+                }
+            }
+            if matched == nil, let upd = parseYearMonthDay(meta?.updatedDate), upd.year < currentYear {
+                let key = String(format: "%02d-%02d", upd.month, upd.day)
+                if targetMonthDays.contains(key) {
+                    matched = (key, currentYear - upd.year, "updated")
+                }
+            }
+            if matched == nil, let pubDate = book.publishedDate {
+                let y = calendar.component(.year, from: pubDate)
+                if y < currentYear {
+                    let m = calendar.component(.month, from: pubDate)
+                    let d = calendar.component(.day, from: pubDate)
+                    let key = String(format: "%02d-%02d", m, d)
+                    if targetMonthDays.contains(key) {
+                        matched = (key, currentYear - y, "published")
+                    }
+                }
+            }
+
+            if let matched {
+                let item = makeWorkItem(
+                    book: book,
+                    meta: meta,
+                    state: nil,
+                    libraryHash: libraryHash,
+                    yearsAgo: matched.yearsAgo,
+                    anniversaryKind: matched.kind
+                )
+                var bucket = grouped[matched.monthDay] ?? []
+                if bucket.count < 20 {
+                    bucket.append(item)
+                    grouped[matched.monthDay] = bucket
+                }
+            }
+        }
+        return grouped
+    }
+
+    static func resolveAnniversaryPool(
+        from map: [String: [WidgetWorkItem]],
+        calendar: Calendar,
+        now: Date
+    ) -> [WidgetWorkItem] {
+        let today = calendar.startOfDay(for: now)
+        let m = calendar.component(.month, from: today)
+        let d = calendar.component(.day, from: today)
+        let todayKey = String(format: "%02d-%02d", m, d)
+        if let exact = map[todayKey], !exact.isEmpty {
+            return exact
+        }
+        for delta in [-1, 1, -2, 2, -3, 3] {
+            if let day = calendar.date(byAdding: .day, value: delta, to: today) {
+                let key = String(
+                    format: "%02d-%02d",
+                    calendar.component(.month, from: day),
+                    calendar.component(.day, from: day)
+                )
+                if let nearby = map[key], !nearby.isEmpty {
+                    return nearby
+                }
+            }
+        }
+        return []
+    }
+
+    static func isWithinRatingCeiling(meta: AO3MetadataRecord?, ceilingLevel: Int) -> Bool {
         let ceiling = WidgetRatingCeiling.allCases.first { $0.level == ceilingLevel } ?? .explicit
         return ceiling.allows(ratingRawValue: meta?.rating)
     }
 
-    private func makeWorkItem(
+    static func makeWorkItem(
         book: CalibreBook,
         meta: AO3MetadataRecord?,
         state: BookState?,
-        libraryHash: String
+        libraryHash: String,
+        yearsAgo: Int? = nil,
+        anniversaryKind: String? = nil
     ) -> WidgetWorkItem {
         let shortRating: String = {
             switch AO3Rating(rawValue: meta?.rating ?? "") {
@@ -525,7 +1063,9 @@ final class WidgetSnapshotWriter {
             category: meta?.categories.first ?? "Gen",
             hasArchiveWarning: hasWarning,
             isComplete: meta?.isComplete ?? true,
-            tags: fallbackTags
+            tags: fallbackTags,
+            yearsAgo: yearsAgo,
+            anniversaryKind: anniversaryKind
         )
     }
 
@@ -546,22 +1086,34 @@ final class WidgetSnapshotWriter {
         return streak
     }
 
-    private func buildHeatmapDays(history: [ReadingHistoryEntry], calendar: Calendar, now: Date) -> [WidgetHeatmapDay] {
+    static func buildHeatmapDays(
+        history: [ReadingHistoryEntry],
+        calendar: Calendar,
+        now: Date
+    ) -> [WidgetHeatmapDay] {
         var wordsByDay: [Date: Int] = [:]
         for entry in history {
             let day = calendar.startOfDay(for: entry.sessionStart)
             wordsByDay[day, default: 0] += max(0, entry.wordsRead ?? 0)
         }
         let today = calendar.startOfDay(for: now)
+        let weekday = calendar.component(.weekday, from: today)
+        let daysFromWeekStart = (weekday - calendar.firstWeekday + 7) % 7
+        guard let currentWeekStart = calendar.date(byAdding: .day, value: -daysFromWeekStart, to: today),
+              let gridStart = calendar.date(byAdding: .day, value: -77, to: currentWeekStart) else {
+            return []
+        }
+
         let formatter = ISO8601DateFormatter()
+        formatter.timeZone = calendar.timeZone
         formatter.formatOptions = [.withFullDate]
 
         let maxWords = max(1, wordsByDay.values.max() ?? 1)
         var days: [WidgetHeatmapDay] = []
         days.reserveCapacity(84)
-        for offset in stride(from: 83, through: 0, by: -1) {
-            guard let day = calendar.date(byAdding: .day, value: -offset, to: today) else { continue }
-            let words = wordsByDay[day] ?? 0
+        for offset in 0..<84 {
+            guard let day = calendar.date(byAdding: .day, value: offset, to: gridStart) else { continue }
+            let words = day > today ? 0 : (wordsByDay[day] ?? 0)
             let level: Int
             if words == 0 {
                 level = 0

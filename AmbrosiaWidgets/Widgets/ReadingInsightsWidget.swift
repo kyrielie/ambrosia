@@ -15,7 +15,7 @@ struct ReadingInsightsProvider: AppIntentTimelineProvider {
     }
 
     func snapshot(for configuration: ReadingInsightsIntent, in context: Context) async -> ReadingInsightsEntry {
-        let snap = await WidgetSnapshotStore.loadWithLoopbackRefresh(timeout: 0.5) ?? .placeholder
+        let snap = await WidgetSnapshotStore.loadWithLoopbackRefresh(timeout: 1.5) ?? .placeholder
         return ReadingInsightsEntry(
             date: Date(),
             snapshot: snap,
@@ -280,20 +280,23 @@ private struct ReadingInsightsWidgetView: View {
                     .foregroundStyle(Color(widgetHex: palette.secondaryTextHex))
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             } else {
-                HStack(alignment: .bottom, spacing: 5) {
-                    ForEach(months) { month in
-                        let ratio = Double(month.words) / Double(maxWords)
-                        VStack(spacing: 4) {
-                            Spacer(minLength: 0)
-                            RoundedRectangle(cornerRadius: 3, style: .continuous)
-                                .fill(Color(widgetHex: palette.accentHex).opacity(month.words > 0 ? 0.9 : 0.16))
-                                .frame(height: max(4, 64 * ratio))
-                                .widgetAccentable(month.words > 0)
-                            Text(month.label)
-                                .font(.system(size: 8.5, weight: .medium))
-                                .foregroundStyle(Color(widgetHex: palette.secondaryTextHex))
+                GeometryReader { geo in
+                    let maxBarHeight = max(24, geo.size.height - 18)
+                    HStack(alignment: .bottom, spacing: 5) {
+                        ForEach(months) { month in
+                            let ratio = Double(month.words) / Double(maxWords)
+                            VStack(spacing: 4) {
+                                Spacer(minLength: 0)
+                                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                    .fill(Color(widgetHex: palette.accentHex).opacity(month.words > 0 ? 0.9 : 0.16))
+                                    .frame(height: max(4, maxBarHeight * ratio))
+                                    .widgetAccentable(month.words > 0)
+                                Text(month.label)
+                                    .font(.system(size: 8.5, weight: .medium))
+                                    .foregroundStyle(Color(widgetHex: palette.secondaryTextHex))
+                            }
+                            .frame(maxWidth: .infinity)
                         }
-                        .frame(maxWidth: .infinity)
                     }
                 }
                 .frame(maxHeight: .infinity)

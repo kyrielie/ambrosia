@@ -181,11 +181,19 @@ log_ok "Architectures: $BINARY_ARCHS"
 # 5. Ad-Hoc Code Signing
 # ------------------------------------------------------------------------------
 log_info "Applying inside-out ad-hoc code signature..."
+ADHOC_APP_ENTITLEMENTS="$(mktemp "${TMPDIR:-/tmp}/ambrosia-app-adhoc.XXXXXX.entitlements")"
+ADHOC_WIDGET_ENTITLEMENTS="$(mktemp "${TMPDIR:-/tmp}/ambrosia-widget-adhoc.XXXXXX.entitlements")"
+cp Ambrosia/Ambrosia.entitlements "$ADHOC_APP_ENTITLEMENTS"
+cp AmbrosiaWidgets/AmbrosiaWidgets.entitlements "$ADHOC_WIDGET_ENTITLEMENTS"
+/usr/libexec/PlistBuddy -c "Delete :com.apple.security.application-groups" "$ADHOC_APP_ENTITLEMENTS" 2>/dev/null || true
+/usr/libexec/PlistBuddy -c "Delete :com.apple.security.application-groups" "$ADHOC_WIDGET_ENTITLEMENTS" 2>/dev/null || true
+
 WIDGET_APPEX="$APP_PATH/Contents/PlugIns/AmbrosiaWidgets.appex"
 if [ -d "$WIDGET_APPEX" ]; then
-  codesign --force --sign - --entitlements AmbrosiaWidgets/AmbrosiaWidgets.entitlements "$WIDGET_APPEX"
+  codesign --force --sign - --entitlements "$ADHOC_WIDGET_ENTITLEMENTS" "$WIDGET_APPEX"
 fi
-codesign --force --sign - --entitlements Ambrosia/Ambrosia.entitlements "$APP_PATH"
+codesign --force --sign - --entitlements "$ADHOC_APP_ENTITLEMENTS" "$APP_PATH"
+rm -f "$ADHOC_APP_ENTITLEMENTS" "$ADHOC_WIDGET_ENTITLEMENTS"
 codesign --verify --verbose "$APP_PATH"
 log_ok "Ad-hoc signing verified."
 

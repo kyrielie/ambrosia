@@ -73,3 +73,21 @@ struct ShuffleReadLaterIntent: AppIntent {
         return .result()
     }
 }
+
+struct RandomTagIntent: WidgetConfigurationIntent {
+    static var title: LocalizedStringResource = "Random Freeform Tag"
+    static var description = IntentDescription("Configure the style of your Random Freeform Tag widget.")
+
+    @Parameter(title: "Style", default: .appDefault)
+    var style: WidgetStyleOption
+}
+
+struct CycleTagIntent: AppIntent {
+    static var title: LocalizedStringResource = "Next Tag"
+    static var description = IntentDescription("Cycles to the next freeform tag from your library.")
+
+    func perform() async throws -> some IntentResult {
+        WidgetSnapshotStore.incrementCursor(forKey: WidgetAppGroup.tagCursorKey)
+        return .result()
+    }
+}

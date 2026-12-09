@@ -16,7 +16,7 @@ struct ReadLaterProvider: AppIntentTimelineProvider {
     }
 
     func snapshot(for configuration: ReadLaterIntent, in context: Context) async -> ReadLaterEntry {
-        let snap = await WidgetSnapshotStore.loadWithLoopbackRefresh(timeout: 0.5) ?? .placeholder
+        let snap = await WidgetSnapshotStore.loadWithLoopbackRefresh(timeout: 1.5) ?? .placeholder
         let cursor = WidgetSnapshotStore.cursor(forKey: WidgetAppGroup.readLaterCursorKey)
         return ReadLaterEntry(
             date: Date(),
@@ -76,8 +76,40 @@ private struct ReadLaterWidgetView: View {
         )
     }
 
+    private var activePool: [WidgetWorkItem] {
+        if !entry.snapshot.anniversaryWorksByMonthDay.isEmpty {
+            let cal = Calendar.current
+            let today = cal.startOfDay(for: entry.date)
+            let exactKey = String(
+                format: "%02d-%02d",
+                cal.component(.month, from: today),
+                cal.component(.day, from: today)
+            )
+            if let exact = entry.snapshot.anniversaryWorksByMonthDay[exactKey], !exact.isEmpty {
+                return exact
+            }
+            for delta in [-1, 1, -2, 2, -3, 3] {
+                if let day = cal.date(byAdding: .day, value: delta, to: today) {
+                    let key = String(
+                        format: "%02d-%02d",
+                        cal.component(.month, from: day),
+                        cal.component(.day, from: day)
+                    )
+                    if let nearby = entry.snapshot.anniversaryWorksByMonthDay[key], !nearby.isEmpty {
+                        return nearby
+                    }
+                }
+            }
+        }
+        return entry.snapshot.readLaterPool
+    }
+
     private var picks: [WidgetWorkItem] {
-        let filtered = entry.snapshot.readLaterPool.filter {
+        let stablePool = activePool.sorted {
+            if $0.libraryHash == $1.libraryHash { return $0.calibreID < $1.calibreID }
+            return $0.libraryHash < $1.libraryHash
+        }
+        let filtered = stablePool.filter {
             entry.lengthBucket.matches(wordCount: $0.wordCount)
         }
         guard !filtered.isEmpty else { return [] }

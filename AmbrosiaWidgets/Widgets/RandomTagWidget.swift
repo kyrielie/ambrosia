@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import SwiftUI
+import WidgetKit
+
+struct RandomTagEntry: TimelineEntry {
+    let date: Date
+    let snapshot: WidgetSnapshot
+    let styleOption: WidgetStyleOption
+    let cursor: Int
+}
+
+struct RandomTagProvider: AppIntentTimelineProvider {
+    func placeholder(in context: Context) -> RandomTagEntry {
+        RandomTagEntry(date: Date(), snapshot: .placeholder, styleOption: .appDefault, cursor: 0)
+    }
+
+    func snapshot(for configuration: RandomTagIntent, in context: Context) async -> RandomTagEntry {
+        let snap = await WidgetSnapshotStore.loadWithLoopbackRefresh(timeout: 1.5) ?? .placeholder
+        let cursor = WidgetSnapshotStore.cursor(forKey: WidgetAppGroup.tagCursorKey)
+        return RandomTagEntry(date: Date(), snapshot: snap, styleOption: configuration.style, cursor: cursor)
+    }
+
+    func timeline(for configuration: RandomTagIntent, in context: Context) async -> Timeline<RandomTagEntry> {
+        let snap = await WidgetSnapshotStore.loadWithLoopbackRefresh() ?? .placeholder
+        let cursor = WidgetSnapshotStore.cursor(forKey: WidgetAppGroup.tagCursorKey)
+        let entry = RandomTagEntry(date: Date(), snapshot: snap, styleOption: configuration.style, cursor: cursor)
+        let nextDay = Calendar.current.startOfDay(for: Date().addingTimeInterval(86_400))
+        return Timeline(entries: [entry], policy: .after(nextDay))
+    }
+}
+
+struct RandomTagWidget: Widget {
+    let kind: String = "com.kyrielie.ambrosia.widgets.random-tag"
+
+    var body: some WidgetConfiguration {
+        AppIntentConfiguration(
+            kind: kind,
+            intent: RandomTagIntent.self,
+            provider: RandomTagProvider()
+        ) { entry in
+            RandomTagWidgetView(entry: entry)
+        }
+        .configurationDisplayName("Random Freeform Tag")
+        .description("Discover a random AO3 freeform tag from your library.")
+        .supportedFamilies([.systemSmall, .systemMedium])
+    }
+}
+
+private struct RandomTagWidgetView: View {
+    let entry: RandomTagEntry
+
+    @Environment(\.widgetFamily) private var family
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.widgetRenderingMode) private var renderingMode
+
+    private var palette: WidgetStylePalette {
+        let resolved = entry.styleOption.resolved(defaultStyle: entry.snapshot.theme.defaultWidgetStyle)
+        return WidgetStylePalette.resolve(
+            style: resolved,
+            colorScheme: colorScheme,
+            renderMode: renderingMode.paletteRenderMode,
+            theme: entry.snapshot.theme
+        )
+    }
+
+    private var selectedTag: WidgetTagItem? {
+        let pool = entry.snapshot.freeformTags.sorted {
+            if $0.libraryHash == $1.libraryHash { return $0.tag < $1.tag }
+            return $0.libraryHash < $1.libraryHash
+        }
+        let seed = WidgetSelectionMath.dailySeed(for: entry.date)
+        guard let idx = WidgetSelectionMath.indexedPosition(count: pool.count, seed: seed, cursor: entry.cursor) else {
+            return nil
+        }
+        return pool[idx]
+    }
+
+    var body: some View {
+        let item = selectedTag
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("FREEFORM TAG")
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .tracking(0.8)
+                    .foregroundStyle(palette.secondaryTextColor)
+                Spacer()
+                if item != nil {
+                    WidgetCycleButton(
+                        intent: CycleTagIntent(),
+                        palette: palette,
+                        accessibilityLabel: "Next Tag"
+                    )
+                }
+            }
+
+            if let item {
+                Spacer(minLength: 0)
+                Text(item.tag)
+                    .font(.system(size: family == .systemMedium ? 17 : 14.5, weight: .semibold))
+                    .foregroundStyle(palette.readerForegroundColor)
+                    .lineLimit(family == .systemMedium ? 3 : 4)
+                    .minimumScaleFactor(0.8)
+                Spacer(minLength: 0)
+
+                Text(item.workCount == 1 ? "1 work in library" : "\(item.workCount) works in library")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(palette.secondaryTextColor)
+                    .lineLimit(1)
+            } else {
+                Spacer()
+                Text("Open an AO3 library in Ambrosia to surface freeform tags here.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(palette.secondaryTextColor)
+                Spacer()
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .widgetURL(item?.deepLinkURL ?? URL(string: "ambrosia://search"))
+        .widgetCanvas(palette)
+    }
+}

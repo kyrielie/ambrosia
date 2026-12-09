@@ -5,17 +5,15 @@ import Foundation
 /// tokenization, reader token canonicalization, and qualifier extraction.
 public enum SuggestionNormalizer {
 
-    private static let parentheticalRegex: NSRegularExpression = {
-        // Matches (...)
-        // swiftlint:disable:next force_try
-        try! NSRegularExpression(pattern: "\\s*\\([^)]*\\)", options: [])
-    }()
+    private static let parentheticalRegex: NSRegularExpression? = try? NSRegularExpression(
+        pattern: "\\s*\\([^)]*\\)",
+        options: []
+    )
 
-    private static let ynRegex: NSRegularExpression = {
-        // Matches y/n as whole token or surrounded by whitespace/punctuation
-        // swiftlint:disable:next force_try
-        try! NSRegularExpression(pattern: "(?i)(?<=^|[\\s/&,])y/n(?=[\\s/&,]|$)|(?i)\\by/n\\b", options: [])
-    }()
+    private static let ynRegex: NSRegularExpression? = try? NSRegularExpression(
+        pattern: "(?i)(?<=^|[\\s/&,])y/n(?=[\\s/&,]|$)|(?i)\\by/n\\b",
+        options: []
+    )
 
     /// Normalizes a string by decomposing Unicode canonical mappings (NFD),
     /// stripping non-spacing combining marks (e.g. accents), and converting to lowercase.
@@ -30,7 +28,8 @@ public enum SuggestionNormalizer {
 
     /// Canonicalizes reader tokens: replaces `y/n` with `reader`.
     public static func normalizeReaderTokens(_ string: String) -> String {
-        ynRegex.stringByReplacingMatches(
+        guard let ynRegex else { return string }
+        return ynRegex.stringByReplacingMatches(
             in: string,
             options: [],
             range: NSRange(location: 0, length: string.utf16.count),
@@ -40,7 +39,8 @@ public enum SuggestionNormalizer {
 
     /// Strips any parenthetical qualifiers, e.g. `(Smallville)` or `(Marvel)`.
     public static func stripParentheticals(_ string: String) -> String {
-        parentheticalRegex.stringByReplacingMatches(
+        guard let parentheticalRegex else { return string.trimmingCharacters(in: .whitespaces) }
+        return parentheticalRegex.stringByReplacingMatches(
             in: string,
             options: [],
             range: NSRange(location: 0, length: string.utf16.count),

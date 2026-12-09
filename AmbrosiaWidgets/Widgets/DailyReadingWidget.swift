@@ -14,7 +14,7 @@ struct DailyReadingProvider: AppIntentTimelineProvider {
     }
 
     func snapshot(for configuration: DailyReadingIntent, in context: Context) async -> DailyReadingEntry {
-        let snap = await WidgetSnapshotStore.loadWithLoopbackRefresh(timeout: 0.5) ?? .placeholder
+        let snap = await WidgetSnapshotStore.loadWithLoopbackRefresh(timeout: 1.5) ?? .placeholder
         return DailyReadingEntry(date: Date(), snapshot: snap, styleOption: configuration.style)
     }
 

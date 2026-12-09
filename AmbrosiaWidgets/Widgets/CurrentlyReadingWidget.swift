@@ -14,7 +14,7 @@ struct CurrentlyReadingProvider: AppIntentTimelineProvider {
     }
 
     func snapshot(for configuration: CurrentlyReadingIntent, in context: Context) async -> CurrentlyReadingEntry {
-        let snap = await WidgetSnapshotStore.loadWithLoopbackRefresh(timeout: 0.5) ?? .placeholder
+        let snap = await WidgetSnapshotStore.loadWithLoopbackRefresh(timeout: 1.5) ?? .placeholder
         return CurrentlyReadingEntry(date: Date(), snapshot: snap, styleOption: configuration.style)
     }
 

@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
 # Run Ambrosia's test suite locally, the same way .github/workflows/tests.yml
-# does in CI: SwiftLint first, then `xcodebuild test` against the AmbrosiaTests
-# target. See docs/overview.md's "Repo-wide engineering rules" for the
-# invariants this enforces (Invariant 12 force-unwrap ban, Invariant 21 build
-# gate).
+# does in CI: SwiftLint first, then `xcodebuild test` against both
+# AmbrosiaLogicTests and AmbrosiaTests. See docs/overview.md's "Repo-wide
+# engineering rules" for the invariants this enforces (Invariant 12
+# force-unwrap ban, Invariant 21 build gate).
 #
 # Usage:
-#   ./test.sh                     Run lint + full test suite
+#   ./test.sh                     Run lint + logic tests + full test suite
 #   ./test.sh --no-lint           Skip SwiftLint, run tests only
 #   ./test.sh --lint-only         Run SwiftLint only, skip tests
 #   ./test.sh --filter PATTERN    Run only tests matching PATTERN
 #                                  (xcodebuild -only-testing:PATTERN, e.g.
 #                                  AmbrosiaTests/CollectionStoreTests or
-#                                  AmbrosiaTests/CollectionStoreTests/testFoo)
+#                                  AmbrosiaLogicTests/WidgetSuiteTests)
 #   ./test.sh -q | --quiet        Suppress xcodebuild's own output; only
 #                                  print the final pass/fail summary
 #   ./test.sh -h | --help         Show this message
@@ -25,8 +25,9 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
 PROJECT="Ambrosia.xcodeproj"
+LOGIC_SCHEME="AmbrosiaLogicTests"
 SCHEME="Ambrosia"
-RESULT_BUNDLE="/tmp/Ambrosia-test-$(date +%s).xcresult"
+TIMESTAMP="$(date +%s)"
 
 RUN_LINT=1
 RUN_TESTS=1
@@ -78,14 +79,18 @@ if [[ "$RUN_LINT" -eq 1 ]]; then
   fi
 fi
 
-if [[ "$RUN_TESTS" -eq 1 ]]; then
-  echo "==> Running tests (xcodebuild test)"
+run_xcodebuild_scheme() {
+  local target_scheme="$1"
+  local result_bundle="/tmp/${target_scheme}-test-${TIMESTAMP}.xcresult"
+  local log_file="/tmp/${target_scheme}-test-output.log"
 
-  xcodebuild_args=(
+  echo "==> Running tests (xcodebuild test -scheme $target_scheme)"
+
+  local xcodebuild_args=(
     -project "$PROJECT"
-    -scheme "$SCHEME"
+    -scheme "$target_scheme"
     -destination "platform=macOS,arch=arm64"
-    -resultBundlePath "$RESULT_BUNDLE"
+    -resultBundlePath "$result_bundle"
     CODE_SIGNING_ALLOWED=NO
     CODE_SIGNING_REQUIRED=NO
     CODE_SIGN_IDENTITY=""
@@ -96,9 +101,10 @@ if [[ "$RUN_TESTS" -eq 1 ]]; then
     xcodebuild_args=(-only-testing:"$FILTER" "${xcodebuild_args[@]}")
   fi
 
+  local test_status=0
   set +e
   if [[ "$QUIET" -eq 1 ]]; then
-    xcodebuild "${xcodebuild_args[@]}" >/tmp/ambrosia-test-output.log 2>&1
+    xcodebuild "${xcodebuild_args[@]}" >"$log_file" 2>&1
     test_status=$?
   elif command -v xcbeautify >/dev/null 2>&1; then
     xcodebuild "${xcodebuild_args[@]}" 2>&1 | xcbeautify
@@ -111,14 +117,25 @@ if [[ "$RUN_TESTS" -eq 1 ]]; then
 
   if [[ "$test_status" -ne 0 ]]; then
     status=1
-    echo "==> Tests failed (exit $test_status)" >&2
+    echo "==> $target_scheme failed (exit $test_status)" >&2
     if [[ "$QUIET" -eq 1 ]]; then
-      echo "    Full output: /tmp/ambrosia-test-output.log" >&2
+      echo "    Full output: $log_file" >&2
     fi
-    echo "    Result bundle: $RESULT_BUNDLE" >&2
+    echo "    Result bundle: $result_bundle" >&2
   else
-    echo "==> Tests passed"
-    rm -rf "$RESULT_BUNDLE"
+    echo "==> $target_scheme passed"
+    rm -rf "$result_bundle"
+  fi
+}
+
+if [[ "$RUN_TESTS" -eq 1 ]]; then
+  if [[ -z "$FILTER" ]]; then
+    run_xcodebuild_scheme "$LOGIC_SCHEME"
+    run_xcodebuild_scheme "$SCHEME"
+  elif [[ "$FILTER" == AmbrosiaLogicTests* ]]; then
+    run_xcodebuild_scheme "$LOGIC_SCHEME"
+  else
+    run_xcodebuild_scheme "$SCHEME"
   fi
 fi
 

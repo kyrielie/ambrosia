@@ -7,29 +7,39 @@ import Foundation
 /// Used when `matchVariants == true` on first-listed position and relationship count filters.
 public enum TagVariantKey {
 
-    private static let parentheticalRegex: NSRegularExpression = {
-        // Matches (...)
-        // swiftlint:disable:next force_try
-        try! NSRegularExpression(pattern: "\\s*\\([^)]*\\)", options: [])
-    }()
+    private static let parentheticalRegex: NSRegularExpression? = try? NSRegularExpression(
+        pattern: "\\s*\\([^)]*\\)",
+        options: []
+    )
 
-    private static let ynRegex: NSRegularExpression = {
-        // Matches whole-token y/n
-        // swiftlint:disable:next force_try
-        try! NSRegularExpression(pattern: "(?i)(?<=^|[\\s/&,])y/n(?=[\\s/&,]|$)", options: [])
-    }()
+    private static let ynRegex: NSRegularExpression? = try? NSRegularExpression(
+        pattern: "(?i)(?<=^|[\\s/&,])y/n(?=[\\s/&,]|$)",
+        options: []
+    )
 
-    private static let leadingImpliedRegex: NSRegularExpression = {
-        // Matches leading word "implied"
-        // swiftlint:disable:next force_try
-        try! NSRegularExpression(pattern: "^implied\\s+", options: [.caseInsensitive])
-    }()
+    private static let leadingImpliedRegex: NSRegularExpression? = try? NSRegularExpression(
+        pattern: "^implied\\s+",
+        options: [.caseInsensitive]
+    )
 
-    private static let whitespaceRegex: NSRegularExpression = {
-        // Collapses multi-spaces
-        // swiftlint:disable:next force_try
-        try! NSRegularExpression(pattern: "\\s+", options: [])
-    }()
+    private static let whitespaceRegex: NSRegularExpression? = try? NSRegularExpression(
+        pattern: "\\s+",
+        options: []
+    )
+
+    private static func replacing(
+        _ regex: NSRegularExpression?,
+        in text: String,
+        with template: String
+    ) -> String {
+        guard let regex else { return text }
+        return regex.stringByReplacingMatches(
+            in: text,
+            options: [],
+            range: NSRange(location: 0, length: text.utf16.count),
+            withTemplate: template
+        )
+    }
 
     /// Normalizes a tag to its Level 1 canonical variant key.
     public static func key(for tag: String) -> String {
@@ -40,12 +50,8 @@ public enum TagVariantKey {
         text = text.replacingOccurrences(of: "\"", with: "")
                    .replacingOccurrences(of: "“", with: "")
                    .replacingOccurrences(of: "”", with: "")
-        text = whitespaceRegex.stringByReplacingMatches(
-            in: text,
-            options: [],
-            range: NSRange(location: 0, length: text.utf16.count),
-            withTemplate: " "
-        ).trimmingCharacters(in: .whitespacesAndNewlines)
+        text = replacing(whitespaceRegex, in: text, with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
 
         guard !text.isEmpty else { return "" }
 
@@ -63,12 +69,7 @@ public enum TagVariantKey {
         }
 
         // Step 5: Replace glued token "y/n" with "reader"
-        text = ynRegex.stringByReplacingMatches(
-            in: text,
-            options: [],
-            range: NSRange(location: 0, length: text.utf16.count),
-            withTemplate: "reader"
-        )
+        text = replacing(ynRegex, in: text, with: "reader")
 
         // Step 6: Determine delimiter class
         enum DelimiterClass {
@@ -102,20 +103,12 @@ public enum TagVariantKey {
             for side in rawSides {
                 var cleanSide = side.trimmingCharacters(in: .whitespaces)
                 // Remove parenthetical groups
-                cleanSide = parentheticalRegex.stringByReplacingMatches(
-                    in: cleanSide,
-                    options: [],
-                    range: NSRange(location: 0, length: cleanSide.utf16.count),
-                    withTemplate: ""
-                ).trimmingCharacters(in: .whitespaces)
+                cleanSide = replacing(parentheticalRegex, in: cleanSide, with: "")
+                    .trimmingCharacters(in: .whitespaces)
 
                 // Drop leading word "implied"
-                cleanSide = leadingImpliedRegex.stringByReplacingMatches(
-                    in: cleanSide,
-                    options: [],
-                    range: NSRange(location: 0, length: cleanSide.utf16.count),
-                    withTemplate: ""
-                ).trimmingCharacters(in: .whitespaces)
+                cleanSide = replacing(leadingImpliedRegex, in: cleanSide, with: "")
+                    .trimmingCharacters(in: .whitespaces)
 
                 // Map reader aliases
                 switch cleanSide {
@@ -138,12 +131,8 @@ public enum TagVariantKey {
 
         // Step 8: Single-sided tags
         var single = text
-        single = parentheticalRegex.stringByReplacingMatches(
-            in: single,
-            options: [],
-            range: NSRange(location: 0, length: single.utf16.count),
-            withTemplate: ""
-        ).trimmingCharacters(in: .whitespaces)
+        single = replacing(parentheticalRegex, in: single, with: "")
+            .trimmingCharacters(in: .whitespaces)
 
         return single
     }

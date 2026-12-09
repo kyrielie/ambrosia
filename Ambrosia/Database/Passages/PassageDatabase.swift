@@ -318,4 +318,53 @@ private extension Array {
         }
         return low
     }
+
+    // MARK: - Random Passage Sampling (Widgets)
+
+    public struct WidgetPassageSample: Sendable, Equatable {
+        public let bookID: Int
+        public let startOffset: Int
+        public let text: String
+    }
+
+    /// Samples random indexed passages from `passage_chunks` for the given book IDs
+    /// without opening or decompressing EPUB files.
+    public func randomPassages(bookIDs: [Int], limit: Int = 80) -> [WidgetPassageSample] {
+        guard let dbHandle, isLoaded, !bookIDs.isEmpty, limit > 0 else {
+            return []
+        }
+
+        let sql = """
+        SELECT c.book_id, c.start_offset, c.anchor_phrase
+        FROM passage_chunks c
+        WHERE \(SQLIDList.clause(column: "c.book_id"))
+          AND length(c.anchor_phrase) >= 40
+        ORDER BY RANDOM()
+        LIMIT ?
+        """
+
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(dbHandle, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else {
+            return []
+        }
+        defer { sqlite3_finalize(stmt) }
+
+        if let jsonBinding = SQLIDList.binding(bookIDs) as? String {
+            let sqliteTransient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+            jsonBinding.withCString { cStr in
+                _ = sqlite3_bind_text(stmt, 1, cStr, -1, sqliteTransient)
+            }
+        }
+        sqlite3_bind_int(stmt, 2, Int32(limit))
+
+        var samples: [WidgetPassageSample] = []
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            let bookID = Int(sqlite3_column_int64(stmt, 0))
+            let startOffset = Int(sqlite3_column_int64(stmt, 1))
+            guard let textPtr = sqlite3_column_text(stmt, 2) else { continue }
+            let text = String(cString: textPtr)
+            samples.append(WidgetPassageSample(bookID: bookID, startOffset: startOffset, text: text))
+        }
+        return samples
+    }
 }

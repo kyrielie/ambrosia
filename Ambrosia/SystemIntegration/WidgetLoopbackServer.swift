@@ -6,40 +6,98 @@ import os
 /// Lightweight read-only HTTP server bound strictly to `127.0.0.1:41927` so
 /// sandboxed WidgetKit extensions can fetch `widget_snapshot.json` over loopback
 /// without requiring Team-ID-matched App Group container access.
-final class WidgetLoopbackServer: @unchecked Sendable {
+actor WidgetLoopbackServer {
     static let shared = WidgetLoopbackServer()
     static let port: UInt16 = 41927
 
     private let logger = Logger(subsystem: "com.kyrielie.ambrosia", category: "widget-loopback")
+    private let listenPort: UInt16
+    private let snapshotDataProvider: @Sendable () -> Data?
+    private var httpServer: HTTPServer?
     private var serverTask: Task<Void, Never>?
 
-    private init() {}
+    var isRunning: Bool {
+        serverTask != nil && httpServer != nil
+    }
+
+    init(
+        port: UInt16 = WidgetLoopbackServer.port,
+        snapshotDataProvider: (@Sendable () -> Data?)? = nil
+    ) {
+        self.listenPort = port
+        self.snapshotDataProvider = snapshotDataProvider ?? {
+            let candidates = [WidgetAppGroup.appSupportSnapshotURL, WidgetAppGroup.snapshotURL].compactMap { $0 }
+            return candidates.lazy.compactMap { try? Data(contentsOf: $0) }.first
+        }
+    }
 
     func start() {
         guard serverTask == nil else { return }
-        serverTask = Task.detached(priority: .utility) { [weak self] in
-            guard let address = try? sockaddr_in.inet(ip4: "127.0.0.1", port: Self.port) else {
-                self?.logger.error("WidgetLoopbackServer could not create IPv4 address")
-                return
-            }
-            let server = HTTPServer(address: address)
+        guard let address = try? sockaddr_in.inet(ip4: "127.0.0.1", port: listenPort) else {
+            logger.error("WidgetLoopbackServer could not create IPv4 address for port \(self.listenPort, privacy: .public)")
+            return
+        }
+
+        let server = HTTPServer(address: address)
+        let provider = snapshotDataProvider
+        let port = listenPort
+        httpServer = server
+
+        serverTask = Task(priority: .utility) { [weak self] in
             await server.appendRoute("GET /widget-snapshot.json") { _ in
-                let candidates = [WidgetAppGroup.appSupportSnapshotURL, WidgetAppGroup.snapshotURL].compactMap { $0 }
-                guard let json = candidates.lazy.compactMap({ try? Data(contentsOf: $0) }).first else {
-                    return HTTPResponse(statusCode: .notFound)
+                guard let json = provider() else {
+                    return HTTPResponse(
+                        statusCode: .notFound,
+                        headers: [HTTPHeader("Cache-Control"): "no-store"]
+                    )
                 }
                 return HTTPResponse(
                     statusCode: .ok,
-                    headers: [.contentType: "application/json"],
+                    headers: [
+                        .contentType: "application/json",
+                        HTTPHeader("Cache-Control"): "no-store"
+                    ],
                     body: json
                 )
             }
             do {
-                self?.logger.info("WidgetLoopbackServer listening on 127.0.0.1:\(Self.port, privacy: .public)")
+                self?.logger.info("WidgetLoopbackServer starting on 127.0.0.1:\(port, privacy: .public)")
                 try await server.run()
+            } catch is CancellationError {
+                self?.logger.info("WidgetLoopbackServer stopped on 127.0.0.1:\(port, privacy: .public)")
             } catch {
-                self?.logger.error("WidgetLoopbackServer failed: \(String(describing: error), privacy: .public)")
+                self?.logger.error("WidgetLoopbackServer failed on port \(port, privacy: .public): \(String(describing: error), privacy: .public)")
             }
+            await self?.clearServerIfCurrent(server)
+        }
+    }
+
+    @discardableResult
+    func waitUntilListening(timeout: TimeInterval = 3.0) async -> Bool {
+        if httpServer == nil {
+            start()
+        }
+        guard let server = httpServer else { return false }
+        do {
+            try await server.waitUntilListening(timeout: timeout)
+            logger.info("WidgetLoopbackServer listening on 127.0.0.1:\(self.listenPort, privacy: .public)")
+            return true
+        } catch {
+            logger.warning("WidgetLoopbackServer waitUntilListening timed out/failed: \(String(describing: error), privacy: .public)")
+            return false
+        }
+    }
+
+    func stop() {
+        serverTask?.cancel()
+        serverTask = nil
+        httpServer = nil
+    }
+
+    private func clearServerIfCurrent(_ server: HTTPServer) {
+        if httpServer === server {
+            httpServer = nil
+            serverTask = nil
         }
     }
 }

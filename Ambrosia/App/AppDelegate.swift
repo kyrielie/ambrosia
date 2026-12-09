@@ -433,6 +433,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                     await CollectionAssignment.flushAndResetAndWait(for: session)
                     await session.feedServer?.stop()
                 }
+                await WidgetLoopbackServer.shared.stop()
 
                 timeoutTask.cancel()
                 replyOnce()
@@ -440,6 +441,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             return .terminateLater
         }
 
+        Task { await WidgetLoopbackServer.shared.stop() }
         return .terminateNow
     }
 
@@ -609,7 +611,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func openLibraryAtURL(_ url: URL, activateLibraryWindow: Bool = true) {
-        let prefsVisible = PreferencesWindowController.shared.window?.isVisible == true
+        let prefsVisible = PreferencesWindowController.existingShared?.window?.isVisible == true
         if activateLibraryWindow && !prefsVisible {
             showLibraryWindow()
         }
@@ -624,7 +626,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                         self.showLibraryWindow()
                     } else if prefsVisible {
                         self.libraryWindowController?.showWindow(nil)
-                        PreferencesWindowController.shared.window?.makeKeyAndOrderFront(nil)
+                        PreferencesWindowController.existingShared?.window?.makeKeyAndOrderFront(nil)
                     }
                 }
             }

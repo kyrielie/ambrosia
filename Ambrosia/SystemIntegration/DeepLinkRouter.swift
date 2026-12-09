@@ -9,7 +9,7 @@ enum DeepLinkRouter {
     enum Route: Equatable {
         case book(libraryHash: String, calibreID: Int, annotationID: UUID?, offset: Int?)
         case stats
-        case search
+        case search(libraryHash: String?, tag: String?)
         case randomTBR
     }
 
@@ -41,7 +41,10 @@ enum DeepLinkRouter {
         case "stats":
             return .stats
         case "search":
-            return .search
+            let queryItems = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            let libraryHash = queryItems.first(where: { $0.name == "library" })?.value
+            let tag = queryItems.first(where: { $0.name == "tag" })?.value
+            return .search(libraryHash: libraryHash, tag: tag)
         case "random-tbr":
             return .randomTBR
         default:
@@ -58,10 +61,21 @@ enum DeepLinkRouter {
             guard let session = appDelegate.session else { return }
             ReadingGoalWindowController.show(session: session)
 
-        case .search:
+        case .search(let libraryHash, let tag):
+            if let libraryHash,
+               let session = appDelegate.session,
+               session.activeLibraryHash != libraryHash,
+               let entry = LibraryIndexManager.shared.entries().first(where: { $0.hash == libraryHash }),
+               let targetURL = LibraryIndexManager.shared.resolveURL(for: entry) {
+                await session.open(url: targetURL)
+            }
             appDelegate.libraryWindowController?.showWindow(nil)
             appDelegate.libraryWindowController?.window?.makeKeyAndOrderFront(nil)
-            appDelegate.libraryWindowController?.focusSearchField(nil)
+            if let tag, !tag.isEmpty {
+                appDelegate.libraryWindowController?.toolbarStateForCommands?.searchText = "tag:\(tag)"
+            } else {
+                appDelegate.libraryWindowController?.focusSearchField(nil)
+            }
 
         case .randomTBR:
             await openRandomReadLater(appDelegate: appDelegate)
@@ -87,7 +101,7 @@ enum DeepLinkRouter {
         guard let session = appDelegate.session else { return }
         if libraryHash == "sample" {
             // Placeholder widget entry clicked before the first real snapshot loaded.
-            await WidgetSnapshotWriter.shared.flushNow(session: session)
+            await WidgetSnapshotWriter.shared.flushNow(session: session, force: true)
             appDelegate.libraryWindowController?.showWindow(nil)
             appDelegate.libraryWindowController?.window?.makeKeyAndOrderFront(nil)
             return
@@ -128,39 +142,81 @@ enum DeepLinkRouter {
         )
     }
 
+    static func filterEligibleReadLaterIDs(
+        bookIDs: [Int],
+        ratingsByID: [Int: String?],
+        ceiling: WidgetRatingCeiling
+    ) -> [Int] {
+        bookIDs.filter { id in
+            guard let rating = ratingsByID[id] else { return true }
+            return ceiling.allows(ratingRawValue: rating)
+        }
+    }
+
+    private static func waitForSnapshotsReadyIfNeeded(
+        session: LibrarySession,
+        timeoutNanoseconds: UInt64 = 3_000_000_000
+    ) async {
+        guard !session.snapshotsReady else { return }
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { @MainActor in
+                for await _ in NotificationCenter.default.notifications(named: .librarySnapshotsDidBecomeReady) {
+                    if session.snapshotsReady { break }
+                }
+            }
+            group.addTask {
+                try? await Task.sleep(nanoseconds: timeoutNanoseconds)
+            }
+            await group.next()
+            group.cancelAll()
+        }
+    }
+
     private static func openRandomReadLater(appDelegate: AppDelegate) async {
-        guard let session = appDelegate.session,
-              let calibre = session.library else { return }
+        guard let session = appDelegate.session else { return }
+        await waitForSnapshotsReadyIfNeeded(session: session)
+        guard let calibre = session.library else { return }
 
         let excludedIDs = session.cachedBlockedIDs
             .union(session.cachedSkippedIDs)
             .union(session.cachedDuplicateLoserIDs)
             .union(session.cachedAnthologyIDs)
-        let candidateIDs = Array(session.effectiveReadLaterIDs.subtracting(excludedIDs))
+        let filteredIDs = await WidgetSnapshotWriter.shared.evaluateFilterIDs(
+            expression: WidgetPreferences.bookFilter,
+            session: session,
+            excludedIDs: excludedIDs
+        )
+        let candidateIDs = filteredIDs.shuffled()
         guard !candidateIDs.isEmpty else {
             appDelegate.libraryWindowController?.showWindow(nil)
             appDelegate.libraryWindowController?.window?.makeKeyAndOrderFront(nil)
             return
         }
 
+        let sampledIDs = Array(candidateIDs.prefix(100))
         let books = await calibre.books(
-            ids: Array(candidateIDs.prefix(100)),
+            ids: sampledIDs,
             offset: 0,
             limit: 100,
             sort: .title,
             ascending: true,
             context: "widget-random-tbr"
         )
-        let ceilingLevel = WidgetRatingCeilingPreference.currentLevel()
+        let ceiling = WidgetRatingCeilingPreference.current()
         let ao3Map = (try? await session.metaDB?.ao3Metadata(for: books.map(\.id))) ?? [:]
-        let eligible = books.filter { book in
-            guard let meta = ao3Map[book.id] else { return true }
-            let ceiling = WidgetRatingCeiling.allCases.first { $0.level == ceilingLevel } ?? .explicit
-            return ceiling.allows(ratingRawValue: meta.rating)
-        }
+        let ratingsByID = ao3Map.mapValues { $0.rating }
+        let eligibleIDs = Set(filterEligibleReadLaterIDs(
+            bookIDs: books.map(\.id),
+            ratingsByID: ratingsByID,
+            ceiling: ceiling
+        ))
+        let eligible = books.filter { eligibleIDs.contains($0.id) }
 
-        if let pick = eligible.randomElement() ?? books.randomElement() {
+        if let pick = eligible.randomElement() {
             appDelegate.openReaderWindow(book: pick)
+        } else {
+            appDelegate.libraryWindowController?.showWindow(nil)
+            appDelegate.libraryWindowController?.window?.makeKeyAndOrderFront(nil)
         }
     }
 }

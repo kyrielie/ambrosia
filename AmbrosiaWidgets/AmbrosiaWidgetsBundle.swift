@@ -10,5 +10,6 @@ struct AmbrosiaWidgetsBundle: WidgetBundle {
         ReadingInsightsWidget()
         PlainSentenceWidget()
         ReadLaterWidget()
+        RandomTagWidget()
     }
 }

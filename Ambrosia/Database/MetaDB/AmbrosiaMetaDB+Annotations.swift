@@ -96,6 +96,7 @@ extension AmbrosiaMetaDB {
                 [SystemCollectionID.hasAnnotations, calibreID, iso.string(from: Date())]
             )
         }
+        NotificationCenter.default.post(name: .annotationsDidChange, object: nil)
     }
 
     struct ReanchorUpdate: Sendable {
@@ -180,6 +181,7 @@ extension AmbrosiaMetaDB {
                 effectiveHasHighlight, update.originalText, update.replacementText, now, id.uuidString
             ]
         )
+        NotificationCenter.default.post(name: .annotationsDidChange, object: nil)
     }
 
     func shiftAnnotationOffsets(
@@ -220,6 +222,7 @@ extension AmbrosiaMetaDB {
                 )
             }
         }
+        NotificationCenter.default.post(name: .annotationsDidChange, object: nil)
     }
     // MARK: - Activity feed queries
 
