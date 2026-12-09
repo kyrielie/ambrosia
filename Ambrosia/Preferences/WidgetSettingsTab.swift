@@ -182,7 +182,10 @@ struct WidgetSettingsTab: View {
                     triggerForceRefresh()
                 }
 
-                Text("Works rated above this ceiling, blocked works, skipped works, duplicate losers, and blocked tag rules are never shown in desktop widgets.")
+                Text(
+                    "Works rated above this ceiling, blocked works, skipped works, "
+                        + "duplicate losers, and blocked tag rules are never shown in desktop widgets."
+                )
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

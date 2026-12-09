@@ -62,11 +62,13 @@ final class WidgetDiscoveryPoolTests: XCTestCase {
         let map = WidgetSnapshotWriter.buildAnniversaryWorks(
             books: [generalBook, explicitBook],
             ao3ByID: ao3ByID,
-            calendar: cal,
-            now: now,
-            libraryHash: "lib1",
-            windowDays: 30,
-            ratingCeilingLevel: WidgetRatingCeiling.teenAndUp.level
+            options: WidgetSnapshotWriter.AnniversaryBuildOptions(
+                calendar: cal,
+                now: now,
+                libraryHash: "lib1",
+                windowDays: 30,
+                ratingCeilingLevel: WidgetRatingCeiling.teenAndUp.level
+            )
         )
 
         let todayPool = WidgetSnapshotWriter.resolveAnniversaryPool(from: map, calendar: cal, now: now)
@@ -75,6 +77,7 @@ final class WidgetDiscoveryPoolTests: XCTestCase {
         XCTAssertEqual(todayPool.first?.yearsAgo, 4)
     }
 
+    @MainActor
     func testAnniversaryFallbackResolvesNearbyDay() throws {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone(secondsFromGMT: 0) ?? .current

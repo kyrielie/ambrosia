@@ -786,7 +786,7 @@ extension AmbrosiaMetaDB {
         ORDER BY work_count DESC, tag_name ASC
         LIMIT ?
         """
-        let rows = try prepare(sql, [SQLIDList.binding(allowedBookIDs), limit])
+        let rows = try prepare(sql, [SQLIDList.binding(Array(allowedBookIDs)), limit])
         var results: [(tag: String, count: Int)] = []
         for row in rows {
             guard let tag = row[metaSafe: 0] as? String,

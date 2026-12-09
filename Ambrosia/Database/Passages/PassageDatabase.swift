@@ -299,25 +299,6 @@ public actor PassageDatabase {
         let reclaimed = max(0, beforeSize - afterSize)
         return (bytesReclaimed: reclaimed, passagesAfter: afterSize)
     }
-}
-
-// MARK: - Array Partitioning Extension
-
-private extension Array {
-    /// Returns the first index where `predicate` is true, using binary search on a partitioned collection.
-    func partitioningIndex(where predicate: (Element) -> Bool) -> Int {
-        var low = 0
-        var high = count
-        while low < high {
-            let mid = low + (high - low) / 2
-            if predicate(self[mid]) {
-                high = mid
-            } else {
-                low = mid + 1
-            }
-        }
-        return low
-    }
 
     // MARK: - Random Passage Sampling (Widgets)
 
@@ -367,4 +348,24 @@ private extension Array {
         }
         return samples
     }
+}
+
+// MARK: - Array Partitioning Extension
+
+private extension Array {
+    /// Returns the first index where `predicate` is true, using binary search on a partitioned collection.
+    func partitioningIndex(where predicate: (Element) -> Bool) -> Int {
+        var low = 0
+        var high = count
+        while low < high {
+            let mid = low + (high - low) / 2
+            if predicate(self[mid]) {
+                high = mid
+            } else {
+                low = mid + 1
+            }
+        }
+        return low
+    }
+
 }

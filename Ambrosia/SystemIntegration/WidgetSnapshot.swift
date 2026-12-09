@@ -1023,10 +1023,15 @@ public enum WidgetSnapshotMerger {
                 level = 0
             } else {
                 let ratio = Double(words) / Double(maxHeatWords)
-                if ratio < 0.25 { level = 1 }
-                else if ratio < 0.50 { level = 2 }
-                else if ratio < 0.75 { level = 3 }
-                else { level = 4 }
+                if ratio < 0.25 {
+                    level = 1
+                } else if ratio < 0.50 {
+                    level = 2
+                } else if ratio < 0.75 {
+                    level = 3
+                } else {
+                    level = 4
+                }
             }
             return WidgetHeatmapDay(dateISO: dateISO, words: words, level: level)
         }

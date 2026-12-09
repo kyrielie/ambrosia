@@ -315,9 +315,36 @@ final class WidgetSuiteTests: XCTestCase {
     // MARK: - 7. Multi-Library Merger & Freeform Tag Deep Links
 
     func testSnapshotMergerRoundRobinAndStatsSummation() throws {
-        let workA1 = WidgetWorkItem(calibreID: 1, libraryHash: "libA", title: "A1", author: "Auth", primaryFandom: "F1", wordCount: 5000, readPercent: 10, lastOpenedDate: Date(timeIntervalSince1970: 100))
-        let workA2 = WidgetWorkItem(calibreID: 2, libraryHash: "libA", title: "A2", author: "Auth", primaryFandom: "F1", wordCount: 6000, readPercent: 20, lastOpenedDate: nil)
-        let workB1 = WidgetWorkItem(calibreID: 1, libraryHash: "libB", title: "B1", author: "Auth", primaryFandom: "F2", wordCount: 7000, readPercent: 30, lastOpenedDate: Date(timeIntervalSince1970: 500))
+        let workA1 = WidgetWorkItem(
+            calibreID: 1,
+            libraryHash: "libA",
+            title: "A1",
+            author: "Auth",
+            primaryFandom: "F1",
+            wordCount: 5000,
+            readPercent: 10,
+            lastOpenedDate: Date(timeIntervalSince1970: 100)
+        )
+        let workA2 = WidgetWorkItem(
+            calibreID: 2,
+            libraryHash: "libA",
+            title: "A2",
+            author: "Auth",
+            primaryFandom: "F1",
+            wordCount: 6000,
+            readPercent: 20,
+            lastOpenedDate: nil
+        )
+        let workB1 = WidgetWorkItem(
+            calibreID: 1,
+            libraryHash: "libB",
+            title: "B1",
+            author: "Auth",
+            primaryFandom: "F2",
+            wordCount: 7000,
+            readPercent: 30,
+            lastOpenedDate: Date(timeIntervalSince1970: 500)
+        )
 
         let snapA = WidgetSnapshot(
             libraryHash: "libA",

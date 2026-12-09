@@ -160,8 +160,9 @@ enum DeepLinkRouter {
         guard !session.snapshotsReady else { return }
         await withTaskGroup(of: Void.self) { group in
             group.addTask { @MainActor in
-                for await _ in NotificationCenter.default.notifications(named: .librarySnapshotsDidBecomeReady) {
-                    if session.snapshotsReady { break }
+                for await _ in NotificationCenter.default.notifications(named: .librarySnapshotsDidBecomeReady)
+                where session.snapshotsReady {
+                    break
                 }
             }
             group.addTask {

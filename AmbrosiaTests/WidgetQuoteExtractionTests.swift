@@ -15,7 +15,8 @@ final class WidgetQuoteExtractionTests: XCTestCase {
 
     @MainActor
     func testExtractSummaryQuoteClipsAtSentenceBoundary() {
-        let longText = "First sentence is comfortably long enough to stand on its own right here. Second sentence pushes the summary well past the character limit so it should be dropped cleanly."
+        let longText = "First sentence is comfortably long enough to stand on its own right here. "
+            + "Second sentence pushes the summary well past the character limit so it should be dropped cleanly."
         let quote = WidgetSnapshotWriter.extractSummaryQuote(from: longText, maxChars: 95)
         XCTAssertEqual(quote, "First sentence is comfortably long enough to stand on its own right here.")
     }
@@ -24,6 +25,8 @@ final class WidgetQuoteExtractionTests: XCTestCase {
     func testCleanPassageQuoteRejectsShortAndBoilerplateLines() {
         XCTAssertNil(WidgetSnapshotWriter.cleanPassageQuote("Too short."))
         XCTAssertNil(WidgetSnapshotWriter.cleanPassageQuote("Chapter 4: A long enough chapter heading that should still be skipped as boilerplate."))
-        XCTAssertNotNil(WidgetSnapshotWriter.cleanPassageQuote("She folded the letter twice and slipped it beneath the saucer before the kettle finished boiling."))
+        let validPassage = "She folded the letter twice and slipped it beneath the saucer "
+            + "before the kettle finished boiling."
+        XCTAssertNotNil(WidgetSnapshotWriter.cleanPassageQuote(validPassage))
     }
 }

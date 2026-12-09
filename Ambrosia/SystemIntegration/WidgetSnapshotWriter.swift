@@ -448,11 +448,13 @@ final class WidgetSnapshotWriter {
             anniversaryWorksByMonthDay = Self.buildAnniversaryWorks(
                 books: discoveryBooks,
                 ao3ByID: discoveryAO3,
-                calendar: cal,
-                now: now,
-                libraryHash: libraryHash,
-                windowDays: 30,
-                ratingCeilingLevel: ratingCeiling
+                options: AnniversaryBuildOptions(
+                    calendar: cal,
+                    now: now,
+                    libraryHash: libraryHash,
+                    windowDays: 30,
+                    ratingCeilingLevel: ratingCeiling
+                )
             )
         } else {
             anniversaryWorksByMonthDay = [:]
@@ -529,9 +531,11 @@ final class WidgetSnapshotWriter {
             session: session,
             calibre: calibre,
             metaDB: metaDB,
-            libraryHash: libraryHash,
-            excludedIDs: excludedIDs,
-            ratingCeiling: ratingCeiling
+            context: SentencePoolContext(
+                libraryHash: libraryHash,
+                excludedIDs: excludedIDs,
+                ratingCeiling: ratingCeiling
+            )
         )
 
         // 5. Freeform Tags (Privacy-filtered by rating ceiling & blocked tag rules)
@@ -542,7 +546,7 @@ final class WidgetSnapshotWriter {
         })
         let blockedTagValues = Set(
             session.cachedVisibilityRules
-                .filter { $0.enabled && $0.ruleType == .blacklist && $0.field == .tag }
+                .filter { $0.enabled && $0.ruleType == .block && $0.field == .tag }
                 .map { $0.value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
         )
         let rawFreeformTags = (try? await metaDB.freeformTagCounts(allowedBookIDs: ratingSafeTagBookIDs, limit: 250)) ?? []
@@ -650,9 +654,15 @@ final class WidgetSnapshotWriter {
             ruleMatchCache: session.ruleMatchCache,
             bookTagsRevision: session.bookTagsRevision
         )
+        let fulltextValues = expression.groups.flatMap(\.rules)
+            .filter { $0.field == .fulltext && $0.isComplete }
+            .map(\.value)
+        let fulltextMap = LibraryQueryHelpers.fulltextMap(values: fulltextValues) {
+            session.cachedFulltextIDs(for: $0)
+        }
         guard let output = await evaluator.evaluate(
             expression: expression,
-            fulltextMap: session.resolvedFulltextCache
+            fulltextMap: fulltextMap
         ) else {
             return []
         }
@@ -709,14 +719,21 @@ final class WidgetSnapshotWriter {
         return prefix + "…"
     }
 
+    private struct SentencePoolContext {
+        let libraryHash: String
+        let excludedIDs: Set<Int>
+        let ratingCeiling: Int
+    }
+
     private func buildSentencePool(
         session: LibrarySession,
         calibre: CalibreLibrary,
         metaDB: AmbrosiaMetaDB,
-        libraryHash: String,
-        excludedIDs: Set<Int>,
-        ratingCeiling: Int
+        context: SentencePoolContext
     ) async -> [WidgetSentenceItem] {
+        let libraryHash = context.libraryHash
+        let excludedIDs = context.excludedIDs
+        let ratingCeiling = context.ratingCeiling
         switch WidgetPreferences.quoteField {
         case .highlights:
             let recentAnnotations = (try? await metaDB.recentAnnotations(limit: 120)) ?? []
@@ -918,30 +935,49 @@ final class WidgetSnapshotWriter {
         return (year, month, day)
     }
 
+    struct AnniversaryBuildOptions: Sendable {
+        let calendar: Calendar
+        let now: Date
+        let libraryHash: String
+        let windowDays: Int
+        let ratingCeilingLevel: Int
+
+        init(
+            calendar: Calendar,
+            now: Date,
+            libraryHash: String,
+            windowDays: Int = 30,
+            ratingCeilingLevel: Int
+        ) {
+            self.calendar = calendar
+            self.now = now
+            self.libraryHash = libraryHash
+            self.windowDays = windowDays
+            self.ratingCeilingLevel = ratingCeilingLevel
+        }
+    }
+
     static func buildAnniversaryWorks(
         books: [CalibreBook],
         ao3ByID: [Int: AO3MetadataRecord],
-        calendar: Calendar,
-        now: Date,
-        libraryHash: String,
-        windowDays: Int = 30,
-        ratingCeilingLevel: Int
+        options: AnniversaryBuildOptions
     ) -> [String: [WidgetWorkItem]] {
-        let today = calendar.startOfDay(for: now)
+        let calendar = options.calendar
+        let today = calendar.startOfDay(for: options.now)
         let currentYear = calendar.component(.year, from: today)
         var targetMonthDays: Set<String> = []
-        for offset in -3..<max(1, windowDays) {
-            if let day = calendar.date(byAdding: .day, value: offset, to: today) {
-                let m = calendar.component(.month, from: day)
-                let d = calendar.component(.day, from: day)
-                targetMonthDays.insert(String(format: "%02d-%02d", m, d))
+        for offset in -3..<max(1, options.windowDays) {
+            if let targetDate = calendar.date(byAdding: .day, value: offset, to: today) {
+                let month = calendar.component(.month, from: targetDate)
+                let day = calendar.component(.day, from: targetDate)
+                targetMonthDays.insert(String(format: "%02d-%02d", month, day))
             }
         }
 
         var grouped: [String: [WidgetWorkItem]] = [:]
         for book in books.sorted(by: { $0.id < $1.id }) {
             let meta = ao3ByID[book.id]
-            guard isWithinRatingCeiling(meta: meta, ceilingLevel: ratingCeilingLevel) else { continue }
+            guard isWithinRatingCeiling(meta: meta, ceilingLevel: options.ratingCeilingLevel) else { continue }
 
             var matched: (monthDay: String, yearsAgo: Int, kind: String)?
             if let pub = parseYearMonthDay(meta?.publishedDate), pub.year < currentYear {
@@ -957,13 +993,13 @@ final class WidgetSnapshotWriter {
                 }
             }
             if matched == nil, let pubDate = book.publishedDate {
-                let y = calendar.component(.year, from: pubDate)
-                if y < currentYear {
-                    let m = calendar.component(.month, from: pubDate)
-                    let d = calendar.component(.day, from: pubDate)
-                    let key = String(format: "%02d-%02d", m, d)
+                let pubYear = calendar.component(.year, from: pubDate)
+                if pubYear < currentYear {
+                    let month = calendar.component(.month, from: pubDate)
+                    let day = calendar.component(.day, from: pubDate)
+                    let key = String(format: "%02d-%02d", month, day)
                     if targetMonthDays.contains(key) {
-                        matched = (key, currentYear - y, "published")
+                        matched = (key, currentYear - pubYear, "published")
                     }
                 }
             }
@@ -973,7 +1009,7 @@ final class WidgetSnapshotWriter {
                     book: book,
                     meta: meta,
                     state: nil,
-                    libraryHash: libraryHash,
+                    libraryHash: options.libraryHash,
                     yearsAgo: matched.yearsAgo,
                     anniversaryKind: matched.kind
                 )
@@ -993,9 +1029,9 @@ final class WidgetSnapshotWriter {
         now: Date
     ) -> [WidgetWorkItem] {
         let today = calendar.startOfDay(for: now)
-        let m = calendar.component(.month, from: today)
-        let d = calendar.component(.day, from: today)
-        let todayKey = String(format: "%02d-%02d", m, d)
+        let month = calendar.component(.month, from: today)
+        let day = calendar.component(.day, from: today)
+        let todayKey = String(format: "%02d-%02d", month, day)
         if let exact = map[todayKey], !exact.isEmpty {
             return exact
         }
