@@ -68,7 +68,11 @@ jobs:
           # report "damaged" (instead of the usual "unidentified developer")
           # once the quarantine flag is applied on download. Ad-hoc signing
           # gives it a valid signature so Gatekeeper can evaluate it normally.
-          codesign --force --deep --sign - "$APP_PATH"
+          WIDGET_APPEX="$APP_PATH/Contents/PlugIns/AmbrosiaWidgets.appex"
+          if [ -d "$WIDGET_APPEX" ]; then
+            codesign --force --sign - --entitlements AmbrosiaWidgets/AmbrosiaWidgets.entitlements "$WIDGET_APPEX"
+          fi
+          codesign --force --sign - --entitlements Ambrosia/Ambrosia.entitlements "$APP_PATH"
           codesign --verify --verbose "$APP_PATH"
 
       - name: Create DMG

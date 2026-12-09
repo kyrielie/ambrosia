@@ -43,6 +43,8 @@ final class PreferencesWindowController: NSWindowController {
              AnyView(ReaderTab().environment(session).frame(minWidth: 720, maxWidth: .infinity).preventInitialButtonFocus())),
             (.appearance, "Appearance", "paintpalette",
              AnyView(AppearanceSettingsTab().environment(session).frame(minWidth: 720, maxWidth: .infinity).preventInitialButtonFocus())),
+            (.widgets, "Widgets", "square.grid.2x2",
+             AnyView(WidgetSettingsTab().environment(session).frame(minWidth: 720, maxWidth: .infinity).preventInitialButtonFocus())),
             (.library, "Library", "books.vertical",
              AnyView(LibraryTab().environment(session).frame(minWidth: 720, maxWidth: .infinity).preventInitialButtonFocus())),
             (.data, "Data", "externaldrive",
@@ -123,6 +125,6 @@ final class PreferencesWindowController: NSWindowController {
     }
 }
 
-enum PrefTab: String { case reader, appearance, library, data, rss, shortcuts, docs }
+enum PrefTab: String { case reader, appearance, widgets, library, data, rss, shortcuts, docs }
 
 // ─────────────────────────────────────────────────────────────────────────────

@@ -93,3 +93,11 @@ do not outlive an extraction pass. See `caching.md`.
 `tag_canonical_map(tag_name TEXT PRIMARY KEY, canonical_name TEXT NOT NULL)` is created by `createBookTags` in `runMigrations` with `CREATE TABLE IF NOT EXISTS` (additive, no `schema_migrations` entry). It maps raw tag names present in `book_tags` to their canonical tag names as defined in `ao3_tag_seeds.db`. Used by `canonicalFacets` to aggregate distinct book counts per canonical tag without duplicating or inflating counts.
 
 Safe to delete: a missing marker only means the next launch rescans. Failed extractions are not retried (they are in `ao3_extraction_diagnostics`, which the scan excludes), so skipping the scan does not change retry behavior.
+
+### `visibility_rules` (blacklist / whitelist)
+
+`visibility_rules` is created by `AmbrosiaMetaDB+Migrations.swift` (`CREATE TABLE IF NOT EXISTS visibility_rules`) and managed via `AmbrosiaMetaDB+VisibilityRules.swift`. It stores user-defined `VisibilityRule` entries (tag, author, series, or whitelist-only `workID` overrides) that `LibrarySession.recomputeBlockedIDs()` evaluates via `VisibilityRuleEvaluator` to populate `LibraryVisibilityPolicy.blockedIDs`.
+
+### Word Count Merging (`allAO3WordCounts()`)
+
+`AmbrosiaMetaDB.allAO3WordCounts()` (`AmbrosiaMetaDB+AO3Metadata.swift`) loads `SELECT calibre_id, word_count FROM book_index WHERE word_count IS NOT NULL AND word_count > 0` as the base dictionary and overlays `SELECT calibre_id, word_count FROM ao3_metadata WHERE word_count IS NOT NULL` so AO3 stated word counts take precedence while non-AO3 EPUBs retain their `EPUBWordCounter` counts. (Note: the extraction scan skips books already present in `book_index`, so existing libraries only get non-AO3 word counts for rows that already have a non-NULL `word_count` unless re-extracted.)

@@ -295,6 +295,7 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
     var onOpenSearchSidebar: (() -> Void)?
     var pendingFTSJump: (snippet: FTSOccurrenceSnippet, query: String?)?
     var pendingPassageJump: SemanticPassageMatch?
+    var pendingOffsetJump: Int?
 
     // MARK: - Init
 
@@ -309,6 +310,7 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
         initialJumpSnippet: FTSOccurrenceSnippet? = nil,
         initialJumpPassage: SemanticPassageMatch? = nil,
         initialJumpAnnotation: Annotation? = nil,
+        initialJumpOffset: Int? = nil,
         initialSearchQuery: String? = nil
     ) {
         self.target = target
@@ -319,6 +321,7 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
         }
         self.pendingPassageJump = initialJumpPassage
         self.pendingAnnotationJump = initialJumpAnnotation
+        self.pendingOffsetJump = initialJumpOffset
     }
 
     @available(*, unavailable)
@@ -582,6 +585,10 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
         if let pendingPassage = pendingPassageJump {
             pendingPassageJump = nil
             jumpToPassage(pendingPassage)
+        }
+        if let pendingOffset = pendingOffsetJump {
+            pendingOffsetJump = nil
+            jumpToOffset(pendingOffset)
         }
         if let pendingAnn = pendingAnnotationJump {
             if currentMode == .scroll {

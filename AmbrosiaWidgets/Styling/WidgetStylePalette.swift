@@ -1,0 +1,204 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import SwiftUI
+
+public enum WidgetRenderModeKind: Equatable, Sendable {
+    case fullColor
+    case accented
+    case vibrant
+
+    public var isFullColor: Bool { self == .fullColor }
+}
+
+/// Pure-Swift/SwiftUI visual token resolver for all 4 widget styles across
+/// Light, Dark, and macOS Accented/Vibrant rendering modes.
+public struct WidgetStylePalette: Equatable, Sendable {
+    public let style: WidgetStyle
+    public let isDark: Bool
+    public let renderMode: WidgetRenderModeKind
+
+    public let isOpaqueCanvas: Bool
+    public let canvasBackgroundHex: String
+    public let canvasGradientHexes: [String]
+    public let usesMaterialCanvas: Bool
+
+    public let wellBackgroundHex: String
+    public let wellOpacity: Double
+    public let borderHex: String
+    public let borderOpacity: Double
+
+    public let primaryTextHex: String
+    public let secondaryTextHex: String
+    public let accentHex: String
+    public let secondaryAccentHex: String
+
+    public let progressTrackHex: String
+    public let progressTrackOpacity: Double
+    public let progressHeight: CGFloat
+
+    public let pillBackgroundHex: String
+    public let pillBackgroundOpacity: Double
+    public let pillTextHex: String
+
+    public let readerBackgroundHex: String
+    public let readerForegroundHex: String
+    public let readerFontFamily: String
+
+    public static func resolve(
+        style: WidgetStyle,
+        colorScheme: ColorScheme,
+        renderMode: WidgetRenderModeKind,
+        theme: WidgetThemeSnapshot
+    ) -> WidgetStylePalette {
+        let isDark = colorScheme == .dark
+        let fullColor = renderMode.isFullColor
+
+        let gradient = vibrantGradient(for: theme.vibrantPaletteKey, isDark: isDark)
+
+        switch style {
+        case .modern:
+            let bgHex = isDark ? theme.surfaceDarkHex : theme.surfaceLightHex
+            return WidgetStylePalette(
+                style: .modern,
+                isDark: isDark,
+                renderMode: renderMode,
+                isOpaqueCanvas: fullColor,
+                canvasBackgroundHex: bgHex,
+                canvasGradientHexes: [],
+                usesMaterialCanvas: false,
+                wellBackgroundHex: isDark ? "#FFFFFF" : "#000000",
+                wellOpacity: fullColor ? (isDark ? 0.06 : 0.04) : 0.08,
+                borderHex: isDark ? "#FFFFFF" : "#000000",
+                borderOpacity: fullColor ? 0.08 : 0.16,
+                primaryTextHex: isDark ? "#F5F5F7" : "#1D1D1F",
+                secondaryTextHex: isDark ? "#A1A1A6" : "#6E6E73",
+                accentHex: theme.accentPrimaryHex,
+                secondaryAccentHex: theme.accentSecondaryHex,
+                progressTrackHex: isDark ? "#FFFFFF" : "#000000",
+                progressTrackOpacity: 0.12,
+                progressHeight: 4,
+                pillBackgroundHex: theme.accentPrimaryHex,
+                pillBackgroundOpacity: 0.14,
+                pillTextHex: theme.accentPrimaryHex,
+                readerBackgroundHex: isDark ? theme.readerBgDarkHex : theme.readerBgLightHex,
+                readerForegroundHex: isDark ? theme.readerFgDarkHex : theme.readerFgLightHex,
+                readerFontFamily: theme.readerFontFamily
+            )
+
+        case .ao3:
+            // Light: warm AO3 paper; Dark: Nectar Reversi (#333333 / #2A2A2A / #222222 / #5998D6)
+            return WidgetStylePalette(
+                style: .ao3,
+                isDark: isDark,
+                renderMode: renderMode,
+                isOpaqueCanvas: fullColor,
+                canvasBackgroundHex: isDark ? "#333333" : "#F9F9F9",
+                canvasGradientHexes: fullColor ? (isDark ? ["#333333", "#2A2A2A"] : ["#FFFDF6", "#F5F2EA"]) : [],
+                usesMaterialCanvas: false,
+                wellBackgroundHex: isDark ? "#222222" : "#EFECE4",
+                wellOpacity: fullColor ? 1.0 : 0.12,
+                borderHex: isDark ? "#4A4A4A" : "#CCCCCC",
+                borderOpacity: fullColor ? 1.0 : 0.25,
+                primaryTextHex: isDark ? "#EEEEEE" : "#1A1A1A",
+                secondaryTextHex: isDark ? "#AAAAAA" : "#555555",
+                accentHex: isDark ? "#5998D6" : "#990000",
+                secondaryAccentHex: isDark ? "#990000" : "#5998D6",
+                progressTrackHex: isDark ? "#1C1C1C" : "#DDD8CE",
+                progressTrackOpacity: 1.0,
+                progressHeight: 7,
+                pillBackgroundHex: isDark ? "#2A2A2A" : "#EAE6DC",
+                pillBackgroundOpacity: fullColor ? 1.0 : 0.16,
+                pillTextHex: isDark ? "#EEEEEE" : "#333333",
+                readerBackgroundHex: isDark ? "#333333" : "#FFFDF6",
+                readerForegroundHex: isDark ? "#EEEEEE" : "#1A1A1A",
+                readerFontFamily: "Georgia"
+            )
+
+        case .glassy:
+            return WidgetStylePalette(
+                style: .glassy,
+                isDark: isDark,
+                renderMode: renderMode,
+                isOpaqueCanvas: false,
+                canvasBackgroundHex: theme.accentPrimaryHex,
+                canvasGradientHexes: [],
+                usesMaterialCanvas: fullColor,
+                wellBackgroundHex: "#FFFFFF",
+                wellOpacity: isDark ? 0.10 : 0.28,
+                borderHex: "#FFFFFF",
+                borderOpacity: fullColor ? 0.30 : 0.18,
+                primaryTextHex: isDark ? "#FFFFFF" : "#111111",
+                secondaryTextHex: isDark ? "#D1D1D6" : "#48484A",
+                accentHex: theme.accentPrimaryHex,
+                secondaryAccentHex: theme.accentSecondaryHex,
+                progressTrackHex: "#FFFFFF",
+                progressTrackOpacity: 0.20,
+                progressHeight: 5,
+                pillBackgroundHex: "#FFFFFF",
+                pillBackgroundOpacity: isDark ? 0.16 : 0.35,
+                pillTextHex: isDark ? "#FFFFFF" : "#1D1D1F",
+                readerBackgroundHex: isDark ? theme.readerBgDarkHex : theme.readerBgLightHex,
+                readerForegroundHex: isDark ? "#FFFFFF" : "#111111",
+                readerFontFamily: theme.readerFontFamily
+            )
+
+        case .vibrant:
+            return WidgetStylePalette(
+                style: .vibrant,
+                isDark: isDark,
+                renderMode: renderMode,
+                isOpaqueCanvas: fullColor,
+                canvasBackgroundHex: gradient.first ?? "#2563EB",
+                canvasGradientHexes: fullColor ? gradient : [],
+                usesMaterialCanvas: false,
+                wellBackgroundHex: "#FFFFFF",
+                wellOpacity: fullColor ? 0.14 : 0.10,
+                borderHex: "#FFFFFF",
+                borderOpacity: fullColor ? 0.18 : 0.16,
+                primaryTextHex: fullColor ? "#FFFFFF" : (isDark ? "#FFFFFF" : "#1D1D1F"),
+                secondaryTextHex: fullColor ? "#F5F5F7" : (isDark ? "#C7C7CC" : "#48484A"),
+                accentHex: fullColor ? "#FFFFFF" : theme.accentPrimaryHex,
+                secondaryAccentHex: fullColor ? "#FFE5EC" : theme.accentSecondaryHex,
+                progressTrackHex: "#FFFFFF",
+                progressTrackOpacity: fullColor ? 0.24 : 0.16,
+                progressHeight: 6,
+                pillBackgroundHex: "#FFFFFF",
+                pillBackgroundOpacity: fullColor ? 0.20 : 0.14,
+                pillTextHex: fullColor ? "#FFFFFF" : (isDark ? "#FFFFFF" : "#1D1D1F"),
+                readerBackgroundHex: gradient.first ?? "#2563EB",
+                readerForegroundHex: fullColor ? "#FFFFFF" : (isDark ? "#FFFFFF" : "#1D1D1F"),
+                readerFontFamily: theme.readerFontFamily
+            )
+        }
+    }
+
+    /// Maps all 13 `AppAccentPalette` keys to 6 curated non-muddy gradients.
+    public static func vibrantGradient(for paletteKey: String, isDark: Bool) -> [String] {
+        switch paletteKey {
+        case "crimson", "berry":
+            return isDark ? ["#7E1326", "#B62B49", "#D35345"] : ["#9E1B32", "#D9385A", "#F26D5B"]
+        case "forest", "teal":
+            return isDark ? ["#0E3A2E", "#17624E", "#2D8A6D"] : ["#144D3E", "#1F7A63", "#3AA685"]
+        case "ocean", "rosePine", "slate":
+            return isDark ? ["#102A50", "#1D4ED8", "#0284C7"] : ["#163A6B", "#2563EB", "#38BDF8"]
+        case "lavender":
+            return isDark ? ["#3B1578", "#7E22CE", "#DB2777"] : ["#4C1D95", "#9333EA", "#EC4899"]
+        case "amber", "sepia", "sunset":
+            return isDark ? ["#5C200C", "#9A3412", "#D97706"] : ["#7C2D12", "#C2410C", "#F59E0B"]
+        default: // default, graphite
+            return isDark ? ["#17153B", "#2E2787", "#4F46E5"] : ["#1E1B4B", "#3730A3", "#6366F1"]
+        }
+    }
+}
+
+public extension Color {
+    init(widgetHex: String) {
+        var cleaned = widgetHex.trimmingCharacters(in: .whitespacesAndNewlines)
+        if cleaned.hasPrefix("#") { cleaned.removeFirst() }
+        var value: UInt64 = 0
+        Scanner(string: cleaned).scanHexInt64(&value)
+        let red = Double((value >> 16) & 0xFF) / 255.0
+        let green = Double((value >> 8) & 0xFF) / 255.0
+        let blue = Double(value & 0xFF) / 255.0
+        self.init(.sRGB, red: red, green: green, blue: blue, opacity: 1.0)
+    }
+}

@@ -180,8 +180,12 @@ log_ok "Architectures: $BINARY_ARCHS"
 # ------------------------------------------------------------------------------
 # 5. Ad-Hoc Code Signing
 # ------------------------------------------------------------------------------
-log_info "Applying ad-hoc code signature..."
-codesign --force --deep --sign - "$APP_PATH"
+log_info "Applying inside-out ad-hoc code signature..."
+WIDGET_APPEX="$APP_PATH/Contents/PlugIns/AmbrosiaWidgets.appex"
+if [ -d "$WIDGET_APPEX" ]; then
+  codesign --force --sign - --entitlements AmbrosiaWidgets/AmbrosiaWidgets.entitlements "$WIDGET_APPEX"
+fi
+codesign --force --sign - --entitlements Ambrosia/Ambrosia.entitlements "$APP_PATH"
 codesign --verify --verbose "$APP_PATH"
 log_ok "Ad-hoc signing verified."
 

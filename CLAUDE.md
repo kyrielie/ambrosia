@@ -28,7 +28,7 @@ task**, not the whole documentation set cover-to-cover.
 - **"Does feature X exist yet?" or planned capabilities** → `docs/plans/not-yet-built.md` and `docs/plans/roadmap.md`
 - **Implementation plans and historical design notes** → `docs/plans/README.md`; check plans against current code because they may be stale
 - **Three-app suite framework (Honeycrisp, Ambrosia, Nectar)** → `docs/guides/three-app-suite-framework.md`
-- **Nectar and Honeycrisp feature adoption strategy** → `docs/plans/nectar-feature-adoption-plan.md`
+- **Nectar and Honeycrisp feature adoption strategy** → `docs/plans/undecided/nectar-feature-adoption-plan.md` (and `docs/plans/ambrosia-nectar-features-port-plan.md`)
 - **Local Swift reference implementations (swiftreference, companion reader architectures)** → `docs/guides/local-dev-references.md`
 - **Adding a test file, or "why didn't my new test run"** → `docs/testing.md`
 - **Releases, packaging, DMG creation, and Homebrew tap dispatch** → `docs/testing.md` and `scripts/release-local.sh`

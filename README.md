@@ -7,7 +7,7 @@
 <p align="center">
   <a href="https://github.com/kyrielie/ambrosia/actions/workflows/tests.yml"><img src="https://github.com/kyrielie/ambrosia/actions/workflows/tests.yml/badge.svg" alt="Tests"></a>
   <a href="https://github.com/kyrielie/ambrosia/releases/latest"><img src="https://img.shields.io/github/v/release/kyrielie/ambrosia" alt="Latest release"></a>
-  <img src="https://img.shields.io/badge/macOS-14%2B-blue" alt="macOS 14 or later">
+  <img src="https://img.shields.io/badge/macOS-15%2B-blue" alt="macOS 15 or later">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-blue.svg" alt="GPL-3.0 License"></a>
 </p>
 
@@ -121,9 +121,10 @@ xattr -dr com.apple.quarantine /Applications/Ambrosia.app
 - Text highlights and point annotations stored safely in your per-library database.
 - Reading goals: configure reading targets (daily/monthly), streaks, and milestones.
 
-**Sync & Export**
+**Sync, Export & Widgets**
 - Embedded local read-only RSS and OPML feed server for syncing with feed readers.
 - Export visible library rows and annotations to CSV.
+- **macOS Desktop Widgets** (`AmbrosiaWidgets`): Five native WidgetKit widgets — **Continue Reading**, **Reading Goal**, **Read Later** (with daily rotation and shuffle), **Random Sentence**, and **Recent Fandoms** — across four styles (Classic, Editorial, Night, Spine Shelf) with interactive cycling and `ambrosia://` deep linking.
 
 ## Keyboard Shortcuts
 
@@ -211,7 +212,7 @@ Ambrosia is completely local and offline-first. It reads local Calibre libraries
 
 ## Development
 
-Requirements: macOS 14+; Xcode 15 or later with Swift 5.0+. Packages are managed via SwiftPM.
+Requirements: macOS 15+; Xcode 16 or later with Swift 5.0+. Packages are managed via SwiftPM.
 
 ```bash
 brew install xcodegen

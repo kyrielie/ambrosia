@@ -83,6 +83,19 @@ extension ReaderViewController {
 
     // MARK: - Jump to annotation
 
+    func jumpToOffset(_ offset: Int) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            if self.currentMode == .paginated {
+                let js = "if (window.ambrosiaNavigateToOffset) { window.ambrosiaNavigateToOffset(\(offset)); }"
+                self.webView.evaluateJavaScript(js, completionHandler: nil)
+                self.savePaginatedProgress()
+                return
+            }
+            self.scrollToCharOffset(offset)
+        }
+    }
+
     func jumpToAnnotation(_ annotation: Annotation) {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }

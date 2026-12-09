@@ -67,6 +67,7 @@ targets:
       - path: Ambrosia
         excludes:
           - Resources/Info.plist
+      - path: AmbrosiaWidgets/Styling/WidgetStylePalette.swift
     info:
       path: Ambrosia/Resources/Info.plist
       properties:
@@ -76,8 +77,12 @@ targets:
       path: Ambrosia/Ambrosia.entitlements
       properties:
         com.apple.security.app-sandbox: false
+        com.apple.security.application-groups:
+          - S35M3D45Z9.com.kyrielie.ambrosia
         com.apple.security.cs.allow-jit: true
     dependencies:
+      - target: AmbrosiaWidgets
+        embed: true
       - package: SQLite
         product: SQLite
       - package: ZIPFoundation
@@ -102,9 +107,52 @@ targets:
         CURRENT_PROJECT_VERSION: 7
         DEVELOPMENT_TEAM: S35M3D45Z9
         GENERATE_INFOPLIST_FILE: NO
-        MARKETING_VERSION: 0.2.3
+        MARKETING_VERSION: 0.2.4
         PRODUCT_BUNDLE_IDENTIFIER: com.kyrielie.ambrosia
         PRODUCT_NAME: "$(TARGET_NAME)"
+        SWIFT_VERSION: 5.0
+        SWIFT_STRICT_CONCURRENCY: targeted
+        TARGETED_DEVICE_FAMILY: 1
+
+  AmbrosiaWidgets:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: AmbrosiaWidgets
+        excludes:
+          - Info.plist
+          - AmbrosiaWidgets.entitlements
+      - path: Ambrosia/SystemIntegration/WidgetSnapshot.swift
+    info:
+      path: AmbrosiaWidgets/Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: AmbrosiaWidgets/AmbrosiaWidgets.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.application-groups:
+          - S35M3D45Z9.com.kyrielie.ambrosia
+    dependencies:
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+      - sdk: AppIntents.framework
+    settings:
+      base:
+        ARCHS: [arm64, x86_64]
+        CODE_SIGN_ENTITLEMENTS: AmbrosiaWidgets/AmbrosiaWidgets.entitlements
+        CODE_SIGN_IDENTITY: "Apple Development"
+        CODE_SIGN_STYLE: Automatic
+        CURRENT_PROJECT_VERSION: 7
+        DEVELOPMENT_TEAM: S35M3D45Z9
+        GENERATE_INFOPLIST_FILE: NO
+        MARKETING_VERSION: 0.2.4
+        PRODUCT_BUNDLE_IDENTIFIER: com.kyrielie.ambrosia.widgets
+        PRODUCT_NAME: "$(TARGET_NAME)"
+        SKIP_INSTALL: YES
         SWIFT_VERSION: 5.0
         SWIFT_STRICT_CONCURRENCY: targeted
         TARGETED_DEVICE_FAMILY: 1
@@ -138,6 +186,8 @@ targets:
       - path: AmbrosiaLogicTests
       - path: Ambrosia/Database/NormalizedSeriesName.swift
       - path: Ambrosia/Database/Suggestions/TypoDistance.swift
+      - path: Ambrosia/SystemIntegration/WidgetSnapshot.swift
+      - path: AmbrosiaWidgets/Styling/WidgetStylePalette.swift
     settings:
       base:
         ARCHS: [arm64, x86_64]
@@ -154,6 +204,7 @@ schemes:
     build:
       targets:
         Ambrosia: all
+        AmbrosiaWidgets: all
         AmbrosiaTests: [test]
     test:
       config: Debug

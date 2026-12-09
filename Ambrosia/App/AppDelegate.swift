@@ -39,6 +39,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         guard !AppEnvironment.isRunningTests else { return }
 
+        if let session {
+            WidgetSnapshotWriter.shared.startObserving(session: session)
+        }
+
         // Clean up any test libraries from previous test runs
         LibraryIndexManager.shared.pruneStaleTestLibraries()
         LibraryRegistry.shared.pruneStaleTestLibraries()
@@ -423,6 +427,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
                 await ReaderWindowController.flushAllOpenReaders()
                 await self.libraryWindowController?.currentReaderVC?.flushPositionAndWait()
+                await WidgetSnapshotWriter.shared.flushNow(session: self.session)
                 if let session = self.session {
                     await CollectionAssignment.flushAndResetAndWait(for: session)
                     await session.feedServer?.stop()
@@ -465,6 +470,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         jumpToSnippet: FTSOccurrenceSnippet? = nil,
         jumpToPassage: SemanticPassageMatch? = nil,
         jumpToAnnotation: Annotation? = nil,
+        jumpToOffset: Int? = nil,
         searchQuery: String? = nil
     ) {
         guard let pathStr = LibraryRegistry.shared.activePath else {
@@ -496,6 +502,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 jumpToSnippet: jumpToSnippet,
                 jumpToPassage: jumpToPassage,
                 jumpToAnnotation: jumpToAnnotation,
+                jumpToOffset: jumpToOffset,
                 searchQuery: searchQuery
             )
         case .systemDefault:
@@ -568,7 +575,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func showOpenError(_ message: String) {
+    func showOpenError(_ message: String) {
         let alert = NSAlert()
         alert.messageText = "Could Not Open Book"
         alert.informativeText = message
@@ -786,37 +793,43 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         )
     }
 
-    func application(_ sender: NSApplication, openFile filename: String) -> Bool {
-        let url = URL(fileURLWithPath: filename)
-        if url.pathExtension.lowercased() == "epub", session.activePath != nil {
-            Task { @MainActor [weak self] in
-                self?.presentImportTriage(urls: [url])
-            }
-            return true
-        }
-        var isDir: ObjCBool = false
-        if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue {
-            openLibraryAtURL(url)
-            return true
-        }
-        return false
-    }
+    /// Consolidated URL/file open handler (on macOS, implementing
+    /// `application(_:open urls:)` supersedes `openFile:` and `openFiles:`).
+    func application(_ application: NSApplication, open urls: [URL]) {
+        var deepLinks: [URL] = []
+        var epubURLs: [URL] = []
+        var directoryURLs: [URL] = []
 
-    func application(_ sender: NSApplication, openFiles filenames: [String]) {
-        let urls = filenames.map { URL(fileURLWithPath: $0) }
-        let epubURLs = urls.filter { $0.pathExtension.lowercased() == "epub" }
+        for url in urls {
+            if url.scheme?.lowercased() == "ambrosia" {
+                deepLinks.append(url)
+            } else if url.isFileURL {
+                if url.pathExtension.lowercased() == "epub" {
+                    epubURLs.append(url)
+                } else {
+                    var isDir: ObjCBool = false
+                    if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue {
+                        directoryURLs.append(url)
+                    }
+                }
+            }
+        }
+
         if !epubURLs.isEmpty, session.activePath != nil {
             Task { @MainActor [weak self] in
                 self?.presentImportTriage(urls: epubURLs)
             }
-            sender.reply(toOpenOrPrint: .success)
-            return
         }
-        if let first = filenames.first {
-            let handled = application(sender, openFile: first)
-            sender.reply(toOpenOrPrint: handled ? .success : .failure)
-        } else {
-            sender.reply(toOpenOrPrint: .failure)
+
+        if let dirURL = directoryURLs.first {
+            openLibraryAtURL(dirURL)
+        }
+
+        for link in deepLinks {
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                await DeepLinkRouter.handle(link, appDelegate: self)
+            }
         }
     }
 }

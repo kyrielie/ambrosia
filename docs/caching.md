@@ -92,8 +92,8 @@ Collections:
 
 ## Visibility signatures in cache keys
 
-- `PageCacheKey.visibilitySignature` is `LibraryVisibilityPolicy.cacheSignature` (the four hide/show prefs plus `shouldGroupSeriesRows`) for `wordCountSortedPage`, `kudosSortedPage`, `groupAwareTitleSortedPage` and `randomSortedPage`, which apply the policy inside `CalibreLibrary`. The raw `books(...)` overload passes an empty signature because the view filters its page.
-- `FilterResultCacheKey.visibilitySignature` is `LibraryVisibilityPolicy.signature(...)` for the four preferences baked into cached filter-result ID lists. `LibrarySession.cachedFilterResult` and `rememberFilterResult` require it; callers capture it next to the preference reads that filter the IDs.
+- `PageCacheKey.visibilitySignature` is `LibraryVisibilityPolicy.cacheSignature` (the five hide/show prefs — `showSkippedCollection`, `hideNonAO3PublisherBooks`, `hideAnthologyBooks`, `hideDuplicateBooks`, `hideBlockedBooks` — plus `shouldGroupSeriesRows`) for `wordCountSortedPage`, `kudosSortedPage`, `groupAwareTitleSortedPage` and `randomSortedPage`, which apply the policy inside `CalibreLibrary`. The raw `books(...)` overload passes an empty signature because the view filters its page.
+- `FilterResultCacheKey.visibilitySignature` is `LibraryVisibilityPolicy.signature(...)` for the five preferences baked into cached filter-result ID lists. `LibrarySession.cachedFilterResult` and `rememberFilterResult` require it; callers capture it next to the preference reads that filter the IDs.
 - `CountCacheKey` is unchanged: its counts do not depend on visibility. `GroupAwareCountCacheKey` already carried the prefs.
 
 ## Incremental filter evaluation (subset lookup and rule cache)
