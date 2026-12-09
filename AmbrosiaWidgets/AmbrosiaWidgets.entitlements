@@ -8,5 +8,7 @@
 	<array>
 		<string>S35M3D45Z9.com.kyrielie.ambrosia</string>
 	</array>
+	<key>com.apple.security.network.client</key>
+	<true/>
 </dict>
 </plist>

@@ -14,12 +14,12 @@ struct CurrentlyReadingProvider: AppIntentTimelineProvider {
     }
 
     func snapshot(for configuration: CurrentlyReadingIntent, in context: Context) async -> CurrentlyReadingEntry {
-        let snap = WidgetSnapshotStore.load() ?? .placeholder
+        let snap = await WidgetSnapshotStore.loadWithLoopbackRefresh(timeout: 0.5) ?? .placeholder
         return CurrentlyReadingEntry(date: Date(), snapshot: snap, styleOption: configuration.style)
     }
 
     func timeline(for configuration: CurrentlyReadingIntent, in context: Context) async -> Timeline<CurrentlyReadingEntry> {
-        let snap = WidgetSnapshotStore.load() ?? .placeholder
+        let snap = await WidgetSnapshotStore.loadWithLoopbackRefresh() ?? .placeholder
         let entry = CurrentlyReadingEntry(date: Date(), snapshot: snap, styleOption: configuration.style)
         let nextRefresh = Calendar.current.date(byAdding: .hour, value: 4, to: Date()) ?? Date().addingTimeInterval(14_400)
         return Timeline(entries: [entry], policy: .after(nextRefresh))
@@ -70,9 +70,9 @@ private struct CurrentlyReadingWidgetView: View {
                 case .systemSmall:
                     smallLayout(item: items[0])
                 case .systemMedium:
-                    listLayout(items: Array(items.prefix(3)), showTags: false)
+                    listLayout(items: Array(items.prefix(2)), showTags: false)
                 default:
-                    listLayout(items: Array(items.prefix(5)), showTags: true)
+                    listLayout(items: Array(items.prefix(4)), showTags: true)
                 }
             }
         }

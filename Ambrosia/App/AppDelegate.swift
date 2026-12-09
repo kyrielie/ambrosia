@@ -14,6 +14,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var keyBindingsSubscription: AnyCancellable?
     private var appearanceObservation: NSKeyValueObservation?
+    private var reopenTask: Task<Void, Never>?
 
     /// True when the process is an XCTest host, i.e. `xcodebuild test` (or
     /// Xcode's Test navigator) launched Ambrosia.app to inject AmbrosiaTests
@@ -55,7 +56,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Reopen last used library silently on launch
         VolumeMonitor.shared.startMonitoring(session: session)
-        Task { await session.reopenIfNeeded() }
+        reopenTask = Task { await session.reopenIfNeeded() }
 
         libraryWindowController = LibraryWindowController(
             session: session
@@ -411,7 +412,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         let hasOpenReaders = ReaderWindowController.hasOpenWindows || libraryWindowController?.currentReaderVC != nil
         let hasFeedServer = session?.feedServer != nil
-        if hasOpenReaders || hasFeedServer {
+        if hasOpenReaders || hasFeedServer || WidgetSnapshotWriter.shared.hasPendingWrite {
             Task { @MainActor in
                 var didReply = false
                 let replyOnce: () -> Void = {
@@ -815,9 +816,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
-        if !epubURLs.isEmpty, session.activePath != nil {
+        if !epubURLs.isEmpty {
             Task { @MainActor [weak self] in
-                self?.presentImportTriage(urls: epubURLs)
+                await self?.reopenTask?.value
+                guard let self, self.session.activePath != nil else { return }
+                self.presentImportTriage(urls: epubURLs)
             }
         }
 
@@ -827,6 +830,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         for link in deepLinks {
             Task { @MainActor [weak self] in
+                await self?.reopenTask?.value
                 guard let self else { return }
                 await DeepLinkRouter.handle(link, appDelegate: self)
             }

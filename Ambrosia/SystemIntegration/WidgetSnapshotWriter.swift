@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import CryptoKit
+import Combine
 import Foundation
 import WidgetKit
 
@@ -13,7 +14,7 @@ enum WidgetRatingCeilingPreference {
            let value = WidgetRatingCeiling(rawValue: raw) {
             return value
         }
-        return .teenAndUp
+        return .explicit
     }
 
     static func set(_ ceiling: WidgetRatingCeiling) {
@@ -62,6 +63,8 @@ public enum WidgetKindID {
 final class WidgetSnapshotWriter {
     static let shared = WidgetSnapshotWriter()
 
+    var hasPendingWrite: Bool { debounceTask != nil }
+
     private let debounceNanoseconds: UInt64 = 8_000_000_000
     private var debounceTask: Task<Void, Never>?
     private var pendingKinds: Set<String> = []
@@ -69,6 +72,7 @@ final class WidgetSnapshotWriter {
     private var lastContentHash: String?
 
     private var observerTokens: [NSObjectProtocol] = []
+    private var cancellables = Set<AnyCancellable>()
 
     private init() {}
 
@@ -79,13 +83,11 @@ final class WidgetSnapshotWriter {
         observerTokens.removeAll()
 
         let names: [Notification.Name] = [
-            .librarySnapshotsDidBecomeReady,
             .libraryContentsDidChange,
             .bookStateDidChange,
             .appAccentDidChange,
             .surfacePaletteDidChange,
-            .badgePaletteDidChange,
-            NSNotification.Name("ReaderTypographyDidChange")
+            .badgePaletteDidChange
         ]
         for name in names {
             let token = NotificationCenter.default.addObserver(
@@ -99,6 +101,27 @@ final class WidgetSnapshotWriter {
                 }
             }
             observerTokens.append(token)
+        }
+        let readyToken = NotificationCenter.default.addObserver(
+            forName: .librarySnapshotsDidBecomeReady, object: nil, queue: .main
+        ) { [weak self, weak session] _ in
+            guard let self, let session else { return }
+            Task { @MainActor in await self.flushNow(session: session) }
+        }
+        observerTokens.append(readyToken)
+        cancellables.removeAll()
+        ReaderPreferences.shared.preferenceChangeKind
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self, weak session] _ in
+                guard let self, let session else { return }
+                self.scheduleWrite(session: session, affectedKinds: [WidgetKindID.plainSentence])
+            }
+            .store(in: &cancellables)
+        if session.library != nil, session.metaDB != nil {
+            Task { @MainActor [weak self, weak session] in
+                guard let self, let session else { return }
+                await self.flushNow(session: session)
+            }
         }
     }
 
@@ -129,7 +152,6 @@ final class WidgetSnapshotWriter {
         reloadAllPending = false
 
         guard let session,
-              let snapshotURL = WidgetAppGroup.snapshotURL,
               let snapshot = await buildSnapshot(session: session) else {
             return
         }
@@ -162,11 +184,21 @@ final class WidgetSnapshotWriter {
         guard let payload = try? writeEncoder.encode(snapshot) else { return }
 
         do {
-            try FileManager.default.createDirectory(
-                at: snapshotURL.deletingLastPathComponent(),
-                withIntermediateDirectories: true
-            )
-            try payload.write(to: snapshotURL, options: [.atomic])
+            let canonicalURL = WidgetAppGroup.appSupportSnapshotURL
+            if let canonicalURL {
+                try FileManager.default.createDirectory(
+                    at: canonicalURL.deletingLastPathComponent(),
+                    withIntermediateDirectories: true
+                )
+                try payload.write(to: canonicalURL, options: [.atomic])
+            }
+            if let groupURL = WidgetAppGroup.snapshotURL {
+                try? FileManager.default.createDirectory(
+                    at: groupURL.deletingLastPathComponent(),
+                    withIntermediateDirectories: true
+                )
+                try? payload.write(to: groupURL, options: [.atomic])
+            }
             lastContentHash = contentHash
 
             if let kindsToReload, !kindsToReload.isEmpty {
@@ -208,6 +240,7 @@ final class WidgetSnapshotWriter {
         let sortedInProgressIDs = eligibleInProgressIDs.sorted { lhs, rhs in
             let lDate = inProgressStates[lhs]?.lastOpenedDate ?? .distantPast
             let rDate = inProgressStates[rhs]?.lastOpenedDate ?? .distantPast
+            if lDate == rDate { return lhs < rhs }
             return lDate > rDate
         }
         let inProgressBooks = sortedInProgressIDs.isEmpty
@@ -237,7 +270,7 @@ final class WidgetSnapshotWriter {
         }
 
         // 2. Read Later Pool (Up to 60 filtered TBR works)
-        let readLaterRaw = Array(session.effectiveReadLaterIDs.subtracting(excludedIDs))
+        let readLaterRaw = session.effectiveReadLaterIDs.subtracting(excludedIDs).sorted()
         let readLaterBooks = readLaterRaw.isEmpty
             ? []
             : await calibre.books(
@@ -266,7 +299,7 @@ final class WidgetSnapshotWriter {
         let cal = Calendar.current
         let now = Date()
         let startOfToday = cal.startOfDay(for: now)
-        let history = (try? await metaDB.recentReadingHistory(limit: 500)) ?? []
+        let history = (try? await metaDB.recentReadingHistory(limit: 5000)) ?? []
         let todayEntries = history.filter { $0.sessionStart >= startOfToday }
         let todaySeconds = todayEntries.reduce(0.0) { partial, entry in
             partial + max(0, entry.sessionEnd.timeIntervalSince(entry.sessionStart))
@@ -400,6 +433,13 @@ final class WidgetSnapshotWriter {
             "blue": highlight.lightHexSet.blue,
             "purple": highlight.lightHexSet.purple
         ]
+        let highlightDarkMap: [String: String] = [
+            "yellow": highlight.darkHexSet.yellow,
+            "red": highlight.darkHexSet.red,
+            "green": highlight.darkHexSet.green,
+            "blue": highlight.darkHexSet.blue,
+            "purple": highlight.darkHexSet.purple
+        ]
 
         let vibrantKey: String
         switch accent {
@@ -432,15 +472,15 @@ final class WidgetSnapshotWriter {
             readerFontFamily: prefs.fontFamily,
             readerTextAlignment: prefs.textAlignment.rawValue,
             highlightColors: highlightMap,
+            highlightColorsDark: highlightDarkMap,
             defaultWidgetStyle: WidgetDefaultStylePreference.current(),
             vibrantPaletteKey: vibrantKey
         )
     }
 
     private func isWithinRatingCeiling(meta: AO3MetadataRecord?, ceilingLevel: Int) -> Bool {
-        guard let rawRating = meta?.rating, !rawRating.isEmpty else { return true }
-        let level = AO3Rating(rawValue: rawRating)?.level ?? 1
-        return level <= ceilingLevel
+        let ceiling = WidgetRatingCeiling.allCases.first { $0.level == ceilingLevel } ?? .explicit
+        return ceiling.allows(ratingRawValue: meta?.rating)
     }
 
     private func makeWorkItem(
@@ -462,6 +502,7 @@ final class WidgetSnapshotWriter {
         let hasWarning = (meta?.warnings ?? []).contains { warning in
             warning != "No Archive Warnings Apply"
                 && warning != "Creator Chose Not To Use Archive Warnings"
+                && warning != "Choose Not To Use Archive Warnings"
         }
 
         let percent = Int(((state?.totalReadPercent ?? 0.0) * 100.0).rounded())

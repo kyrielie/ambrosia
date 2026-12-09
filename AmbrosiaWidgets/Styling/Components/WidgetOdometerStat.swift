@@ -15,12 +15,17 @@ struct WidgetOdometerStat: View {
                 Text(value)
                     .font(.system(size: 16, weight: .bold, design: .monospaced))
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
                     .foregroundStyle(Color(widgetHex: palette.primaryTextHex))
                     .padding(.horizontal, 6)
-                    .padding(.vertical, 3)
+                    .padding(.vertical, 2)
                     .background(
                         RoundedRectangle(cornerRadius: 4, style: .continuous)
-                            .fill(Color(widgetHex: palette.wellBackgroundHex).opacity(palette.wellOpacity))
+                            .fill(
+                                Color(widgetHex: palette.renderMode.isFullColor ? (palette.isDark ? "#181818" : "#FFFFFF") : palette.wellBackgroundHex)
+                                    .opacity(palette.wellOpacity)
+                            )
                             .overlay(
                                 RoundedRectangle(cornerRadius: 4, style: .continuous)
                                     .strokeBorder(Color(widgetHex: palette.borderHex).opacity(palette.borderOpacity), lineWidth: 1)
@@ -35,6 +40,8 @@ struct WidgetOdometerStat: View {
                 Text(value)
                     .font(.system(size: 17, weight: .semibold, design: .monospaced))
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
                     .foregroundStyle(Color(widgetHex: palette.primaryTextHex))
             }
         }

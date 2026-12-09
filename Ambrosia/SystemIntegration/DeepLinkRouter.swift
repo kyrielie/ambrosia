@@ -155,8 +155,8 @@ enum DeepLinkRouter {
         let ao3Map = (try? await session.metaDB?.ao3Metadata(for: books.map(\.id))) ?? [:]
         let eligible = books.filter { book in
             guard let meta = ao3Map[book.id] else { return true }
-            let level = AO3Rating(rawValue: meta.rating ?? "")?.level ?? 1
-            return level <= ceilingLevel
+            let ceiling = WidgetRatingCeiling.allCases.first { $0.level == ceilingLevel } ?? .explicit
+            return ceiling.allows(ratingRawValue: meta.rating)
         }
 
         if let pick = eligible.randomElement() ?? books.randomElement() {

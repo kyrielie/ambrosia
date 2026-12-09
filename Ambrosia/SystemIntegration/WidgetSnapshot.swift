@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import AppIntents
 import Foundation
+import os
 
 // MARK: - App Group Constants
 
@@ -16,6 +17,12 @@ public enum WidgetAppGroup {
 
     public static var containerURL: URL? {
         FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: identifier)
+    }
+
+    public static var appSupportSnapshotURL: URL? {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("Ambrosia", isDirectory: true)
+            .appendingPathComponent("widget_snapshot.json")
     }
 
     public static var snapshotURL: URL? {
@@ -130,6 +137,19 @@ public enum WidgetRatingCeiling: String, Codable, CaseIterable, Identifiable, Se
     public var id: String { rawValue }
 
     public var displayName: String { rawValue }
+
+    public func allows(ratingRawValue: String?) -> Bool {
+        guard let raw = ratingRawValue, !raw.isEmpty else { return true }
+        let ratingLevel: Int
+        switch raw {
+        case "General Audiences": ratingLevel = 1
+        case "Teen And Up Audiences": ratingLevel = 2
+        case "Mature": ratingLevel = 3
+        case "Explicit": ratingLevel = 4
+        default: return true
+        }
+        return ratingLevel <= level
+    }
 
     public var level: Int {
         switch self {
@@ -272,6 +292,7 @@ public struct WidgetThemeSnapshot: Codable, Equatable, Sendable {
     public let readerTextAlignment: String
 
     public let highlightColors: [String: String]
+    public let highlightColorsDark: [String: String]
     public let defaultWidgetStyle: WidgetStyle
     public let vibrantPaletteKey: String
 
@@ -289,6 +310,7 @@ public struct WidgetThemeSnapshot: Codable, Equatable, Sendable {
         readerFontFamily: String,
         readerTextAlignment: String,
         highlightColors: [String: String],
+        highlightColorsDark: [String: String]? = nil,
         defaultWidgetStyle: WidgetStyle = .modern,
         vibrantPaletteKey: String = "default"
     ) {
@@ -305,6 +327,7 @@ public struct WidgetThemeSnapshot: Codable, Equatable, Sendable {
         self.readerFontFamily = readerFontFamily
         self.readerTextAlignment = readerTextAlignment
         self.highlightColors = highlightColors
+        self.highlightColorsDark = highlightColorsDark ?? highlightColors
         self.defaultWidgetStyle = defaultWidgetStyle
         self.vibrantPaletteKey = vibrantPaletteKey
     }
@@ -313,7 +336,7 @@ public struct WidgetThemeSnapshot: Codable, Equatable, Sendable {
         case surfaceLightHex, surfaceDarkHex, accentPrimaryHex, accentSecondaryHex
         case romanticBarHex, platonicBarHex
         case readerBgLightHex, readerBgDarkHex, readerFgLightHex, readerFgDarkHex
-        case readerFontFamily, readerTextAlignment, highlightColors
+        case readerFontFamily, readerTextAlignment, highlightColors, highlightColorsDark
         case defaultWidgetStyle, vibrantPaletteKey
     }
 
@@ -332,6 +355,7 @@ public struct WidgetThemeSnapshot: Codable, Equatable, Sendable {
         readerFontFamily = try container.decode(String.self, forKey: .readerFontFamily)
         readerTextAlignment = try container.decode(String.self, forKey: .readerTextAlignment)
         highlightColors = try container.decode([String: String].self, forKey: .highlightColors)
+        highlightColorsDark = try container.decodeIfPresent([String: String].self, forKey: .highlightColorsDark) ?? highlightColors
         defaultWidgetStyle = try container.decodeIfPresent(WidgetStyle.self, forKey: .defaultWidgetStyle) ?? .modern
         vibrantPaletteKey = try container.decodeIfPresent(String.self, forKey: .vibrantPaletteKey) ?? "default"
     }
@@ -641,46 +665,63 @@ public enum WidgetSelectionMath {
 }
 
 public enum WidgetSnapshotStore {
-    public static func load() -> WidgetSnapshot? {
-        guard let url = WidgetAppGroup.snapshotURL,
-              let data = try? Data(contentsOf: url) else {
-            return nil
-        }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return try? decoder.decode(WidgetSnapshot.self, from: data)
+    private static let logger = Logger(subsystem: "com.kyrielie.ambrosia.widgets", category: "snapshot")
+    private static let loopbackURL = URL(string: "http://127.0.0.1:41927/widget-snapshot.json")
+
+    private static var privateCacheURL: URL? {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("widget_snapshot.json")
     }
 
-    private static var cursorsURL: URL? {
-        WidgetAppGroup.containerURL?.appendingPathComponent("widget_cursors.json")
+    private static func decodeSnapshot(from data: Data) -> WidgetSnapshot? {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        do {
+            return try decoder.decode(WidgetSnapshot.self, from: data)
+        } catch {
+            logger.error("Failed to decode widget_snapshot.json: \(String(describing: error), privacy: .public)")
+            return nil
+        }
+    }
+
+    public static func load() -> WidgetSnapshot? {
+        let candidates = [privateCacheURL, WidgetAppGroup.snapshotURL].compactMap { $0 }
+        let decoded = candidates.compactMap { url -> WidgetSnapshot? in
+            guard let data = try? Data(contentsOf: url) else { return nil }
+            return decodeSnapshot(from: data)
+        }
+        return decoded.max(by: { $0.generatedAt < $1.generatedAt })
+    }
+
+    public static func loadWithLoopbackRefresh(timeout: TimeInterval = 1.5) async -> WidgetSnapshot? {
+        if let url = loopbackURL {
+            var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
+            request.httpMethod = "GET"
+            do {
+                let (data, response) = try await URLSession.shared.data(for: request)
+                if let http = response as? HTTPURLResponse,
+                   http.statusCode == 200,
+                   let snapshot = decodeSnapshot(from: data) {
+                    if let cacheURL = privateCacheURL {
+                        try? data.write(to: cacheURL, options: .atomic)
+                    }
+                    return snapshot
+                }
+            } catch {
+                logger.debug("Loopback snapshot refresh failed: \(String(describing: error), privacy: .public)")
+            }
+        }
+        return load()
     }
 
     public static func cursor(forKey key: String) -> Int {
-        if let url = cursorsURL,
-           let data = try? Data(contentsOf: url),
-           let dict = try? JSONDecoder().decode([String: Int].self, from: data),
-           let value = dict[key] {
-            return value
-        }
-        return WidgetAppGroup.sharedDefaults?.integer(forKey: key) ?? 0
+        UserDefaults.standard.integer(forKey: key)
     }
 
     @discardableResult
-    public static func incrementCursor(forKey key: String) -> Int {
-        var dict: [String: Int] = [:]
-        if let url = cursorsURL,
-           let data = try? Data(contentsOf: url),
-           let existing = try? JSONDecoder().decode([String: Int].self, from: data) {
-            dict = existing
-        }
-        let next = (dict[key] ?? WidgetAppGroup.sharedDefaults?.integer(forKey: key) ?? 0) + 1
-        dict[key] = next
-        if let url = cursorsURL,
-           let data = try? JSONEncoder().encode(dict) {
-            try? data.write(to: url, options: .atomic)
-        } else {
-            WidgetAppGroup.sharedDefaults?.set(next, forKey: key)
-        }
+    public static func incrementCursor(forKey key: String, by step: Int = 1) -> Int {
+        let next = UserDefaults.standard.integer(forKey: key) + step
+        UserDefaults.standard.set(next, forKey: key)
         return next
     }
 }

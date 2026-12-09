@@ -22,7 +22,7 @@ struct AO3IconGridView: View {
                 tile(label: categoryLabel, hex: categoryHex)
             }
             HStack(spacing: 2) {
-                tile(label: hasArchiveWarning ? "!" : "✓", hex: hasArchiveWarning ? "#C0483F" : "#6FA971")
+                tile(label: hasArchiveWarning ? "!" : "—", hex: hasArchiveWarning ? "#C0483F" : "#6FA971")
                 tile(label: isComplete ? "✓" : "…", hex: isComplete ? "#6FA971" : "#D9A941")
             }
         }
@@ -37,10 +37,11 @@ struct AO3IconGridView: View {
                 RoundedRectangle(cornerRadius: 2.5, style: .continuous)
                     .fill(Color(widgetHex: hex))
                     .overlay(alignment: .top) {
-                        RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                        Rectangle()
                             .fill(Color.white.opacity(0.22))
                             .frame(height: tileSize * 0.45)
                     }
+                    .clipShape(RoundedRectangle(cornerRadius: 2.5, style: .continuous))
             } else {
                 RoundedRectangle(cornerRadius: 2.5, style: .continuous)
                     .strokeBorder(Color(widgetHex: palette.accentHex), lineWidth: 1)
@@ -81,7 +82,8 @@ struct AO3IconGridView: View {
         case "F/F":   return "♀"
         case "F/M":   return "⚤"
         case "Multi": return "✦"
-        default:      return "G"
+        case "Gen":   return "○"
+        default:      return "?"
         }
     }
 

@@ -10,6 +10,9 @@ struct AmbrosiaApp: App {
 
     init() {
         appDelegate.session = session
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
+            WidgetLoopbackServer.shared.start()
+        }
     }
 
     var body: some Scene {

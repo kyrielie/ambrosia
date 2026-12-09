@@ -21,7 +21,7 @@ struct WidgetCycleButton<IntentType: AppIntent>: View {
                                 RoundedRectangle(cornerRadius: 5, style: .continuous)
                                     .strokeBorder(Color(widgetHex: palette.borderHex).opacity(palette.borderOpacity), lineWidth: 1)
                             )
-                    } else if palette.style == .glassy {
+                    } else if palette.style == .glassy && palette.renderMode.isFullColor {
                         Circle()
                             .fill(.regularMaterial)
                             .overlay(Circle().strokeBorder(Color.white.opacity(0.35), lineWidth: 0.75))
@@ -31,6 +31,7 @@ struct WidgetCycleButton<IntentType: AppIntent>: View {
                     }
                 }
         }
+        .contentShape(Circle())
         .buttonStyle(.plain)
         .accessibilityLabel(accessibilityLabel)
     }

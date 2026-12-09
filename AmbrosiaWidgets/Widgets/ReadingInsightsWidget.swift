@@ -15,7 +15,7 @@ struct ReadingInsightsProvider: AppIntentTimelineProvider {
     }
 
     func snapshot(for configuration: ReadingInsightsIntent, in context: Context) async -> ReadingInsightsEntry {
-        let snap = WidgetSnapshotStore.load() ?? .placeholder
+        let snap = await WidgetSnapshotStore.loadWithLoopbackRefresh(timeout: 0.5) ?? .placeholder
         return ReadingInsightsEntry(
             date: Date(),
             snapshot: snap,
@@ -25,7 +25,7 @@ struct ReadingInsightsProvider: AppIntentTimelineProvider {
     }
 
     func timeline(for configuration: ReadingInsightsIntent, in context: Context) async -> Timeline<ReadingInsightsEntry> {
-        let snap = WidgetSnapshotStore.load() ?? .placeholder
+        let snap = await WidgetSnapshotStore.loadWithLoopbackRefresh() ?? .placeholder
         let entry = ReadingInsightsEntry(
             date: Date(),
             snapshot: snap,
@@ -143,27 +143,31 @@ private struct ReadingInsightsWidgetView: View {
 
     private var heatmapGrid: some View {
         let days = entry.snapshot.insights.heatmapDays
-        let columns = Array(repeating: GridItem(.flexible(minimum: 6, maximum: 12), spacing: 2.5), count: 12)
-        return LazyVGrid(columns: columns, spacing: 2.5) {
-            ForEach(0..<84, id: \.self) { idx in
-                let level = idx < days.count ? days[idx].level : 0
-                let cellOpacity: Double = {
-                    switch level {
-                    case 1: return 0.30
-                    case 2: return 0.55
-                    case 3: return 0.78
-                    case 4: return 1.0
-                    default: return 0.12
+        return HStack(spacing: 2.5) {
+            ForEach(0..<12, id: \.self) { week in
+                VStack(spacing: 2.5) {
+                    ForEach(0..<7, id: \.self) { day in
+                        let idx = week * 7 + day
+                        let level = idx < days.count ? days[idx].level : 0
+                        let cellOpacity: Double = {
+                            switch level {
+                            case 1: return 0.30
+                            case 2: return 0.55
+                            case 3: return 0.78
+                            case 4: return 1.0
+                            default: return 0.12
+                            }
+                        }()
+                        RoundedRectangle(cornerRadius: 2, style: .continuous)
+                            .fill(
+                                level > 0
+                                    ? Color(widgetHex: palette.accentHex).opacity(cellOpacity)
+                                    : Color(widgetHex: palette.progressTrackHex).opacity(0.14)
+                            )
+                            .aspectRatio(1, contentMode: .fit)
+                            .widgetAccentable(level > 0)
                     }
-                }()
-                RoundedRectangle(cornerRadius: 2, style: .continuous)
-                    .fill(
-                        level > 0
-                            ? Color(widgetHex: palette.accentHex).opacity(cellOpacity)
-                            : Color(widgetHex: palette.progressTrackHex).opacity(0.14)
-                    )
-                    .aspectRatio(1, contentMode: .fit)
-                    .widgetAccentable(level > 0)
+                }
             }
         }
     }
@@ -227,7 +231,12 @@ private struct ReadingInsightsWidgetView: View {
             } else {
                 ForEach(rels) { rel in
                     let fraction = min(1.0, Double(rel.words) / Double(maxWords))
-                    let barColor = Color(widgetHex: rel.isRomantic ? entry.snapshot.theme.romanticBarHex : entry.snapshot.theme.platonicBarHex)
+                    let barColor: Color = {
+                        if palette.style == .vibrant && palette.renderMode.isFullColor {
+                            return rel.isRomantic ? Color.white : Color.white.opacity(0.72)
+                        }
+                        return Color(widgetHex: rel.isRomantic ? entry.snapshot.theme.romanticBarHex : entry.snapshot.theme.platonicBarHex)
+                    }()
                     VStack(alignment: .leading, spacing: 3) {
                         HStack {
                             Text(rel.name)
@@ -265,23 +274,30 @@ private struct ReadingInsightsWidgetView: View {
                 .tracking(0.6)
                 .foregroundStyle(Color(widgetHex: palette.secondaryTextHex))
 
-            HStack(alignment: .bottom, spacing: 5) {
-                ForEach(months) { month in
-                    let ratio = Double(month.words) / Double(maxWords)
-                    VStack(spacing: 4) {
-                        Spacer(minLength: 0)
-                        RoundedRectangle(cornerRadius: 3, style: .continuous)
-                            .fill(Color(widgetHex: palette.accentHex).opacity(month.words > 0 ? 0.9 : 0.16))
-                            .frame(height: max(4, 64 * ratio))
-                            .widgetAccentable(month.words > 0)
-                        Text(month.label)
-                            .font(.system(size: 8.5, weight: .medium))
-                            .foregroundStyle(Color(widgetHex: palette.secondaryTextHex))
+            if months.isEmpty {
+                Text("No monthly volume yet.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Color(widgetHex: palette.secondaryTextHex))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            } else {
+                HStack(alignment: .bottom, spacing: 5) {
+                    ForEach(months) { month in
+                        let ratio = Double(month.words) / Double(maxWords)
+                        VStack(spacing: 4) {
+                            Spacer(minLength: 0)
+                            RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                .fill(Color(widgetHex: palette.accentHex).opacity(month.words > 0 ? 0.9 : 0.16))
+                                .frame(height: max(4, 64 * ratio))
+                                .widgetAccentable(month.words > 0)
+                            Text(month.label)
+                                .font(.system(size: 8.5, weight: .medium))
+                                .foregroundStyle(Color(widgetHex: palette.secondaryTextHex))
+                        }
+                        .frame(maxWidth: .infinity)
                     }
-                    .frame(maxWidth: .infinity)
                 }
+                .frame(maxHeight: .infinity)
             }
-            .frame(maxHeight: .infinity)
         }
     }
 }

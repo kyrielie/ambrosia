@@ -19,10 +19,16 @@ struct WidgetCanvasModifier: ViewModifier {
                         Color(widgetHex: palette.canvasBackgroundHex)
                             .opacity(palette.isDark ? 0.12 : 0.08)
                     }
-                    .overlay(alignment: .top) {
-                        Rectangle()
-                            .fill(Color.white.opacity(0.35))
-                            .frame(height: 1)
+                    .overlay {
+                        ContainerRelativeShape()
+                            .strokeBorder(
+                                LinearGradient(
+                                    colors: [.white.opacity(0.38), .white.opacity(0.08)],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                ),
+                                lineWidth: 1
+                            )
                     }
                 } else if palette.canvasGradientHexes.count >= 2 {
                     LinearGradient(
@@ -32,6 +38,16 @@ struct WidgetCanvasModifier: ViewModifier {
                     )
                 } else {
                     Color(widgetHex: palette.canvasBackgroundHex)
+                        .overlay(alignment: .leading) {
+                            if isReaderPaper && palette.style == .ao3 {
+                                LinearGradient(
+                                    colors: [Color.black.opacity(palette.isDark ? 0.25 : 0.09), .clear],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
+                                .frame(width: 10)
+                            }
+                        }
                 }
             }
     }

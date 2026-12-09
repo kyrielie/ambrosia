@@ -28,7 +28,7 @@ struct WidgetProgressBar: View {
                                 endPoint: .bottom
                             )
                         )
-                        .frame(width: max(palette.progressHeight, width))
+                        .frame(width: width > 0 ? max(palette.progressHeight, width) : 0)
                         .widgetAccentable()
                 } else {
                     Capsule()

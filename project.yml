@@ -73,6 +73,11 @@ targets:
       properties:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleURLTypes:
+          - CFBundleTypeRole: Viewer
+            CFBundleURLName: com.kyrielie.ambrosia
+            CFBundleURLSchemes:
+              - ambrosia
     entitlements:
       path: Ambrosia/Ambrosia.entitlements
       properties:
@@ -128,12 +133,15 @@ targets:
       properties:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     entitlements:
       path: AmbrosiaWidgets/AmbrosiaWidgets.entitlements
       properties:
         com.apple.security.app-sandbox: true
+        com.apple.security.network.client: true
         com.apple.security.application-groups:
           - S35M3D45Z9.com.kyrielie.ambrosia
     dependencies:

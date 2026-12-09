@@ -15,13 +15,13 @@ struct PlainSentenceProvider: AppIntentTimelineProvider {
     }
 
     func snapshot(for configuration: SentenceWidgetIntent, in context: Context) async -> PlainSentenceEntry {
-        let snap = WidgetSnapshotStore.load() ?? .placeholder
+        let snap = await WidgetSnapshotStore.loadWithLoopbackRefresh(timeout: 0.5) ?? .placeholder
         let cursor = WidgetSnapshotStore.cursor(forKey: WidgetAppGroup.sentenceCursorKey)
         return PlainSentenceEntry(date: Date(), snapshot: snap, styleOption: configuration.style, cursor: cursor)
     }
 
     func timeline(for configuration: SentenceWidgetIntent, in context: Context) async -> Timeline<PlainSentenceEntry> {
-        let snap = WidgetSnapshotStore.load() ?? .placeholder
+        let snap = await WidgetSnapshotStore.loadWithLoopbackRefresh() ?? .placeholder
         let cursor = WidgetSnapshotStore.cursor(forKey: WidgetAppGroup.sentenceCursorKey)
         let entry = PlainSentenceEntry(date: Date(), snapshot: snap, styleOption: configuration.style, cursor: cursor)
         let nextDay = Calendar.current.startOfDay(for: Date().addingTimeInterval(86_400))
@@ -74,23 +74,14 @@ private struct PlainSentenceWidgetView: View {
 
     var body: some View {
         let item = selectedItem
-        HStack(spacing: 0) {
-            if palette.style == .ao3 && palette.renderMode.isFullColor {
-                // Subtle left-edge curved book gutter shadow
-                LinearGradient(
-                    colors: [Color.black.opacity(palette.isDark ? 0.25 : 0.09), .clear],
-                    startPoint: .leading,
-                    endPoint: .trailing
-                )
-                .frame(width: 10)
-            }
-
-            VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 10) {
                 if let item {
                     Spacer(minLength: 0)
                     Text(highlightedAttributedString(for: item))
                         .font(.custom(palette.readerFontFamily, size: family == .systemLarge ? 16 : 13.5))
                         .lineSpacing(3.5)
+                        .multilineTextAlignment(sentenceAlignment)
+                        .frame(maxWidth: .infinity, alignment: sentenceFrameAlignment)
                         .foregroundStyle(Color(widgetHex: palette.readerForegroundHex))
                         .lineLimit(family == .systemLarge ? 9 : 4)
                     Spacer(minLength: 0)
@@ -115,11 +106,25 @@ private struct PlainSentenceWidgetView: View {
                     Spacer()
                 }
             }
-            .padding(.leading, palette.style == .ao3 ? 4 : 0)
-        }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .widgetURL(item?.deepLinkURL ?? URL(string: "ambrosia://search"))
         .widgetCanvas(palette, isReaderPaper: true)
+    }
+
+    private var sentenceAlignment: TextAlignment {
+        switch entry.snapshot.theme.readerTextAlignment.lowercased() {
+        case "center": return .center
+        case "right":  return .trailing
+        default:       return .leading
+        }
+    }
+
+    private var sentenceFrameAlignment: Alignment {
+        switch entry.snapshot.theme.readerTextAlignment.lowercased() {
+        case "center": return .center
+        case "right":  return .trailing
+        default:       return .leading
+        }
     }
 
     private func highlightedAttributedString(for item: WidgetSentenceItem) -> AttributedString {
@@ -141,7 +146,8 @@ private struct PlainSentenceWidgetView: View {
             return attributed
         }
 
-        let hex = entry.snapshot.theme.highlightColors[item.colorKey] ?? "#FFCC00"
+        let colors = colorScheme == .dark ? entry.snapshot.theme.highlightColorsDark : entry.snapshot.theme.highlightColors
+        let hex = colors[item.colorKey] ?? "#FFCC00"
         attributed[lower..<upper].backgroundColor = Color(widgetHex: hex).opacity(palette.renderMode.isFullColor ? 0.34 : 0.22)
         return attributed
     }

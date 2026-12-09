@@ -16,7 +16,7 @@ struct ReadLaterProvider: AppIntentTimelineProvider {
     }
 
     func snapshot(for configuration: ReadLaterIntent, in context: Context) async -> ReadLaterEntry {
-        let snap = WidgetSnapshotStore.load() ?? .placeholder
+        let snap = await WidgetSnapshotStore.loadWithLoopbackRefresh(timeout: 0.5) ?? .placeholder
         let cursor = WidgetSnapshotStore.cursor(forKey: WidgetAppGroup.readLaterCursorKey)
         return ReadLaterEntry(
             date: Date(),
@@ -28,7 +28,7 @@ struct ReadLaterProvider: AppIntentTimelineProvider {
     }
 
     func timeline(for configuration: ReadLaterIntent, in context: Context) async -> Timeline<ReadLaterEntry> {
-        let snap = WidgetSnapshotStore.load() ?? .placeholder
+        let snap = await WidgetSnapshotStore.loadWithLoopbackRefresh() ?? .placeholder
         let cursor = WidgetSnapshotStore.cursor(forKey: WidgetAppGroup.readLaterCursorKey)
         let entry = ReadLaterEntry(
             date: Date(),
@@ -101,7 +101,7 @@ private struct ReadLaterWidgetView: View {
                     .foregroundStyle(Color(widgetHex: palette.secondaryTextHex))
                 Spacer()
                 WidgetCycleButton(
-                    intent: ShuffleReadLaterIntent(),
+                    intent: ShuffleReadLaterIntent(step: family == .systemLarge ? 6 : 2),
                     palette: palette,
                     accessibilityLabel: "Shuffle Read Later"
                 )
@@ -179,34 +179,43 @@ private struct ReadLaterWidgetView: View {
 
     private func spineShelfLayout(items: [WidgetWorkItem]) -> some View {
         let spineHexes = ["#8A5A2B", "#2F6690", "#5A8A6B", "#990000", "#7C6BAB", "#C2821A"]
+        let rawWeights = items.map { max(28.0, min(52.0, log(Double(max(1_000, $0.wordCount))) * 4.2)) }
+        let totalRaw = max(1.0, rawWeights.reduce(0, +))
         return VStack(spacing: 0) {
-            HStack(alignment: .bottom, spacing: 6) {
-                ForEach(Array(items.enumerated()), id: \.element.id) { idx, item in
-                    let widthWeight = max(28.0, min(52.0, log(Double(max(1_000, item.wordCount))) * 4.2))
-                    let spineView = ZStack {
-                        RoundedRectangle(cornerRadius: 4, style: .continuous)
-                            .fill(Color(widgetHex: spineHexes[idx % spineHexes.count]).opacity(palette.renderMode.isFullColor ? 0.92 : 0.25))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                    .strokeBorder(Color.white.opacity(0.22), lineWidth: 0.75)
-                            )
-                        Text(item.title)
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundStyle(palette.renderMode.isFullColor ? Color.white : Color(widgetHex: palette.primaryTextHex))
-                            .lineLimit(1)
-                            .rotationEffect(.degrees(-90))
-                            .frame(width: 150)
-                    }
-                    .frame(width: widthWeight, height: 170)
+            GeometryReader { geo in
+                let spacing: CGFloat = 6
+                let available = max(1.0, geo.size.width - spacing * CGFloat(max(0, items.count - 1)))
+                let scale = min(1.0, available / totalRaw)
+                HStack(alignment: .bottom, spacing: spacing) {
+                    ForEach(Array(items.enumerated()), id: \.element.id) { idx, item in
+                        let spineWidth = rawWeights[idx] * scale
+                        let spineHeight = CGFloat(148 + ((idx * 7) % 25))
+                        let spineView = ZStack {
+                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                .fill(Color(widgetHex: spineHexes[idx % spineHexes.count]).opacity(palette.renderMode.isFullColor ? 0.92 : 0.25))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                        .strokeBorder(Color.white.opacity(0.22), lineWidth: 0.75)
+                                )
+                            Text(item.title)
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundStyle(palette.renderMode.isFullColor ? Color.white : Color(widgetHex: palette.primaryTextHex))
+                                .lineLimit(1)
+                                .rotationEffect(.degrees(-90))
+                                .frame(width: spineHeight - 16)
+                        }
+                        .frame(width: spineWidth, height: spineHeight)
+                        .clipped()
 
-                    if let url = item.deepLinkURL {
-                        Link(destination: url) { spineView }
-                    } else {
-                        spineView
+                        if let url = item.deepLinkURL {
+                            Link(destination: url) { spineView }
+                        } else {
+                            spineView
+                        }
                     }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
 
             RoundedRectangle(cornerRadius: 2)
                 .fill(Color(widgetHex: palette.isDark ? "#5C4033" : "#C49A6C"))

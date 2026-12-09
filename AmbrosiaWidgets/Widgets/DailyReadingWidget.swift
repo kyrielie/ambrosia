@@ -14,12 +14,12 @@ struct DailyReadingProvider: AppIntentTimelineProvider {
     }
 
     func snapshot(for configuration: DailyReadingIntent, in context: Context) async -> DailyReadingEntry {
-        let snap = WidgetSnapshotStore.load() ?? .placeholder
+        let snap = await WidgetSnapshotStore.loadWithLoopbackRefresh(timeout: 0.5) ?? .placeholder
         return DailyReadingEntry(date: Date(), snapshot: snap, styleOption: configuration.style)
     }
 
     func timeline(for configuration: DailyReadingIntent, in context: Context) async -> Timeline<DailyReadingEntry> {
-        let snap = WidgetSnapshotStore.load() ?? .placeholder
+        let snap = await WidgetSnapshotStore.loadWithLoopbackRefresh() ?? .placeholder
         let entry = DailyReadingEntry(date: Date(), snapshot: snap, styleOption: configuration.style)
         let nextRefresh = Calendar.current.date(byAdding: .hour, value: 2, to: Date()) ?? Date().addingTimeInterval(7_200)
         return Timeline(entries: [entry], policy: .after(nextRefresh))
@@ -105,7 +105,7 @@ private struct DailyReadingWidgetView: View {
     }
 
     private var mediumView: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 6) {
             HStack {
                 Text(palette.style == .ao3 ? "LIBRARY CIRCULATION CARD" : "DAILY PULSE")
                     .font(.system(size: 10, weight: .bold))
@@ -117,26 +117,26 @@ private struct DailyReadingWidgetView: View {
                     .foregroundStyle(Color(widgetHex: palette.secondaryTextHex))
             }
 
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
                 WidgetWellView(palette: palette, cornerRadius: 8) {
                     WidgetOdometerStat(label: "Today", value: formattedMinutes(today.activeMinutes), palette: palette)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(8)
+                        .padding(6)
                 }
                 WidgetWellView(palette: palette, cornerRadius: 8) {
                     WidgetOdometerStat(label: "Words", value: formattedWords(today.wordsRead), palette: palette)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(8)
+                        .padding(6)
                 }
                 WidgetWellView(palette: palette, cornerRadius: 8) {
                     WidgetOdometerStat(label: "Streak", value: "\(today.currentStreakDays) days", palette: palette)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(8)
+                        .padding(6)
                 }
                 WidgetWellView(palette: palette, cornerRadius: 8) {
                     goalTile
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(8)
+                        .padding(6)
                 }
             }
         }

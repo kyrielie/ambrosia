@@ -9,7 +9,6 @@ struct CurrentlyReadingIntent: WidgetConfigurationIntent {
     @Parameter(title: "Style", default: .appDefault)
     var style: WidgetStyleOption
 }
-
 struct DailyReadingIntent: WidgetConfigurationIntent {
     static var title: LocalizedStringResource = "Daily Reading Pulse"
     static var description = IntentDescription("Configure the style of your Daily Reading widget.")
@@ -54,7 +53,6 @@ struct CycleSentenceIntent: AppIntent {
 
     func perform() async throws -> some IntentResult {
         WidgetSnapshotStore.incrementCursor(forKey: WidgetAppGroup.sentenceCursorKey)
-        WidgetCenter.shared.reloadTimelines(ofKind: "com.kyrielie.ambrosia.widgets.plain-sentence")
         return .result()
     }
 }
@@ -63,9 +61,15 @@ struct ShuffleReadLaterIntent: AppIntent {
     static var title: LocalizedStringResource = "Shuffle Read Later"
     static var description = IntentDescription("Cycles to the next Read Later recommendations.")
 
+    @Parameter(title: "Step", default: 1)
+    var step: Int
+
+    init() { self.step = 1 }
+
+    init(step: Int) { self.step = step }
+
     func perform() async throws -> some IntentResult {
-        WidgetSnapshotStore.incrementCursor(forKey: WidgetAppGroup.readLaterCursorKey)
-        WidgetCenter.shared.reloadTimelines(ofKind: "com.kyrielie.ambrosia.widgets.read-later")
+        WidgetSnapshotStore.incrementCursor(forKey: WidgetAppGroup.readLaterCursorKey, by: max(1, step))
         return .result()
     }
 }
