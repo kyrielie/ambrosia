@@ -403,7 +403,7 @@ struct BookListRow: View, Equatable {
                         .accessibilityAddTraits(.isButton)
                 }
                 if displayModel.hiddenPillCount > 0 {
-                    tagPill("+\(displayModel.hiddenPillCount)", color: nil, isSelected: false)
+                    AO3TagPill(label: "+\(displayModel.hiddenPillCount)", role: .freeform)
                         .help(displayModel.hiddenPillsTooltip)
                 }
             }
@@ -436,21 +436,6 @@ struct BookListRow: View, Equatable {
 
     private func tagPill(_ pill: TagPillDisplay, isSelected: Bool) -> some View {
         AO3TagPill(pill: pill, isSelected: isSelected)
-    }
-
-    private func tagPill(_ label: String, color: Color?, isSelected: Bool) -> some View {
-        Text(label)
-            .font(.caption2)
-            .fixedSize(horizontal: true, vertical: false)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(
-                isSelected
-                    ? (color ?? .secondary).opacity(0.35)
-                    : (color.map { $0.opacity(0.18) } ?? Color(NSColor.controlBackgroundColor)),
-                in: Capsule()
-            )
-            .foregroundStyle(isSelected ? Color.primary : (color ?? .secondary))
     }
 
     private var visibleTagPills: [TagPillDisplay] {

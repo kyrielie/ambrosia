@@ -217,14 +217,8 @@ private struct ReadingInsightsWidgetView: View {
     private func topFandomsSection(maxItems: Int) -> some View {
         let fandoms = Array(entry.snapshot.insights.topFandoms.prefix(maxItems))
         let total = max(1, fandoms.reduce(0) { $0 + $1.words })
-        let sliceHexes = [
-            palette.accentHex,
-            palette.secondaryAccentHex,
-            "#6FA971",
-            "#D9A941"
-        ]
 
-        return VStack(alignment: .leading, spacing: 6) {
+        return VStack(alignment: .leading, spacing: 5) {
             Text("TOP FANDOMS")
                 .font(.system(size: 9.5, weight: .bold))
                 .tracking(0.6)
@@ -235,17 +229,13 @@ private struct ReadingInsightsWidgetView: View {
                     .font(.system(size: 10.5))
                     .foregroundStyle(Color(widgetHex: palette.secondaryTextHex))
             } else {
-                ForEach(Array(fandoms.enumerated()), id: \.element.id) { idx, fandom in
+                ForEach(fandoms) { fandom in
                     let pct = Int((Double(fandom.words) / Double(total) * 100.0).rounded())
                     HStack(spacing: 6) {
-                        Circle()
-                            .fill(Color(widgetHex: sliceHexes[idx % sliceHexes.count]))
-                            .frame(width: 6.5, height: 6.5)
-                            .widgetAccentable()
-                        Text(fandom.name)
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(Color(widgetHex: palette.primaryTextHex))
-                            .lineLimit(1)
+                        WidgetTagPill(
+                            item: WidgetStyledTag(label: fandom.name, role: .fandom),
+                            palette: palette
+                        )
                         Spacer(minLength: 2)
                         Text("\(pct)%")
                             .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
@@ -257,10 +247,19 @@ private struct ReadingInsightsWidgetView: View {
         }
     }
 
+    private var relationshipBarColor: Color {
+        if palette.style == .vibrant && palette.renderMode.isFullColor {
+            return Color.white
+        }
+        let hex = palette.badgeRoleHexes[WidgetTagRole.relationship.rawValue] ?? palette.accentHex
+        return Color(widgetHex: hex)
+    }
+
     private func topShipsSection(maxItems: Int) -> some View {
         let rels = Array(entry.snapshot.insights.topRelationships.prefix(maxItems))
         let maxWords = max(1, rels.map(\.words).max() ?? 1)
-        return VStack(alignment: .leading, spacing: 6) {
+        let barColor = relationshipBarColor
+        return VStack(alignment: .leading, spacing: 5) {
             Text("TOP PAIRINGS")
                 .font(.system(size: 9.5, weight: .bold))
                 .tracking(0.6)
@@ -273,23 +272,11 @@ private struct ReadingInsightsWidgetView: View {
             } else {
                 ForEach(rels) { rel in
                     let fraction = min(1.0, Double(rel.words) / Double(maxWords))
-                    let barColor: Color = {
-                        if palette.style == .vibrant && palette.renderMode.isFullColor {
-                            return rel.isRomantic ? Color.white : Color.white.opacity(0.72)
-                        }
-                        return Color(widgetHex: rel.isRomantic ? entry.snapshot.theme.romanticBarHex : entry.snapshot.theme.platonicBarHex)
-                    }()
-                    VStack(alignment: .leading, spacing: 2.5) {
-                        HStack(spacing: 4) {
-                            Text(rel.name)
-                                .font(.system(size: 10.5, weight: .medium))
-                                .foregroundStyle(Color(widgetHex: palette.primaryTextHex))
-                                .lineLimit(1)
-                            Spacer(minLength: 2)
-                            Text(rel.isRomantic ? "/" : "&")
-                                .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                                .foregroundStyle(barColor)
-                        }
+                    VStack(alignment: .leading, spacing: 3) {
+                        WidgetTagPill(
+                            item: WidgetStyledTag(label: rel.name, role: .relationship),
+                            palette: palette
+                        )
                         GeometryReader { geo in
                             ZStack(alignment: .leading) {
                                 Capsule()

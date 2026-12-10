@@ -760,6 +760,7 @@ final class WidgetSnapshotWriter {
             defaultWidgetStyle: WidgetDefaultStylePreference.current(),
             vibrantPaletteKey: vibrantKey,
             badgeRoleHexes: Self.badgeRoleHexes(for: store.badgeColorPalette, accent: accent),
+            badgeStyleIsTinted: store.badgeColorPalette == .tinted,
             rotationCadence: WidgetPreferences.rotationCadence,
             sentencePaperStyle: WidgetPreferences.sentencePaperStyle,
             sentenceFontStyle: WidgetPreferences.sentenceFontStyle,
@@ -785,7 +786,7 @@ final class WidgetSnapshotWriter {
             let secondary = accent.secondaryHex ?? "#7EC8E3"
             return ["fandom": primary, "relationship": secondary, "character": primary, "freeform": "#8E8E93"]
         case .monochrome, .semantic:
-            return ["fandom": "#8E8E93", "relationship": "#8E8E93", "character": "#8E8E93", "freeform": "#8E8E93"]
+            return [:]
         case .default, .tinted:
             return WidgetThemeSnapshot.defaultBadgeRoleHexes
         }

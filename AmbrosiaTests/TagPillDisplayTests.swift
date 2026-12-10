@@ -102,16 +102,16 @@ final class TagPillDisplayTests: XCTestCase {
         }
     }
 
-    func testAO3TagPillAccessibilityLabelsAndSizes() {
+    func testAO3TagPillAccessibilityLabelsAndPadding() {
         let firstRel = AO3TagPill(label: "A/B", role: .relationship, isFirstListed: true)
         XCTAssertEqual(firstRel.resolvedAccessibilityLabel, "First-listed relationship: A/B")
 
         let firstChar = AO3TagPill(label: "Alice", role: .character, isFirstListed: true)
         XCTAssertEqual(firstChar.resolvedAccessibilityLabel, "First-listed character: Alice")
 
-        let statPill = AO3TagPill(label: "Slow Burn", role: .freeform, trailingBadge: "120k", size: .regular)
+        let statPill = AO3TagPill(label: "Slow Burn", role: .freeform, trailingBadge: "120k")
         XCTAssertEqual(statPill.resolvedAccessibilityLabel, "Slow Burn, 120k")
-        XCTAssertEqual(AO3TagPill.PillSize.compact.horizontalPadding, 6)
-        XCTAssertEqual(AO3TagPill.PillSize.regular.horizontalPadding, 8)
+        XCTAssertEqual(AO3TagPill.horizontalPadding, 6)
+        XCTAssertEqual(AO3TagPill.verticalPadding, 2)
     }
 }

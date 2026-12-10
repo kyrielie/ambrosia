@@ -499,6 +499,7 @@ public struct WidgetThemeSnapshot: Codable, Equatable, Sendable {
     public let defaultWidgetStyle: WidgetStyle
     public let vibrantPaletteKey: String
     public let badgeRoleHexes: [String: String]
+    public let badgeStyleIsTinted: Bool
     public let rotationCadence: WidgetRotationCadence
     public let sentencePaperStyle: WidgetSentencePaperStyle
     public let sentenceFontStyle: WidgetSentenceFontStyle
@@ -530,6 +531,7 @@ public struct WidgetThemeSnapshot: Codable, Equatable, Sendable {
         defaultWidgetStyle: WidgetStyle = .modern,
         vibrantPaletteKey: String = "default",
         badgeRoleHexes: [String: String] = WidgetThemeSnapshot.defaultBadgeRoleHexes,
+        badgeStyleIsTinted: Bool = false,
         rotationCadence: WidgetRotationCadence = .daily,
         sentencePaperStyle: WidgetSentencePaperStyle = .matchReader,
         sentenceFontStyle: WidgetSentenceFontStyle = .matchReader,
@@ -553,6 +555,7 @@ public struct WidgetThemeSnapshot: Codable, Equatable, Sendable {
         self.defaultWidgetStyle = defaultWidgetStyle
         self.vibrantPaletteKey = vibrantPaletteKey
         self.badgeRoleHexes = badgeRoleHexes
+        self.badgeStyleIsTinted = badgeStyleIsTinted
         self.rotationCadence = rotationCadence
         self.sentencePaperStyle = sentencePaperStyle
         self.sentenceFontStyle = sentenceFontStyle
@@ -565,7 +568,7 @@ public struct WidgetThemeSnapshot: Codable, Equatable, Sendable {
         case romanticBarHex, platonicBarHex
         case readerBgLightHex, readerBgDarkHex, readerFgLightHex, readerFgDarkHex
         case readerFontFamily, readerTextAlignment, highlightColors, highlightColorsDark
-        case defaultWidgetStyle, vibrantPaletteKey, badgeRoleHexes
+        case defaultWidgetStyle, vibrantPaletteKey, badgeRoleHexes, badgeStyleIsTinted
         case rotationCadence, sentencePaperStyle, sentenceFontStyle, sentenceAlignment, sentenceTextSize
     }
 
@@ -588,6 +591,7 @@ public struct WidgetThemeSnapshot: Codable, Equatable, Sendable {
         defaultWidgetStyle = try container.decodeIfPresent(WidgetStyle.self, forKey: .defaultWidgetStyle) ?? .modern
         vibrantPaletteKey = try container.decodeIfPresent(String.self, forKey: .vibrantPaletteKey) ?? "default"
         badgeRoleHexes = try container.decodeIfPresent([String: String].self, forKey: .badgeRoleHexes) ?? Self.defaultBadgeRoleHexes
+        badgeStyleIsTinted = try container.decodeIfPresent(Bool.self, forKey: .badgeStyleIsTinted) ?? false
         rotationCadence = try container.decodeIfPresent(WidgetRotationCadence.self, forKey: .rotationCadence) ?? .daily
         sentencePaperStyle = try container.decodeIfPresent(WidgetSentencePaperStyle.self, forKey: .sentencePaperStyle) ?? .matchReader
         sentenceFontStyle = try container.decodeIfPresent(WidgetSentenceFontStyle.self, forKey: .sentenceFontStyle) ?? .matchReader

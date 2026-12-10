@@ -2,35 +2,12 @@
 import SwiftUI
 
 /// Unified AO3 tag and metadata pill shared across library rows, series rows,
-/// email detail, search result cards, and reading statistics.
+/// email detail, search result cards, appearance previews, and reading statistics.
 /// Resolves colors from `BadgeColorTable` using the active `ThemePaletteStore`
 /// badge and accent palettes.
 struct AO3TagPill: View {
-    enum PillSize {
-        case compact
-        case regular
-
-        var font: Font {
-            switch self {
-            case .compact: return .caption2
-            case .regular: return .caption
-            }
-        }
-
-        var horizontalPadding: CGFloat {
-            switch self {
-            case .compact: return 6
-            case .regular: return 8
-            }
-        }
-
-        var verticalPadding: CGFloat {
-            switch self {
-            case .compact: return 2
-            case .regular: return 3
-            }
-        }
-    }
+    static let horizontalPadding: CGFloat = 6
+    static let verticalPadding: CGFloat = 2
 
     let label: String
     let role: AO3TagRole
@@ -38,7 +15,6 @@ struct AO3TagPill: View {
     var isFirstListed: Bool
     var isItalic: Bool
     var trailingBadge: String?
-    var size: PillSize
     var lineLimit: Int?
 
     init(
@@ -48,7 +24,6 @@ struct AO3TagPill: View {
         isFirstListed: Bool = false,
         isItalic: Bool = false,
         trailingBadge: String? = nil,
-        size: PillSize = .compact,
         lineLimit: Int? = nil
     ) {
         self.label = label
@@ -57,14 +32,12 @@ struct AO3TagPill: View {
         self.isFirstListed = isFirstListed
         self.isItalic = isItalic
         self.trailingBadge = trailingBadge
-        self.size = size
         self.lineLimit = lineLimit
     }
 
     init(
         pill: TagPillDisplay,
         isSelected: Bool = false,
-        size: PillSize = .compact,
         lineLimit: Int? = nil
     ) {
         self.init(
@@ -72,7 +45,6 @@ struct AO3TagPill: View {
             role: pill.role,
             isSelected: isSelected,
             isFirstListed: pill.isFirstListed,
-            size: size,
             lineLimit: lineLimit
         )
     }
@@ -127,10 +99,10 @@ struct AO3TagPill: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .font(isFirstListed ? size.font.weight(.semibold) : size.font)
+        .font(isFirstListed ? .caption2.weight(.semibold) : .caption2)
         .fixedSize(horizontal: lineLimit == nil, vertical: false)
-        .padding(.horizontal, size.horizontalPadding)
-        .padding(.vertical, size.verticalPadding)
+        .padding(.horizontal, Self.horizontalPadding)
+        .padding(.vertical, Self.verticalPadding)
         .background(resolved.background, in: Capsule())
         .foregroundStyle(resolved.foreground)
         .overlay {

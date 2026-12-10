@@ -737,24 +737,7 @@ struct AppearanceSettingsTab: View {
 
         return FlowLayout(spacing: 6) {
             ForEach(samples, id: \.0) { label, role in
-                let resolved = BadgeColorTable.colors(
-                    for: label,
-                    role: role,
-                    palette: themeStore.badgeColorPalette,
-                    accent: themeStore.appAccentPalette
-                )
-                Text(label)
-                    .font(.caption2)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
-                    .background(resolved.background)
-                    .foregroundStyle(resolved.foreground)
-                    .clipShape(Capsule())
-                    .overlay {
-                        if let border = resolved.border {
-                            Capsule().strokeBorder(border, lineWidth: 0.75)
-                        }
-                    }
+                AO3TagPill(label: label, role: role)
             }
         }
         .padding(.vertical, 4)

@@ -422,7 +422,6 @@ struct ReadingGoalView: View {
                                     AO3TagPill(
                                         label: wedge.name,
                                         role: .fandom,
-                                        size: .regular,
                                         lineLimit: 1
                                     )
                                 }
@@ -447,9 +446,23 @@ struct ReadingGoalView: View {
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(NSColor.separatorColor).opacity(0.4), lineWidth: 0.5))
     }
 
+    private var relationshipBarColor: Color {
+        let store = ThemePaletteStore.shared
+        if store.badgeColorPalette == .monochrome || store.badgeColorPalette == .semantic {
+            return store.appAccentPalette.primaryColor
+        }
+        return BadgeColorTable.colors(
+            for: "",
+            role: .relationship,
+            palette: store.badgeColorPalette,
+            accent: store.appAccentPalette
+        ).foreground
+    }
+
     private var relationshipsCard: some View {
         let rels = insights.topRelationships
         let maxValue = rels.map { insightsMetric == .words ? $0.words : $0.works }.max() ?? 1
+        let barColor = relationshipBarColor
 
         return VStack(alignment: .leading, spacing: 14) {
             HStack {
@@ -479,19 +492,8 @@ struct ReadingGoalView: View {
                                 AO3TagPill(
                                     label: rel.name,
                                     role: .relationship,
-                                    size: .regular,
                                     lineLimit: 1
                                 )
-
-                                Text(rel.isRomantic ? "Romantic (/)" : "Platonic (&)")
-                                    .font(.system(size: 9, weight: .semibold))
-                                    .padding(.horizontal, 5)
-                                    .padding(.vertical, 1)
-                                    .background(
-                                        rel.isRomantic ? Color.pink.opacity(0.12) : Color.blue.opacity(0.12),
-                                        in: RoundedRectangle(cornerRadius: 4)
-                                    )
-                                    .foregroundStyle(rel.isRomantic ? Color.pink : Color.blue)
 
                                 Spacer()
 
@@ -506,7 +508,7 @@ struct ReadingGoalView: View {
                                         .fill(Color.secondary.opacity(0.12))
                                         .frame(height: 6)
                                     RoundedRectangle(cornerRadius: 3)
-                                        .fill(rel.isRomantic ? Color.pink : Color.blue)
+                                        .fill(barColor)
                                         .frame(width: max(4, geo.size.width * fraction), height: 6)
                                 }
                             }
@@ -549,8 +551,7 @@ struct ReadingGoalView: View {
                         AO3TagPill(
                             label: tag.name,
                             role: .freeform,
-                            trailingBadge: metricLabel,
-                            size: .regular
+                            trailingBadge: metricLabel
                         )
                     }
                 }

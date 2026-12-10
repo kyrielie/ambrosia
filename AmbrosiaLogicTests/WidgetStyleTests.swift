@@ -130,4 +130,34 @@ final class WidgetStyleTests: XCTestCase {
         XCTAssertEqual(charcoalLight.backgroundOverrideHex, "#1E1E22")
         XCTAssertEqual(charcoalLight.foregroundHex, "#EAEAEF")
     }
+
+    func testWidgetStylePalettePropagatesTintedBadgeFlagAndNeutralRoles() {
+        let tintedTheme = WidgetThemeSnapshot(
+            surfaceLightHex: "#FFFFFF",
+            surfaceDarkHex: "#242426",
+            accentPrimaryHex: "#2F6690",
+            accentSecondaryHex: "#7EC8E3",
+            romanticBarHex: "#EC4899",
+            platonicBarHex: "#3B82F6",
+            readerBgLightHex: "#FFFDF6",
+            readerBgDarkHex: "#242426",
+            readerFgLightHex: "#1A1A1A",
+            readerFgDarkHex: "#E8E0D4",
+            readerFontFamily: "Iowan Old Style",
+            readerTextAlignment: "left",
+            highlightColors: [:],
+            badgeRoleHexes: [:],
+            badgeStyleIsTinted: true
+        )
+        for style in WidgetStyle.allCases {
+            let palette = WidgetStylePalette.resolve(
+                style: style,
+                colorScheme: .light,
+                renderMode: .fullColor,
+                theme: tintedTheme
+            )
+            XCTAssertTrue(palette.badgeStyleIsTinted, "Expected badgeStyleIsTinted for \(style)")
+            XCTAssertTrue(palette.badgeRoleHexes.isEmpty, "Expected neutral empty badgeRoleHexes for \(style)")
+        }
+    }
 }

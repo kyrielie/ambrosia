@@ -82,6 +82,7 @@ final class WidgetSuiteTests: XCTestCase {
         XCTAssertEqual(snap.theme.defaultWidgetStyle, .modern)
         XCTAssertEqual(snap.theme.vibrantPaletteKey, "default")
         XCTAssertEqual(snap.theme.highlightColorsDark, snap.theme.highlightColors)
+        XCTAssertFalse(snap.theme.badgeStyleIsTinted)
         XCTAssertEqual(snap.theme.rotationCadence, .daily)
         XCTAssertEqual(snap.theme.sentencePaperStyle, .matchReader)
         XCTAssertEqual(snap.theme.sentenceFontStyle, .matchReader)
