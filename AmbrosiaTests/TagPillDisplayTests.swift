@@ -101,4 +101,17 @@ final class TagPillDisplayTests: XCTestCase {
             XCTAssertFalse(pill.isFirstListed, "Series pill \(pill.label) should not be marked as first-listed")
         }
     }
+
+    func testAO3TagPillAccessibilityLabelsAndSizes() {
+        let firstRel = AO3TagPill(label: "A/B", role: .relationship, isFirstListed: true)
+        XCTAssertEqual(firstRel.resolvedAccessibilityLabel, "First-listed relationship: A/B")
+
+        let firstChar = AO3TagPill(label: "Alice", role: .character, isFirstListed: true)
+        XCTAssertEqual(firstChar.resolvedAccessibilityLabel, "First-listed character: Alice")
+
+        let statPill = AO3TagPill(label: "Slow Burn", role: .freeform, trailingBadge: "120k", size: .regular)
+        XCTAssertEqual(statPill.resolvedAccessibilityLabel, "Slow Burn, 120k")
+        XCTAssertEqual(AO3TagPill.PillSize.compact.horizontalPadding, 6)
+        XCTAssertEqual(AO3TagPill.PillSize.regular.horizontalPadding, 8)
+    }
 }

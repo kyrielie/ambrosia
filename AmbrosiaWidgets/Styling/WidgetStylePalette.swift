@@ -112,7 +112,7 @@ public struct WidgetStylePalette: Equatable, Sendable {
                 pillTextHex: isDark ? "#EEEEEE" : "#333333",
                 readerBackgroundHex: isDark ? "#333333" : "#FFFDF6",
                 readerForegroundHex: isDark ? "#EEEEEE" : "#1A1A1A",
-                readerFontFamily: "Georgia",
+                readerFontFamily: theme.readerFontFamily,
                 badgeRoleHexes: theme.badgeRoleHexes
             )
 
@@ -262,5 +262,83 @@ public extension WidgetStylePalette {
 
     var secondaryTextColor: Color {
         renderMode.isFullColor ? Color(widgetHex: secondaryTextHex) : .secondary
+    }
+}
+
+public struct WidgetSentencePaperAppearance: Equatable, Sendable {
+    public let isReaderPaper: Bool
+    public let backgroundOverrideHex: String?
+    public let foregroundHex: String
+    public let secondaryHex: String
+
+    public init(
+        isReaderPaper: Bool,
+        backgroundOverrideHex: String?,
+        foregroundHex: String,
+        secondaryHex: String
+    ) {
+        self.isReaderPaper = isReaderPaper
+        self.backgroundOverrideHex = backgroundOverrideHex
+        self.foregroundHex = foregroundHex
+        self.secondaryHex = secondaryHex
+    }
+}
+
+public extension WidgetStylePalette {
+    static func resolveSentenceFont(
+        style: WidgetSentenceFontStyle,
+        readerFontFamily: String
+    ) -> WidgetResolvedFont {
+        switch style {
+        case .matchReader: return resolveReaderFont(from: readerFontFamily)
+        case .serif:       return .system(.serif)
+        case .sansSerif:   return .system(.default)
+        case .georgia:     return .custom("Georgia")
+        case .palatino:    return .custom("Palatino")
+        case .monospaced:  return .system(.monospaced)
+        }
+    }
+
+    static func resolveSentencePaper(
+        style: WidgetSentencePaperStyle,
+        palette: WidgetStylePalette
+    ) -> WidgetSentencePaperAppearance {
+        switch style {
+        case .matchReader:
+            return WidgetSentencePaperAppearance(
+                isReaderPaper: true,
+                backgroundOverrideHex: nil,
+                foregroundHex: palette.readerForegroundHex,
+                secondaryHex: palette.secondaryTextHex
+            )
+        case .paper:
+            return WidgetSentencePaperAppearance(
+                isReaderPaper: true,
+                backgroundOverrideHex: palette.isDark ? "#262421" : "#FFFDF6",
+                foregroundHex: palette.isDark ? "#EDE6DA" : "#1A1A1A",
+                secondaryHex: palette.isDark ? "#A89F91" : "#5C5852"
+            )
+        case .sepia:
+            return WidgetSentencePaperAppearance(
+                isReaderPaper: true,
+                backgroundOverrideHex: palette.isDark ? "#2C241B" : "#F4ECD8",
+                foregroundHex: palette.isDark ? "#E8DCC6" : "#3B2F23",
+                secondaryHex: palette.isDark ? "#B09E84" : "#6E5D4B"
+            )
+        case .charcoal:
+            return WidgetSentencePaperAppearance(
+                isReaderPaper: true,
+                backgroundOverrideHex: "#1E1E22",
+                foregroundHex: "#EAEAEF",
+                secondaryHex: "#A1A1AA"
+            )
+        case .widgetStyle:
+            return WidgetSentencePaperAppearance(
+                isReaderPaper: false,
+                backgroundOverrideHex: nil,
+                foregroundHex: palette.primaryTextHex,
+                secondaryHex: palette.secondaryTextHex
+            )
+        }
     }
 }

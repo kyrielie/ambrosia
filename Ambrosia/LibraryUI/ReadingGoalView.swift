@@ -413,9 +413,19 @@ struct ReadingGoalView: View {
                                 Circle()
                                     .fill(wedge.color)
                                     .frame(width: 8, height: 8)
-                                Text(wedge.name)
-                                    .font(.subheadline)
-                                    .lineLimit(1)
+                                if wedge.name == "Other" {
+                                    Text(wedge.name)
+                                        .font(.subheadline)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                } else {
+                                    AO3TagPill(
+                                        label: wedge.name,
+                                        role: .fandom,
+                                        size: .regular,
+                                        lineLimit: 1
+                                    )
+                                }
                                 Spacer()
                                 Text(insightsMetric == .words ? formatWords(wedge.value) : "\(wedge.value) \(wedge.value == 1 ? "work" : "works")")
                                     .font(.caption)
@@ -444,7 +454,7 @@ struct ReadingGoalView: View {
         return VStack(alignment: .leading, spacing: 14) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Top Ships & Relationships")
+                    Text("Top Pairings")
                         .font(.headline)
                     Text("Ranked by frequency in reading history")
                         .font(.caption)
@@ -454,7 +464,7 @@ struct ReadingGoalView: View {
             }
 
             if rels.isEmpty {
-                Text("No relationship metadata recorded for this time period.")
+                Text("No pairing metadata recorded for this time period.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .padding(.vertical, 8)
@@ -466,9 +476,12 @@ struct ReadingGoalView: View {
 
                         VStack(alignment: .leading, spacing: 4) {
                             HStack(spacing: 6) {
-                                Text(rel.name)
-                                    .font(.subheadline.weight(.medium))
-                                    .lineLimit(1)
+                                AO3TagPill(
+                                    label: rel.name,
+                                    role: .relationship,
+                                    size: .regular,
+                                    lineLimit: 1
+                                )
 
                                 Text(rel.isRomantic ? "Romantic (/)" : "Platonic (&)")
                                     .font(.system(size: 9, weight: .semibold))
@@ -532,17 +545,13 @@ struct ReadingGoalView: View {
             } else {
                 FlowLayout(spacing: 8) {
                     ForEach(Array(tags.prefix(12))) { tag in
-                        HStack(spacing: 5) {
-                            Text(tag.name)
-                                .font(.caption.weight(.medium))
-                            let label = insightsMetric == .words ? formatWords(tag.words) : "\(tag.works)"
-                            Text(label)
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4)
-                        .background(Color.secondary.opacity(0.12), in: Capsule())
+                        let metricLabel = insightsMetric == .words ? formatWords(tag.words) : "\(tag.works)"
+                        AO3TagPill(
+                            label: tag.name,
+                            role: .freeform,
+                            trailingBadge: metricLabel,
+                            size: .regular
+                        )
                     }
                 }
                 .padding(.vertical, 2)
@@ -656,12 +665,22 @@ struct ReadingGoalView: View {
         let today = calendar.startOfDay(for: Date())
         let dayWords = dailyWordCounts
 
-        // 12 weeks of days (84 days)
-        let totalDays = 84
-        let days: [Date] = (0..<totalDays).compactMap { offset in
-            calendar.date(byAdding: .day, value: -(totalDays - 1 - offset), to: today)
+        // 52 calendar-aligned weeks ending on the current week
+        let weekCount = 52
+        let weekday = calendar.component(.weekday, from: today)
+        let daysFromWeekStart = (weekday - calendar.firstWeekday + 7) % 7
+        let currentWeekStart = calendar.date(byAdding: .day, value: -daysFromWeekStart, to: today) ?? today
+        let gridStart = calendar.date(byAdding: .day, value: -(weekCount - 1) * 7, to: currentWeekStart) ?? today
+
+        let days: [Date] = (0..<(weekCount * 7)).compactMap { offset in
+            calendar.date(byAdding: .day, value: offset, to: gridStart)
         }
 
+        let monthHeaders = heatmapMonthHeaders(days: days, weekCount: weekCount, calendar: calendar)
+        let weekdaySymbols = calendar.shortWeekdaySymbols
+        let cellSize: CGFloat = 9.5
+        let cellSpacing: CGFloat = 2
+        let colStride = cellSize + cellSpacing
         let maxWords = dayWords.values.max() ?? 1
 
         return VStack(alignment: .leading, spacing: 12) {
@@ -669,7 +688,7 @@ struct ReadingGoalView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Daily Reading Activity")
                         .font(.headline)
-                    Text("Last 12 weeks of reading sessions")
+                    Text("Last 52 weeks of reading sessions")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -685,34 +704,94 @@ struct ReadingGoalView: View {
                 }
             }
 
-            // Grid: 12 columns x 7 rows
-            HStack(spacing: 3) {
-                ForEach(0..<12, id: \.self) { col in
-                    VStack(spacing: 3) {
-                        ForEach(0..<7, id: \.self) { row in
-                            let index = col * 7 + row
-                            if index < days.count {
-                                let day = days[index]
-                                let key = dayKey(for: day)
-                                let words = dayWords[key] ?? 0
-                                let fraction = maxWords > 0 ? min(1.0, Double(words) / Double(maxWords)) : 0.0
+            VStack(alignment: .leading, spacing: 4) {
+                // Month labels aligned directly above the week column where each month starts
+                ZStack(alignment: .leading) {
+                    Color.clear.frame(
+                        width: CGFloat(weekCount) * colStride - cellSpacing,
+                        height: 12
+                    )
+                    ForEach(monthHeaders, id: \.week) { header in
+                        Text(header.label)
+                            .font(.system(size: 9, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .fixedSize()
+                            .offset(x: CGFloat(header.week) * colStride)
+                    }
+                }
+                .padding(.leading, 26)
 
-                                RoundedRectangle(cornerRadius: 2)
-                                    .fill(heatColor(fraction: fraction, hasActivity: words > 0))
-                                    .frame(width: 13, height: 13)
-                                    .help("\(dateFormatter.string(from: day)): \(formatWords(words))")
+                HStack(alignment: .top, spacing: 4) {
+                    // Weekday axis aligned with calendar.firstWeekday
+                    VStack(alignment: .trailing, spacing: cellSpacing) {
+                        ForEach(0..<7, id: \.self) { row in
+                            let symIdx = (calendar.firstWeekday - 1 + row) % 7
+                            let showLabel = (row == 1 || row == 3 || row == 5)
+                            Text(showLabel && weekdaySymbols.indices.contains(symIdx) ? weekdaySymbols[symIdx] : "")
+                                .font(.system(size: 8.5))
+                                .foregroundStyle(.secondary)
+                                .frame(width: 22, height: cellSize, alignment: .trailing)
+                        }
+                    }
+
+                    // Grid: 52 columns x 7 rows
+                    HStack(spacing: cellSpacing) {
+                        ForEach(0..<weekCount, id: \.self) { col in
+                            VStack(spacing: cellSpacing) {
+                                ForEach(0..<7, id: \.self) { row in
+                                    let index = col * 7 + row
+                                    if index < days.count {
+                                        let day = days[index]
+                                        let isFuture = day > today
+                                        let key = dayKey(for: day)
+                                        let words = isFuture ? 0 : (dayWords[key] ?? 0)
+                                        let fraction = maxWords > 0 ? min(1.0, Double(words) / Double(maxWords)) : 0.0
+
+                                        RoundedRectangle(cornerRadius: 2)
+                                            .fill(
+                                                isFuture
+                                                    ? Color.clear
+                                                    : heatColor(fraction: fraction, hasActivity: words > 0)
+                                            )
+                                            .frame(width: cellSize, height: cellSize)
+                                            .help(isFuture ? "" : "\(dateFormatter.string(from: day)): \(formatWords(words))")
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .center)
-            .padding(.vertical, 6)
+            .padding(.vertical, 4)
         }
         .padding(16)
         .surfaceBackground(.card, fallback: Color(NSColor.windowBackgroundColor))
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(NSColor.separatorColor).opacity(0.4), lineWidth: 0.5))
+    }
+
+    private func heatmapMonthHeaders(
+        days: [Date],
+        weekCount: Int,
+        calendar: Calendar
+    ) -> [(week: Int, label: String)] {
+        var headers: [(week: Int, label: String)] = []
+        var lastMonth = -1
+        var lastLabeledWeek = -10
+        for col in 0..<weekCount {
+            let idx = col * 7
+            guard idx < days.count else { continue }
+            let month = calendar.component(.month, from: days[idx])
+            if month != lastMonth {
+                if col - lastLabeledWeek >= 3 {
+                    headers.append((week: col, label: monthShortName(month)))
+                    lastLabeledWeek = col
+                }
+                lastMonth = month
+            }
+        }
+        return headers
     }
 
     private func heatColor(fraction: Double, hasActivity: Bool = true) -> Color {
@@ -884,27 +963,13 @@ struct ReadingGoalView: View {
     }
 
     private var currentStreakDays: Int {
-        let counts = dailyWordCounts
         let calendar = Calendar.current
-        var current = 0
-        var checkDate = calendar.startOfDay(for: Date())
-
-        // If today has activity, start from today; else start from yesterday
-        let todayKey = dayKey(for: checkDate)
-        if (counts[todayKey] ?? 0) == 0 {
-            checkDate = calendar.date(byAdding: .day, value: -1, to: checkDate) ?? checkDate
-        }
-
-        while true {
-            let key = dayKey(for: checkDate)
-            if let words = counts[key], words > 0 {
-                current += 1
-                checkDate = calendar.date(byAdding: .day, value: -1, to: checkDate) ?? checkDate
-            } else {
-                break
-            }
-        }
-        return current
+        let activeDays = Set(
+            historyEntries
+                .filter { ($0.wordsRead ?? 0) > 0 }
+                .map { calendar.startOfDay(for: $0.sessionStart) }
+        )
+        return ReadingSpeedMath.streakDays(activeDays: activeDays, calendar: calendar)
     }
 
     private var monthlyWordBreakdown: [Int: Int] {
@@ -1011,7 +1076,7 @@ struct ReadingGoalView: View {
     private func loadData() async {
         guard let metaDB = session.metaDB else { return }
         let goal = await metaDB.currentReadingGoal()
-        let history = (try? await metaDB.recentReadingHistory(limit: 500)) ?? []
+        let history = (try? await metaDB.recentReadingHistory(limit: 5000)) ?? []
 
         let uniqueBookIDs = Array(Set(history.map(\.calibreID)))
         var titles: [Int: String] = [:]

@@ -10,6 +10,11 @@ enum WidgetPreferences {
     private static let quoteBookFilterKey = "widget.quoteBookFilterJSON"
     private static let tagModeKey = "widget.tagMode"
     private static let tagMaxWorkCountKey = "widget.tagMaxWorkCount"
+    private static let rotationCadenceKey = "widget.rotationCadence"
+    private static let sentencePaperStyleKey = "widget.sentencePaperStyle"
+    private static let sentenceFontStyleKey = "widget.sentenceFontStyle"
+    private static let sentenceAlignmentKey = "widget.sentenceAlignment"
+    private static let sentenceTextSizeKey = "widget.sentenceTextSize"
 
     static var libraryScope: WidgetLibraryScope {
         get { WidgetLibraryScope(storageValue: UserDefaults.standard.string(forKey: libraryScopeKey)) }
@@ -85,6 +90,61 @@ enum WidgetPreferences {
         set {
             UserDefaults.standard.set(max(2, min(9_999, newValue)), forKey: tagMaxWorkCountKey)
         }
+    }
+
+    static var rotationCadence: WidgetRotationCadence {
+        get {
+            if let raw = UserDefaults.standard.string(forKey: rotationCadenceKey),
+               let cadence = WidgetRotationCadence(rawValue: raw) {
+                return cadence
+            }
+            return .daily
+        }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: rotationCadenceKey) }
+    }
+
+    static var sentencePaperStyle: WidgetSentencePaperStyle {
+        get {
+            if let raw = UserDefaults.standard.string(forKey: sentencePaperStyleKey),
+               let style = WidgetSentencePaperStyle(rawValue: raw) {
+                return style
+            }
+            return .matchReader
+        }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: sentencePaperStyleKey) }
+    }
+
+    static var sentenceFontStyle: WidgetSentenceFontStyle {
+        get {
+            if let raw = UserDefaults.standard.string(forKey: sentenceFontStyleKey),
+               let style = WidgetSentenceFontStyle(rawValue: raw) {
+                return style
+            }
+            return .matchReader
+        }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: sentenceFontStyleKey) }
+    }
+
+    static var sentenceAlignment: WidgetSentenceAlignment {
+        get {
+            if let raw = UserDefaults.standard.string(forKey: sentenceAlignmentKey),
+               let alignment = WidgetSentenceAlignment(rawValue: raw) {
+                return alignment
+            }
+            return .matchReader
+        }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: sentenceAlignmentKey) }
+    }
+
+    static var sentenceTextSize: WidgetSentenceTextSize {
+        get {
+            if let raw = UserDefaults.standard.string(forKey: sentenceTextSizeKey),
+               let size = WidgetSentenceTextSize(rawValue: raw) {
+                return size
+            }
+            return .standard
+        }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: sentenceTextSizeKey) }
     }
 
     // MARK: - Presets

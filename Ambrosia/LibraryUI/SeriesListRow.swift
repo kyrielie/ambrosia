@@ -260,26 +260,7 @@ struct SeriesListRow: View, Equatable {
     }
 
     private func tagPill(_ label: String, role: AO3TagRole, isSelected: Bool) -> some View {
-        let store = ThemePaletteStore.shared
-        let resolved = BadgeColorTable.colors(
-            for: label,
-            role: role,
-            palette: store.badgeColorPalette,
-            accent: store.appAccentPalette,
-            isSelected: isSelected
-        )
-        return Text(label)
-            .font(.caption2)
-            .fixedSize(horizontal: true, vertical: false)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(resolved.background, in: Capsule())
-            .foregroundStyle(resolved.foreground)
-            .overlay {
-                if let border = resolved.border {
-                    Capsule().strokeBorder(border, lineWidth: 0.75)
-                }
-            }
+        AO3TagPill(label: label, role: role, isSelected: isSelected)
     }
 
     private var indexPopover: some View {

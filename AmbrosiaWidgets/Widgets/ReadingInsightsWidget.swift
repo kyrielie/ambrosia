@@ -49,7 +49,7 @@ struct ReadingInsightsWidget: Widget {
             ReadingInsightsWidgetView(entry: entry)
         }
         .configurationDisplayName("Reading Insights")
-        .description("Goal progress, reading activity, monthly volume, top fandoms, and ships.")
+        .description("Goal progress, reading activity, monthly volume, top fandoms, and pairings.")
         .supportedFamilies([.systemMedium, .systemLarge])
     }
 }
@@ -94,22 +94,23 @@ private struct ReadingInsightsWidgetView: View {
     }
 
     private var largeThreeTierDashboard: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 7) {
             goalAndHeatmapSection(compact: true)
 
             Divider().opacity(0.30)
 
             monthlyVolumeSection(compact: true)
-                .frame(height: 82)
+                .frame(height: 58)
 
             Divider().opacity(0.30)
 
-            HStack(alignment: .top, spacing: 14) {
-                topFandomsSection(maxItems: 3)
-                    .frame(maxWidth: .infinity, alignment: .topLeading)
-                topShipsSection(maxItems: 3)
-                    .frame(maxWidth: .infinity, alignment: .topLeading)
-            }
+            topFandomsSection(maxItems: 2)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+
+            Divider().opacity(0.30)
+
+            topShipsSection(maxItems: 2)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
         }
     }
 
@@ -155,11 +156,17 @@ private struct ReadingInsightsWidgetView: View {
         }
     }
 
+    private var heatmapWeekCount: Int {
+        let count = entry.snapshot.insights.heatmapDays.count / 7
+        return count >= 12 ? count : WidgetAppGroup.heatmapWeekCount
+    }
+
     private var heatmapGrid: some View {
         let days = entry.snapshot.insights.heatmapDays
-        return HStack(spacing: 2.5) {
-            ForEach(0..<12, id: \.self) { week in
-                VStack(spacing: 2.5) {
+        let weeks = heatmapWeekCount
+        return HStack(spacing: 2) {
+            ForEach(0..<weeks, id: \.self) { week in
+                VStack(spacing: 2) {
                     ForEach(0..<7, id: \.self) { day in
                         let idx = week * 7 + day
                         let level = idx < days.count ? days[idx].level : 0
@@ -187,22 +194,24 @@ private struct ReadingInsightsWidgetView: View {
     }
 
     private var heatmapMonthTicks: some View {
-        let cal = Calendar.current
-        let formatter = DateFormatter()
-        formatter.dateFormat = "MMM"
-        let now = entry.date
-        let monthLabels: [String] = [-2, -1, 0].compactMap { offset in
-            guard let date = cal.date(byAdding: .month, value: offset, to: now) else { return nil }
-            return formatter.string(from: date)
-        }
-        return HStack {
-            ForEach(Array(monthLabels.enumerated()), id: \.offset) { idx, label in
-                if idx > 0 { Spacer() }
-                Text(label)
-                    .font(.system(size: 8.5, weight: .medium))
-                    .foregroundStyle(Color(widgetHex: palette.secondaryTextHex))
+        let weeks = heatmapWeekCount
+        let ticks = WidgetHeatmapLayout.monthTicks(
+            for: entry.snapshot.insights.heatmapDays,
+            weekCount: weeks
+        )
+        return GeometryReader { geo in
+            let colWidth = geo.size.width / CGFloat(max(1, weeks))
+            ZStack(alignment: .leading) {
+                ForEach(ticks, id: \.weekIndex) { tick in
+                    Text(tick.label)
+                        .font(.system(size: 8.5, weight: .medium))
+                        .foregroundStyle(Color(widgetHex: palette.secondaryTextHex))
+                        .fixedSize()
+                        .offset(x: CGFloat(tick.weekIndex) * colWidth)
+                }
             }
         }
+        .frame(height: 11)
     }
 
     private func topFandomsSection(maxItems: Int) -> some View {
@@ -252,13 +261,13 @@ private struct ReadingInsightsWidgetView: View {
         let rels = Array(entry.snapshot.insights.topRelationships.prefix(maxItems))
         let maxWords = max(1, rels.map(\.words).max() ?? 1)
         return VStack(alignment: .leading, spacing: 6) {
-            Text("TOP SHIPS")
+            Text("TOP PAIRINGS")
                 .font(.system(size: 9.5, weight: .bold))
                 .tracking(0.6)
                 .foregroundStyle(Color(widgetHex: palette.secondaryTextHex))
 
             if rels.isEmpty {
-                Text("No relationship stats recorded yet.")
+                Text("No pairing stats recorded yet.")
                     .font(.system(size: 10.5))
                     .foregroundStyle(Color(widgetHex: palette.secondaryTextHex))
             } else {

@@ -30,15 +30,17 @@ struct ReadLaterProvider: AppIntentTimelineProvider {
     func timeline(for configuration: ReadLaterIntent, in context: Context) async -> Timeline<ReadLaterEntry> {
         let snap = await WidgetSnapshotStore.loadWithLoopbackRefresh() ?? .placeholder
         let cursor = WidgetSnapshotStore.cursor(forKey: WidgetAppGroup.readLaterCursorKey)
-        let entry = ReadLaterEntry(
-            date: Date(),
-            snapshot: snap,
-            lengthBucket: configuration.lengthBucket,
-            styleOption: configuration.style,
-            cursor: cursor
-        )
-        let nextDay = Calendar.current.startOfDay(for: Date().addingTimeInterval(86_400))
-        return Timeline(entries: [entry], policy: .after(nextDay))
+        let schedule = WidgetSelectionMath.timelineSchedule(from: Date(), cadence: snap.theme.rotationCadence)
+        let entries = schedule.entryDates.map { entryDate in
+            ReadLaterEntry(
+                date: entryDate,
+                snapshot: snap,
+                lengthBucket: configuration.lengthBucket,
+                styleOption: configuration.style,
+                cursor: cursor
+            )
+        }
+        return Timeline(entries: entries, policy: .after(schedule.reloadAfter))
     }
 }
 
@@ -154,7 +156,10 @@ private struct ReadLaterWidgetView: View {
             entry.lengthBucket.matches(wordCount: $0.wordCount)
         }
         guard !filtered.isEmpty else { return [] }
-        let seed = WidgetSelectionMath.dailySeed(for: entry.date)
+        let seed = WidgetSelectionMath.bucketedSeed(
+            for: entry.date,
+            cadence: entry.snapshot.theme.rotationCadence
+        )
         let count = family == .systemLarge ? min(6, filtered.count) : min(2, filtered.count)
         var result: [WidgetWorkItem] = []
         for offset in 0..<count {
@@ -313,7 +318,10 @@ private struct ReadLaterWidgetView: View {
         guard count > 1 else { return Array(0..<max(1, count)) }
         var indices = Array(0..<count)
         let idFingerprint = items.map { String($0.calibreID) }.joined(separator: ",")
-        let baseSeed = WidgetSelectionMath.dailySeed(for: date)
+        let baseSeed = WidgetSelectionMath.bucketedSeed(
+            for: date,
+            cadence: entry.snapshot.theme.rotationCadence
+        )
         var state = UInt64(
             WidgetSelectionMath.saltedSeed(baseSeed: baseSeed, salt: "shelf-palette-\(cursor)-\(idFingerprint)")
         )

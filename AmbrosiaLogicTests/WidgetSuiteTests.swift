@@ -82,6 +82,11 @@ final class WidgetSuiteTests: XCTestCase {
         XCTAssertEqual(snap.theme.defaultWidgetStyle, .modern)
         XCTAssertEqual(snap.theme.vibrantPaletteKey, "default")
         XCTAssertEqual(snap.theme.highlightColorsDark, snap.theme.highlightColors)
+        XCTAssertEqual(snap.theme.rotationCadence, .daily)
+        XCTAssertEqual(snap.theme.sentencePaperStyle, .matchReader)
+        XCTAssertEqual(snap.theme.sentenceFontStyle, .matchReader)
+        XCTAssertEqual(snap.theme.sentenceAlignment, .matchReader)
+        XCTAssertEqual(snap.theme.sentenceTextSize, .standard)
         let item = try XCTUnwrap(snap.currentlyReading.first)
         XCTAssertEqual(item.calibreID, 1)
         XCTAssertEqual(item.primaryFandom, "Original Work")
@@ -397,5 +402,84 @@ final class WidgetSuiteTests: XCTestCase {
     func testFreeformTagDeepLinkURL() {
         let item = WidgetTagItem(tag: "Mutual Pining", workCount: 14, libraryHash: "abc123")
         XCTAssertEqual(item.deepLinkURL?.absoluteString, "ambrosia://search?library=abc123&tag=Mutual%20Pining")
+    }
+
+    // MARK: - 8. Rotation Cadence & DST-Safe Timeline Schedule
+
+    func testBucketedSeedAcrossCadences() throws {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
+
+        let t01 = try XCTUnwrap(cal.date(from: DateComponents(year: 2026, month: 6, day: 15, hour: 1, minute: 30)))
+        let t03 = try XCTUnwrap(cal.date(from: DateComponents(year: 2026, month: 6, day: 15, hour: 3, minute: 45)))
+        let t04 = try XCTUnwrap(cal.date(from: DateComponents(year: 2026, month: 6, day: 15, hour: 4, minute: 0)))
+        let t12 = try XCTUnwrap(cal.date(from: DateComponents(year: 2026, month: 6, day: 15, hour: 12, minute: 0)))
+        let nextDay = try XCTUnwrap(cal.date(from: DateComponents(year: 2026, month: 6, day: 16, hour: 1, minute: 30)))
+
+        XCTAssertEqual(WidgetSelectionMath.bucketedSeed(for: t01, cadence: .manualOnly, calendar: cal), 0)
+        XCTAssertEqual(WidgetSelectionMath.bucketedSeed(for: nextDay, cadence: .manualOnly, calendar: cal), 0)
+
+        XCTAssertEqual(
+            WidgetSelectionMath.bucketedSeed(for: t01, cadence: .daily, calendar: cal),
+            WidgetSelectionMath.dailySeed(for: t01, calendar: cal)
+        )
+        XCTAssertEqual(
+            WidgetSelectionMath.bucketedSeed(for: t01, cadence: .daily, calendar: cal),
+            WidgetSelectionMath.bucketedSeed(for: t12, cadence: .daily, calendar: cal)
+        )
+
+        XCTAssertEqual(
+            WidgetSelectionMath.bucketedSeed(for: t01, cadence: .every4Hours, calendar: cal),
+            WidgetSelectionMath.bucketedSeed(for: t03, cadence: .every4Hours, calendar: cal)
+        )
+        XCTAssertNotEqual(
+            WidgetSelectionMath.bucketedSeed(for: t03, cadence: .every4Hours, calendar: cal),
+            WidgetSelectionMath.bucketedSeed(for: t04, cadence: .every4Hours, calendar: cal)
+        )
+
+        XCTAssertEqual(
+            WidgetSelectionMath.bucketedSeed(for: t01, cadence: .every12Hours, calendar: cal),
+            WidgetSelectionMath.bucketedSeed(for: t04, cadence: .every12Hours, calendar: cal)
+        )
+        XCTAssertNotEqual(
+            WidgetSelectionMath.bucketedSeed(for: t04, cadence: .every12Hours, calendar: cal),
+            WidgetSelectionMath.bucketedSeed(for: t12, cadence: .every12Hours, calendar: cal)
+        )
+
+        XCTAssertNotEqual(
+            WidgetSelectionMath.bucketedSeed(for: t01, cadence: .hourly, calendar: cal),
+            WidgetSelectionMath.bucketedSeed(for: t03, cadence: .hourly, calendar: cal)
+        )
+    }
+
+    func testTimelineSchedulePrepopulatesSubDailyAndIsDSTSafe() throws {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
+
+        // Spring-forward day in America/New_York (2026-03-08 has 23 hours).
+        let now = try XCTUnwrap(cal.date(from: DateComponents(year: 2026, month: 3, day: 8, hour: 0, minute: 30)))
+
+        let daily = WidgetSelectionMath.timelineSchedule(from: now, cadence: .daily, calendar: cal)
+        XCTAssertEqual(daily.entryDates, [now])
+        XCTAssertEqual(cal.component(.day, from: daily.reloadAfter), 9)
+        XCTAssertEqual(cal.component(.hour, from: daily.reloadAfter), 0)
+
+        let manual = WidgetSelectionMath.timelineSchedule(from: now, cadence: .manualOnly, calendar: cal)
+        XCTAssertEqual(manual.entryDates, [now])
+        XCTAssertEqual(manual.reloadAfter, daily.reloadAfter)
+
+        let every4 = WidgetSelectionMath.timelineSchedule(from: now, cadence: .every4Hours, calendar: cal)
+        XCTAssertEqual(every4.entryDates.count, 7) // now + 6 boundaries
+        XCTAssertGreaterThan(every4.reloadAfter, every4.entryDates.last ?? .distantPast)
+        for idx in 1..<every4.entryDates.count {
+            XCTAssertGreaterThan(every4.entryDates[idx], every4.entryDates[idx - 1])
+        }
+
+        let hourly = WidgetSelectionMath.timelineSchedule(from: now, cadence: .hourly, calendar: cal)
+        XCTAssertEqual(hourly.entryDates.count, 25) // now + 24 boundaries
+        XCTAssertGreaterThan(hourly.reloadAfter, hourly.entryDates.last ?? .distantPast)
+        for idx in 1..<hourly.entryDates.count {
+            XCTAssertGreaterThan(hourly.entryDates[idx], hourly.entryDates[idx - 1])
+        }
     }
 }

@@ -50,7 +50,15 @@ public enum WidgetKindID {
     public static let readingInsights  = "com.kyrielie.ambrosia.widgets.reading-insights"
     public static let plainSentence    = "com.kyrielie.ambrosia.widgets.plain-sentence"
     public static let readLater        = "com.kyrielie.ambrosia.widgets.read-later"
+    public static let randomBook       = "com.kyrielie.ambrosia.widgets.random-book"
     public static let randomTag        = "com.kyrielie.ambrosia.widgets.random-tag"
+
+    public static let rotatingKinds: [String] = [
+        plainSentence,
+        randomBook,
+        readLater,
+        randomTag
+    ]
 }
 
 // MARK: - WidgetSnapshotWriter
@@ -63,22 +71,30 @@ final class WidgetSnapshotWriter {
     static let shared = WidgetSnapshotWriter()
 
     var hasPendingWrite: Bool { debounceTask != nil }
+    var hasPendingStyleWrite: Bool { styleDebounceTask != nil }
 
     private let debounceNanoseconds: UInt64
+    private let styleDebounceNanoseconds: UInt64
     private let onReloadTimelines: ([String]?) -> Void
     private var debounceTask: Task<Void, Never>?
     private var pendingKinds: Set<String> = []
     private var reloadAllPending = false
+    private var styleDebounceTask: Task<Void, Never>?
+    private var pendingStyleKinds: Set<String> = []
+    private var reloadAllStylePending = false
     private var lastContentHash: String?
+    private var lastWrittenSnapshot: WidgetSnapshot?
 
     private var observerTokens: [NSObjectProtocol] = []
     private var cancellables = Set<AnyCancellable>()
 
     init(
         debounceNanoseconds: UInt64 = 8_000_000_000,
+        styleDebounceNanoseconds: UInt64 = 300_000_000,
         onReloadTimelines: (([String]?) -> Void)? = nil
     ) {
         self.debounceNanoseconds = debounceNanoseconds
+        self.styleDebounceNanoseconds = styleDebounceNanoseconds
         self.onReloadTimelines = onReloadTimelines ?? { kinds in
             if let kinds, !kinds.isEmpty {
                 for kind in kinds {
@@ -96,19 +112,23 @@ final class WidgetSnapshotWriter {
         }
         observerTokens.removeAll()
 
-        let names: [Notification.Name] = [
-            .libraryContentsDidChange,
-            .bookStateDidChange,
-            .collectionsDidChange,
-            .visibilityRulesDidChange,
-            .annotationsDidChange,
-            .readingGoalDidChange,
-            .seriesOrMergedCollectionDidChange,
-            .appAccentDidChange,
-            .surfacePaletteDidChange,
-            .badgePaletteDidChange
+        let dataRoutes: [(Notification.Name, [String]?)] = [
+            (.libraryContentsDidChange, nil),
+            (.collectionsDidChange, nil),
+            (.visibilityRulesDidChange, nil),
+            (.seriesOrMergedCollectionDidChange, nil),
+            (.bookStateDidChange, [
+                WidgetKindID.currentlyReading,
+                WidgetKindID.dailyReading,
+                WidgetKindID.readingInsights
+            ]),
+            (.annotationsDidChange, [WidgetKindID.plainSentence]),
+            (.readingGoalDidChange, [
+                WidgetKindID.dailyReading,
+                WidgetKindID.readingInsights
+            ])
         ]
-        for name in names {
+        for (name, kinds) in dataRoutes {
             let token = NotificationCenter.default.addObserver(
                 forName: name,
                 object: nil,
@@ -116,11 +136,31 @@ final class WidgetSnapshotWriter {
             ) { [weak self, weak session] _ in
                 guard let self, let session else { return }
                 Task { @MainActor in
-                    self.scheduleWrite(session: session)
+                    self.scheduleWrite(session: session, affectedKinds: kinds)
                 }
             }
             observerTokens.append(token)
         }
+
+        let styleNames: [Notification.Name] = [
+            .appAccentDidChange,
+            .surfacePaletteDidChange,
+            .badgePaletteDidChange
+        ]
+        for name in styleNames {
+            let token = NotificationCenter.default.addObserver(
+                forName: name,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                guard let self else { return }
+                Task { @MainActor in
+                    self.scheduleStyleRefresh()
+                }
+            }
+            observerTokens.append(token)
+        }
+
         let readyToken = NotificationCenter.default.addObserver(
             forName: .librarySnapshotsDidBecomeReady, object: nil, queue: .main
         ) { [weak self, weak session] _ in
@@ -138,9 +178,9 @@ final class WidgetSnapshotWriter {
         cancellables.removeAll()
         ReaderPreferences.shared.preferenceChangeKind
             .receive(on: DispatchQueue.main)
-            .sink { [weak self, weak session] _ in
-                guard let self, let session else { return }
-                self.scheduleWrite(session: session)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                self.scheduleStyleRefresh(affectedKinds: [WidgetKindID.plainSentence])
             }
             .store(in: &cancellables)
         if session.library != nil, session.metaDB != nil {
@@ -169,12 +209,70 @@ final class WidgetSnapshotWriter {
         }
     }
 
+    /// Coalesces aesthetic-only changes (theme, accent, badge palette, reader appearance)
+    /// over a short debounce and updates only `snapshot.theme` without running database queries.
+    func scheduleStyleRefresh(affectedKinds: [String]? = nil) {
+        if let affectedKinds {
+            pendingStyleKinds.formUnion(affectedKinds)
+        } else {
+            reloadAllStylePending = true
+        }
+        styleDebounceTask?.cancel()
+        styleDebounceTask = Task { @MainActor [weak self] in
+            do {
+                try await Task.sleep(nanoseconds: self?.styleDebounceNanoseconds ?? 300_000_000)
+            } catch {
+                return
+            }
+            guard let self, !Task.isCancelled else { return }
+            let kinds = self.reloadAllStylePending ? nil : Array(self.pendingStyleKinds)
+            await self.flushStyleOnly(affectedKinds: kinds)
+        }
+    }
+
+    /// Rewrites the cached canonical snapshot with a fresh `WidgetThemeSnapshot`
+    /// without re-querying Calibre, MetaDB, FilterEvaluator, or PassageDatabase.
+    func flushStyleOnly(
+        affectedKinds: [String]? = nil,
+        force: Bool = false
+    ) async {
+        styleDebounceTask?.cancel()
+        styleDebounceTask = nil
+
+        let kindsToReload = reloadAllStylePending
+            ? nil
+            : (affectedKinds ?? (pendingStyleKinds.isEmpty ? nil : Array(pendingStyleKinds)))
+        pendingStyleKinds.removeAll()
+        reloadAllStylePending = false
+
+        guard let base = lastWrittenSnapshot ?? loadCanonicalSnapshotFromDisk() else {
+            return
+        }
+        let updated = WidgetSnapshotMerger.withTheme(base, theme: buildThemeSnapshot())
+        await writeCanonicalSnapshot(updated, affectedKinds: kindsToReload, force: force)
+    }
+
+    private func loadCanonicalSnapshotFromDisk() -> WidgetSnapshot? {
+        guard let url = WidgetAppGroup.appSupportSnapshotURL,
+              let data = try? Data(contentsOf: url) else {
+            return nil
+        }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try? decoder.decode(WidgetSnapshot.self, from: data)
+    }
+
     func clearSnapshot() {
         debounceTask?.cancel()
         debounceTask = nil
         pendingKinds.removeAll()
         reloadAllPending = false
+        styleDebounceTask?.cancel()
+        styleDebounceTask = nil
+        pendingStyleKinds.removeAll()
+        reloadAllStylePending = false
         lastContentHash = nil
+        lastWrittenSnapshot = nil
 
         // Preserve per-library cached JSON files on library close/switch so pinned
         // and All Libraries widgets stay populated. Prune only removed libraries.
@@ -328,6 +426,9 @@ final class WidgetSnapshotWriter {
         let digest = SHA256.hash(data: hashData)
         let contentHash = digest.map { String(format: "%02x", $0) }.joined()
         if !force && contentHash == lastContentHash {
+            if lastWrittenSnapshot == nil {
+                lastWrittenSnapshot = snapshot
+            }
             return
         }
 
@@ -345,6 +446,7 @@ final class WidgetSnapshotWriter {
                 try payload.write(to: canonicalURL, options: [.atomic])
             }
             lastContentHash = contentHash
+            lastWrittenSnapshot = snapshot
 
             if !AppEnvironment.isRunningTests {
                 _ = await WidgetLoopbackServer.shared.waitUntilListening(timeout: 2.0)
@@ -502,11 +604,23 @@ final class WidgetSnapshotWriter {
 
         let thirtyDaysAgo = cal.date(byAdding: .day, value: -30, to: now)
         let metaInsights = (try? await metaDB.readingStatsInsights(start: thirtyDaysAgo, end: now)) ?? ReadingStatsInsights()
+        let resolvedSpeed: (wph: Double, activeSeconds: Double)
+        if metaInsights.wordsPerHour > 0 {
+            resolvedSpeed = (metaInsights.wordsPerHour, metaInsights.activeSeconds)
+        } else {
+            let allTimeInsights = (try? await metaDB.readingStatsInsights(start: nil, end: nil)) ?? ReadingStatsInsights()
+            if allTimeInsights.wordsPerHour > 0 {
+                resolvedSpeed = (allTimeInsights.wordsPerHour, allTimeInsights.activeSeconds)
+            } else {
+                resolvedSpeed = (ReadingSpeedMath.defaultWordsPerHour, 0)
+            }
+        }
         let heatmapDays = Self.buildHeatmapDays(history: history, calendar: cal, now: now)
         let monthlyWords = buildMonthlyStats(history: history, calendar: cal, now: now)
 
         let insights = WidgetInsightsSnapshot(
-            wordsPerHour: metaInsights.wordsPerHour > 0 ? metaInsights.wordsPerHour : 15_000,
+            wordsPerHour: resolvedSpeed.wph,
+            activeSeconds: resolvedSpeed.activeSeconds,
             heatmapDays: heatmapDays,
             topFandoms: metaInsights.topFandoms.prefix(5).map {
                 WidgetFandomStat(name: $0.name, words: $0.words, works: $0.works)
@@ -645,7 +759,12 @@ final class WidgetSnapshotWriter {
             highlightColorsDark: highlightDarkMap,
             defaultWidgetStyle: WidgetDefaultStylePreference.current(),
             vibrantPaletteKey: vibrantKey,
-            badgeRoleHexes: Self.badgeRoleHexes(for: store.badgeColorPalette, accent: accent)
+            badgeRoleHexes: Self.badgeRoleHexes(for: store.badgeColorPalette, accent: accent),
+            rotationCadence: WidgetPreferences.rotationCadence,
+            sentencePaperStyle: WidgetPreferences.sentencePaperStyle,
+            sentenceFontStyle: WidgetPreferences.sentenceFontStyle,
+            sentenceAlignment: WidgetPreferences.sentenceAlignment,
+            sentenceTextSize: WidgetPreferences.sentenceTextSize
         )
     }
 
@@ -1160,20 +1279,12 @@ final class WidgetSnapshotWriter {
     }
 
     private func computeStreakDays(history: [ReadingHistoryEntry], calendar: Calendar, now: Date) -> Int {
-        let activeDays = Set(history.map { calendar.startOfDay(for: $0.sessionStart) })
-        var streak = 0
-        var cursor = calendar.startOfDay(for: now)
-        if !activeDays.contains(cursor),
-           let yesterday = calendar.date(byAdding: .day, value: -1, to: cursor),
-           activeDays.contains(yesterday) {
-            cursor = yesterday
-        }
-        while activeDays.contains(cursor) {
-            streak += 1
-            guard let prev = calendar.date(byAdding: .day, value: -1, to: cursor) else { break }
-            cursor = prev
-        }
-        return streak
+        let activeDays = Set(
+            history
+                .filter { ($0.wordsRead ?? 0) > 0 }
+                .map { calendar.startOfDay(for: $0.sessionStart) }
+        )
+        return ReadingSpeedMath.streakDays(activeDays: activeDays, calendar: calendar, now: now)
     }
 
     static func buildHeatmapDays(
@@ -1189,8 +1300,10 @@ final class WidgetSnapshotWriter {
         let today = calendar.startOfDay(for: now)
         let weekday = calendar.component(.weekday, from: today)
         let daysFromWeekStart = (weekday - calendar.firstWeekday + 7) % 7
+        let weekCount = WidgetAppGroup.heatmapWeekCount
+        let totalDays = WidgetAppGroup.heatmapDayCount
         guard let currentWeekStart = calendar.date(byAdding: .day, value: -daysFromWeekStart, to: today),
-              let gridStart = calendar.date(byAdding: .day, value: -77, to: currentWeekStart) else {
+              let gridStart = calendar.date(byAdding: .day, value: -(weekCount - 1) * 7, to: currentWeekStart) else {
             return []
         }
 
@@ -1200,8 +1313,8 @@ final class WidgetSnapshotWriter {
 
         let maxWords = max(1, wordsByDay.values.max() ?? 1)
         var days: [WidgetHeatmapDay] = []
-        days.reserveCapacity(84)
-        for offset in 0..<84 {
+        days.reserveCapacity(totalDays)
+        for offset in 0..<totalDays {
             guard let day = calendar.date(byAdding: .day, value: offset, to: gridStart) else { continue }
             let words = day > today ? 0 : (wordsByDay[day] ?? 0)
             let level: Int

@@ -1,6 +1,6 @@
 import Foundation
 
-final class DebounceTimer {
+final class DebounceTimer: @unchecked Sendable {
     private var workItem: DispatchWorkItem?
     private let lock = NSLock()
     private let queue: DispatchQueue

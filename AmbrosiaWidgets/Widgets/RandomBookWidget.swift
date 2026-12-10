@@ -47,16 +47,18 @@ struct RandomBookProvider: AppIntentTimelineProvider {
         let snap = await WidgetSnapshotStore.loadWithLoopbackRefresh() ?? .placeholder
         let key = cursorKey(for: context.family)
         let cursor = WidgetSnapshotStore.cursor(forKey: key)
-        let entry = RandomBookEntry(
-            date: Date(),
-            snapshot: snap,
-            lengthBucket: configuration.lengthBucket,
-            styleOption: configuration.style,
-            cursorKey: key,
-            cursor: cursor
-        )
-        let nextDay = Calendar.current.startOfDay(for: Date().addingTimeInterval(86_400))
-        return Timeline(entries: [entry], policy: .after(nextDay))
+        let schedule = WidgetSelectionMath.timelineSchedule(from: Date(), cadence: snap.theme.rotationCadence)
+        let entries = schedule.entryDates.map { entryDate in
+            RandomBookEntry(
+                date: entryDate,
+                snapshot: snap,
+                lengthBucket: configuration.lengthBucket,
+                styleOption: configuration.style,
+                cursorKey: key,
+                cursor: cursor
+            )
+        }
+        return Timeline(entries: entries, policy: .after(schedule.reloadAfter))
     }
 }
 
@@ -130,7 +132,10 @@ private struct RandomBookWidgetView: View {
         let filtered = stablePool.filter {
             entry.lengthBucket.matches(wordCount: $0.wordCount)
         }
-        let baseSeed = WidgetSelectionMath.dailySeed(for: entry.date)
+        let baseSeed = WidgetSelectionMath.bucketedSeed(
+            for: entry.date,
+            cadence: entry.snapshot.theme.rotationCadence
+        )
         let seed = WidgetSelectionMath.saltedSeed(baseSeed: baseSeed, salt: entry.cursorKey)
         guard let idx = WidgetSelectionMath.indexedPosition(count: filtered.count, seed: seed, cursor: entry.cursor) else {
             return nil
@@ -260,10 +265,17 @@ private struct RandomBookWidgetView: View {
             Text("·")
                 .font(.system(size: 10))
                 .foregroundStyle(Color(widgetHex: palette.secondaryTextHex))
-            Text(statusText(for: item))
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(Color(widgetHex: palette.accentHex))
-                .lineLimit(1)
+            if family == .systemSmall && (item.yearsAgo ?? 0) <= 0 {
+                Image(systemName: item.isComplete ? "checkmark.circle.fill" : "circle.dashed")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(Color(widgetHex: palette.accentHex))
+                    .accessibilityLabel(item.isComplete ? "Complete" : "Work in Progress")
+            } else {
+                Text(statusText(for: item))
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Color(widgetHex: palette.accentHex))
+                    .lineLimit(1)
+            }
             Spacer(minLength: 2)
             WidgetCycleButton(
                 intent: CycleRandomBookIntent(cursorKey: entry.cursorKey),

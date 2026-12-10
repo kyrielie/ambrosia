@@ -33,6 +33,11 @@ struct WidgetSettingsTab: View {
     @State private var quoteBookFilter: FilterExpression = WidgetPreferences.quoteBookFilter
     @State private var tagMode: WidgetTagMode = WidgetPreferences.tagMode
     @State private var tagMaxWorkCount: Int = WidgetPreferences.tagMaxWorkCount
+    @State private var rotationCadence: WidgetRotationCadence = WidgetPreferences.rotationCadence
+    @State private var sentencePaperStyle: WidgetSentencePaperStyle = WidgetPreferences.sentencePaperStyle
+    @State private var sentenceFontStyle: WidgetSentenceFontStyle = WidgetPreferences.sentenceFontStyle
+    @State private var sentenceAlignment: WidgetSentenceAlignment = WidgetPreferences.sentenceAlignment
+    @State private var sentenceTextSize: WidgetSentenceTextSize = WidgetPreferences.sentenceTextSize
 
     @State private var showingBookFilterSheet = false
     @State private var showingQuoteFilterSheet = false
@@ -46,6 +51,13 @@ struct WidgetSettingsTab: View {
     private func triggerForceRefresh() {
         Task {
             await WidgetSnapshotWriter.shared.flushNow(session: session, force: true)
+            lastRefreshedAt = Date()
+        }
+    }
+
+    private func triggerStyleRefresh(affectedKinds: [String]? = nil) {
+        Task {
+            await WidgetSnapshotWriter.shared.flushStyleOnly(affectedKinds: affectedKinds, force: true)
             lastRefreshedAt = Date()
         }
     }
@@ -162,6 +174,47 @@ struct WidgetSettingsTab: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+
+                Picker("Sentence Paper", selection: $sentencePaperStyle) {
+                    ForEach(WidgetSentencePaperStyle.allCases) { style in
+                        Text(style.displayName).tag(style)
+                    }
+                }
+                .onChange(of: sentencePaperStyle) { _, newValue in
+                    WidgetPreferences.sentencePaperStyle = newValue
+                    triggerStyleRefresh(affectedKinds: [WidgetKindID.plainSentence])
+                }
+
+                Picker("Sentence Font", selection: $sentenceFontStyle) {
+                    ForEach(WidgetSentenceFontStyle.allCases) { style in
+                        Text(style.displayName).tag(style)
+                    }
+                }
+                .onChange(of: sentenceFontStyle) { _, newValue in
+                    WidgetPreferences.sentenceFontStyle = newValue
+                    triggerStyleRefresh(affectedKinds: [WidgetKindID.plainSentence])
+                }
+
+                Picker("Sentence Alignment", selection: $sentenceAlignment) {
+                    ForEach(WidgetSentenceAlignment.allCases) { alignment in
+                        Text(alignment.displayName).tag(alignment)
+                    }
+                }
+                .onChange(of: sentenceAlignment) { _, newValue in
+                    WidgetPreferences.sentenceAlignment = newValue
+                    triggerStyleRefresh(affectedKinds: [WidgetKindID.plainSentence])
+                }
+
+                Picker("Sentence Size", selection: $sentenceTextSize) {
+                    ForEach(WidgetSentenceTextSize.allCases) { size in
+                        Text(size.displayName).tag(size)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .onChange(of: sentenceTextSize) { _, newValue in
+                    WidgetPreferences.sentenceTextSize = newValue
+                    triggerStyleRefresh(affectedKinds: [WidgetKindID.plainSentence])
+                }
             }
 
             Section("Random Freeform Tags") {
@@ -199,6 +252,25 @@ struct WidgetSettingsTab: View {
                 }
             }
 
+            Section("Rotation Cadence") {
+                Picker("Rotate Discovery Widgets", selection: $rotationCadence) {
+                    ForEach(WidgetRotationCadence.allCases) { cadence in
+                        Text(cadence.displayName).tag(cadence)
+                    }
+                }
+                .onChange(of: rotationCadence) { _, newValue in
+                    WidgetPreferences.rotationCadence = newValue
+                    triggerStyleRefresh(affectedKinds: WidgetKindID.rotatingKinds)
+                }
+
+                Text(
+                    "Controls how often Plain Sentence, Random Book, Read Later, and Random Freeform Tag "
+                        + "rotate to a new item. Reading stats always refresh when you read."
+                )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             Section("Desktop Widget Style") {
                 Picker("Default Style", selection: $defaultStyle) {
                     ForEach(WidgetStyle.allCases) { style in
@@ -208,7 +280,7 @@ struct WidgetSettingsTab: View {
                 .pickerStyle(.segmented)
                 .onChange(of: defaultStyle) { _, newValue in
                     WidgetDefaultStylePreference.set(newValue)
-                    triggerForceRefresh()
+                    triggerStyleRefresh()
                 }
 
                 livePreviewStrip

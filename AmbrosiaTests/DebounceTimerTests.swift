@@ -1,3 +1,4 @@
+import os
 import XCTest
 @testable import Ambrosia
 
@@ -30,7 +31,7 @@ final class DebounceTimerTests: XCTestCase {
     func testRescheduleBeforeFirstFiresCancelsFirst() {
         let timer = DebounceTimer(delay: delay, queue: queue)
         var firstCount = 0
-        var secondCount = 0
+        let secondCount = OSAllocatedUnfairLock(initialState: 0)
         let expectation = expectation(description: "second action fires")
 
         timer.schedule { firstCount += 1 }
@@ -38,14 +39,14 @@ final class DebounceTimerTests: XCTestCase {
         // cancelled before it ever runs.
         queue.asyncAfter(deadline: .now() + delay / 4) {
             timer.schedule {
-                secondCount += 1
+                secondCount.withLock { $0 += 1 }
                 expectation.fulfill()
             }
         }
 
         waitForExpectations(timeout: 1.0)
         XCTAssertEqual(firstCount, 0, "the superseded action must never fire")
-        XCTAssertEqual(secondCount, 1)
+        XCTAssertEqual(secondCount.withLock { $0 }, 1)
     }
 
     func testCancelBeforeDelayElapsedPreventsAction() {

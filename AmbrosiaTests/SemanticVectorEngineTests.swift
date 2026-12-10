@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import XCTest
 import Accelerate
+import os
+import XCTest
 @testable import Ambrosia
 
 final class SemanticVectorEngineTests: XCTestCase {
@@ -141,14 +142,14 @@ final class SemanticVectorEngineTests: XCTestCase {
 
         let engine = SemanticSearchEngine(storageURL: tempDir)
 
-        var reportedProgress: [(completed: Int, total: Int)] = []
+        let reportedProgress = OSAllocatedUnfairLock(initialState: [(completed: Int, total: Int)]())
         let initialDocs = [
             (id: 101, text: "Title: Space Adventures. Fandom: Sci-Fi. Tags: Spaceship, Exploration."),
             (id: 102, text: "Title: Medieval Quest. Fandom: Fantasy. Tags: Magic, Dragons.")
         ]
 
         await engine.index(documents: initialDocs, incremental: false) { completed, total in
-            reportedProgress.append((completed, total))
+            reportedProgress.withLock { $0.append((completed, total)) }
         }
 
         let initialCount = await engine.count

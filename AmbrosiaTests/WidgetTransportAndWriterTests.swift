@@ -66,4 +66,39 @@ final class WidgetTransportAndWriterTests: XCTestCase {
         await writer.writeSnapshot(.placeholder, force: false)
         XCTAssertEqual(reloadCount, 4, "After clearSnapshot resets lastContentHash, next write must reload")
     }
+
+    @MainActor
+    func testStyleOnlyRefreshReusesCachedSnapshotAndTargetsKinds() async {
+        var recordedKinds: [[String]?] = []
+        let writer = WidgetSnapshotWriter(
+            debounceNanoseconds: 50_000_000,
+            styleDebounceNanoseconds: 20_000_000
+        ) { kinds in
+            recordedKinds.append(kinds)
+        }
+
+        // Seed canonical snapshot in memory
+        await writer.writeSnapshot(.placeholder, force: true)
+        XCTAssertEqual(recordedKinds.count, 1)
+        XCTAssertNil(recordedKinds[0])
+
+        // Style-only refresh with targeted kind should work without a LibrarySession
+        await writer.flushStyleOnly(affectedKinds: [WidgetKindID.plainSentence], force: true)
+        XCTAssertEqual(recordedKinds.count, 2)
+        XCTAssertEqual(recordedKinds[1], [WidgetKindID.plainSentence])
+
+        // Non-forced identical style refresh should skip reload via hash check
+        await writer.flushStyleOnly(affectedKinds: [WidgetKindID.plainSentence], force: false)
+        XCTAssertEqual(recordedKinds.count, 2)
+
+        // Coalesced scheduled style refresh should fire after short debounce
+        writer.scheduleStyleRefresh(affectedKinds: [WidgetKindID.plainSentence])
+        XCTAssertTrue(writer.hasPendingStyleWrite)
+        try? await Task.sleep(nanoseconds: 60_000_000)
+        XCTAssertFalse(writer.hasPendingStyleWrite)
+    }
+
+    func testWidgetKindIDIncludesRandomBook() {
+        XCTAssertEqual(WidgetKindID.randomBook, "com.kyrielie.ambrosia.widgets.random-book")
+    }
 }

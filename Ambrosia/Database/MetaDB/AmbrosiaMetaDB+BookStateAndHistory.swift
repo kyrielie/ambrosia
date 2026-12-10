@@ -3,12 +3,10 @@ import Foundation
 import SQLite
 
 extension AmbrosiaMetaDB {
-    // MARK: - Reading session write path (incomplete — no callers)
+    // MARK: - Reading session write path
     //
-    // These three methods manage `reading_history` and `book_opens` row lifecycle.
-    // The schema and query logic are complete. The call sites in `ReaderWindowController`
-    // have not been wired up. See "Not Yet Built" in docs/not-yet-built.md.
-    // Do not delete; do not treat as live code.
+    // Manages `reading_history` and `book_opens` row lifecycle.
+    // Called from `ReaderViewController+Progress.swift`.
 
     func closeZombieReadingSessions(calibreID: Int, endedAt: Date = Date()) throws {
         _ = endedAt
@@ -136,6 +134,7 @@ extension AmbrosiaMetaDB {
 
         var totalWords = 0
         var totalActiveSeconds = 0.0
+        var speedSamples: [(words: Int, durationSeconds: TimeInterval)] = []
         var activeCalibreIDs = Set<Int>()
 
         var fandomWords: [String: Int] = [:]
@@ -158,7 +157,8 @@ extension AmbrosiaMetaDB {
                let sDate = iso.date(from: sStr),
                let eDate = iso.date(from: eStr) {
                 let duration = max(0, eDate.timeIntervalSince(sDate))
-                totalActiveSeconds += min(duration, 14400.0)
+                totalActiveSeconds += min(duration, ReadingSpeedMath.maxSessionSeconds)
+                speedSamples.append((words: words, durationSeconds: duration))
             }
 
             let fandoms = decodeStrings(row[metaSafe: 4] as? String)
@@ -180,8 +180,7 @@ extension AmbrosiaMetaDB {
             }
         }
 
-        let hours = totalActiveSeconds / 3600.0
-        let wph = hours > 0 ? Double(totalWords) / hours : 0.0
+        let wph = ReadingSpeedMath.wordsPerHour(from: speedSamples)
 
         let topFandoms = fandomWords
             .map { FandomInsight(name: $0.key, words: $0.value, works: fandomWorks[$0.key]?.count ?? 0) }

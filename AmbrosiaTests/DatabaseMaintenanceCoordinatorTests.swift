@@ -1,3 +1,4 @@
+import os
 import XCTest
 @testable import Ambrosia
 
@@ -61,21 +62,21 @@ final class DatabaseMaintenanceCoordinatorTests: XCTestCase {
     func testCancelAllTriggersRegisteredCallbacks() async {
         let coordinator = DatabaseMaintenanceCoordinator()
 
-        var cancelled1 = false
-        var cancelled2 = false
+        let cancelledFlags = OSAllocatedUnfairLock(initialState: (first: false, second: false))
 
         await coordinator.withMaintenance(kind: .compactAndVacuum, detail: "Lib1", onCancel: {
-            cancelled1 = true
+            cancelledFlags.withLock { $0.first = true }
         }, work: {
             await coordinator.withMaintenance(kind: .indexingFTS, detail: "Lib2", onCancel: {
-                cancelled2 = true
+                cancelledFlags.withLock { $0.second = true }
             }, work: {
                 coordinator.cancelAll()
             })
         })
 
-        XCTAssertTrue(cancelled1)
-        XCTAssertTrue(cancelled2)
+        let flags = cancelledFlags.withLock { $0 }
+        XCTAssertTrue(flags.first)
+        XCTAssertTrue(flags.second)
     }
 
     func testWithMaintenanceScope() async {

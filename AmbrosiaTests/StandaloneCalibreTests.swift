@@ -229,8 +229,8 @@ final class StandaloneCalibreTests: XCTestCase {
         let archive = try Archive(url: url, accessMode: .create)
 
         let mimetype = Data("application/epub+zip".utf8)
-        try archive.addEntry(with: "mimetype", type: .file, uncompressedSize: UInt32(mimetype.count), compressionMethod: .none) { position, size in
-            mimetype.subdata(in: position..<(position + size))
+        try archive.addEntry(with: "mimetype", type: .file, uncompressedSize: Int64(mimetype.count), compressionMethod: .none) { position, size in
+            mimetype.subdata(in: Int(position)..<(Int(position) + size))
         }
 
         let containerXML = Data("""
@@ -241,8 +241,13 @@ final class StandaloneCalibreTests: XCTestCase {
           </rootfiles>
         </container>
         """.utf8)
-        try archive.addEntry(with: "META-INF/container.xml", type: .file, uncompressedSize: UInt32(containerXML.count), compressionMethod: .none) { pos, size in
-            containerXML.subdata(in: pos..<(pos + size))
+        try archive.addEntry(
+            with: "META-INF/container.xml",
+            type: .file,
+            uncompressedSize: Int64(containerXML.count),
+            compressionMethod: .none
+        ) { pos, size in
+            containerXML.subdata(in: Int(pos)..<(Int(pos) + size))
         }
 
         let subjectsXML = spec.subjects.map { "<dc:subject>\($0)</dc:subject>" }.joined(separator: "\n    ")
@@ -264,8 +269,8 @@ final class StandaloneCalibreTests: XCTestCase {
           </spine>
         </package>
         """.utf8)
-        try archive.addEntry(with: "content.opf", type: .file, uncompressedSize: UInt32(opfXML.count), compressionMethod: .none) { position, size in
-            opfXML.subdata(in: position..<(position + size))
+        try archive.addEntry(with: "content.opf", type: .file, uncompressedSize: Int64(opfXML.count), compressionMethod: .none) { position, size in
+            opfXML.subdata(in: Int(position)..<(Int(position) + size))
         }
 
         let chapterXML = Data("""
@@ -278,8 +283,8 @@ final class StandaloneCalibreTests: XCTestCase {
         </body>
         </html>
         """.utf8)
-        try archive.addEntry(with: "chapter1.xhtml", type: .file, uncompressedSize: UInt32(chapterXML.count), compressionMethod: .none) { position, size in
-            chapterXML.subdata(in: position..<(position + size))
+        try archive.addEntry(with: "chapter1.xhtml", type: .file, uncompressedSize: Int64(chapterXML.count), compressionMethod: .none) { position, size in
+            chapterXML.subdata(in: Int(position)..<(Int(position) + size))
         }
     }
 

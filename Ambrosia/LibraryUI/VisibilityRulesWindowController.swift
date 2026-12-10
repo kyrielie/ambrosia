@@ -372,7 +372,7 @@ struct VisibilityRulesView: View {
     }
 
     private func reload() async {
-        rules = (try? await session.metaDB?.allVisibilityRules()) ?? []
+        rules = await session.metaDB?.allVisibilityRules() ?? []
         let hiddenIDs = Array(session.cachedBlockedIDs)
         if hiddenIDs.isEmpty {
             hiddenBooks = []

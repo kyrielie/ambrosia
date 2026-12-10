@@ -43,4 +43,91 @@ final class WidgetStyleTests: XCTestCase {
             XCTAssertEqual(dark.count, 3, "Expected 3-stop dark gradient for \(key)")
         }
     }
+
+    func testAO3StylePreservesReaderFontFamily() {
+        let theme = WidgetThemeSnapshot(
+            surfaceLightHex: "#FFFFFF",
+            surfaceDarkHex: "#242426",
+            accentPrimaryHex: "#2F6690",
+            accentSecondaryHex: "#7EC8E3",
+            romanticBarHex: "#EC4899",
+            platonicBarHex: "#3B82F6",
+            readerBgLightHex: "#FFFDF6",
+            readerBgDarkHex: "#242426",
+            readerFgLightHex: "#1A1A1A",
+            readerFgDarkHex: "#E8E0D4",
+            readerFontFamily: "Palatino",
+            readerTextAlignment: "left",
+            highlightColors: [:]
+        )
+        let palette = WidgetStylePalette.resolve(
+            style: .ao3,
+            colorScheme: .light,
+            renderMode: .fullColor,
+            theme: theme
+        )
+        XCTAssertEqual(palette.readerFontFamily, "Palatino")
+        XCTAssertEqual(palette.resolvedReaderFont, .custom("Palatino"))
+    }
+
+    func testSentenceFontResolutionCoversAllStyles() {
+        XCTAssertEqual(
+            WidgetStylePalette.resolveSentenceFont(style: .matchReader, readerFontFamily: "Charter, serif"),
+            .custom("Charter")
+        )
+        XCTAssertEqual(
+            WidgetStylePalette.resolveSentenceFont(style: .serif, readerFontFamily: "Helvetica"),
+            .system(.serif)
+        )
+        XCTAssertEqual(
+            WidgetStylePalette.resolveSentenceFont(style: .sansSerif, readerFontFamily: "Georgia"),
+            .system(.default)
+        )
+        XCTAssertEqual(
+            WidgetStylePalette.resolveSentenceFont(style: .georgia, readerFontFamily: "Helvetica"),
+            .custom("Georgia")
+        )
+        XCTAssertEqual(
+            WidgetStylePalette.resolveSentenceFont(style: .palatino, readerFontFamily: "Helvetica"),
+            .custom("Palatino")
+        )
+        XCTAssertEqual(
+            WidgetStylePalette.resolveSentenceFont(style: .monospaced, readerFontFamily: "Georgia"),
+            .system(.monospaced)
+        )
+    }
+
+    func testSentencePaperResolutionCoversAllStyles() {
+        let lightPalette = WidgetStylePalette.resolve(
+            style: .modern,
+            colorScheme: .light,
+            renderMode: .fullColor,
+            theme: .defaultTheme
+        )
+        let darkPalette = WidgetStylePalette.resolve(
+            style: .modern,
+            colorScheme: .dark,
+            renderMode: .fullColor,
+            theme: .defaultTheme
+        )
+
+        let matchLight = WidgetStylePalette.resolveSentencePaper(style: .matchReader, palette: lightPalette)
+        XCTAssertTrue(matchLight.isReaderPaper)
+        XCTAssertNil(matchLight.backgroundOverrideHex)
+        XCTAssertEqual(matchLight.foregroundHex, lightPalette.readerForegroundHex)
+
+        let widgetFollow = WidgetStylePalette.resolveSentencePaper(style: .widgetStyle, palette: lightPalette)
+        XCTAssertFalse(widgetFollow.isReaderPaper)
+        XCTAssertNil(widgetFollow.backgroundOverrideHex)
+        XCTAssertEqual(widgetFollow.foregroundHex, lightPalette.primaryTextHex)
+
+        let sepiaLight = WidgetStylePalette.resolveSentencePaper(style: .sepia, palette: lightPalette)
+        let sepiaDark = WidgetStylePalette.resolveSentencePaper(style: .sepia, palette: darkPalette)
+        XCTAssertEqual(sepiaLight.backgroundOverrideHex, "#F4ECD8")
+        XCTAssertEqual(sepiaDark.backgroundOverrideHex, "#2C241B")
+
+        let charcoalLight = WidgetStylePalette.resolveSentencePaper(style: .charcoal, palette: lightPalette)
+        XCTAssertEqual(charcoalLight.backgroundOverrideHex, "#1E1E22")
+        XCTAssertEqual(charcoalLight.foregroundHex, "#EAEAEF")
+    }
 }

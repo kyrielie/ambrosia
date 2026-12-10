@@ -32,7 +32,7 @@ final class VisibilityAndFacetIntegrationTests: XCTestCase {
         let library = try XCTUnwrap(session.library)
         let metaDB = try XCTUnwrap(session.metaDB)
 
-        let allBooks = try await library.fetchAllMatchingBooks(
+        let allBooks = await library.fetchAllMatchingBooks(
             ids: nil,
             query: SearchQuery(tagTerms: [], authorTerms: [], titleTerms: [], plainTerms: []),
             sort: .title,
@@ -123,7 +123,7 @@ final class VisibilityAndFacetIntegrationTests: XCTestCase {
         let library = try XCTUnwrap(session.library)
         let metaDB = try XCTUnwrap(session.metaDB)
 
-        let allBooks = try await library.fetchAllMatchingBooks(
+        let allBooks = await library.fetchAllMatchingBooks(
             ids: nil,
             query: SearchQuery(tagTerms: [], authorTerms: [], titleTerms: [], plainTerms: []),
             sort: .title,

@@ -435,42 +435,7 @@ struct BookListRow: View, Equatable {
     }
 
     private func tagPill(_ pill: TagPillDisplay, isSelected: Bool) -> some View {
-        let store = ThemePaletteStore.shared
-        let resolved = BadgeColorTable.colors(
-            for: pill.label,
-            role: pill.role,
-            palette: store.badgeColorPalette,
-            accent: store.appAccentPalette,
-            isSelected: isSelected
-        )
-        return HStack(spacing: 3) {
-            if pill.isFirstListed {
-                if pill.role == .relationship {
-                    Image(systemName: "heart.fill")
-                        .font(.system(size: 7))
-                } else if pill.role == .character {
-                    Image(systemName: "person.fill")
-                        .font(.system(size: 7))
-                }
-            }
-            Text(pill.label)
-        }
-        .font(pill.isFirstListed ? .caption2.weight(.semibold) : .caption2)
-        .fixedSize(horizontal: true, vertical: false)
-        .padding(.horizontal, 6)
-        .padding(.vertical, 2)
-        .background(resolved.background, in: Capsule())
-        .foregroundStyle(resolved.foreground)
-        .overlay {
-            if let border = resolved.border {
-                Capsule().strokeBorder(border, lineWidth: 0.75)
-            }
-        }
-        .accessibilityLabel(
-            pill.isFirstListed
-                ? (pill.role == .relationship ? "First-listed relationship: \(pill.label)" : "First-listed character: \(pill.label)")
-                : pill.label
-        )
+        AO3TagPill(pill: pill, isSelected: isSelected)
     }
 
     private func tagPill(_ label: String, color: Color?, isSelected: Bool) -> some View {

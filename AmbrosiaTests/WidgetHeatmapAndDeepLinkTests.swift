@@ -23,9 +23,9 @@ final class WidgetHeatmapAndDeepLinkTests: XCTestCase {
         for comps in referenceDates {
             let now = try XCTUnwrap(calendar.date(from: comps))
             let days = WidgetSnapshotWriter.buildHeatmapDays(history: [], calendar: calendar, now: now)
-            XCTAssertEqual(days.count, 84)
+            XCTAssertEqual(days.count, WidgetAppGroup.heatmapDayCount)
 
-            for week in 0..<12 {
+            for week in 0..<WidgetAppGroup.heatmapWeekCount {
                 let weekStartDay = try XCTUnwrap(formatter.date(from: days[week * 7].dateISO))
                 XCTAssertEqual(
                     calendar.component(.weekday, from: weekStartDay),
@@ -59,5 +59,31 @@ final class WidgetHeatmapAndDeepLinkTests: XCTestCase {
             ceiling: .teenAndUp
         )
         XCTAssertEqual(teenAndUp, [3, 4, 5])
+    }
+
+    @MainActor
+    func testHeatmapMonthTicksAlignToMonthTransitions() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
+        calendar.firstWeekday = 1
+
+        let now = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 10, hour: 12)))
+        let days = WidgetSnapshotWriter.buildHeatmapDays(history: [], calendar: calendar, now: now)
+        let ticks = WidgetHeatmapLayout.monthTicks(for: days, weekCount: WidgetAppGroup.heatmapWeekCount, calendar: calendar)
+
+        XCTAssertGreaterThanOrEqual(ticks.count, 3)
+        for tick in ticks {
+            let weekDate = days[tick.weekIndex * 7].dateISO
+            let parts = weekDate.split(separator: "-")
+            let month = try XCTUnwrap(Int(parts[1]))
+            XCTAssertEqual(tick.label, calendar.shortMonthSymbols[month - 1])
+        }
+    }
+
+    func testWidgetFormattingDuration() {
+        XCTAssertEqual(WidgetFormatting.duration(minutes: 45), "45m")
+        XCTAssertEqual(WidgetFormatting.duration(minutes: 60), "1h")
+        XCTAssertEqual(WidgetFormatting.duration(minutes: 135), "2h 15m")
+        XCTAssertEqual(WidgetFormatting.duration(minutes: 0), "0m")
     }
 }

@@ -25,6 +25,8 @@ public enum WidgetAppGroup {
     }
     public static let defaultStyleKey = "widget.defaultStyle"
     public static let ratingCeilingKey = "widget.ratingCeiling"
+    public static let heatmapWeekCount = 16
+    public static let heatmapDayCount = heatmapWeekCount * 7
 
     /// Disabled to avoid macOS 15+ TCC "access data from other apps" prompts on non-sandboxed builds.
     /// Snapshots sync via `appSupportSnapshotURL` and `WidgetLoopbackServer` (`127.0.0.1:41927`).
@@ -77,6 +79,121 @@ public enum WidgetStyle: String, Codable, CaseIterable, Identifiable, Sendable {
         case .ao3:     return "AO3 Classic"
         case .glassy:  return "Glassy"
         case .vibrant: return "Colorful Vibrant"
+        }
+    }
+}
+
+public enum WidgetRotationCadence: String, Codable, CaseIterable, Identifiable, Sendable {
+    case hourly
+    case every4Hours
+    case every12Hours
+    case daily
+    case manualOnly
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .hourly:       return "Every Hour"
+        case .every4Hours:  return "Every 4 Hours"
+        case .every12Hours: return "Every 12 Hours"
+        case .daily:        return "Daily"
+        case .manualOnly:   return "Manual Only"
+        }
+    }
+
+    /// Bucket duration in hours, or `nil` when rotation is manual-only.
+    public var intervalHours: Int? {
+        switch self {
+        case .hourly:       return 1
+        case .every4Hours:  return 4
+        case .every12Hours: return 12
+        case .daily:        return 24
+        case .manualOnly:   return nil
+        }
+    }
+}
+
+public enum WidgetSentencePaperStyle: String, Codable, CaseIterable, Identifiable, Sendable {
+    case matchReader
+    case paper
+    case sepia
+    case charcoal
+    case widgetStyle
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .matchReader: return "Match Reader"
+        case .paper:       return "Warm Paper"
+        case .sepia:       return "Sepia"
+        case .charcoal:    return "Charcoal"
+        case .widgetStyle: return "Follow Widget Style"
+        }
+    }
+}
+
+public enum WidgetSentenceFontStyle: String, Codable, CaseIterable, Identifiable, Sendable {
+    case matchReader
+    case serif
+    case sansSerif
+    case georgia
+    case palatino
+    case monospaced
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .matchReader: return "Match Reader"
+        case .serif:       return "Serif"
+        case .sansSerif:   return "Sans-Serif"
+        case .georgia:     return "Georgia"
+        case .palatino:    return "Palatino"
+        case .monospaced:  return "Monospaced"
+        }
+    }
+}
+
+public enum WidgetSentenceAlignment: String, Codable, CaseIterable, Identifiable, Sendable {
+    case matchReader
+    case leading
+    case center
+    case trailing
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .matchReader: return "Match Reader"
+        case .leading:     return "Left"
+        case .center:      return "Center"
+        case .trailing:    return "Right"
+        }
+    }
+}
+
+public enum WidgetSentenceTextSize: String, Codable, CaseIterable, Identifiable, Sendable {
+    case compact
+    case standard
+    case large
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .compact:  return "Compact"
+        case .standard: return "Standard"
+        case .large:    return "Large"
+        }
+    }
+
+    public var scaleFactor: Double {
+        switch self {
+        case .compact:  return 0.90
+        case .standard: return 1.00
+        case .large:    return 1.14
         }
     }
 }
@@ -143,7 +260,7 @@ public enum ReadingInsightStyle: String, Codable, CaseIterable, AppEnum, Sendabl
     public static var caseDisplayRepresentations: [ReadingInsightStyle: DisplayRepresentation] = [
         .goalAndHeatmap: "Goal & Heatmap",
         .topFandoms: "Top Fandoms",
-        .topShips: "Top Ships",
+        .topShips: "Top Pairings",
         .monthlyVolume: "Monthly Volume",
         .fullDashboard: "Full Dashboard"
     ]
@@ -382,6 +499,11 @@ public struct WidgetThemeSnapshot: Codable, Equatable, Sendable {
     public let defaultWidgetStyle: WidgetStyle
     public let vibrantPaletteKey: String
     public let badgeRoleHexes: [String: String]
+    public let rotationCadence: WidgetRotationCadence
+    public let sentencePaperStyle: WidgetSentencePaperStyle
+    public let sentenceFontStyle: WidgetSentenceFontStyle
+    public let sentenceAlignment: WidgetSentenceAlignment
+    public let sentenceTextSize: WidgetSentenceTextSize
 
     public static let defaultBadgeRoleHexes: [String: String] = [
         "fandom": "#AF52DE",
@@ -407,7 +529,12 @@ public struct WidgetThemeSnapshot: Codable, Equatable, Sendable {
         highlightColorsDark: [String: String]? = nil,
         defaultWidgetStyle: WidgetStyle = .modern,
         vibrantPaletteKey: String = "default",
-        badgeRoleHexes: [String: String] = WidgetThemeSnapshot.defaultBadgeRoleHexes
+        badgeRoleHexes: [String: String] = WidgetThemeSnapshot.defaultBadgeRoleHexes,
+        rotationCadence: WidgetRotationCadence = .daily,
+        sentencePaperStyle: WidgetSentencePaperStyle = .matchReader,
+        sentenceFontStyle: WidgetSentenceFontStyle = .matchReader,
+        sentenceAlignment: WidgetSentenceAlignment = .matchReader,
+        sentenceTextSize: WidgetSentenceTextSize = .standard
     ) {
         self.surfaceLightHex = surfaceLightHex
         self.surfaceDarkHex = surfaceDarkHex
@@ -426,6 +553,11 @@ public struct WidgetThemeSnapshot: Codable, Equatable, Sendable {
         self.defaultWidgetStyle = defaultWidgetStyle
         self.vibrantPaletteKey = vibrantPaletteKey
         self.badgeRoleHexes = badgeRoleHexes
+        self.rotationCadence = rotationCadence
+        self.sentencePaperStyle = sentencePaperStyle
+        self.sentenceFontStyle = sentenceFontStyle
+        self.sentenceAlignment = sentenceAlignment
+        self.sentenceTextSize = sentenceTextSize
     }
 
     enum CodingKeys: String, CodingKey {
@@ -434,6 +566,7 @@ public struct WidgetThemeSnapshot: Codable, Equatable, Sendable {
         case readerBgLightHex, readerBgDarkHex, readerFgLightHex, readerFgDarkHex
         case readerFontFamily, readerTextAlignment, highlightColors, highlightColorsDark
         case defaultWidgetStyle, vibrantPaletteKey, badgeRoleHexes
+        case rotationCadence, sentencePaperStyle, sentenceFontStyle, sentenceAlignment, sentenceTextSize
     }
 
     public init(from decoder: Decoder) throws {
@@ -455,6 +588,11 @@ public struct WidgetThemeSnapshot: Codable, Equatable, Sendable {
         defaultWidgetStyle = try container.decodeIfPresent(WidgetStyle.self, forKey: .defaultWidgetStyle) ?? .modern
         vibrantPaletteKey = try container.decodeIfPresent(String.self, forKey: .vibrantPaletteKey) ?? "default"
         badgeRoleHexes = try container.decodeIfPresent([String: String].self, forKey: .badgeRoleHexes) ?? Self.defaultBadgeRoleHexes
+        rotationCadence = try container.decodeIfPresent(WidgetRotationCadence.self, forKey: .rotationCadence) ?? .daily
+        sentencePaperStyle = try container.decodeIfPresent(WidgetSentencePaperStyle.self, forKey: .sentencePaperStyle) ?? .matchReader
+        sentenceFontStyle = try container.decodeIfPresent(WidgetSentenceFontStyle.self, forKey: .sentenceFontStyle) ?? .matchReader
+        sentenceAlignment = try container.decodeIfPresent(WidgetSentenceAlignment.self, forKey: .sentenceAlignment) ?? .matchReader
+        sentenceTextSize = try container.decodeIfPresent(WidgetSentenceTextSize.self, forKey: .sentenceTextSize) ?? .standard
     }
 
     public static let defaultTheme = WidgetThemeSnapshot(
@@ -650,6 +788,7 @@ public struct WidgetMonthlyStat: Codable, Equatable, Identifiable, Sendable {
 
 public struct WidgetInsightsSnapshot: Codable, Equatable, Sendable {
     public let wordsPerHour: Double
+    public let activeSeconds: Double
     public let heatmapDays: [WidgetHeatmapDay]
     public let topFandoms: [WidgetFandomStat]
     public let topRelationships: [WidgetRelationshipStat]
@@ -657,16 +796,33 @@ public struct WidgetInsightsSnapshot: Codable, Equatable, Sendable {
 
     public init(
         wordsPerHour: Double,
+        activeSeconds: Double = 0,
         heatmapDays: [WidgetHeatmapDay],
         topFandoms: [WidgetFandomStat],
         topRelationships: [WidgetRelationshipStat],
         monthlyWords: [WidgetMonthlyStat]
     ) {
         self.wordsPerHour = wordsPerHour
+        self.activeSeconds = activeSeconds
         self.heatmapDays = heatmapDays
         self.topFandoms = topFandoms
         self.topRelationships = topRelationships
         self.monthlyWords = monthlyWords
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case wordsPerHour, activeSeconds, heatmapDays
+        case topFandoms, topRelationships, monthlyWords
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        wordsPerHour = try container.decode(Double.self, forKey: .wordsPerHour)
+        activeSeconds = try container.decodeIfPresent(Double.self, forKey: .activeSeconds) ?? 0
+        heatmapDays = try container.decode([WidgetHeatmapDay].self, forKey: .heatmapDays)
+        topFandoms = try container.decode([WidgetFandomStat].self, forKey: .topFandoms)
+        topRelationships = try container.decode([WidgetRelationshipStat].self, forKey: .topRelationships)
+        monthlyWords = try container.decode([WidgetMonthlyStat].self, forKey: .monthlyWords)
     }
 }
 
@@ -786,12 +942,81 @@ public struct WidgetSeriesItem: Codable, Equatable, Identifiable, Sendable {
 
 // MARK: - Selection & Snapshot Store Helpers
 
+public struct WidgetTimelineSchedule: Equatable, Sendable {
+    public let entryDates: [Date]
+    public let reloadAfter: Date
+
+    public init(entryDates: [Date], reloadAfter: Date) {
+        self.entryDates = entryDates
+        self.reloadAfter = reloadAfter
+    }
+}
+
 public enum WidgetSelectionMath {
     /// Deterministic daily seed based on calendar day-of-year + year.
     public static func dailySeed(for date: Date = Date(), calendar: Calendar = .current) -> Int {
         let year = calendar.component(.year, from: date)
         let day = calendar.ordinality(of: .day, in: .year, for: date) ?? 1
         return max(0, (year * 366) + day)
+    }
+
+    /// Deterministic seed bucketed by `cadence`. Returns `0` for `.manualOnly` so items
+    /// only advance when the user explicitly triggers a cycle intent.
+    public static func bucketedSeed(
+        for date: Date = Date(),
+        cadence: WidgetRotationCadence,
+        calendar: Calendar = .current
+    ) -> Int {
+        switch cadence {
+        case .manualOnly:
+            return 0
+        case .daily:
+            return dailySeed(for: date, calendar: calendar)
+        case .hourly, .every4Hours, .every12Hours:
+            let interval = cadence.intervalHours ?? 24
+            let bucketsPerDay = max(1, 24 / interval)
+            let hour = calendar.component(.hour, from: date)
+            let bucket = hour / interval
+            let daySeed = dailySeed(for: date, calendar: calendar)
+            return max(0, (daySeed * bucketsPerDay) + bucket)
+        }
+    }
+
+    /// Builds a DST-safe 24-hour pre-populated schedule of timeline entry dates and the next
+    /// reload boundary so sub-daily cadences rotate on schedule without extra reload budget.
+    public static func timelineSchedule(
+        from now: Date = Date(),
+        cadence: WidgetRotationCadence,
+        calendar: Calendar = .current
+    ) -> WidgetTimelineSchedule {
+        let startOfToday = calendar.startOfDay(for: now)
+        let nextMidnight = calendar.date(byAdding: .day, value: 1, to: startOfToday)
+            ?? now.addingTimeInterval(86_400)
+
+        switch cadence {
+        case .manualOnly, .daily:
+            return WidgetTimelineSchedule(entryDates: [now], reloadAfter: nextMidnight)
+        case .hourly, .every4Hours, .every12Hours:
+            let step = cadence.intervalHours ?? 24
+            let boundaryCount = max(1, 24 / step)
+            let currentHour = calendar.component(.hour, from: now)
+            let nextAlignedHour = ((currentHour / step) + 1) * step
+            var cursor = calendar.date(byAdding: .hour, value: nextAlignedHour, to: startOfToday)
+                ?? now.addingTimeInterval(Double(step) * 3_600)
+            while cursor <= now {
+                cursor = calendar.date(byAdding: .hour, value: step, to: cursor)
+                    ?? cursor.addingTimeInterval(Double(step) * 3_600)
+            }
+
+            var dates: [Date] = [now]
+            dates.reserveCapacity(boundaryCount + 1)
+            for _ in 0..<boundaryCount {
+                dates.append(cursor)
+                cursor = calendar.date(byAdding: .hour, value: step, to: cursor)
+                    ?? cursor.addingTimeInterval(Double(step) * 3_600)
+            }
+            return WidgetTimelineSchedule(entryDates: dates, reloadAfter: cursor)
+        }
     }
 
     /// Deterministically mixes a string salt (such as widget family + slot) into a base seed
@@ -811,6 +1036,62 @@ public enum WidgetSelectionMath {
         guard count > 0 else { return nil }
         let raw = (seed + cursor) % count
         return raw >= 0 ? raw : (raw + count)
+    }
+}
+
+public struct WidgetHeatmapMonthTick: Equatable, Sendable {
+    public let weekIndex: Int
+    public let label: String
+
+    public init(weekIndex: Int, label: String) {
+        self.weekIndex = weekIndex
+        self.label = label
+    }
+}
+
+public enum WidgetHeatmapLayout {
+    /// Computes column-aligned month tick positions directly from `heatmapDays` ISO dates
+    /// (`YYYY-MM-DD`), placing each month label at the first week column where that month begins.
+    public static func monthTicks(
+        for days: [WidgetHeatmapDay],
+        weekCount: Int = WidgetAppGroup.heatmapWeekCount,
+        minWeekGap: Int = 3,
+        calendar: Calendar = .current
+    ) -> [WidgetHeatmapMonthTick] {
+        guard weekCount > 0 else { return [] }
+        let symbols = calendar.shortMonthSymbols
+        var ticks: [WidgetHeatmapMonthTick] = []
+        var lastMonth = -1
+        var lastLabeledWeek = -minWeekGap
+
+        for week in 0..<weekCount {
+            let idx = week * 7
+            guard idx < days.count else { break }
+            let parts = days[idx].dateISO.split(separator: "-")
+            guard parts.count >= 2, let month = Int(parts[1]), (1...12).contains(month) else {
+                continue
+            }
+            if month != lastMonth {
+                if week - lastLabeledWeek >= minWeekGap {
+                    let label = symbols.indices.contains(month - 1) ? symbols[month - 1] : "\(month)"
+                    ticks.append(WidgetHeatmapMonthTick(weekIndex: week, label: label))
+                    lastLabeledWeek = week
+                }
+                lastMonth = month
+            }
+        }
+        return ticks
+    }
+}
+
+public enum WidgetFormatting {
+    /// Formats a minute count as `"45m"`, `"2h"`, or `"2h 15m"`.
+    public static func duration(minutes: Int) -> String {
+        let clamped = max(0, minutes)
+        if clamped < 60 { return "\(clamped)m" }
+        let hours = clamped / 60
+        let mins = clamped % 60
+        return mins == 0 ? "\(hours)h" : "\(hours)h \(mins)m"
     }
 }
 
@@ -1083,7 +1364,8 @@ public enum WidgetSnapshotMerger {
             }
         }
         let sortedDates = orderedDates.sorted()
-        let tailDates = sortedDates.count > 84 ? Array(sortedDates.suffix(84)) : sortedDates
+        let maxDays = WidgetAppGroup.heatmapDayCount
+        let tailDates = sortedDates.count > maxDays ? Array(sortedDates.suffix(maxDays)) : sortedDates
         let maxHeatWords = max(1, tailDates.compactMap { wordsByDate[$0] }.max() ?? 1)
         let heatmapDays = tailDates.map { dateISO -> WidgetHeatmapDay in
             let words = wordsByDate[dateISO] ?? 0
@@ -1142,11 +1424,20 @@ public enum WidgetSnapshotMerger {
             .sorted { $0.words > $1.words }
             .prefix(5)
 
-        let avgWPH = ordered.map(\.insights.wordsPerHour).filter { $0 > 0 }
-        let wordsPerHour = avgWPH.isEmpty ? 0 : (avgWPH.reduce(0, +) / Double(avgWPH.count))
+        let measured = ordered.filter { $0.insights.wordsPerHour > 0 && $0.insights.activeSeconds > 0 }
+        let totalMeasuredSeconds = measured.reduce(0.0) { $0 + $1.insights.activeSeconds }
+        let wordsPerHour: Double
+        if totalMeasuredSeconds > 0 {
+            let weighted = measured.reduce(0.0) { $0 + ($1.insights.wordsPerHour * $1.insights.activeSeconds) }
+            wordsPerHour = weighted / totalMeasuredSeconds
+        } else {
+            let avgWPH = ordered.map(\.insights.wordsPerHour).filter { $0 > 0 }
+            wordsPerHour = avgWPH.isEmpty ? 0 : (avgWPH.reduce(0, +) / Double(avgWPH.count))
+        }
 
         let insights = WidgetInsightsSnapshot(
             wordsPerHour: wordsPerHour,
+            activeSeconds: totalMeasuredSeconds,
             heatmapDays: heatmapDays,
             topFandoms: Array(topFandoms),
             topRelationships: Array(topRelationships),

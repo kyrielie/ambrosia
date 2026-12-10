@@ -161,7 +161,8 @@ extension ReaderPreferences {
     }
 
     @MainActor
-    func exportSettingsBundle(themeStore: ThemePaletteStore = .shared) -> AmbrosiaSettingsBundle {
+    func exportSettingsBundle(themeStore: ThemePaletteStore? = nil) -> AmbrosiaSettingsBundle {
+        let resolvedThemeStore = themeStore ?? .shared
         let appearance = AppearancePresetSnapshot(
             libraryColorModeRaw: libraryColorMode.rawValue,
             libraryAppearanceModeRaw: libraryAppearanceMode.rawValue,
@@ -169,17 +170,17 @@ extension ReaderPreferences {
             libraryDarkBackgroundColor: libraryDarkBackgroundColor,
             libraryLightTextColor: libraryLightTextColor,
             libraryDarkTextColor: libraryDarkTextColor,
-            appAccentPaletteRaw: themeStore.appAccentPalette.rawValue,
-            surfacePaletteRaw: themeStore.surfacePalette.rawValue,
-            badgeColorPaletteRaw: themeStore.badgeColorPalette.rawValue,
-            useInsetCards: themeStore.useInsetCards,
+            appAccentPaletteRaw: resolvedThemeStore.appAccentPalette.rawValue,
+            surfacePaletteRaw: resolvedThemeStore.surfacePalette.rawValue,
+            badgeColorPaletteRaw: resolvedThemeStore.badgeColorPalette.rawValue,
+            useInsetCards: resolvedThemeStore.useInsetCards,
             cardCornerStyleRaw: nil,
-            filterBarStyleRaw: themeStore.filterBarStyle.rawValue,
+            filterBarStyleRaw: resolvedThemeStore.filterBarStyle.rawValue,
             filterPillStyleRaw: nil,
-            readerToolbarStyleRaw: themeStore.readerToolbarStyle.rawValue,
-            tintLibraryTitlebar: themeStore.tintLibraryTitlebar,
-            showCardBorder: themeStore.showCardBorder,
-            rowDensityRaw: themeStore.rowDensity.rawValue
+            readerToolbarStyleRaw: resolvedThemeStore.readerToolbarStyle.rawValue,
+            tintLibraryTitlebar: resolvedThemeStore.tintLibraryTitlebar,
+            showCardBorder: resolvedThemeStore.showCardBorder,
+            rowDensityRaw: resolvedThemeStore.rowDensity.rawValue
         )
         return AmbrosiaSettingsBundle(
             schemaVersion: AmbrosiaSettingsBundle.currentSchemaVersion,
@@ -192,7 +193,8 @@ extension ReaderPreferences {
     }
 
     @MainActor
-    func importSettingsBundle(_ bundle: AmbrosiaSettingsBundle, themeStore: ThemePaletteStore = .shared) throws {
+    func importSettingsBundle(_ bundle: AmbrosiaSettingsBundle, themeStore: ThemePaletteStore? = nil) throws {
+        let resolvedThemeStore = themeStore ?? .shared
         try bundle.validate()
         apply(bundle.reader)
         apply(bundle.library)
@@ -208,7 +210,7 @@ extension ReaderPreferences {
         libraryLightTextColor = bundle.appearance.libraryLightTextColor
         libraryDarkTextColor = bundle.appearance.libraryDarkTextColor
 
-        themeStore.apply(bundle.appearance)
+        resolvedThemeStore.apply(bundle.appearance)
 
         var mergedShortcuts = Self.defaultKeyBindingsForReset
         for (action, binding) in bundle.shortcuts {

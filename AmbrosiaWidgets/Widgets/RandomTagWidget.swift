@@ -23,9 +23,11 @@ struct RandomTagProvider: AppIntentTimelineProvider {
     func timeline(for configuration: RandomTagIntent, in context: Context) async -> Timeline<RandomTagEntry> {
         let snap = await WidgetSnapshotStore.loadWithLoopbackRefresh() ?? .placeholder
         let cursor = WidgetSnapshotStore.cursor(forKey: WidgetAppGroup.tagCursorKey)
-        let entry = RandomTagEntry(date: Date(), snapshot: snap, styleOption: configuration.style, cursor: cursor)
-        let nextDay = Calendar.current.startOfDay(for: Date().addingTimeInterval(86_400))
-        return Timeline(entries: [entry], policy: .after(nextDay))
+        let schedule = WidgetSelectionMath.timelineSchedule(from: Date(), cadence: snap.theme.rotationCadence)
+        let entries = schedule.entryDates.map { entryDate in
+            RandomTagEntry(date: entryDate, snapshot: snap, styleOption: configuration.style, cursor: cursor)
+        }
+        return Timeline(entries: entries, policy: .after(schedule.reloadAfter))
     }
 }
 
@@ -68,7 +70,10 @@ private struct RandomTagWidgetView: View {
             if $0.libraryHash == $1.libraryHash { return $0.tag < $1.tag }
             return $0.libraryHash < $1.libraryHash
         }
-        let seed = WidgetSelectionMath.dailySeed(for: entry.date)
+        let seed = WidgetSelectionMath.bucketedSeed(
+            for: entry.date,
+            cadence: entry.snapshot.theme.rotationCadence
+        )
         guard let idx = WidgetSelectionMath.indexedPosition(count: pool.count, seed: seed, cursor: entry.cursor) else {
             return nil
         }

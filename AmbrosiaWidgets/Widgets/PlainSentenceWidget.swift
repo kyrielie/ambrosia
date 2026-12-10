@@ -39,15 +39,17 @@ struct PlainSentenceProvider: AppIntentTimelineProvider {
         let snap = await WidgetSnapshotStore.loadWithLoopbackRefresh() ?? .placeholder
         let key = cursorKey(for: configuration, family: context.family)
         let cursor = WidgetSnapshotStore.cursor(forKey: key)
-        let entry = PlainSentenceEntry(
-            date: Date(),
-            snapshot: snap,
-            styleOption: configuration.style,
-            cursorKey: key,
-            cursor: cursor
-        )
-        let nextDay = Calendar.current.startOfDay(for: Date().addingTimeInterval(86_400))
-        return Timeline(entries: [entry], policy: .after(nextDay))
+        let schedule = WidgetSelectionMath.timelineSchedule(from: Date(), cadence: snap.theme.rotationCadence)
+        let entries = schedule.entryDates.map { entryDate in
+            PlainSentenceEntry(
+                date: entryDate,
+                snapshot: snap,
+                styleOption: configuration.style,
+                cursorKey: key,
+                cursor: cursor
+            )
+        }
+        return Timeline(entries: entries, policy: .after(schedule.reloadAfter))
     }
 }
 
@@ -87,7 +89,10 @@ private struct PlainSentenceWidgetView: View {
 
     private var selectedItem: WidgetSentenceItem? {
         let pool = entry.snapshot.sentences
-        let baseSeed = WidgetSelectionMath.dailySeed(for: entry.date)
+        let baseSeed = WidgetSelectionMath.bucketedSeed(
+            for: entry.date,
+            cadence: entry.snapshot.theme.rotationCadence
+        )
         let seed = WidgetSelectionMath.saltedSeed(baseSeed: baseSeed, salt: entry.cursorKey)
         guard let idx = WidgetSelectionMath.indexedPosition(count: pool.count, seed: seed, cursor: entry.cursor) else {
             return nil
@@ -95,34 +100,63 @@ private struct PlainSentenceWidgetView: View {
         return pool[idx]
     }
 
+    private var sentencePaper: WidgetSentencePaperAppearance {
+        WidgetStylePalette.resolveSentencePaper(
+            style: entry.snapshot.theme.sentencePaperStyle,
+            palette: palette
+        )
+    }
+
+    private var sentenceFont: WidgetResolvedFont {
+        WidgetStylePalette.resolveSentenceFont(
+            style: entry.snapshot.theme.sentenceFontStyle,
+            readerFontFamily: palette.readerFontFamily
+        )
+    }
+
+    private var sentenceForegroundColor: Color {
+        palette.renderMode.isFullColor ? Color(widgetHex: sentencePaper.foregroundHex) : .primary
+    }
+
+    private var sentenceSecondaryColor: Color {
+        palette.renderMode.isFullColor ? Color(widgetHex: sentencePaper.secondaryHex) : .secondary
+    }
+
+    private var sentenceFontSize: CGFloat {
+        let base: CGFloat = family == .systemLarge ? 16 : 13.5
+        return base * CGFloat(entry.snapshot.theme.sentenceTextSize.scaleFactor)
+    }
+
     var body: some View {
         let item = selectedItem
-        VStack(alignment: .leading, spacing: 8) {
+        let paper = sentencePaper
+        VStack(alignment: .leading, spacing: family == .systemLarge ? 8 : 5) {
             if let item {
                 Spacer(minLength: 0)
                 Text(highlightedAttributedString(for: item))
-                    .font(palette.resolvedReaderFont.swiftUIFont(size: family == .systemLarge ? 16 : 13.5))
-                    .lineSpacing(3.5)
+                    .font(sentenceFont.swiftUIFont(size: sentenceFontSize))
+                    .lineSpacing(family == .systemLarge ? 3.0 : 2.0)
                     .multilineTextAlignment(sentenceAlignment)
                     .frame(maxWidth: .infinity, alignment: sentenceFrameAlignment)
-                    .foregroundStyle(palette.readerForegroundColor)
-                    .lineLimit(family == .systemLarge ? 9 : 4)
+                    .foregroundStyle(sentenceForegroundColor)
+                    .lineLimit(family == .systemLarge ? 12 : 7)
+                    .minimumScaleFactor(0.85)
                 Spacer(minLength: 0)
 
                 Divider()
                     .opacity(0.26)
 
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 2) {
                     Text(item.title)
                         .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(palette.readerForegroundColor)
-                        .lineLimit(2)
+                        .foregroundStyle(sentenceForegroundColor)
+                        .lineLimit(family == .systemLarge ? 2 : 1)
                         .fixedSize(horizontal: false, vertical: true)
 
                     HStack(spacing: 8) {
                         Text(item.author)
                             .font(.system(size: 10, weight: .regular))
-                            .foregroundStyle(palette.secondaryTextColor)
+                            .foregroundStyle(sentenceSecondaryColor)
                             .lineLimit(1)
                         Spacer()
                         WidgetCycleButton(
@@ -135,29 +169,45 @@ private struct PlainSentenceWidgetView: View {
             } else {
                 Spacer()
                 Text("Highlight passages while reading in Ambrosia to feature them here.")
-                    .font(palette.resolvedReaderFont.swiftUIFont(size: 13))
-                    .foregroundStyle(palette.secondaryTextColor)
+                    .font(sentenceFont.swiftUIFont(size: 13))
+                    .foregroundStyle(sentenceSecondaryColor)
                 Spacer()
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .widgetURL(item?.deepLinkURL ?? URL(string: "ambrosia://search"))
-        .widgetCanvas(palette, isReaderPaper: true)
+        .widgetCanvas(
+            palette,
+            isReaderPaper: paper.isReaderPaper,
+            paperOverrideHex: paper.backgroundOverrideHex
+        )
     }
 
     private var sentenceAlignment: TextAlignment {
-        switch entry.snapshot.theme.readerTextAlignment.lowercased() {
-        case "center": return .center
-        case "right":  return .trailing
-        default:       return .leading
+        switch entry.snapshot.theme.sentenceAlignment {
+        case .leading:  return .leading
+        case .center:   return .center
+        case .trailing: return .trailing
+        case .matchReader:
+            switch entry.snapshot.theme.readerTextAlignment.lowercased() {
+            case "center": return .center
+            case "right":  return .trailing
+            default:       return .leading
+            }
         }
     }
 
     private var sentenceFrameAlignment: Alignment {
-        switch entry.snapshot.theme.readerTextAlignment.lowercased() {
-        case "center": return .center
-        case "right":  return .trailing
-        default:       return .leading
+        switch entry.snapshot.theme.sentenceAlignment {
+        case .leading:  return .leading
+        case .center:   return .center
+        case .trailing: return .trailing
+        case .matchReader:
+            switch entry.snapshot.theme.readerTextAlignment.lowercased() {
+            case "center": return .center
+            case "right":  return .trailing
+            default:       return .leading
+            }
         }
     }
 

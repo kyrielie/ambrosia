@@ -114,14 +114,11 @@ final class AO3EPUB3ExportTests: XCTestCase {
 
         // Build a synthetic raw EPUB 2
         let rawEPUBURL = tempDir.appendingPathComponent("raw.epub")
-        guard let rawArchive = Archive(url: rawEPUBURL, accessMode: .create) else {
-            XCTFail("Could not create raw archive")
-            return
-        }
+        let rawArchive = try Archive(url: rawEPUBURL, accessMode: .create)
 
         let mimetypeData = Data("application/epub+zip".utf8)
-        try rawArchive.addEntry(with: "mimetype", type: .file, uncompressedSize: UInt32(mimetypeData.count), compressionMethod: .none) { pos, size in
-            mimetypeData.subdata(in: pos..<(pos + size))
+        try rawArchive.addEntry(with: "mimetype", type: .file, uncompressedSize: Int64(mimetypeData.count), compressionMethod: .none) { pos, size in
+            mimetypeData.subdata(in: Int(pos)..<(Int(pos) + size))
         }
 
         let containerData = Data("""
@@ -135,10 +132,10 @@ final class AO3EPUB3ExportTests: XCTestCase {
         try rawArchive.addEntry(
             with: "META-INF/container.xml",
             type: .file,
-            uncompressedSize: UInt32(containerData.count),
+            uncompressedSize: Int64(containerData.count),
             compressionMethod: .none
         ) { pos, size in
-            containerData.subdata(in: pos..<(pos + size))
+            containerData.subdata(in: Int(pos)..<(Int(pos) + size))
         }
 
         let opfData = Data("""
@@ -156,8 +153,8 @@ final class AO3EPUB3ExportTests: XCTestCase {
           </spine>
         </package>
         """.utf8)
-        try rawArchive.addEntry(with: "content.opf", type: .file, uncompressedSize: UInt32(opfData.count), compressionMethod: .none) { pos, size in
-            opfData.subdata(in: pos..<(pos + size))
+        try rawArchive.addEntry(with: "content.opf", type: .file, uncompressedSize: Int64(opfData.count), compressionMethod: .none) { pos, size in
+            opfData.subdata(in: Int(pos)..<(Int(pos) + size))
         }
 
         let chapterData = Data("""
@@ -169,8 +166,8 @@ final class AO3EPUB3ExportTests: XCTestCase {
         </body>
         </html>
         """.utf8)
-        try rawArchive.addEntry(with: "split_001.xhtml", type: .file, uncompressedSize: UInt32(chapterData.count), compressionMethod: .none) { pos, size in
-            chapterData.subdata(in: pos..<(pos + size))
+        try rawArchive.addEntry(with: "split_001.xhtml", type: .file, uncompressedSize: Int64(chapterData.count), compressionMethod: .none) { pos, size in
+            chapterData.subdata(in: Int(pos)..<(Int(pos) + size))
         }
 
         // Target normalized EPUB 3
@@ -187,10 +184,7 @@ final class AO3EPUB3ExportTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: targetEPUBURL.path))
 
         // Verify container structure
-        guard let normalizedArchive = Archive(url: targetEPUBURL, accessMode: .read) else {
-            XCTFail("Failed to open normalized EPUB")
-            return
-        }
+        let normalizedArchive = try Archive(url: targetEPUBURL, accessMode: .read)
 
         // Check entry 1 is mimetype with uncompressed storage
         var entries: [Entry] = []
@@ -228,14 +222,11 @@ final class AO3EPUB3ExportTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: tempDir) }
 
         let rawEPUBURL = tempDir.appendingPathComponent("raw_ao3.epub")
-        guard let rawArchive = Archive(url: rawEPUBURL, accessMode: .create) else {
-            XCTFail("Could not create raw archive")
-            return
-        }
+        let rawArchive = try Archive(url: rawEPUBURL, accessMode: .create)
 
         let mimetypeData = Data("application/epub+zip".utf8)
-        try rawArchive.addEntry(with: "mimetype", type: .file, uncompressedSize: UInt32(mimetypeData.count), compressionMethod: .none) { pos, size in
-            mimetypeData.subdata(in: pos..<(pos + size))
+        try rawArchive.addEntry(with: "mimetype", type: .file, uncompressedSize: Int64(mimetypeData.count), compressionMethod: .none) { pos, size in
+            mimetypeData.subdata(in: Int(pos)..<(Int(pos) + size))
         }
 
         let containerData = Data("""
@@ -249,10 +240,10 @@ final class AO3EPUB3ExportTests: XCTestCase {
         try rawArchive.addEntry(
             with: "META-INF/container.xml",
             type: .file,
-            uncompressedSize: UInt32(containerData.count),
+            uncompressedSize: Int64(containerData.count),
             compressionMethod: .none
         ) { pos, size in
-            containerData.subdata(in: pos..<(pos + size))
+            containerData.subdata(in: Int(pos)..<(Int(pos) + size))
         }
 
         let opfData = Data("""
@@ -275,10 +266,10 @@ final class AO3EPUB3ExportTests: XCTestCase {
         try rawArchive.addEntry(
             with: "content.opf",
             type: .file,
-            uncompressedSize: UInt32(opfData.count),
+            uncompressedSize: Int64(opfData.count),
             compressionMethod: .none
         ) { pos, size in
-            opfData.subdata(in: pos..<(pos + size))
+            opfData.subdata(in: Int(pos)..<(Int(pos) + size))
         }
 
         let prefaceData = Data("""
@@ -306,10 +297,10 @@ final class AO3EPUB3ExportTests: XCTestCase {
         try rawArchive.addEntry(
             with: "split_000.xhtml",
             type: .file,
-            uncompressedSize: UInt32(prefaceData.count),
+            uncompressedSize: Int64(prefaceData.count),
             compressionMethod: .none
         ) { pos, size in
-            prefaceData.subdata(in: pos..<(pos + size))
+            prefaceData.subdata(in: Int(pos)..<(Int(pos) + size))
         }
 
         let chapterData = Data("""
@@ -324,10 +315,10 @@ final class AO3EPUB3ExportTests: XCTestCase {
         try rawArchive.addEntry(
             with: "split_001.xhtml",
             type: .file,
-            uncompressedSize: UInt32(chapterData.count),
+            uncompressedSize: Int64(chapterData.count),
             compressionMethod: .none
         ) { pos, size in
-            chapterData.subdata(in: pos..<(pos + size))
+            chapterData.subdata(in: Int(pos)..<(Int(pos) + size))
         }
 
         // Target normalized EPUB 3
@@ -341,10 +332,7 @@ final class AO3EPUB3ExportTests: XCTestCase {
             authors: ["Jane Doe"]
         )
 
-        guard let normalizedArchive = Archive(url: targetEPUBURL, accessMode: .read) else {
-            XCTFail("Failed to open normalized EPUB")
-            return
-        }
+        let normalizedArchive = try Archive(url: targetEPUBURL, accessMode: .read)
 
         var entryMap: [String: Entry] = [:]
         for entry in normalizedArchive {
@@ -404,19 +392,16 @@ final class AO3EPUB3ExportTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: tempDir) }
 
         let rawEPUBURL = tempDir.appendingPathComponent("raw_links.epub")
-        guard let rawArchive = Archive(url: rawEPUBURL, accessMode: .create) else {
-            XCTFail("Could not create raw archive")
-            return
-        }
+        let rawArchive = try Archive(url: rawEPUBURL, accessMode: .create)
 
         let mimetypeData = Data("application/epub+zip".utf8)
         try rawArchive.addEntry(
             with: "mimetype",
             type: .file,
-            uncompressedSize: UInt32(mimetypeData.count),
+            uncompressedSize: Int64(mimetypeData.count),
             compressionMethod: .none
         ) { pos, size in
-            mimetypeData.subdata(in: pos..<(pos + size))
+            mimetypeData.subdata(in: Int(pos)..<(Int(pos) + size))
         }
 
         let containerData = Data("""
@@ -430,10 +415,10 @@ final class AO3EPUB3ExportTests: XCTestCase {
         try rawArchive.addEntry(
             with: "META-INF/container.xml",
             type: .file,
-            uncompressedSize: UInt32(containerData.count),
+            uncompressedSize: Int64(containerData.count),
             compressionMethod: .none
         ) { pos, size in
-            containerData.subdata(in: pos..<(pos + size))
+            containerData.subdata(in: Int(pos)..<(Int(pos) + size))
         }
 
         let opfData = Data("""
@@ -455,10 +440,10 @@ final class AO3EPUB3ExportTests: XCTestCase {
         try rawArchive.addEntry(
             with: "content.opf",
             type: .file,
-            uncompressedSize: UInt32(opfData.count),
+            uncompressedSize: Int64(opfData.count),
             compressionMethod: .none
         ) { pos, size in
-            opfData.subdata(in: pos..<(pos + size))
+            opfData.subdata(in: Int(pos)..<(Int(pos) + size))
         }
 
         let chap1Data = Data("""
@@ -475,10 +460,10 @@ final class AO3EPUB3ExportTests: XCTestCase {
         try rawArchive.addEntry(
             with: "split_001.xhtml",
             type: .file,
-            uncompressedSize: UInt32(chap1Data.count),
+            uncompressedSize: Int64(chap1Data.count),
             compressionMethod: .none
         ) { pos, size in
-            chap1Data.subdata(in: pos..<(pos + size))
+            chap1Data.subdata(in: Int(pos)..<(Int(pos) + size))
         }
 
         let chap2Data = Data("""
@@ -494,10 +479,10 @@ final class AO3EPUB3ExportTests: XCTestCase {
         try rawArchive.addEntry(
             with: "split_002.xhtml",
             type: .file,
-            uncompressedSize: UInt32(chap2Data.count),
+            uncompressedSize: Int64(chap2Data.count),
             compressionMethod: .none
         ) { pos, size in
-            chap2Data.subdata(in: pos..<(pos + size))
+            chap2Data.subdata(in: Int(pos)..<(Int(pos) + size))
         }
 
         let normalizedEPUBURL = tempDir.appendingPathComponent("normalized.epub")
@@ -509,10 +494,7 @@ final class AO3EPUB3ExportTests: XCTestCase {
             authors: ["Jane Doe"]
         )
 
-        guard let normalizedArchive = Archive(url: normalizedEPUBURL, accessMode: .read) else {
-            XCTFail("Could not read normalized archive")
-            return
-        }
+        let normalizedArchive = try Archive(url: normalizedEPUBURL, accessMode: .read)
 
         var entryMap: [String: Entry] = [:]
         for entry in normalizedArchive {

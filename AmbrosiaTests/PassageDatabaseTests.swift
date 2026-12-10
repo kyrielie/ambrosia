@@ -112,7 +112,7 @@ final class PassageDatabaseTests: XCTestCase {
                     vImageConvert_PlanarFtoPlanar16F(&srcBuf, &dstBuf, 0)
                 }
             }
-            halfFloats.withUnsafeBytes { raw in
+            _ = halfFloats.withUnsafeBytes { raw in
                 sqlite3_bind_blob(insertVecStmt, 2, raw.baseAddress, Int32(raw.count), nil)
             }
             XCTAssertEqual(sqlite3_step(insertVecStmt), SQLITE_DONE)

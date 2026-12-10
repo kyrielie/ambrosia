@@ -136,7 +136,7 @@ private struct CurrentlyReadingWidgetView: View {
                         .foregroundStyle(Color(widgetHex: palette.primaryTextHex))
                     Spacer()
                     if let minutes = estimatedMinutesLeft(for: item) {
-                        Text("~\(minutes)m left")
+                        Text("~\(WidgetFormatting.duration(minutes: minutes)) left")
                             .font(.system(size: 10, design: .monospaced))
                             .monospacedDigit()
                             .foregroundStyle(Color(widgetHex: palette.secondaryTextHex))
@@ -216,7 +216,7 @@ private struct CurrentlyReadingWidgetView: View {
                             .monospacedDigit()
                             .foregroundStyle(Color(widgetHex: palette.primaryTextHex))
                         if let minutes = estimatedMinutesLeft(for: item) {
-                            Text("~\(minutes)m")
+                            Text("~\(WidgetFormatting.duration(minutes: minutes))")
                                 .font(.system(size: 9.5, design: .monospaced))
                                 .monospacedDigit()
                                 .foregroundStyle(Color(widgetHex: palette.secondaryTextHex))

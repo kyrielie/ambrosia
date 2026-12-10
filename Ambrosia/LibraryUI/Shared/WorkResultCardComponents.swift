@@ -141,35 +141,11 @@ struct WorkMetadataBadgeStrip: View {
     }
 
     private func badgePill(label: String, role: AO3TagRole, isItalic: Bool = false) -> some View {
-        let store = ThemePaletteStore.shared
-        let resolved = BadgeColorTable.colors(
-            for: label,
-            role: role,
-            palette: store.badgeColorPalette,
-            accent: store.appAccentPalette
-        )
-        let text = Text(label).font(.caption2)
-        return (isItalic ? text.italic() : text)
-            .lineLimit(1)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 2)
-            .background(resolved.background, in: Capsule())
-            .foregroundStyle(resolved.foreground)
-            .overlay {
-                if let border = resolved.border {
-                    Capsule().strokeBorder(border, lineWidth: 0.75)
-                }
-            }
+        AO3TagPill(label: label, role: role, isItalic: isItalic, lineLimit: 1)
     }
 
     private func neutralPill(label: String) -> some View {
-        Text(label)
-            .font(.caption2)
-            .lineLimit(1)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 2)
-            .background(Color.secondary.opacity(0.12), in: Capsule())
-            .foregroundStyle(.secondary)
+        AO3TagPill(label: label, role: .unknown, lineLimit: 1)
     }
 }
 

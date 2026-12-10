@@ -30,7 +30,7 @@ final class FilterEvaluationContractTests: XCTestCase {
             XCTAssertFalse(expr.isSQLPageable, "\(field) must not be SQL-pageable")
         }
 
-        let allBooks = try await library.fetchAllMatchingBooks(
+        let allBooks = await library.fetchAllMatchingBooks(
             ids: nil,
             query: SearchQuery(tagTerms: [], authorTerms: [], titleTerms: [], plainTerms: []),
             sort: .title,
@@ -49,7 +49,7 @@ final class FilterEvaluationContractTests: XCTestCase {
         let emptyWCResult = await builder.matchingIDs(expression: loneWC)
         XCTAssertTrue(emptyWCResult.calibreIDs.isEmpty)
 
-        var recA = AO3MetadataRecord(
+        let recA = AO3MetadataRecord(
             storyURL: nil,
             workID: "1001",
             authors: [],
@@ -127,7 +127,7 @@ final class FilterEvaluationContractTests: XCTestCase {
     }
 
     func testOrGroupWithWordCountAndKudosReturnsTrueUnion() async throws {
-        let allBooks = try await library.fetchAllMatchingBooks(
+        let allBooks = await library.fetchAllMatchingBooks(
             ids: nil,
             query: SearchQuery(tagTerms: [], authorTerms: [], titleTerms: [], plainTerms: []),
             sort: .title,
@@ -191,7 +191,7 @@ final class FilterEvaluationContractTests: XCTestCase {
     }
 
     func testFetchAllMatchingBooksWithKudosSortDoesNotFail() async throws {
-        let books = try await library.fetchAllMatchingBooks(
+        let books = await library.fetchAllMatchingBooks(
             ids: nil,
             query: SearchQuery(tagTerms: [], authorTerms: [], titleTerms: [], plainTerms: []),
             sort: .kudos,

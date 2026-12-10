@@ -168,24 +168,7 @@ private struct BookDetailContent: View {
     }
 
     private func tagPill(_ label: String, role: AO3TagRole) -> some View {
-        let store = ThemePaletteStore.shared
-        let resolved = BadgeColorTable.colors(
-            for: label,
-            role: role,
-            palette: store.badgeColorPalette,
-            accent: store.appAccentPalette
-        )
-        return Text(label)
-            .font(.caption2)
-            .padding(.horizontal, 6).padding(.vertical, 2)
-            .background(resolved.background)
-            .foregroundStyle(resolved.foreground)
-            .clipShape(Capsule())
-            .overlay {
-                if let border = resolved.border {
-                    Capsule().strokeBorder(border, lineWidth: 0.75)
-                }
-            }
+        AO3TagPill(label: label, role: role)
     }
 
     @ViewBuilder
