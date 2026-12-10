@@ -1140,8 +1140,49 @@ public enum WidgetSnapshotStore {
         return decoded.max(by: { $0.generatedAt < $1.generatedAt })
     }
 
+    private actor LoopbackRefreshCoordinator {
+        static let shared = LoopbackRefreshCoordinator()
+
+        private var inFlightTask: Task<WidgetSnapshot?, Never>?
+        private var lastSnapshot: WidgetSnapshot?
+        private var lastFetchDate: Date?
+        private let memoizationWindow: TimeInterval = 1.0
+
+        func load(
+            timeout: TimeInterval,
+            loopbackURL: URL?,
+            cacheURL: URL?,
+            groupSnapshotURL: URL?
+        ) async -> WidgetSnapshot? {
+            if let lastSnapshot,
+               let lastFetchDate,
+               Date().timeIntervalSince(lastFetchDate) < memoizationWindow {
+                return lastSnapshot
+            }
+            if let existing = inFlightTask {
+                return await existing.value
+            }
+            let task = Task<WidgetSnapshot?, Never> {
+                await WidgetSnapshotStore.loadWithLoopbackRefresh(
+                    timeout: timeout,
+                    loopbackURL: loopbackURL,
+                    cacheURL: cacheURL,
+                    groupSnapshotURL: groupSnapshotURL
+                )
+            }
+            inFlightTask = task
+            let result = await task.value
+            inFlightTask = nil
+            if let result {
+                lastSnapshot = result
+                lastFetchDate = Date()
+            }
+            return result
+        }
+    }
+
     public static func loadWithLoopbackRefresh(timeout: TimeInterval = 1.5) async -> WidgetSnapshot? {
-        await loadWithLoopbackRefresh(
+        await LoopbackRefreshCoordinator.shared.load(
             timeout: timeout,
             loopbackURL: loopbackURL,
             cacheURL: privateCacheURL,

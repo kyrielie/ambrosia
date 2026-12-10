@@ -71,8 +71,9 @@ enum DeepLinkRouter {
             }
             appDelegate.libraryWindowController?.showWindow(nil)
             appDelegate.libraryWindowController?.window?.makeKeyAndOrderFront(nil)
-            if let tag, !tag.isEmpty {
-                appDelegate.libraryWindowController?.toolbarStateForCommands?.searchText = "tag:\(tag)"
+            if let tag, !tag.isEmpty,
+               let toolbarState = appDelegate.libraryWindowController?.toolbarStateForCommands {
+                applyTagFilter(tag, to: toolbarState)
             } else {
                 appDelegate.libraryWindowController?.focusSearchField(nil)
             }
@@ -140,6 +141,19 @@ enum DeepLinkRouter {
             jumpToAnnotation: resolvedAnnotation,
             jumpToOffset: resolvedAnnotation == nil ? offset : nil
         )
+    }
+
+    static func applyTagFilter(_ tag: String, to toolbarState: LibraryToolbarState) {
+        toolbarState.searchText = ""
+        toolbarState.activeFilterResult = nil
+        var expr = FilterExpression()
+        expr.groups = [
+            FilterGroup(
+                rules: [FilterRule(field: .tag, op: .equals, value: tag)],
+                conjunction: .and
+            )
+        ]
+        toolbarState.filterExpression = expr
     }
 
     static func filterEligibleReadLaterIDs(

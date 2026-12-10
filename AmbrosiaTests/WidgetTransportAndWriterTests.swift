@@ -129,4 +129,244 @@ final class WidgetTransportAndWriterTests: XCTestCase {
         XCTAssertTrue(WidgetSnapshotWriter.badgeRoleHexes(for: .monochrome, accent: .rosePine).isEmpty)
         XCTAssertTrue(WidgetSnapshotWriter.badgeRoleHexes(for: .semantic, accent: .rosePine).isEmpty)
     }
+
+    @MainActor
+    func testChangedWidgetKindsDiffsSectionsPrecisely() {
+        let base = WidgetSnapshot.placeholder
+        let sameReadingChanged = WidgetSnapshot(
+            schemaVersion: base.schemaVersion,
+            generatedAt: Date(),
+            libraryHash: base.libraryHash,
+            libraryName: base.libraryName,
+            theme: base.theme,
+            today: base.today,
+            currentlyReading: [],
+            insights: base.insights,
+            sentences: base.sentences,
+            readLaterPool: base.readLaterPool,
+            nextInSeries: base.nextInSeries,
+            freeformTags: base.freeformTags,
+            anniversaryWorksByMonthDay: base.anniversaryWorksByMonthDay
+        )
+        XCTAssertEqual(
+            WidgetSnapshotWriter.changedWidgetKinds(from: base, to: sameReadingChanged),
+            [WidgetKindID.currentlyReading]
+        )
+
+        let tagsOnlyChanged = WidgetSnapshot(
+            schemaVersion: base.schemaVersion,
+            generatedAt: Date(),
+            libraryHash: base.libraryHash,
+            libraryName: base.libraryName,
+            theme: base.theme,
+            today: base.today,
+            currentlyReading: base.currentlyReading,
+            insights: base.insights,
+            sentences: base.sentences,
+            readLaterPool: base.readLaterPool,
+            nextInSeries: base.nextInSeries,
+            freeformTags: [WidgetTagItem(tag: "Slow Burn", workCount: 5, libraryHash: base.libraryHash)],
+            anniversaryWorksByMonthDay: base.anniversaryWorksByMonthDay
+        )
+        XCTAssertEqual(
+            WidgetSnapshotWriter.changedWidgetKinds(from: base, to: tagsOnlyChanged),
+            [WidgetKindID.randomTag]
+        )
+
+        let poolOnlyChanged = WidgetSnapshot(
+            schemaVersion: base.schemaVersion,
+            generatedAt: Date(),
+            libraryHash: base.libraryHash,
+            libraryName: base.libraryName,
+            theme: base.theme,
+            today: base.today,
+            currentlyReading: base.currentlyReading,
+            insights: base.insights,
+            sentences: base.sentences,
+            readLaterPool: [],
+            nextInSeries: base.nextInSeries,
+            freeformTags: base.freeformTags,
+            anniversaryWorksByMonthDay: base.anniversaryWorksByMonthDay
+        )
+        XCTAssertEqual(
+            WidgetSnapshotWriter.changedWidgetKinds(from: base, to: poolOnlyChanged),
+            [WidgetKindID.readLater, WidgetKindID.randomBook]
+        )
+    }
+
+    func testLoopbackServerServesUpdatedInMemoryPayload() async throws {
+        let initial = Data("{\"v\":1}".utf8)
+        let updated = Data("{\"v\":2}".utf8)
+        let port: UInt16 = 41931
+        let server = WidgetLoopbackServer(port: port) { initial }
+        let ready = await server.waitUntilListening(timeout: 3.0)
+        XCTAssertTrue(ready)
+
+        await server.updateCachedPayload(updated)
+        let url = try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)/widget-snapshot.json"))
+        let (data, response) = try await URLSession.shared.data(from: url)
+        let http = try XCTUnwrap(response as? HTTPURLResponse)
+        XCTAssertEqual(http.statusCode, 200)
+        XCTAssertEqual(data, updated)
+        await server.stop()
+    }
+
+    @MainActor
+    func testScheduledWritePreservesReadLaterPoolWithoutSelfCancelling() async throws {
+        let libraryRoot = try CalibreTestFixture.makeTempLibraryRoot()
+        let session = LibrarySession()
+        await session.open(url: libraryRoot)
+        defer {
+            try? FileManager.default.removeItem(at: libraryRoot)
+        }
+
+        let store = try XCTUnwrap(session.collectionStore)
+        try await store.bulkAdd(calibreIDs: [1], to: SystemCollectionID.readLater)
+
+        let savedFilter = WidgetPreferences.bookFilter
+        let savedScope = WidgetPreferences.libraryScope
+        let savedOnThisDay = WidgetPreferences.onThisDayOnly
+        defer {
+            WidgetPreferences.bookFilter = savedFilter
+            WidgetPreferences.libraryScope = savedScope
+            WidgetPreferences.onThisDayOnly = savedOnThisDay
+        }
+
+        WidgetPreferences.bookFilter = WidgetPreferences.readLaterPreset()
+        WidgetPreferences.onThisDayOnly = false
+        if let hash = session.activeLibraryHash {
+            WidgetPreferences.libraryScope = .specific(hash: hash)
+        }
+
+        let writer = WidgetSnapshotWriter(debounceNanoseconds: 25_000_000) { _ in }
+        writer.scheduleWrite(session: session)
+
+        let deadline = Date().addingTimeInterval(3.0)
+        while (writer.hasPendingWrite || writer.lastWrittenSnapshot == nil) && Date() < deadline {
+            try await Task.sleep(nanoseconds: 25_000_000)
+        }
+
+        let snapshot = try XCTUnwrap(writer.lastWrittenSnapshot)
+        XCTAssertTrue(
+            snapshot.readLaterPool.contains(where: { $0.calibreID == 1 }),
+            "Debounced scheduleWrite must not self-cancel FilterEvaluator and wipe readLaterPool"
+        )
+        await session.closeAndDrain()
+    }
+
+    func testLoadWithLoopbackRefreshCachesOn200AndFallsBackOffline() async throws {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let payload = try encoder.encode(WidgetSnapshot.placeholder)
+
+        let port: UInt16 = 41933
+        let server = WidgetLoopbackServer(port: port) { payload }
+        let ready = await server.waitUntilListening(timeout: 3.0)
+        XCTAssertTrue(ready)
+
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("widget-cache-test-\(UUID().uuidString)", isDirectory: true)
+        let cacheURL = tempDir.appendingPathComponent("widget_snapshot.json")
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let loopbackURL = try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)/widget-snapshot.json"))
+        let online = await WidgetSnapshotStore.loadWithLoopbackRefresh(
+            timeout: 2.0,
+            loopbackURL: loopbackURL,
+            cacheURL: cacheURL,
+            groupSnapshotURL: nil
+        )
+        XCTAssertEqual(online?.libraryHash, WidgetSnapshot.placeholder.libraryHash)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: cacheURL.path))
+
+        await server.stop()
+
+        let offline = await WidgetSnapshotStore.loadWithLoopbackRefresh(
+            timeout: 0.5,
+            loopbackURL: loopbackURL,
+            cacheURL: cacheURL,
+            groupSnapshotURL: nil
+        )
+        XCTAssertEqual(offline?.libraryHash, WidgetSnapshot.placeholder.libraryHash)
+    }
+
+    @MainActor
+    func testApplyTagFilterReplacesExistingFilterAndClearsSearchText() {
+        let toolbarState = LibraryToolbarState()
+        toolbarState.searchText = "existing query"
+        var oldExpr = FilterExpression()
+        oldExpr.groups = [
+            FilterGroup(
+                rules: [FilterRule(field: .authorName, op: .equals, value: "Old Author")],
+                conjunction: .and
+            )
+        ]
+        toolbarState.filterExpression = oldExpr
+
+        DeepLinkRouter.applyTagFilter("Slow Burn", to: toolbarState)
+
+        XCTAssertEqual(toolbarState.searchText, "")
+        XCTAssertNil(toolbarState.activeFilterResult)
+        XCTAssertEqual(toolbarState.filterExpression.groups.count, 1)
+        let rules = toolbarState.filterExpression.groups.flatMap(\.rules)
+        XCTAssertEqual(rules.count, 1)
+        XCTAssertEqual(rules.first?.field, .tag)
+        XCTAssertEqual(rules.first?.op, .equals)
+        XCTAssertEqual(rules.first?.value, "Slow Burn")
+    }
+
+    @MainActor
+    func testWriteSnapshotDiffsReloadedWidgetKindsUnlessForced() async {
+        var recordedKinds: [[String]?] = []
+        let writer = WidgetSnapshotWriter { kinds in
+            recordedKinds.append(kinds)
+        }
+
+        let base = WidgetSnapshot.placeholder
+        await writer.writeSnapshot(base, force: false)
+        XCTAssertEqual(recordedKinds.count, 1)
+        XCTAssertNil(recordedKinds[0])
+
+        let readingOnly = WidgetSnapshot(
+            schemaVersion: base.schemaVersion,
+            generatedAt: Date(),
+            libraryHash: base.libraryHash,
+            libraryName: base.libraryName,
+            theme: base.theme,
+            today: base.today,
+            currentlyReading: [],
+            insights: base.insights,
+            sentences: base.sentences,
+            readLaterPool: base.readLaterPool,
+            nextInSeries: base.nextInSeries,
+            freeformTags: base.freeformTags,
+            anniversaryWorksByMonthDay: base.anniversaryWorksByMonthDay
+        )
+        await writer.writeSnapshot(readingOnly, force: false)
+        XCTAssertEqual(recordedKinds.count, 2)
+        XCTAssertEqual(recordedKinds[1], [WidgetKindID.currentlyReading])
+
+        let baseTheme = base.theme
+        let ao3Theme = WidgetThemeSnapshot(
+            surfaceLightHex: baseTheme.surfaceLightHex,
+            surfaceDarkHex: baseTheme.surfaceDarkHex,
+            accentPrimaryHex: baseTheme.accentPrimaryHex,
+            accentSecondaryHex: baseTheme.accentSecondaryHex,
+            romanticBarHex: baseTheme.romanticBarHex,
+            platonicBarHex: baseTheme.platonicBarHex,
+            readerBgLightHex: baseTheme.readerBgLightHex,
+            readerBgDarkHex: baseTheme.readerBgDarkHex,
+            readerFgLightHex: baseTheme.readerFgLightHex,
+            readerFgDarkHex: baseTheme.readerFgDarkHex,
+            readerFontFamily: baseTheme.readerFontFamily,
+            readerTextAlignment: baseTheme.readerTextAlignment,
+            highlightColors: baseTheme.highlightColors,
+            highlightColorsDark: baseTheme.highlightColorsDark,
+            defaultWidgetStyle: .ao3
+        )
+        let themeChanged = WidgetSnapshotMerger.withTheme(readingOnly, theme: ao3Theme)
+        await writer.writeSnapshot(themeChanged, force: false)
+        XCTAssertEqual(recordedKinds.count, 3)
+        XCTAssertNil(recordedKinds[2])
+    }
 }

@@ -84,7 +84,7 @@ final class WidgetSnapshotWriter {
     private var pendingStyleKinds: Set<String> = []
     private var reloadAllStylePending = false
     private var lastContentHash: String?
-    private var lastWrittenSnapshot: WidgetSnapshot?
+    private(set) var lastWrittenSnapshot: WidgetSnapshot?
 
     private var observerTokens: [NSObjectProtocol] = []
     private var cancellables = Set<AnyCancellable>()
@@ -206,7 +206,10 @@ final class WidgetSnapshotWriter {
                 return
             }
             guard let self, !Task.isCancelled else { return }
-            await self.flushNow(session: session, affectedKinds: self.reloadAllPending ? nil : Array(self.pendingKinds))
+            // Clear debounceTask before calling flushNow so flushNow does not cancel its own Task.
+            self.debounceTask = nil
+            let kinds = self.reloadAllPending ? nil : Array(self.pendingKinds)
+            await self.flushNow(session: session, affectedKinds: kinds)
         }
     }
 
@@ -226,6 +229,8 @@ final class WidgetSnapshotWriter {
                 return
             }
             guard let self, !Task.isCancelled else { return }
+            // Clear styleDebounceTask before calling flushStyleOnly so it does not cancel its own Task.
+            self.styleDebounceTask = nil
             let kinds = self.reloadAllStylePending ? nil : Array(self.pendingStyleKinds)
             await self.flushStyleOnly(affectedKinds: kinds)
         }
@@ -285,6 +290,9 @@ final class WidgetSnapshotWriter {
         } else {
             if let url = WidgetAppGroup.appSupportSnapshotURL {
                 try? FileManager.default.removeItem(at: url)
+            }
+            if !AppEnvironment.isRunningTests {
+                Task { await WidgetLoopbackServer.shared.updateCachedPayload(nil) }
             }
             onReloadTimelines(nil)
         }
@@ -433,6 +441,24 @@ final class WidgetSnapshotWriter {
             return
         }
 
+        let previousSnapshot = lastWrittenSnapshot
+        let resolvedKinds: [String]? = {
+            if force {
+                return affectedKinds
+            }
+            guard let previousSnapshot else {
+                return affectedKinds
+            }
+            guard let diffed = Self.changedWidgetKinds(from: previousSnapshot, to: snapshot) else {
+                return affectedKinds
+            }
+            if let affectedKinds {
+                let intersected = diffed.filter { affectedKinds.contains($0) }
+                return intersected.isEmpty ? diffed : intersected
+            }
+            return diffed
+        }()
+
         let writeEncoder = JSONEncoder()
         writeEncoder.dateEncodingStrategy = .iso8601
         guard let payload = try? writeEncoder.encode(snapshot) else { return }
@@ -450,9 +476,10 @@ final class WidgetSnapshotWriter {
             lastWrittenSnapshot = snapshot
 
             if !AppEnvironment.isRunningTests {
+                await WidgetLoopbackServer.shared.updateCachedPayload(payload)
                 _ = await WidgetLoopbackServer.shared.waitUntilListening(timeout: 2.0)
             }
-            onReloadTimelines(affectedKinds)
+            onReloadTimelines(resolvedKinds)
         } catch {
             #if DEBUG
             print("[WidgetSnapshotWriter] Failed to write snapshot: \(error)")
@@ -460,10 +487,45 @@ final class WidgetSnapshotWriter {
         }
     }
 
+    /// Computes which widget kinds actually changed between two snapshots.
+    /// Returns `nil` when `previous` is absent or `theme` changed (all kinds affected).
+    static func changedWidgetKinds(
+        from previous: WidgetSnapshot?,
+        to next: WidgetSnapshot
+    ) -> [String]? {
+        guard let previous else { return nil }
+        if previous.theme != next.theme {
+            return nil
+        }
+        var kinds: [String] = []
+        if previous.currentlyReading != next.currentlyReading {
+            kinds.append(WidgetKindID.currentlyReading)
+        }
+        if previous.today != next.today {
+            kinds.append(WidgetKindID.dailyReading)
+            kinds.append(WidgetKindID.readingInsights)
+        } else if previous.insights != next.insights {
+            kinds.append(WidgetKindID.readingInsights)
+        }
+        if previous.sentences != next.sentences {
+            kinds.append(WidgetKindID.plainSentence)
+        }
+        if previous.readLaterPool != next.readLaterPool
+            || previous.anniversaryWorksByMonthDay != next.anniversaryWorksByMonthDay {
+            kinds.append(WidgetKindID.readLater)
+            kinds.append(WidgetKindID.randomBook)
+        }
+        if previous.freeformTags != next.freeformTags {
+            kinds.append(WidgetKindID.randomTag)
+        }
+        return kinds.isEmpty ? nil : kinds
+    }
+
     // MARK: - Snapshot Builder
 
     private func buildSnapshot(session: LibrarySession) async -> WidgetSnapshot? {
-        guard let calibre = session.library,
+        guard !Task.isCancelled,
+              let calibre = session.library,
               let metaDB = session.metaDB,
               let libraryHash = session.activeLibraryHash else {
             return nil
@@ -523,6 +585,7 @@ final class WidgetSnapshotWriter {
             session: session,
             excludedIDs: excludedIDs
         )
+        guard !Task.isCancelled else { return nil }
 
         let sampledIDs = matchedBookIDs.count > 240 ? Array(matchedBookIDs.shuffled().prefix(240)) : matchedBookIDs
         let discoveryBooks = sampledIDs.isEmpty
@@ -684,6 +747,7 @@ final class WidgetSnapshotWriter {
             customMaxWorks: customThreshold
         )
 
+        guard !Task.isCancelled else { return nil }
         return WidgetSnapshot(
             schemaVersion: 1,
             generatedAt: now,

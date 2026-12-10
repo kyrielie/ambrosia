@@ -13,6 +13,7 @@ actor WidgetLoopbackServer {
     private let logger = Logger(subsystem: "com.kyrielie.ambrosia", category: "widget-loopback")
     private let listenPort: UInt16
     private let snapshotDataProvider: @Sendable () -> Data?
+    private var cachedPayload: Data?
     private var httpServer: HTTPServer?
     private var serverTask: Task<Void, Never>?
 
@@ -39,13 +40,12 @@ actor WidgetLoopbackServer {
         }
 
         let server = HTTPServer(address: address)
-        let provider = snapshotDataProvider
         let port = listenPort
         httpServer = server
 
         serverTask = Task(priority: .utility) { [weak self] in
-            await server.appendRoute("GET /widget-snapshot.json") { _ in
-                guard let json = provider() else {
+            await server.appendRoute("GET /widget-snapshot.json") { [weak self] _ in
+                guard let json = await self?.currentPayload() else {
                     return HTTPResponse(
                         statusCode: .notFound,
                         headers: [HTTPHeader("Cache-Control"): "no-store"]
@@ -86,6 +86,14 @@ actor WidgetLoopbackServer {
             logger.warning("WidgetLoopbackServer waitUntilListening timed out/failed: \(String(describing: error), privacy: .public)")
             return false
         }
+    }
+
+    func updateCachedPayload(_ data: Data?) {
+        cachedPayload = data
+    }
+
+    private func currentPayload() -> Data? {
+        cachedPayload ?? snapshotDataProvider()
     }
 
     func stop() {
