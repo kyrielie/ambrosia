@@ -26,8 +26,8 @@ actor WidgetLoopbackServer {
     ) {
         self.listenPort = port
         self.snapshotDataProvider = snapshotDataProvider ?? {
-            let candidates = [WidgetAppGroup.appSupportSnapshotURL, WidgetAppGroup.snapshotURL].compactMap { $0 }
-            return candidates.lazy.compactMap { try? Data(contentsOf: $0) }.first
+            guard let url = WidgetAppGroup.appSupportSnapshotURL else { return nil }
+            return try? Data(contentsOf: url)
         }
     }
 

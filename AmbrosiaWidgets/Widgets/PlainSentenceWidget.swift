@@ -6,24 +6,46 @@ struct PlainSentenceEntry: TimelineEntry {
     let date: Date
     let snapshot: WidgetSnapshot
     let styleOption: WidgetStyleOption
+    let cursorKey: String
     let cursor: Int
 }
 
 struct PlainSentenceProvider: AppIntentTimelineProvider {
+    private func cursorKey(for configuration: SentenceWidgetIntent, family: WidgetFamily) -> String {
+        let familyTag = family == .systemLarge ? "large" : "medium"
+        return WidgetAppGroup.sentenceCursorKey(family: familyTag, slot: configuration.slot.rawValue)
+    }
+
     func placeholder(in context: Context) -> PlainSentenceEntry {
-        PlainSentenceEntry(date: Date(), snapshot: .placeholder, styleOption: .appDefault, cursor: 0)
+        let familyTag = context.family == .systemLarge ? "large" : "medium"
+        let key = WidgetAppGroup.sentenceCursorKey(family: familyTag, slot: 1)
+        return PlainSentenceEntry(date: Date(), snapshot: .placeholder, styleOption: .appDefault, cursorKey: key, cursor: 0)
     }
 
     func snapshot(for configuration: SentenceWidgetIntent, in context: Context) async -> PlainSentenceEntry {
         let snap = await WidgetSnapshotStore.loadWithLoopbackRefresh(timeout: 1.5) ?? .placeholder
-        let cursor = WidgetSnapshotStore.cursor(forKey: WidgetAppGroup.sentenceCursorKey)
-        return PlainSentenceEntry(date: Date(), snapshot: snap, styleOption: configuration.style, cursor: cursor)
+        let key = cursorKey(for: configuration, family: context.family)
+        let cursor = WidgetSnapshotStore.cursor(forKey: key)
+        return PlainSentenceEntry(
+            date: Date(),
+            snapshot: snap,
+            styleOption: configuration.style,
+            cursorKey: key,
+            cursor: cursor
+        )
     }
 
     func timeline(for configuration: SentenceWidgetIntent, in context: Context) async -> Timeline<PlainSentenceEntry> {
         let snap = await WidgetSnapshotStore.loadWithLoopbackRefresh() ?? .placeholder
-        let cursor = WidgetSnapshotStore.cursor(forKey: WidgetAppGroup.sentenceCursorKey)
-        let entry = PlainSentenceEntry(date: Date(), snapshot: snap, styleOption: configuration.style, cursor: cursor)
+        let key = cursorKey(for: configuration, family: context.family)
+        let cursor = WidgetSnapshotStore.cursor(forKey: key)
+        let entry = PlainSentenceEntry(
+            date: Date(),
+            snapshot: snap,
+            styleOption: configuration.style,
+            cursorKey: key,
+            cursor: cursor
+        )
         let nextDay = Calendar.current.startOfDay(for: Date().addingTimeInterval(86_400))
         return Timeline(entries: [entry], policy: .after(nextDay))
     }
@@ -65,7 +87,8 @@ private struct PlainSentenceWidgetView: View {
 
     private var selectedItem: WidgetSentenceItem? {
         let pool = entry.snapshot.sentences
-        let seed = WidgetSelectionMath.dailySeed(for: entry.date)
+        let baseSeed = WidgetSelectionMath.dailySeed(for: entry.date)
+        let seed = WidgetSelectionMath.saltedSeed(baseSeed: baseSeed, salt: entry.cursorKey)
         guard let idx = WidgetSelectionMath.indexedPosition(count: pool.count, seed: seed, cursor: entry.cursor) else {
             return nil
         }
@@ -74,38 +97,49 @@ private struct PlainSentenceWidgetView: View {
 
     var body: some View {
         let item = selectedItem
-        VStack(alignment: .leading, spacing: 10) {
-                if let item {
-                    Spacer(minLength: 0)
-                    Text(highlightedAttributedString(for: item))
-                        .font(palette.resolvedReaderFont.swiftUIFont(size: family == .systemLarge ? 16 : 13.5))
-                        .lineSpacing(3.5)
-                        .multilineTextAlignment(sentenceAlignment)
-                        .frame(maxWidth: .infinity, alignment: sentenceFrameAlignment)
+        VStack(alignment: .leading, spacing: 8) {
+            if let item {
+                Spacer(minLength: 0)
+                Text(highlightedAttributedString(for: item))
+                    .font(palette.resolvedReaderFont.swiftUIFont(size: family == .systemLarge ? 16 : 13.5))
+                    .lineSpacing(3.5)
+                    .multilineTextAlignment(sentenceAlignment)
+                    .frame(maxWidth: .infinity, alignment: sentenceFrameAlignment)
+                    .foregroundStyle(palette.readerForegroundColor)
+                    .lineLimit(family == .systemLarge ? 9 : 4)
+                Spacer(minLength: 0)
+
+                Divider()
+                    .opacity(0.26)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(item.title)
+                        .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(palette.readerForegroundColor)
-                        .lineLimit(family == .systemLarge ? 9 : 4)
-                    Spacer(minLength: 0)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
 
                     HStack(spacing: 8) {
-                        Text("\(item.title) · \(item.author)")
-                            .font(.system(size: 10.5, weight: .medium))
+                        Text(item.author)
+                            .font(.system(size: 10, weight: .regular))
                             .foregroundStyle(palette.secondaryTextColor)
                             .lineLimit(1)
                         Spacer()
                         WidgetCycleButton(
-                            intent: CycleSentenceIntent(),
+                            intent: CycleSentenceIntent(cursorKey: entry.cursorKey),
                             palette: palette,
                             accessibilityLabel: "Next Sentence"
                         )
                     }
-                } else {
-                    Spacer()
-                    Text("Highlight passages while reading in Ambrosia to feature them here.")
-                        .font(palette.resolvedReaderFont.swiftUIFont(size: 13))
-                        .foregroundStyle(palette.secondaryTextColor)
-                    Spacer()
                 }
+            } else {
+                Spacer()
+                Text("Highlight passages while reading in Ambrosia to feature them here.")
+                    .font(palette.resolvedReaderFont.swiftUIFont(size: 13))
+                    .foregroundStyle(palette.secondaryTextColor)
+                Spacer()
             }
+        }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .widgetURL(item?.deepLinkURL ?? URL(string: "ambrosia://search"))
         .widgetCanvas(palette, isReaderPaper: true)

@@ -6,6 +6,7 @@ import WidgetKit
 struct AmbrosiaWidgetsBundle: WidgetBundle {
     var body: some Widget {
         CurrentlyReadingWidget()
+        RandomBookWidget()
         DailyReadingWidget()
         ReadingInsightsWidget()
         PlainSentenceWidget()

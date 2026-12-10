@@ -9,6 +9,7 @@ enum WidgetPreferences {
     private static let quoteFieldKey = "widget.quoteField"
     private static let quoteBookFilterKey = "widget.quoteBookFilterJSON"
     private static let tagModeKey = "widget.tagMode"
+    private static let tagMaxWorkCountKey = "widget.tagMaxWorkCount"
 
     static var libraryScope: WidgetLibraryScope {
         get { WidgetLibraryScope(storageValue: UserDefaults.standard.string(forKey: libraryScopeKey)) }
@@ -74,6 +75,16 @@ enum WidgetPreferences {
             return .any
         }
         set { UserDefaults.standard.set(newValue.rawValue, forKey: tagModeKey) }
+    }
+
+    static var tagMaxWorkCount: Int {
+        get {
+            let stored = UserDefaults.standard.integer(forKey: tagMaxWorkCountKey)
+            return stored >= 2 ? min(9_999, stored) : 5
+        }
+        set {
+            UserDefaults.standard.set(max(2, min(9_999, newValue)), forKey: tagMaxWorkCountKey)
+        }
     }
 
     // MARK: - Presets

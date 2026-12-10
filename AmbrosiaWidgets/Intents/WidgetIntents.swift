@@ -9,6 +9,7 @@ struct CurrentlyReadingIntent: WidgetConfigurationIntent {
     @Parameter(title: "Style", default: .appDefault)
     var style: WidgetStyleOption
 }
+
 struct DailyReadingIntent: WidgetConfigurationIntent {
     static var title: LocalizedStringResource = "Daily Reading Pulse"
     static var description = IntentDescription("Configure the style of your Daily Reading widget.")
@@ -30,7 +31,10 @@ struct ReadingInsightsIntent: WidgetConfigurationIntent {
 
 struct SentenceWidgetIntent: WidgetConfigurationIntent {
     static var title: LocalizedStringResource = "Plain Sentence"
-    static var description = IntentDescription("Configure the style of your Plain Sentence widget.")
+    static var description = IntentDescription("Configure the style and independent quote slot of your Plain Sentence widget.")
+
+    @Parameter(title: "Slot", default: .slot1)
+    var slot: WidgetSentenceSlot
 
     @Parameter(title: "Style", default: .appDefault)
     var style: WidgetStyleOption
@@ -47,12 +51,34 @@ struct ReadLaterIntent: WidgetConfigurationIntent {
     var style: WidgetStyleOption
 }
 
+struct RandomBookIntent: WidgetConfigurationIntent {
+    static var title: LocalizedStringResource = "Random Book"
+    static var description = IntentDescription("Surface a single random work from your configured widget pool.")
+
+    @Parameter(title: "Length", default: .any)
+    var lengthBucket: ReadLaterLengthBucket
+
+    @Parameter(title: "Style", default: .appDefault)
+    var style: WidgetStyleOption
+}
+
 struct CycleSentenceIntent: AppIntent {
     static var title: LocalizedStringResource = "Next Sentence"
     static var description = IntentDescription("Cycles to the next highlighted or book sentence.")
 
+    @Parameter(title: "Cursor Key", default: "widget.sentenceCursor")
+    var cursorKey: String
+
+    init() {
+        self.cursorKey = WidgetAppGroup.sentenceCursorKey
+    }
+
+    init(cursorKey: String) {
+        self.cursorKey = cursorKey
+    }
+
     func perform() async throws -> some IntentResult {
-        WidgetSnapshotStore.incrementCursor(forKey: WidgetAppGroup.sentenceCursorKey)
+        WidgetSnapshotStore.incrementCursor(forKey: cursorKey)
         return .result()
     }
 }
@@ -70,6 +96,27 @@ struct ShuffleReadLaterIntent: AppIntent {
 
     func perform() async throws -> some IntentResult {
         WidgetSnapshotStore.incrementCursor(forKey: WidgetAppGroup.readLaterCursorKey, by: max(1, step))
+        return .result()
+    }
+}
+
+struct CycleRandomBookIntent: AppIntent {
+    static var title: LocalizedStringResource = "Next Random Book"
+    static var description = IntentDescription("Cycles to the next random book from your discovery pool.")
+
+    @Parameter(title: "Cursor Key", default: "widget.randomBookCursor")
+    var cursorKey: String
+
+    init() {
+        self.cursorKey = WidgetAppGroup.randomBookCursorKey
+    }
+
+    init(cursorKey: String) {
+        self.cursorKey = cursorKey
+    }
+
+    func perform() async throws -> some IntentResult {
+        WidgetSnapshotStore.incrementCursor(forKey: cursorKey)
         return .result()
     }
 }

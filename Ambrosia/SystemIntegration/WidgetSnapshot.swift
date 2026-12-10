@@ -12,16 +12,24 @@ public enum WidgetAppGroup {
 
     public static let sentenceCursorKey = "widget.sentenceCursor"
     public static let readLaterCursorKey = "widget.readLaterCursor"
+    public static let randomBookCursorKey = "widget.randomBookCursor"
     public static let tagCursorKey = "widget.tagCursor"
+
+    public static func sentenceCursorKey(family: String, slot: Int = 1) -> String {
+        let clampedSlot = max(1, min(4, slot))
+        return "widget.sentenceCursor.\(family).slot\(clampedSlot)"
+    }
+
+    public static func randomBookCursorKey(family: String) -> String {
+        "widget.randomBookCursor.\(family)"
+    }
     public static let defaultStyleKey = "widget.defaultStyle"
     public static let ratingCeilingKey = "widget.ratingCeiling"
 
-    private static let cachedContainerURL: URL? = {
-        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: identifier)
-    }()
-
+    /// Disabled to avoid macOS 15+ TCC "access data from other apps" prompts on non-sandboxed builds.
+    /// Snapshots sync via `appSupportSnapshotURL` and `WidgetLoopbackServer` (`127.0.0.1:41927`).
     public static var containerURL: URL? {
-        cachedContainerURL
+        nil
     }
 
     public static var appSupportSnapshotURL: URL? {
@@ -49,8 +57,7 @@ public enum WidgetAppGroup {
     }
 
     public static var sharedDefaults: UserDefaults? {
-        guard cachedContainerURL != nil else { return nil }
-        return UserDefaults(suiteName: identifier)
+        nil
     }
 }
 
@@ -140,6 +147,39 @@ public enum ReadingInsightStyle: String, Codable, CaseIterable, AppEnum, Sendabl
         .monthlyVolume: "Monthly Volume",
         .fullDashboard: "Full Dashboard"
     ]
+}
+
+public enum WidgetSentenceSlot: Int, Codable, CaseIterable, AppEnum, Sendable {
+    case slot1 = 1
+    case slot2 = 2
+    case slot3 = 3
+    case slot4 = 4
+
+    public static var typeDisplayRepresentation: TypeDisplayRepresentation = "Quote Slot"
+    public static var caseDisplayRepresentations: [WidgetSentenceSlot: DisplayRepresentation] = [
+        .slot1: "Slot 1",
+        .slot2: "Slot 2",
+        .slot3: "Slot 3",
+        .slot4: "Slot 4"
+    ]
+}
+
+public enum WidgetTagRole: String, Codable, Equatable, Sendable {
+    case fandom
+    case relationship
+    case character
+    case freeform
+}
+
+public struct WidgetStyledTag: Codable, Equatable, Identifiable, Sendable {
+    public var id: String { "\(role.rawValue)-\(label.lowercased())" }
+    public let label: String
+    public let role: WidgetTagRole
+
+    public init(label: String, role: WidgetTagRole) {
+        self.label = label
+        self.role = role
+    }
 }
 
 // MARK: - Rating Ceiling
@@ -341,6 +381,14 @@ public struct WidgetThemeSnapshot: Codable, Equatable, Sendable {
     public let highlightColorsDark: [String: String]
     public let defaultWidgetStyle: WidgetStyle
     public let vibrantPaletteKey: String
+    public let badgeRoleHexes: [String: String]
+
+    public static let defaultBadgeRoleHexes: [String: String] = [
+        "fandom": "#AF52DE",
+        "relationship": "#FF2D55",
+        "character": "#30B0C7",
+        "freeform": "#8E8E93"
+    ]
 
     public init(
         surfaceLightHex: String,
@@ -358,7 +406,8 @@ public struct WidgetThemeSnapshot: Codable, Equatable, Sendable {
         highlightColors: [String: String],
         highlightColorsDark: [String: String]? = nil,
         defaultWidgetStyle: WidgetStyle = .modern,
-        vibrantPaletteKey: String = "default"
+        vibrantPaletteKey: String = "default",
+        badgeRoleHexes: [String: String] = WidgetThemeSnapshot.defaultBadgeRoleHexes
     ) {
         self.surfaceLightHex = surfaceLightHex
         self.surfaceDarkHex = surfaceDarkHex
@@ -376,6 +425,7 @@ public struct WidgetThemeSnapshot: Codable, Equatable, Sendable {
         self.highlightColorsDark = highlightColorsDark ?? highlightColors
         self.defaultWidgetStyle = defaultWidgetStyle
         self.vibrantPaletteKey = vibrantPaletteKey
+        self.badgeRoleHexes = badgeRoleHexes
     }
 
     enum CodingKeys: String, CodingKey {
@@ -383,7 +433,7 @@ public struct WidgetThemeSnapshot: Codable, Equatable, Sendable {
         case romanticBarHex, platonicBarHex
         case readerBgLightHex, readerBgDarkHex, readerFgLightHex, readerFgDarkHex
         case readerFontFamily, readerTextAlignment, highlightColors, highlightColorsDark
-        case defaultWidgetStyle, vibrantPaletteKey
+        case defaultWidgetStyle, vibrantPaletteKey, badgeRoleHexes
     }
 
     public init(from decoder: Decoder) throws {
@@ -404,6 +454,7 @@ public struct WidgetThemeSnapshot: Codable, Equatable, Sendable {
         highlightColorsDark = try container.decodeIfPresent([String: String].self, forKey: .highlightColorsDark) ?? highlightColors
         defaultWidgetStyle = try container.decodeIfPresent(WidgetStyle.self, forKey: .defaultWidgetStyle) ?? .modern
         vibrantPaletteKey = try container.decodeIfPresent(String.self, forKey: .vibrantPaletteKey) ?? "default"
+        badgeRoleHexes = try container.decodeIfPresent([String: String].self, forKey: .badgeRoleHexes) ?? Self.defaultBadgeRoleHexes
     }
 
     public static let defaultTheme = WidgetThemeSnapshot(
@@ -471,6 +522,7 @@ public struct WidgetWorkItem: Codable, Equatable, Identifiable, Sendable {
     public let hasArchiveWarning: Bool
     public let isComplete: Bool
     public let tags: [String]
+    public let styledTags: [WidgetStyledTag]
     public let yearsAgo: Int?
     public let anniversaryKind: String?
 
@@ -492,6 +544,7 @@ public struct WidgetWorkItem: Codable, Equatable, Identifiable, Sendable {
         hasArchiveWarning: Bool = false,
         isComplete: Bool = true,
         tags: [String] = [],
+        styledTags: [WidgetStyledTag] = [],
         yearsAgo: Int? = nil,
         anniversaryKind: String? = nil
     ) {
@@ -508,6 +561,7 @@ public struct WidgetWorkItem: Codable, Equatable, Identifiable, Sendable {
         self.hasArchiveWarning = hasArchiveWarning
         self.isComplete = isComplete
         self.tags = tags
+        self.styledTags = styledTags
         self.yearsAgo = yearsAgo
         self.anniversaryKind = anniversaryKind
     }
@@ -515,7 +569,7 @@ public struct WidgetWorkItem: Codable, Equatable, Identifiable, Sendable {
     enum CodingKeys: String, CodingKey {
         case calibreID, libraryHash, title, author, primaryFandom
         case wordCount, readPercent, lastOpenedDate
-        case rating, category, hasArchiveWarning, isComplete, tags
+        case rating, category, hasArchiveWarning, isComplete, tags, styledTags
         case yearsAgo, anniversaryKind
     }
 
@@ -534,6 +588,7 @@ public struct WidgetWorkItem: Codable, Equatable, Identifiable, Sendable {
         hasArchiveWarning = try container.decodeIfPresent(Bool.self, forKey: .hasArchiveWarning) ?? false
         isComplete = try container.decodeIfPresent(Bool.self, forKey: .isComplete) ?? true
         tags = try container.decodeIfPresent([String].self, forKey: .tags) ?? []
+        styledTags = try container.decodeIfPresent([WidgetStyledTag].self, forKey: .styledTags) ?? []
         yearsAgo = try container.decodeIfPresent(Int.self, forKey: .yearsAgo)
         anniversaryKind = try container.decodeIfPresent(String.self, forKey: .anniversaryKind)
     }
@@ -739,6 +794,18 @@ public enum WidgetSelectionMath {
         return max(0, (year * 366) + day)
     }
 
+    /// Deterministically mixes a string salt (such as widget family + slot) into a base seed
+    /// using FNV-1a so independent widget instances show different items while refreshing together.
+    public static func saltedSeed(baseSeed: Int, salt: String) -> Int {
+        var hash: UInt64 = 14_695_981_039_346_656_037
+        for byte in salt.utf8 {
+            hash ^= UInt64(byte)
+            hash = hash &* 1_099_511_628_211
+        }
+        let mixed = UInt64(max(0, baseSeed)) &+ (hash % 1_000_003)
+        return Int(mixed % UInt64(Int.max / 2))
+    }
+
     /// Returns the circular index `(seed + cursor) % count`, or `nil` when empty.
     public static func indexedPosition(count: Int, seed: Int, cursor: Int) -> Int? {
         guard count > 0 else { return nil }
@@ -913,14 +980,16 @@ public enum WidgetTagMode: String, Codable, CaseIterable, Identifiable, Sendable
     case any
     case popular
     case deepCuts
+    case customMaxWorks
 
     public var id: String { rawValue }
 
     public var displayName: String {
         switch self {
-        case .any:      return "Any Freeform Tag"
-        case .popular:  return "Popular (3+ Works)"
-        case .deepCuts: return "Deep Cuts (Rare / Long)"
+        case .any:            return "Any Freeform Tag"
+        case .popular:        return "Popular (3+ Works)"
+        case .deepCuts:       return "Deep Cuts (1-2 Works)"
+        case .customMaxWorks: return "Custom (Fewer Than N Works)"
         }
     }
 }

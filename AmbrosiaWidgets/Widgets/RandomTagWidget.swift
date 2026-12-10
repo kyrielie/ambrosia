@@ -77,38 +77,35 @@ private struct RandomTagWidgetView: View {
 
     var body: some View {
         let item = selectedTag
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("FREEFORM TAG")
-                    .font(.system(size: 9.5, weight: .semibold))
-                    .tracking(0.8)
-                    .foregroundStyle(palette.secondaryTextColor)
-                Spacer()
-                if item != nil {
+        VStack(alignment: .leading, spacing: 6) {
+            if let item {
+                Text(item.tag)
+                    .font(
+                        palette.style == .ao3
+                            ? .custom("Georgia", size: family == .systemMedium ? 19 : 16).weight(.semibold)
+                            : .system(size: family == .systemMedium ? 18.5 : 15.5, weight: .semibold)
+                    )
+                    .foregroundStyle(palette.readerForegroundColor)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(nil)
+                    .minimumScaleFactor(0.55)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+
+                HStack(spacing: 6) {
+                    Text(item.workCount == 1 ? "1 work" : "\(item.workCount) works")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(palette.secondaryTextColor)
+                        .monospacedDigit()
+                    Spacer()
                     WidgetCycleButton(
                         intent: CycleTagIntent(),
                         palette: palette,
                         accessibilityLabel: "Next Tag"
                     )
                 }
-            }
-
-            if let item {
-                Spacer(minLength: 0)
-                Text(item.tag)
-                    .font(.system(size: family == .systemMedium ? 17 : 14.5, weight: .semibold))
-                    .foregroundStyle(palette.readerForegroundColor)
-                    .lineLimit(family == .systemMedium ? 3 : 4)
-                    .minimumScaleFactor(0.8)
-                Spacer(minLength: 0)
-
-                Text(item.workCount == 1 ? "1 work in library" : "\(item.workCount) works in library")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(palette.secondaryTextColor)
-                    .lineLimit(1)
             } else {
                 Spacer()
-                Text("Open an AO3 library in Ambrosia to surface freeform tags here.")
+                Text("No freeform tags available yet. Refresh widgets from Settings.")
                     .font(.system(size: 12))
                     .foregroundStyle(palette.secondaryTextColor)
                 Spacer()

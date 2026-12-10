@@ -49,7 +49,7 @@ struct ReadingInsightsWidget: Widget {
             ReadingInsightsWidgetView(entry: entry)
         }
         .configurationDisplayName("Reading Insights")
-        .description("Goal progress, 12-week heatmap, top fandoms, ships, and monthly volume.")
+        .description("Goal progress, reading activity, monthly volume, top fandoms, and ships.")
         .supportedFamilies([.systemMedium, .systemLarge])
     }
 }
@@ -73,22 +73,18 @@ private struct ReadingInsightsWidgetView: View {
 
     var body: some View {
         Group {
-            if family == .systemLarge && entry.insightStyle == .fullDashboard {
-                VStack(spacing: 12) {
-                    goalAndHeatmapSection
-                    Divider().opacity(0.35)
-                    topFandomsSection
-                }
+            if family == .systemLarge && (entry.insightStyle == .goalAndHeatmap || entry.insightStyle == .fullDashboard) {
+                largeThreeTierDashboard
             } else {
                 switch entry.insightStyle {
                 case .goalAndHeatmap, .fullDashboard:
-                    goalAndHeatmapSection
+                    goalAndHeatmapSection(compact: false)
                 case .topFandoms:
-                    topFandomsSection
+                    topFandomsSection(maxItems: 4)
                 case .topShips:
-                    topShipsSection
+                    topShipsSection(maxItems: 4)
                 case .monthlyVolume:
-                    monthlyVolumeSection
+                    monthlyVolumeSection(compact: false)
                 }
             }
         }
@@ -97,46 +93,64 @@ private struct ReadingInsightsWidgetView: View {
         .widgetCanvas(palette)
     }
 
-    private var goalAndHeatmapSection: some View {
+    private var largeThreeTierDashboard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            goalAndHeatmapSection(compact: true)
+
+            Divider().opacity(0.30)
+
+            monthlyVolumeSection(compact: true)
+                .frame(height: 82)
+
+            Divider().opacity(0.30)
+
+            HStack(alignment: .top, spacing: 14) {
+                topFandomsSection(maxItems: 3)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                topShipsSection(maxItems: 3)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+            }
+        }
+    }
+
+    private func goalAndHeatmapSection(compact: Bool) -> some View {
         let today = entry.snapshot.today
         let progress = today.goalTarget > 0 ? min(1.0, Double(today.goalCompleted) / Double(today.goalTarget)) : 0
+        let ringSize: CGFloat = compact ? 60 : 66
+
         return HStack(spacing: 14) {
-            VStack(spacing: 6) {
+            VStack(spacing: 5) {
                 ZStack {
                     Circle()
-                        .stroke(Color(widgetHex: palette.progressTrackHex).opacity(palette.progressTrackOpacity), lineWidth: 7)
+                        .stroke(Color(widgetHex: palette.progressTrackHex).opacity(palette.progressTrackOpacity), lineWidth: 6.5)
                     Circle()
                         .trim(from: 0, to: progress)
-                        .stroke(Color(widgetHex: palette.accentHex), style: StrokeStyle(lineWidth: 7, lineCap: .round))
+                        .stroke(Color(widgetHex: palette.accentHex), style: StrokeStyle(lineWidth: 6.5, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                         .widgetAccentable()
                     VStack(spacing: 0) {
                         Text("\(today.goalCompleted)")
-                            .font(.system(size: 17, weight: .bold, design: .monospaced))
+                            .font(.system(size: compact ? 15.5 : 17, weight: .bold, design: .monospaced))
                             .monospacedDigit()
                             .foregroundStyle(Color(widgetHex: palette.primaryTextHex))
                         if today.goalTarget > 0 {
                             Text("of \(today.goalTarget)")
-                                .font(.system(size: 9.5, design: .monospaced))
+                                .font(.system(size: 9, design: .monospaced))
                                 .monospacedDigit()
                                 .foregroundStyle(Color(widgetHex: palette.secondaryTextHex))
                         }
                     }
                 }
-                .frame(width: 66, height: 66)
+                .frame(width: ringSize, height: ringSize)
 
                 Text("Reading Goal")
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.system(size: 9.5, weight: .semibold))
                     .foregroundStyle(Color(widgetHex: palette.secondaryTextHex))
             }
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text("12-WEEK ACTIVITY")
-                    .font(.system(size: 9.5, weight: .bold))
-                    .tracking(0.5)
-                    .foregroundStyle(Color(widgetHex: palette.secondaryTextHex))
-
+            VStack(alignment: .leading, spacing: 4) {
                 heatmapGrid
+                heatmapMonthTicks
             }
         }
     }
@@ -172,8 +186,27 @@ private struct ReadingInsightsWidgetView: View {
         }
     }
 
-    private var topFandomsSection: some View {
-        let fandoms = Array(entry.snapshot.insights.topFandoms.prefix(4))
+    private var heatmapMonthTicks: some View {
+        let cal = Calendar.current
+        let formatter = DateFormatter()
+        formatter.dateFormat = "MMM"
+        let now = entry.date
+        let monthLabels: [String] = [-2, -1, 0].compactMap { offset in
+            guard let date = cal.date(byAdding: .month, value: offset, to: now) else { return nil }
+            return formatter.string(from: date)
+        }
+        return HStack {
+            ForEach(Array(monthLabels.enumerated()), id: \.offset) { idx, label in
+                if idx > 0 { Spacer() }
+                Text(label)
+                    .font(.system(size: 8.5, weight: .medium))
+                    .foregroundStyle(Color(widgetHex: palette.secondaryTextHex))
+            }
+        }
+    }
+
+    private func topFandomsSection(maxItems: Int) -> some View {
+        let fandoms = Array(entry.snapshot.insights.topFandoms.prefix(maxItems))
         let total = max(1, fandoms.reduce(0) { $0 + $1.words })
         let sliceHexes = [
             palette.accentHex,
@@ -182,31 +215,31 @@ private struct ReadingInsightsWidgetView: View {
             "#D9A941"
         ]
 
-        return VStack(alignment: .leading, spacing: 8) {
+        return VStack(alignment: .leading, spacing: 6) {
             Text("TOP FANDOMS")
-                .font(.system(size: 10, weight: .bold))
+                .font(.system(size: 9.5, weight: .bold))
                 .tracking(0.6)
                 .foregroundStyle(Color(widgetHex: palette.secondaryTextHex))
 
             if fandoms.isEmpty {
                 Text("Read works with fandom tags to see your breakdown.")
-                    .font(.system(size: 11))
+                    .font(.system(size: 10.5))
                     .foregroundStyle(Color(widgetHex: palette.secondaryTextHex))
             } else {
                 ForEach(Array(fandoms.enumerated()), id: \.element.id) { idx, fandom in
                     let pct = Int((Double(fandom.words) / Double(total) * 100.0).rounded())
-                    HStack(spacing: 8) {
+                    HStack(spacing: 6) {
                         Circle()
                             .fill(Color(widgetHex: sliceHexes[idx % sliceHexes.count]))
-                            .frame(width: 7, height: 7)
+                            .frame(width: 6.5, height: 6.5)
                             .widgetAccentable()
                         Text(fandom.name)
-                            .font(.system(size: 11.5, weight: .medium))
+                            .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(Color(widgetHex: palette.primaryTextHex))
                             .lineLimit(1)
-                        Spacer()
+                        Spacer(minLength: 2)
                         Text("\(pct)%")
-                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                            .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
                             .monospacedDigit()
                             .foregroundStyle(Color(widgetHex: palette.secondaryTextHex))
                     }
@@ -215,18 +248,18 @@ private struct ReadingInsightsWidgetView: View {
         }
     }
 
-    private var topShipsSection: some View {
-        let rels = Array(entry.snapshot.insights.topRelationships.prefix(4))
+    private func topShipsSection(maxItems: Int) -> some View {
+        let rels = Array(entry.snapshot.insights.topRelationships.prefix(maxItems))
         let maxWords = max(1, rels.map(\.words).max() ?? 1)
-        return VStack(alignment: .leading, spacing: 8) {
-            Text("TOP SHIPS & RELATIONSHIPS")
-                .font(.system(size: 10, weight: .bold))
+        return VStack(alignment: .leading, spacing: 6) {
+            Text("TOP SHIPS")
+                .font(.system(size: 9.5, weight: .bold))
                 .tracking(0.6)
                 .foregroundStyle(Color(widgetHex: palette.secondaryTextHex))
 
             if rels.isEmpty {
                 Text("No relationship stats recorded yet.")
-                    .font(.system(size: 11))
+                    .font(.system(size: 10.5))
                     .foregroundStyle(Color(widgetHex: palette.secondaryTextHex))
             } else {
                 ForEach(rels) { rel in
@@ -237,15 +270,15 @@ private struct ReadingInsightsWidgetView: View {
                         }
                         return Color(widgetHex: rel.isRomantic ? entry.snapshot.theme.romanticBarHex : entry.snapshot.theme.platonicBarHex)
                     }()
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack {
+                    VStack(alignment: .leading, spacing: 2.5) {
+                        HStack(spacing: 4) {
                             Text(rel.name)
-                                .font(.system(size: 11, weight: .medium))
+                                .font(.system(size: 10.5, weight: .medium))
                                 .foregroundStyle(Color(widgetHex: palette.primaryTextHex))
                                 .lineLimit(1)
-                            Spacer()
+                            Spacer(minLength: 2)
                             Text(rel.isRomantic ? "/" : "&")
-                                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                .font(.system(size: 9.5, weight: .bold, design: .monospaced))
                                 .foregroundStyle(barColor)
                         }
                         GeometryReader { geo in
@@ -258,34 +291,34 @@ private struct ReadingInsightsWidgetView: View {
                                     .widgetAccentable()
                             }
                         }
-                        .frame(height: 5)
+                        .frame(height: 4.5)
                     }
                 }
             }
         }
     }
 
-    private var monthlyVolumeSection: some View {
+    private func monthlyVolumeSection(compact: Bool) -> some View {
         let months = entry.snapshot.insights.monthlyWords
         let maxWords = max(1, months.map(\.words).max() ?? 1)
-        return VStack(alignment: .leading, spacing: 8) {
+        return VStack(alignment: .leading, spacing: compact ? 5 : 8) {
             Text("MONTHLY VOLUME")
-                .font(.system(size: 10, weight: .bold))
+                .font(.system(size: 9.5, weight: .bold))
                 .tracking(0.6)
                 .foregroundStyle(Color(widgetHex: palette.secondaryTextHex))
 
             if months.isEmpty {
                 Text("No monthly volume yet.")
-                    .font(.system(size: 11))
+                    .font(.system(size: 10.5))
                     .foregroundStyle(Color(widgetHex: palette.secondaryTextHex))
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             } else {
                 GeometryReader { geo in
-                    let maxBarHeight = max(24, geo.size.height - 18)
+                    let maxBarHeight = max(20, geo.size.height - 16)
                     HStack(alignment: .bottom, spacing: 5) {
                         ForEach(months) { month in
                             let ratio = Double(month.words) / Double(maxWords)
-                            VStack(spacing: 4) {
+                            VStack(spacing: 3) {
                                 Spacer(minLength: 0)
                                 RoundedRectangle(cornerRadius: 3, style: .continuous)
                                     .fill(Color(widgetHex: palette.accentHex).opacity(month.words > 0 ? 0.9 : 0.16))

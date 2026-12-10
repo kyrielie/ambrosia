@@ -774,19 +774,36 @@ extension AmbrosiaMetaDB {
     /// Returns freeform tags with distinct work counts restricted to `allowedBookIDs`.
     func freeformTagCounts(
         allowedBookIDs: Set<Int>,
+        minWorkCount: Int? = nil,
+        maxWorkCount: Int? = nil,
+        orderByRandom: Bool = false,
         limit: Int = 200
     ) throws -> [(tag: String, count: Int)] {
         guard !allowedBookIDs.isEmpty, limit > 0 else { return [] }
+        var havingClauses: [String] = []
+        var bindings: [Binding?] = [SQLIDList.binding(Array(allowedBookIDs))]
+        if let minWorkCount {
+            havingClauses.append("COUNT(DISTINCT calibre_id) >= ?")
+            bindings.append(minWorkCount)
+        }
+        if let maxWorkCount {
+            havingClauses.append("COUNT(DISTINCT calibre_id) <= ?")
+            bindings.append(maxWorkCount)
+        }
+        let havingSQL = havingClauses.isEmpty ? "" : "HAVING " + havingClauses.joined(separator: " AND ")
+        let orderSQL = orderByRandom ? "ORDER BY RANDOM()" : "ORDER BY work_count DESC, tag_name ASC"
+        bindings.append(limit)
         let sql = """
         SELECT tag_name, COUNT(DISTINCT calibre_id) AS work_count
         FROM book_tags
         WHERE tag_type = 'freeform'
           AND \(SQLIDList.clause(column: "calibre_id"))
         GROUP BY tag_name
-        ORDER BY work_count DESC, tag_name ASC
+        \(havingSQL)
+        \(orderSQL)
         LIMIT ?
         """
-        let rows = try prepare(sql, [SQLIDList.binding(Array(allowedBookIDs)), limit])
+        let rows = try prepare(sql, bindings)
         var results: [(tag: String, count: Int)] = []
         for row in rows {
             guard let tag = row[metaSafe: 0] as? String,

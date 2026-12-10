@@ -7,6 +7,7 @@ struct FilterDrawerView: View {
     var onApply: () -> Void
     var onClear: () -> Void
     var onDismiss: () -> Void
+    var sheetWidth: CGFloat = 720
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var draftExpression: FilterExpression
@@ -15,12 +16,14 @@ struct FilterDrawerView: View {
         expression: Binding<FilterExpression>,
         onApply: @escaping () -> Void,
         onClear: @escaping () -> Void,
-        onDismiss: @escaping () -> Void
+        onDismiss: @escaping () -> Void,
+        sheetWidth: CGFloat = 720
     ) {
         self._expression = expression
         self.onApply = onApply
         self.onClear = onClear
         self.onDismiss = onDismiss
+        self.sheetWidth = sheetWidth
         self._draftExpression = State(initialValue: expression.wrappedValue)
     }
 
@@ -144,7 +147,7 @@ struct FilterDrawerView: View {
             }
             .padding(20)
         }
-        .frame(width: 720)
+        .frame(width: sheetWidth)
         .appAccentTint()
         .onExitCommand(perform: onDismiss)
         .preventInitialButtonFocus()

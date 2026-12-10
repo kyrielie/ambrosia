@@ -121,8 +121,9 @@ private struct CurrentlyReadingWidgetView: View {
                 }
             }
 
-            if !item.primaryFandom.isEmpty {
-                WidgetTagList(tags: [item.primaryFandom], palette: palette, maxCount: 1)
+            let pillTags = smallCardTags(for: item)
+            if !pillTags.isEmpty {
+                WidgetTagList(styledTags: pillTags, palette: palette, maxCount: 3, verticalStack: true)
             }
 
             Spacer(minLength: 2)
@@ -223,13 +224,30 @@ private struct CurrentlyReadingWidgetView: View {
                     }
                 }
                 WidgetProgressBar(progress: Double(item.readPercent) / 100.0, palette: palette)
-                if showTags && !item.tags.isEmpty {
-                    WidgetTagList(tags: item.tags, palette: palette, maxCount: 3)
+                if showTags {
+                    let rowTags = smallCardTags(for: item)
+                    if !rowTags.isEmpty {
+                        WidgetTagList(styledTags: rowTags, palette: palette, maxCount: 3)
+                    }
                 }
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
         }
+    }
+
+    private func smallCardTags(for item: WidgetWorkItem) -> [WidgetStyledTag] {
+        if !item.styledTags.isEmpty {
+            return Array(item.styledTags.prefix(3))
+        }
+        var fallback: [WidgetStyledTag] = []
+        if !item.primaryFandom.isEmpty {
+            fallback.append(WidgetStyledTag(label: item.primaryFandom, role: .fandom))
+        }
+        for tag in item.tags where fallback.count < 3 {
+            fallback.append(WidgetStyledTag(label: tag, role: .freeform))
+        }
+        return fallback
     }
 
     private func estimatedMinutesLeft(for item: WidgetWorkItem) -> Int? {

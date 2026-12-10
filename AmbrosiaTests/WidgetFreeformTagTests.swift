@@ -28,6 +28,18 @@ final class WidgetFreeformTagTests: XCTestCase {
             libraryHash: "lib1"
         )
         XCTAssertEqual(deepCuts.map(\.tag), ["Author Was Sleep Deprived When Writing This", "Fluff"])
+
+        let underFive = WidgetSnapshotWriter.filterFreeformTags(
+            raw,
+            mode: .customMaxWorks,
+            blockedTags: ["blocked trope"],
+            libraryHash: "lib1",
+            customMaxWorks: 5
+        )
+        XCTAssertEqual(
+            underFive.map(\.tag),
+            ["Mutual Pining", "Author Was Sleep Deprived When Writing This", "Fluff"]
+        )
     }
 
     @MainActor

@@ -42,6 +42,7 @@ public struct WidgetStylePalette: Equatable, Sendable {
     public let readerBackgroundHex: String
     public let readerForegroundHex: String
     public let readerFontFamily: String
+    public let badgeRoleHexes: [String: String]
 
     public static func resolve(
         style: WidgetStyle,
@@ -81,7 +82,8 @@ public struct WidgetStylePalette: Equatable, Sendable {
                 pillTextHex: theme.accentPrimaryHex,
                 readerBackgroundHex: isDark ? theme.readerBgDarkHex : theme.readerBgLightHex,
                 readerForegroundHex: isDark ? theme.readerFgDarkHex : theme.readerFgLightHex,
-                readerFontFamily: theme.readerFontFamily
+                readerFontFamily: theme.readerFontFamily,
+                badgeRoleHexes: theme.badgeRoleHexes
             )
 
         case .ao3:
@@ -110,7 +112,8 @@ public struct WidgetStylePalette: Equatable, Sendable {
                 pillTextHex: isDark ? "#EEEEEE" : "#333333",
                 readerBackgroundHex: isDark ? "#333333" : "#FFFDF6",
                 readerForegroundHex: isDark ? "#EEEEEE" : "#1A1A1A",
-                readerFontFamily: "Georgia"
+                readerFontFamily: "Georgia",
+                badgeRoleHexes: theme.badgeRoleHexes
             )
 
         case .glassy:
@@ -138,7 +141,8 @@ public struct WidgetStylePalette: Equatable, Sendable {
                 pillTextHex: isDark ? "#FFFFFF" : "#1D1D1F",
                 readerBackgroundHex: isDark ? theme.readerBgDarkHex : theme.readerBgLightHex,
                 readerForegroundHex: isDark ? "#FFFFFF" : "#111111",
-                readerFontFamily: theme.readerFontFamily
+                readerFontFamily: theme.readerFontFamily,
+                badgeRoleHexes: theme.badgeRoleHexes
             )
 
         case .vibrant:
@@ -166,7 +170,8 @@ public struct WidgetStylePalette: Equatable, Sendable {
                 pillTextHex: fullColor ? "#FFFFFF" : (isDark ? "#FFFFFF" : "#1D1D1F"),
                 readerBackgroundHex: gradient.first ?? "#2563EB",
                 readerForegroundHex: fullColor ? "#FFFFFF" : (isDark ? "#FFFFFF" : "#1D1D1F"),
-                readerFontFamily: theme.readerFontFamily
+                readerFontFamily: theme.readerFontFamily,
+                badgeRoleHexes: theme.badgeRoleHexes
             )
         }
     }

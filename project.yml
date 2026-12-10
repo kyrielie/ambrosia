@@ -82,8 +82,6 @@ targets:
       path: Ambrosia/Ambrosia.entitlements
       properties:
         com.apple.security.app-sandbox: false
-        com.apple.security.application-groups:
-          - S35M3D45Z9.com.kyrielie.ambrosia
         com.apple.security.cs.allow-jit: true
     dependencies:
       - target: AmbrosiaWidgets
@@ -142,8 +140,6 @@ targets:
       properties:
         com.apple.security.app-sandbox: true
         com.apple.security.network.client: true
-        com.apple.security.application-groups:
-          - S35M3D45Z9.com.kyrielie.ambrosia
     dependencies:
       - sdk: WidgetKit.framework
       - sdk: SwiftUI.framework

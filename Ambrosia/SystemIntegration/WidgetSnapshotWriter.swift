@@ -19,7 +19,6 @@ enum WidgetRatingCeilingPreference {
 
     static func set(_ ceiling: WidgetRatingCeiling) {
         UserDefaults.standard.set(ceiling.rawValue, forKey: defaultsKey)
-        WidgetAppGroup.sharedDefaults?.set(ceiling.rawValue, forKey: defaultsKey)
     }
 
     static func currentLevel() -> Int {
@@ -40,7 +39,6 @@ enum WidgetDefaultStylePreference {
 
     static func set(_ style: WidgetStyle) {
         UserDefaults.standard.set(style.rawValue, forKey: defaultsKey)
-        WidgetAppGroup.sharedDefaults?.set(style.rawValue, forKey: defaultsKey)
     }
 }
 
@@ -186,7 +184,7 @@ final class WidgetSnapshotWriter {
                 await writeCanonicalSnapshot(resolved, affectedKinds: nil, force: true)
             }
         } else {
-            for url in [WidgetAppGroup.appSupportSnapshotURL, WidgetAppGroup.snapshotURL].compactMap({ $0 }) {
+            if let url = WidgetAppGroup.appSupportSnapshotURL {
                 try? FileManager.default.removeItem(at: url)
             }
             onReloadTimelines(nil)
@@ -345,13 +343,6 @@ final class WidgetSnapshotWriter {
                     withIntermediateDirectories: true
                 )
                 try payload.write(to: canonicalURL, options: [.atomic])
-            }
-            if let groupURL = WidgetAppGroup.snapshotURL {
-                try? FileManager.default.createDirectory(
-                    at: groupURL.deletingLastPathComponent(),
-                    withIntermediateDirectories: true
-                )
-                try? payload.write(to: groupURL, options: [.atomic])
             }
             lastContentHash = contentHash
 
@@ -549,12 +540,33 @@ final class WidgetSnapshotWriter {
                 .filter { $0.enabled && $0.ruleType == .block && $0.field == .tag }
                 .map { $0.value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
         )
-        let rawFreeformTags = (try? await metaDB.freeformTagCounts(allowedBookIDs: ratingSafeTagBookIDs, limit: 250)) ?? []
+        let activeTagMode = WidgetPreferences.tagMode
+        let customThreshold = WidgetPreferences.tagMaxWorkCount
+        let minTagCount: Int? = activeTagMode == .popular ? 3 : nil
+        let maxTagCount: Int? = {
+            switch activeTagMode {
+            case .deepCuts:
+                return 2
+            case .customMaxWorks:
+                return max(1, customThreshold - 1)
+            case .any, .popular:
+                return nil
+            }
+        }()
+        let randomTagOrder = activeTagMode != .popular
+        let rawFreeformTags = (try? await metaDB.freeformTagCounts(
+            allowedBookIDs: ratingSafeTagBookIDs,
+            minWorkCount: minTagCount,
+            maxWorkCount: maxTagCount,
+            orderByRandom: randomTagOrder,
+            limit: 250
+        )) ?? []
         let freeformTags = Self.filterFreeformTags(
             rawFreeformTags,
-            mode: WidgetPreferences.tagMode,
+            mode: activeTagMode,
             blockedTags: blockedTagValues,
-            libraryHash: libraryHash
+            libraryHash: libraryHash,
+            customMaxWorks: customThreshold
         )
 
         return WidgetSnapshot(
@@ -632,8 +644,32 @@ final class WidgetSnapshotWriter {
             highlightColors: highlightMap,
             highlightColorsDark: highlightDarkMap,
             defaultWidgetStyle: WidgetDefaultStylePreference.current(),
-            vibrantPaletteKey: vibrantKey
+            vibrantPaletteKey: vibrantKey,
+            badgeRoleHexes: Self.badgeRoleHexes(for: store.badgeColorPalette, accent: accent)
         )
+    }
+
+    static func badgeRoleHexes(for palette: BadgeColorPalette, accent: AppAccentPalette) -> [String: String] {
+        switch palette {
+        case .editorial:
+            return ["fandom": "#6F5F90", "relationship": "#A85C6B", "character": "#4D7C73", "freeform": "#8E8E93"]
+        case .pastel:
+            return ["fandom": "#9D8CC7", "relationship": "#D484A3", "character": "#6FB3A6", "freeform": "#8E8E93"]
+        case .vivid:
+            return ["fandom": "#8442D6", "relationship": "#D9327C", "character": "#129E8D", "freeform": "#8E8E93"]
+        case .nordic:
+            return ["fandom": "#687099", "relationship": "#9E5A6F", "character": "#3B8280", "freeform": "#8E8E93"]
+        case .vintage:
+            return ["fandom": "#6E5078", "relationship": "#9C4855", "character": "#5C7A52", "freeform": "#8E8E93"]
+        case .accent:
+            let primary = accent.primaryHex ?? "#2F6690"
+            let secondary = accent.secondaryHex ?? "#7EC8E3"
+            return ["fandom": primary, "relationship": secondary, "character": primary, "freeform": "#8E8E93"]
+        case .monochrome, .semantic:
+            return ["fandom": "#8E8E93", "relationship": "#8E8E93", "character": "#8E8E93", "freeform": "#8E8E93"]
+        case .default, .tinted:
+            return WidgetThemeSnapshot.defaultBadgeRoleHexes
+        }
     }
 
     func evaluateFilterIDs(
@@ -895,8 +931,10 @@ final class WidgetSnapshotWriter {
         mode: WidgetTagMode,
         blockedTags: Set<String>,
         libraryHash: String,
-        limit: Int = 60
+        customMaxWorks: Int = 5
     ) -> [WidgetTagItem] {
+        let maxResults = 60
+        let threshold = max(2, customMaxWorks)
         let filtered = raw.filter { entry in
             let lowered = entry.tag.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             guard !lowered.isEmpty, !blockedTags.contains(lowered) else { return false }
@@ -906,10 +944,12 @@ final class WidgetSnapshotWriter {
             case .popular:
                 return entry.count >= 3
             case .deepCuts:
-                return entry.count <= 2 || entry.tag.count >= 25
+                return entry.count <= 2
+            case .customMaxWorks:
+                return entry.count < threshold
             }
         }
-        return filtered.prefix(limit).map { entry in
+        return filtered.prefix(maxResults).map { entry in
             WidgetTagItem(
                 tag: entry.tag,
                 workCount: entry.count,
@@ -1086,6 +1126,19 @@ final class WidgetSnapshotWriter {
         let fandom = meta?.fandoms.first ?? ""
         let wordCount = meta?.wordCount ?? book.wordCount ?? 0
 
+        var styledTags: [WidgetStyledTag] = []
+        if !fandom.isEmpty {
+            styledTags.append(WidgetStyledTag(label: fandom, role: .fandom))
+        }
+        if let relationship = meta?.relationships.first, !relationship.isEmpty {
+            styledTags.append(WidgetStyledTag(label: relationship, role: .relationship))
+        }
+        for tag in fallbackTags where styledTags.count < 4 {
+            if !tag.isEmpty {
+                styledTags.append(WidgetStyledTag(label: tag, role: .freeform))
+            }
+        }
+
         return WidgetWorkItem(
             calibreID: book.id,
             libraryHash: libraryHash,
@@ -1100,6 +1153,7 @@ final class WidgetSnapshotWriter {
             hasArchiveWarning: hasWarning,
             isComplete: meta?.isComplete ?? true,
             tags: fallbackTags,
+            styledTags: styledTags,
             yearsAgo: yearsAgo,
             anniversaryKind: anniversaryKind
         )

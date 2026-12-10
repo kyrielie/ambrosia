@@ -102,4 +102,64 @@ final class WidgetDiscoveryPoolTests: XCTestCase {
         )
         XCTAssertEqual(resolved.map(\.calibreID), [9])
     }
+
+    @MainActor
+    func testDeepCutsExcludesPopularLongTagsAndKeepsRareTags() {
+        let raw: [(tag: String, count: Int)] = [
+            ("Alternate Universe - Canon Divergence", 342),
+            ("Eventual Happy Ending With Lots Of Pining", 120),
+            ("Slow Burn", 45),
+            ("Specific Harbor Lighthouse Metaphor", 2),
+            ("Rare Teacup Motif", 1),
+            ("Blocked Rare Tag", 1)
+        ]
+
+        let filtered = WidgetSnapshotWriter.filterFreeformTags(
+            raw,
+            mode: .deepCuts,
+            blockedTags: ["blocked rare tag"],
+            libraryHash: "lib1"
+        )
+
+        XCTAssertEqual(filtered.map(\.tag), ["Specific Harbor Lighthouse Metaphor", "Rare Teacup Motif"])
+        XCTAssertTrue(filtered.allSatisfy { $0.workCount <= 2 })
+    }
+
+    func testSaltedSeedDecouplesMediumAndLargePlainSentence() {
+        let baseSeed = WidgetSelectionMath.dailySeed(for: Date(timeIntervalSince1970: 1_765_324_800))
+        let mediumKey = WidgetAppGroup.sentenceCursorKey(family: "medium", slot: 1)
+        let largeKey = WidgetAppGroup.sentenceCursorKey(family: "large", slot: 1)
+        let mediumSlot2Key = WidgetAppGroup.sentenceCursorKey(family: "medium", slot: 2)
+
+        let mediumSeed = WidgetSelectionMath.saltedSeed(baseSeed: baseSeed, salt: mediumKey)
+        let largeSeed = WidgetSelectionMath.saltedSeed(baseSeed: baseSeed, salt: largeKey)
+        let mediumSlot2Seed = WidgetSelectionMath.saltedSeed(baseSeed: baseSeed, salt: mediumSlot2Key)
+
+        XCTAssertNotEqual(mediumSeed, largeSeed)
+        XCTAssertNotEqual(mediumSeed, mediumSlot2Seed)
+        XCTAssertEqual(mediumSeed, WidgetSelectionMath.saltedSeed(baseSeed: baseSeed, salt: mediumKey))
+    }
+
+    func testBadgeRoleHexesAndStyledTagsRoundTrip() throws {
+        let item = WidgetWorkItem(
+            calibreID: 42,
+            libraryHash: "lib1",
+            title: "Saltwater",
+            author: "meridian_ink",
+            primaryFandom: "Good Omens",
+            wordCount: 54_000,
+            readPercent: 64,
+            lastOpenedDate: nil,
+            tags: ["Slow Burn"],
+            styledTags: [
+                WidgetStyledTag(label: "Good Omens", role: .fandom),
+                WidgetStyledTag(label: "Aziraphale/Crowley", role: .relationship),
+                WidgetStyledTag(label: "Slow Burn", role: .freeform)
+            ]
+        )
+        let data = try JSONEncoder().encode(item)
+        let decoded = try JSONDecoder().decode(WidgetWorkItem.self, from: data)
+        XCTAssertEqual(decoded.styledTags.count, 3)
+        XCTAssertEqual(decoded.styledTags.first?.role, .fandom)
+    }
 }

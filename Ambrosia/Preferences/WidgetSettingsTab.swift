@@ -8,11 +8,31 @@ struct WidgetSettingsTab: View {
     @State private var defaultStyle: WidgetStyle = WidgetDefaultStylePreference.current()
     @State private var ratingCeiling: WidgetRatingCeiling = WidgetRatingCeilingPreference.current()
     @State private var libraryScopeValue: String = WidgetPreferences.libraryScope.storageValue
+    private enum BookPoolPreset: String, CaseIterable, Identifiable {
+        case readLater = "Read Later"
+        case entireLibrary = "Entire Library"
+        case liked = "Liked"
+        case completeOnly = "Complete Only"
+        case custom = "Custom"
+
+        var id: String { rawValue }
+
+        static func match(_ expr: FilterExpression) -> BookPoolPreset {
+            if expr == WidgetPreferences.readLaterPreset() { return .readLater }
+            if expr == WidgetPreferences.entireLibraryPreset() || !expr.hasCompleteRules { return .entireLibrary }
+            if expr == WidgetPreferences.likedPreset() { return .liked }
+            if expr == WidgetPreferences.completeOnlyPreset() { return .completeOnly }
+            return .custom
+        }
+    }
+
     @State private var bookFilter: FilterExpression = WidgetPreferences.bookFilter
+    @State private var selectedPreset: BookPoolPreset = BookPoolPreset.match(WidgetPreferences.bookFilter)
     @State private var onThisDayOnly: Bool = WidgetPreferences.onThisDayOnly
     @State private var quoteField: WidgetQuoteField = WidgetPreferences.quoteField
     @State private var quoteBookFilter: FilterExpression = WidgetPreferences.quoteBookFilter
     @State private var tagMode: WidgetTagMode = WidgetPreferences.tagMode
+    @State private var tagMaxWorkCount: Int = WidgetPreferences.tagMaxWorkCount
 
     @State private var showingBookFilterSheet = false
     @State private var showingQuoteFilterSheet = false
@@ -54,6 +74,28 @@ struct WidgetSettingsTab: View {
             }
 
             Section("Random Books & Discovery") {
+                Picker("Book Pool Preset", selection: $selectedPreset) {
+                    ForEach(BookPoolPreset.allCases) { preset in
+                        Text(preset.rawValue).tag(preset)
+                    }
+                }
+                .onChange(of: selectedPreset) { _, newValue in
+                    switch newValue {
+                    case .readLater:
+                        bookFilter = WidgetPreferences.readLaterPreset()
+                    case .entireLibrary:
+                        bookFilter = WidgetPreferences.entireLibraryPreset()
+                    case .liked:
+                        bookFilter = WidgetPreferences.likedPreset()
+                    case .completeOnly:
+                        bookFilter = WidgetPreferences.completeOnlyPreset()
+                    case .custom:
+                        return
+                    }
+                    WidgetPreferences.bookFilter = bookFilter
+                    triggerForceRefresh()
+                }
+
                 LabeledContent("Active Filter") {
                     Text(filterDescription(bookFilter))
                         .foregroundStyle(.secondary)
@@ -68,29 +110,8 @@ struct WidgetSettingsTab: View {
                     Button("Use Current Library Filter") {
                         if let active = AppDelegate.shared?.libraryWindowController?.toolbarStateForCommands?.filterExpression {
                             bookFilter = active
+                            selectedPreset = BookPoolPreset.match(active)
                             WidgetPreferences.bookFilter = active
-                            triggerForceRefresh()
-                        }
-                    }
-                    Menu("Presets") {
-                        Button("Read Later") {
-                            bookFilter = WidgetPreferences.readLaterPreset()
-                            WidgetPreferences.bookFilter = bookFilter
-                            triggerForceRefresh()
-                        }
-                        Button("Entire Library") {
-                            bookFilter = WidgetPreferences.entireLibraryPreset()
-                            WidgetPreferences.bookFilter = bookFilter
-                            triggerForceRefresh()
-                        }
-                        Button("Liked") {
-                            bookFilter = WidgetPreferences.likedPreset()
-                            WidgetPreferences.bookFilter = bookFilter
-                            triggerForceRefresh()
-                        }
-                        Button("Complete Only") {
-                            bookFilter = WidgetPreferences.completeOnlyPreset()
-                            WidgetPreferences.bookFilter = bookFilter
                             triggerForceRefresh()
                         }
                     }
@@ -152,6 +173,29 @@ struct WidgetSettingsTab: View {
                 .onChange(of: tagMode) { _, newValue in
                     WidgetPreferences.tagMode = newValue
                     triggerForceRefresh()
+                }
+
+                if tagMode == .customMaxWorks {
+                    LabeledContent("Fewer Than") {
+                        HStack(spacing: 6) {
+                            TextField("", value: $tagMaxWorkCount, format: .number)
+                                .textFieldStyle(.roundedBorder)
+                                .multilineTextAlignment(.trailing)
+                                .frame(width: 64)
+                            Stepper("", value: $tagMaxWorkCount, in: 2...9_999)
+                                .labelsHidden()
+                            Text("works")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .onChange(of: tagMaxWorkCount) { _, newValue in
+                        let clamped = max(2, min(9_999, newValue))
+                        if clamped != tagMaxWorkCount {
+                            tagMaxWorkCount = clamped
+                        }
+                        WidgetPreferences.tagMaxWorkCount = clamped
+                        triggerForceRefresh()
+                    }
                 }
             }
 
@@ -218,22 +262,25 @@ struct WidgetSettingsTab: View {
             FilterDrawerView(
                 expression: $bookFilter,
                 onApply: {
+                    selectedPreset = BookPoolPreset.match(bookFilter)
                     WidgetPreferences.bookFilter = bookFilter
                     showingBookFilterSheet = false
                     triggerForceRefresh()
                 },
                 onClear: {
                     bookFilter = FilterExpression()
+                    selectedPreset = .entireLibrary
                     WidgetPreferences.bookFilter = bookFilter
                     showingBookFilterSheet = false
                     triggerForceRefresh()
                 },
                 onDismiss: {
                     showingBookFilterSheet = false
-                }
+                },
+                sheetWidth: 640
             )
             .environment(session)
-            .frame(minWidth: 620, minHeight: 420)
+            .frame(minWidth: 640, maxWidth: 640, minHeight: 420)
         }
         .sheet(isPresented: $showingQuoteFilterSheet) {
             FilterDrawerView(
@@ -251,10 +298,11 @@ struct WidgetSettingsTab: View {
                 },
                 onDismiss: {
                     showingQuoteFilterSheet = false
-                }
+                },
+                sheetWidth: 640
             )
             .environment(session)
-            .frame(minWidth: 620, minHeight: 420)
+            .frame(minWidth: 640, maxWidth: 640, minHeight: 420)
         }
     }
 
