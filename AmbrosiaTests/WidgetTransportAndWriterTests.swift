@@ -220,20 +220,31 @@ final class WidgetTransportAndWriterTests: XCTestCase {
             try? FileManager.default.removeItem(at: libraryRoot)
         }
 
+        let calibre = try XCTUnwrap(session.library)
+        let excludedIDs = session.cachedBlockedIDs
+            .union(session.cachedSkippedIDs)
+            .union(session.cachedDuplicateLoserIDs)
+            .union(session.cachedAnthologyIDs)
+        let allIDs = await calibre.allBookIDs()
+        let bookID = try XCTUnwrap(allIDs.first { !excludedIDs.contains($0) })
+
         let store = try XCTUnwrap(session.collectionStore)
-        try await store.bulkAdd(calibreIDs: [1], to: SystemCollectionID.readLater)
+        try await store.bulkAdd(calibreIDs: [bookID], to: SystemCollectionID.readLater)
 
         let savedFilter = WidgetPreferences.bookFilter
         let savedScope = WidgetPreferences.libraryScope
         let savedOnThisDay = WidgetPreferences.onThisDayOnly
+        let savedCeiling = WidgetRatingCeilingPreference.current()
         defer {
             WidgetPreferences.bookFilter = savedFilter
             WidgetPreferences.libraryScope = savedScope
             WidgetPreferences.onThisDayOnly = savedOnThisDay
+            WidgetRatingCeilingPreference.set(savedCeiling)
         }
 
         WidgetPreferences.bookFilter = WidgetPreferences.readLaterPreset()
         WidgetPreferences.onThisDayOnly = false
+        WidgetRatingCeilingPreference.set(.explicit)
         if let hash = session.activeLibraryHash {
             WidgetPreferences.libraryScope = .specific(hash: hash)
         }
@@ -248,7 +259,7 @@ final class WidgetTransportAndWriterTests: XCTestCase {
 
         let snapshot = try XCTUnwrap(writer.lastWrittenSnapshot)
         XCTAssertTrue(
-            snapshot.readLaterPool.contains(where: { $0.calibreID == 1 }),
+            snapshot.readLaterPool.contains(where: { $0.calibreID == bookID }),
             "Debounced scheduleWrite must not self-cancel FilterEvaluator and wipe readLaterPool"
         )
         await session.closeAndDrain()
