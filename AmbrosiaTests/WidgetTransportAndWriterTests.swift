@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import XCTest
 @testable import Ambrosia
@@ -100,5 +101,32 @@ final class WidgetTransportAndWriterTests: XCTestCase {
 
     func testWidgetKindIDIncludesRandomBook() {
         XCTAssertEqual(WidgetKindID.randomBook, "com.kyrielie.ambrosia.widgets.random-book")
+    }
+
+    @MainActor
+    func testBadgeRoleHexesAccentModeMatchesBadgeColorTable() {
+        let hexes = WidgetSnapshotWriter.badgeRoleHexes(for: .accent, accent: .rosePine)
+        let roles: [(String, AO3TagRole)] = [
+            ("fandom", .fandom),
+            ("relationship", .relationship),
+            ("character", .character)
+        ]
+        for (key, role) in roles {
+            let expectedColor = BadgeColorTable.colors(
+                for: "", role: role, palette: .accent, accent: .rosePine
+            ).nsForeground.usingColorSpace(.sRGB)
+            XCTAssertNotNil(expectedColor)
+            if let srgb = expectedColor {
+                let expectedHex = String(
+                    format: "#%02X%02X%02X",
+                    Int((srgb.redComponent * 255.0).rounded()),
+                    Int((srgb.greenComponent * 255.0).rounded()),
+                    Int((srgb.blueComponent * 255.0).rounded())
+                )
+                XCTAssertEqual(hexes[key], expectedHex, "Mismatch for role \(key)")
+            }
+        }
+        XCTAssertTrue(WidgetSnapshotWriter.badgeRoleHexes(for: .monochrome, accent: .rosePine).isEmpty)
+        XCTAssertTrue(WidgetSnapshotWriter.badgeRoleHexes(for: .semantic, accent: .rosePine).isEmpty)
     }
 }

@@ -99,50 +99,10 @@ struct AppearanceSettingsTab: View {
                     }
                 }
 
-                Picker("Row style", selection: $themeStore.useInsetCards) {
-                    Text("List").tag(false)
-                    Text("Cards").tag(true)
-                }
-                .pickerStyle(.segmented)
-
-                DisclosureGroup("Library & Window Chrome") {
-                    Picker("Row density", selection: $themeStore.rowDensity) {
-                        ForEach(RowDensity.allCases) { density in
-                            Text(density.displayName).tag(density)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-
-                    if themeStore.useInsetCards {
-                        Toggle("Card hairline border", isOn: $themeStore.showCardBorder)
-                    }
-
-                    Picker("Filter ribbon", selection: $themeStore.filterBarStyle) {
-                        ForEach(FilterBarStyle.allCases) { style in
-                            Text(style.displayName).tag(style)
-                        }
-                    }
-                    Text(themeStore.filterBarStyle.summaryDescription)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-
-                    Toggle("Tint library titlebar", isOn: $themeStore.tintLibraryTitlebar)
-                        .disabled(prefs.libraryColorMode == .custom || themeStore.surfacePalette == .default)
-
-                    Picker("Reader titlebar", selection: $themeStore.readerToolbarStyle) {
-                        ForEach(ReaderToolbarStyle.allCases) { style in
-                            Text(style.displayName).tag(style)
-                        }
-                    }
-                    Text(themeStore.readerToolbarStyle.summaryDescription)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
                 surfacePreviewCard
             } header: {
                 HStack {
-                    Label("Surface Palette & Chrome", systemImage: "rectangle.3.group").font(.headline)
+                    Label("Surface Palette", systemImage: "rectangle.3.group").font(.headline)
                     Spacer()
                     Picker("Preview appearance", selection: $previewAppearance) {
                         ForEach(PreviewAppearance.allCases) { mode in
@@ -156,11 +116,54 @@ struct AppearanceSettingsTab: View {
                 }
             } footer: {
                 Text(
-                    "Tints library, sidebar, and card surfaces with coordinated container-to-card contrast, " +
+                    "Tints library and card surfaces with coordinated container-to-card contrast, " +
                     "independent of the Reader paper theme."
                 )
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            }
+
+            // 2b. Library & Window Chrome
+            Section {
+                Picker("Row style", selection: $themeStore.useInsetCards) {
+                    Text("List").tag(false)
+                    Text("Cards").tag(true)
+                }
+                .pickerStyle(.segmented)
+
+                Picker("Row density", selection: $themeStore.rowDensity) {
+                    ForEach(RowDensity.allCases) { density in
+                        Text(density.displayName).tag(density)
+                    }
+                }
+                .pickerStyle(.segmented)
+
+                if themeStore.useInsetCards {
+                    Toggle("Card hairline border", isOn: $themeStore.showCardBorder)
+                }
+
+                Picker("Filter ribbon", selection: $themeStore.filterBarStyle) {
+                    ForEach(FilterBarStyle.allCases) { style in
+                        Text(style.displayName).tag(style)
+                    }
+                }
+                Text(themeStore.filterBarStyle.summaryDescription)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                Toggle("Tint library titlebar", isOn: $themeStore.tintLibraryTitlebar)
+                    .disabled(prefs.libraryColorMode == .custom || themeStore.surfacePalette == .default)
+
+                Picker("Reader titlebar", selection: $themeStore.readerToolbarStyle) {
+                    ForEach(ReaderToolbarStyle.allCases) { style in
+                        Text(style.displayName).tag(style)
+                    }
+                }
+                Text(themeStore.readerToolbarStyle.summaryDescription)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } header: {
+                Label("Library & Window Chrome", systemImage: "macwindow").font(.headline)
             }
 
             // 3. Accent Color
@@ -351,12 +354,6 @@ struct AppearanceSettingsTab: View {
                 return isDark ? darkBG : lightBG
             }
         }()
-        let sidebar: Color = {
-            if prefs.libraryColorMode == .custom {
-                return isDark ? darkBG : lightBG
-            }
-            return themeStore.resolvedSidebarBackground(isDark: isDark)
-        }()
         let toolbar: Color = {
             if prefs.libraryColorMode == .systemDefault,
                themeStore.tintLibraryTitlebar,
@@ -415,58 +412,39 @@ struct AppearanceSettingsTab: View {
                     Rectangle().fill(hairlineColor).frame(height: 1)
                 }
 
-                HStack(spacing: 0) {
-                    // Mini sidebar strip
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Library")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(textColor.opacity(0.85))
-                        Text("Liked")
-                            .font(.caption2)
-                            .foregroundStyle(secondaryTextColor)
+                // Mini filter ribbon + full-width list/card
+                VStack(spacing: 0) {
+                    HStack(spacing: 5) {
+                        previewFilterPill(label: "Tag", value: "Slow Burn", isNegated: false)
+                        previewFilterPill(label: "Rating", value: "Explicit", isNegated: true)
                         Spacer(minLength: 0)
                     }
-                    .padding(8)
-                    .frame(width: 78, alignment: .leading)
-                    .background(sidebar)
-                    .overlay(alignment: .trailing) {
-                        Rectangle().fill(hairlineColor).frame(width: 1)
-                    }
+                    .foregroundStyle(textColor.opacity(0.85))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .filterBarBackground(forcedDark: isDark)
 
-                    // Mini filter ribbon + list/card
-                    VStack(spacing: 0) {
-                        HStack(spacing: 5) {
-                            previewFilterPill(label: "Tag", value: "Slow Burn", isNegated: false)
-                            previewFilterPill(label: "Rating", value: "Explicit", isNegated: true)
-                            Spacer(minLength: 0)
-                        }
-                        .foregroundStyle(textColor.opacity(0.85))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .filterBarBackground(forcedDark: isDark)
-
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Sample Work Title")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(textColor)
-                            Text("Container vs. Card contrast preview")
-                                .font(.caption2)
-                                .foregroundStyle(secondaryTextColor)
-                        }
-                        .padding(cardPadding)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(card)
-                        .clipShape(RoundedRectangle(cornerRadius: cardRadius))
-                        .overlay {
-                            if themeStore.useInsetCards && themeStore.showCardBorder {
-                                RoundedRectangle(cornerRadius: cardRadius)
-                                    .stroke(hairlineColor.opacity(0.85), lineWidth: 0.5)
-                            }
-                        }
-                        .padding(themeStore.useInsetCards ? themeStore.rowDensity.insetCardSpacing : 4)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Sample Work Title")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(textColor)
+                        Text("Container vs. Card contrast preview")
+                            .font(.caption2)
+                            .foregroundStyle(secondaryTextColor)
                     }
-                    .background(bg)
+                    .padding(cardPadding)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(card)
+                    .clipShape(RoundedRectangle(cornerRadius: cardRadius))
+                    .overlay {
+                        if themeStore.useInsetCards && themeStore.showCardBorder {
+                            RoundedRectangle(cornerRadius: cardRadius)
+                                .stroke(hairlineColor.opacity(0.85), lineWidth: 0.5)
+                        }
+                    }
+                    .padding(themeStore.useInsetCards ? themeStore.rowDensity.insetCardSpacing : 4)
                 }
+                .background(bg)
             }
             .clipShape(RoundedRectangle(cornerRadius: 10))
             .overlay(

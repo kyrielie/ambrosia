@@ -247,18 +247,8 @@ private struct ReadingInsightsWidgetView: View {
         }
     }
 
-    private var relationshipBarColor: Color {
-        if palette.style == .vibrant && palette.renderMode.isFullColor {
-            return Color.white
-        }
-        let hex = palette.badgeRoleHexes[WidgetTagRole.relationship.rawValue] ?? palette.accentHex
-        return Color(widgetHex: hex)
-    }
-
     private func topShipsSection(maxItems: Int) -> some View {
         let rels = Array(entry.snapshot.insights.topRelationships.prefix(maxItems))
-        let maxWords = max(1, rels.map(\.words).max() ?? 1)
-        let barColor = relationshipBarColor
         return VStack(alignment: .leading, spacing: 5) {
             Text("TOP PAIRINGS")
                 .font(.system(size: 9.5, weight: .bold))
@@ -271,27 +261,33 @@ private struct ReadingInsightsWidgetView: View {
                     .foregroundStyle(Color(widgetHex: palette.secondaryTextHex))
             } else {
                 ForEach(rels) { rel in
-                    let fraction = min(1.0, Double(rel.words) / Double(maxWords))
-                    VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
                         WidgetTagPill(
                             item: WidgetStyledTag(label: rel.name, role: .relationship),
                             palette: palette
                         )
-                        GeometryReader { geo in
-                            ZStack(alignment: .leading) {
-                                Capsule()
-                                    .fill(Color(widgetHex: palette.progressTrackHex).opacity(palette.progressTrackOpacity))
-                                Capsule()
-                                    .fill(barColor)
-                                    .frame(width: max(4, geo.size.width * fraction))
-                                    .widgetAccentable()
-                            }
-                        }
-                        .frame(height: 4.5)
+                        Spacer(minLength: 2)
+                        Text(compactPairingMetric(rel))
+                            .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                            .monospacedDigit()
+                            .foregroundStyle(Color(widgetHex: palette.secondaryTextHex))
                     }
                 }
             }
         }
+    }
+
+    private func compactPairingMetric(_ rel: WidgetRelationshipStat) -> String {
+        if rel.words >= 1_000_000 {
+            return String(format: "%.1fM", Double(rel.words) / 1_000_000.0)
+        }
+        if rel.words >= 1_000 {
+            return "\(Int((Double(rel.words) / 1_000.0).rounded()))k"
+        }
+        if rel.words > 0 {
+            return "\(rel.words)"
+        }
+        return "\(rel.works)w"
     }
 
     private func monthlyVolumeSection(compact: Bool) -> some View {
