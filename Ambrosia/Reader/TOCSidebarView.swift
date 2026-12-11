@@ -123,17 +123,11 @@ struct TOCSidebarView: View {
             Divider()
 
             if filteredEntries.isEmpty {
-                Spacer()
-                VStack(spacing: 8) {
-                    Image(systemName: "list.bullet")
-                        .font(.system(size: 32))
-                        .foregroundStyle(.tertiary)
-                    Text(filterQuery.isEmpty ? "No table of contents found" : "No matching chapters")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                }
-                .padding(24)
-                Spacer()
+                ContentUnavailableView(
+                    filterQuery.isEmpty ? "No table of contents found" : "No matching chapters",
+                    systemImage: "list.bullet"
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 2) {

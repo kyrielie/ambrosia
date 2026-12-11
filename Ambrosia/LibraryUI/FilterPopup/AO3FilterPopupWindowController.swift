@@ -185,8 +185,14 @@ final class AO3FilterPopupWindowController: NSWindowController, NSWindowDelegate
 
     // MARK: - Docking
 
+    static var userDefaults: UserDefaults {
+        AppEnvironment.isRunningTests
+            ? (UserDefaults(suiteName: "com.ambrosia.test-filter-popup") ?? .standard)
+            : .standard
+    }
+
     private static func persistedWidth() -> CGFloat {
-        let stored = UserDefaults.standard.double(forKey: widthDefaultsKey)
+        let stored = userDefaults.double(forKey: widthDefaultsKey)
         return stored >= minWidth ? stored : defaultWidth
     }
 
@@ -292,7 +298,7 @@ final class AO3FilterPopupWindowController: NSWindowController, NSWindowDelegate
 
     func windowDidResize(_ notification: Notification) {
         guard let panel = window else { return }
-        UserDefaults.standard.set(panel.frame.width, forKey: Self.widthDefaultsKey)
+        Self.userDefaults.set(panel.frame.width, forKey: Self.widthDefaultsKey)
     }
 
     func windowWillClose(_ notification: Notification) {

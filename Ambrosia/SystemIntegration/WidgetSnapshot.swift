@@ -1205,21 +1205,36 @@ public enum WidgetSnapshotStore {
         return load(privateCacheURL: cacheURL, groupSnapshotURL: groupSnapshotURL)
     }
 
-    private static let cursorLock = OSAllocatedUnfairLock()
+    private static let cursorLock = NSLock()
 
-    public static func cursor(forKey key: String) -> Int {
-        cursorLock.withLock {
-            UserDefaults.standard.integer(forKey: key)
-        }
+    private static var isRunningTests: Bool {
+        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+            || ProcessInfo.processInfo.environment["XCTestBundlePath"] != nil
+            || ProcessInfo.processInfo.environment["XCTestSessionIdentifier"] != nil
+            || NSClassFromString("XCTestCase") != nil
+    }
+
+    public static var cursorDefaults: UserDefaults {
+        isRunningTests
+            ? (UserDefaults(suiteName: "com.ambrosia.test-widget-cursor") ?? .standard)
+            : .standard
+    }
+
+    public static func cursor(forKey key: String, userDefaults: UserDefaults? = nil) -> Int {
+        let defaults = userDefaults ?? cursorDefaults
+        cursorLock.lock()
+        defer { cursorLock.unlock() }
+        return defaults.integer(forKey: key)
     }
 
     @discardableResult
-    public static func incrementCursor(forKey key: String, by step: Int = 1) -> Int {
-        cursorLock.withLock {
-            let next = UserDefaults.standard.integer(forKey: key) + step
-            UserDefaults.standard.set(next, forKey: key)
-            return next
-        }
+    public static func incrementCursor(forKey key: String, by step: Int = 1, userDefaults: UserDefaults? = nil) -> Int {
+        let defaults = userDefaults ?? cursorDefaults
+        cursorLock.lock()
+        defer { cursorLock.unlock() }
+        let next = defaults.integer(forKey: key) + step
+        defaults.set(next, forKey: key)
+        return next
     }
 }
 

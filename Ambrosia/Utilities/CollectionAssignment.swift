@@ -223,12 +223,12 @@ enum CollectionAssignment {
         isFinished: Bool
     ) async {
         for calibreID in calibreIDs {
-            try? await session.collectionStore?.syncAutomatedCollection(
+            _ = try? await session.collectionStore?.syncAutomatedCollection(
                 collectionID: SystemCollectionID.finished,
                 calibreID: calibreID,
                 shouldBeMember: isFinished
             )
-            try? await session.collectionStore?.syncAutomatedCollection(
+            _ = try? await session.collectionStore?.syncAutomatedCollection(
                 collectionID: SystemCollectionID.inProgress,
                 calibreID: calibreID,
                 shouldBeMember: false

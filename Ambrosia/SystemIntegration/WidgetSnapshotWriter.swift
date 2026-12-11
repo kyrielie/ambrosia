@@ -10,8 +10,14 @@ import WidgetKit
 enum WidgetRatingCeilingPreference {
     private static let defaultsKey = WidgetAppGroup.ratingCeilingKey
 
+    static var userDefaults: UserDefaults {
+        AppEnvironment.isRunningTests
+            ? (UserDefaults(suiteName: "com.ambrosia.test-widget-preferences") ?? .standard)
+            : .standard
+    }
+
     static func current() -> WidgetRatingCeiling {
-        if let raw = UserDefaults.standard.string(forKey: defaultsKey),
+        if let raw = userDefaults.string(forKey: defaultsKey),
            let value = WidgetRatingCeiling(rawValue: raw) {
             return value
         }
@@ -19,7 +25,7 @@ enum WidgetRatingCeilingPreference {
     }
 
     static func set(_ ceiling: WidgetRatingCeiling) {
-        UserDefaults.standard.set(ceiling.rawValue, forKey: defaultsKey)
+        userDefaults.set(ceiling.rawValue, forKey: defaultsKey)
     }
 
     static func currentLevel() -> Int {
@@ -30,8 +36,14 @@ enum WidgetRatingCeilingPreference {
 enum WidgetDefaultStylePreference {
     private static let defaultsKey = WidgetAppGroup.defaultStyleKey
 
+    static var userDefaults: UserDefaults {
+        AppEnvironment.isRunningTests
+            ? (UserDefaults(suiteName: "com.ambrosia.test-widget-preferences") ?? .standard)
+            : .standard
+    }
+
     static func current() -> WidgetStyle {
-        if let raw = UserDefaults.standard.string(forKey: defaultsKey),
+        if let raw = userDefaults.string(forKey: defaultsKey),
            let value = WidgetStyle(rawValue: raw) {
             return value
         }
@@ -39,7 +51,7 @@ enum WidgetDefaultStylePreference {
     }
 
     static func set(_ style: WidgetStyle) {
-        UserDefaults.standard.set(style.rawValue, forKey: defaultsKey)
+        userDefaults.set(style.rawValue, forKey: defaultsKey)
     }
 }
 
@@ -287,20 +299,20 @@ final class WidgetSnapshotWriter {
 
         // Preserve per-library cached JSON files on library close/switch so pinned
         // and All Libraries widgets stay populated. Prune only removed libraries.
-        pruneRemovedLibraryCaches()
-        if let resolved = resolveMergedSnapshot(currentLibrarySnapshot: nil, theme: buildThemeSnapshot()) {
-            Task { @MainActor in
-                await writeCanonicalSnapshot(resolved, affectedKinds: nil, force: true, expectedGeneration: generation)
+        if !AppEnvironment.isRunningTests {
+            pruneRemovedLibraryCaches()
+            if let resolved = resolveMergedSnapshot(currentLibrarySnapshot: nil, theme: buildThemeSnapshot()) {
+                Task { @MainActor in
+                    await writeCanonicalSnapshot(resolved, affectedKinds: nil, force: true, expectedGeneration: generation)
+                }
+                return
             }
-        } else {
             if let url = WidgetAppGroup.appSupportSnapshotURL {
                 try? FileManager.default.removeItem(at: url)
             }
-            if !AppEnvironment.isRunningTests {
-                Task { await WidgetLoopbackServer.shared.updateCachedPayload(nil) }
-            }
-            onReloadTimelines(nil)
+            Task { await WidgetLoopbackServer.shared.updateCachedPayload(nil) }
         }
+        onReloadTimelines(nil)
     }
 
     private func persistPerLibrarySnapshot(_ snapshot: WidgetSnapshot) {
@@ -860,15 +872,15 @@ final class WidgetSnapshotWriter {
         case .vintage:
             return ["fandom": "#6E5078", "relationship": "#9C4855", "character": "#5C7A52", "freeform": "#8E8E93"]
         case .accent:
-            let fandomHex = sRGBHex(for: BadgeColorTable.colors(
+            let fandomHex = BadgeColorTable.colors(
                 for: "", role: .fandom, palette: .accent, accent: accent
-            ).nsForeground) ?? accent.primaryHex ?? "#2F6690"
-            let relationshipHex = sRGBHex(for: BadgeColorTable.colors(
+            ).nsForeground.sRGBHexString ?? accent.primaryHex ?? "#2F6690"
+            let relationshipHex = BadgeColorTable.colors(
                 for: "", role: .relationship, palette: .accent, accent: accent
-            ).nsForeground) ?? accent.secondaryHex ?? "#7EC8E3"
-            let characterHex = sRGBHex(for: BadgeColorTable.colors(
+            ).nsForeground.sRGBHexString ?? accent.secondaryHex ?? "#7EC8E3"
+            let characterHex = BadgeColorTable.colors(
                 for: "", role: .character, palette: .accent, accent: accent
-            ).nsForeground) ?? accent.primaryHex ?? "#2F6690"
+            ).nsForeground.sRGBHexString ?? accent.primaryHex ?? "#2F6690"
             return [
                 "fandom": fandomHex,
                 "relationship": relationshipHex,
@@ -880,14 +892,6 @@ final class WidgetSnapshotWriter {
         case .default, .tinted:
             return WidgetThemeSnapshot.defaultBadgeRoleHexes
         }
-    }
-
-    private static func sRGBHex(for color: NSColor) -> String? {
-        guard let srgb = color.usingColorSpace(.sRGB) else { return nil }
-        let red = Int((srgb.redComponent * 255.0).rounded())
-        let green = Int((srgb.greenComponent * 255.0).rounded())
-        let blue = Int((srgb.blueComponent * 255.0).rounded())
-        return String(format: "#%02X%02X%02X", red, green, blue)
     }
 
     func evaluateFilterIDs(

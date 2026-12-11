@@ -258,7 +258,7 @@ private struct RandomBookWidgetView: View {
 
     private func footerRow(item: WidgetWorkItem) -> some View {
         HStack(spacing: 6) {
-            Text(formatWordCount(item.wordCount))
+            Text(WordCountFormatting.compact(item.wordCount))
                 .font(.system(size: 10.5, weight: .bold, design: .monospaced))
                 .monospacedDigit()
                 .foregroundStyle(Color(widgetHex: palette.primaryTextHex))
@@ -306,10 +306,4 @@ private struct RandomBookWidgetView: View {
         return item.isComplete ? "Complete" : "WIP"
     }
 
-    private func formatWordCount(_ words: Int) -> String {
-        if words >= 1_000 {
-            return String(format: "%.1fk", Double(words) / 1_000.0)
-        }
-        return "\(words)"
-    }
 }

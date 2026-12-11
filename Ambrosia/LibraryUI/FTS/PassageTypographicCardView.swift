@@ -78,14 +78,14 @@ struct PassageTypographicCardView: View {
             VStack(alignment: .leading, spacing: 4) {
                 if let text = passage.extractedText, !text.isEmpty {
                     Text(text)
-                        .font(.system(size: 12))
+                        .font(.callout)
                         .lineSpacing(3)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .textSelection(.enabled)
                 } else {
                     HStack(spacing: 6) {
                         Text(passage.anchorPhrase)
-                            .font(.system(size: 12).italic())
+                            .font(.callout.italic())
                             .foregroundColor(.secondary)
                             .lineLimit(2)
                         if passage.isLoadingText {

@@ -125,6 +125,7 @@ targets:
           - Info.plist
           - AmbrosiaWidgets.entitlements
       - path: Ambrosia/SystemIntegration/WidgetSnapshot.swift
+      - path: Ambrosia/Utilities/WordCountFormatting.swift
     info:
       path: AmbrosiaWidgets/Info.plist
       properties:
@@ -188,6 +189,8 @@ targets:
       - path: Ambrosia/Database/NormalizedSeriesName.swift
       - path: Ambrosia/Database/Suggestions/TypoDistance.swift
       - path: Ambrosia/SystemIntegration/WidgetSnapshot.swift
+      - path: Ambrosia/Utilities/WordCountFormatting.swift
+      - path: Ambrosia/Preferences/Controls/Color+Hex.swift
       - path: AmbrosiaWidgets/Styling/WidgetStylePalette.swift
     settings:
       base:

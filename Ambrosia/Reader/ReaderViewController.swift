@@ -1028,6 +1028,7 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
         .preferredColorScheme(ReaderPreferences.shared.resolvedLibraryColorScheme)
 
         let host = NSHostingView(rootView: errorView)
+        host.sizingOptions = []
         host.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(host)
         NSLayoutConstraint.activate([

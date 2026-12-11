@@ -46,18 +46,24 @@ struct CurrentSearchSnapshot: Codable {
 extension CurrentSearchSnapshot {
     private static let defaultsKeyBase = "feedServer.currentSearchSnapshot"
 
-    private static func defaultsKey(libraryHash: String) -> String {
+    static func defaultsKey(libraryHash: String) -> String {
         "\(defaultsKeyBase).\(libraryHash)"
     }
 
+    static var userDefaults: UserDefaults {
+        AppEnvironment.isRunningTests
+            ? (UserDefaults(suiteName: "com.ambrosia.test-feed-server") ?? .standard)
+            : .standard
+    }
+
     static func load(libraryHash: String) -> CurrentSearchSnapshot? {
-        guard let data = UserDefaults.standard.data(forKey: defaultsKey(libraryHash: libraryHash)) else { return nil }
+        guard let data = userDefaults.data(forKey: defaultsKey(libraryHash: libraryHash)) else { return nil }
         return try? JSONDecoder().decode(CurrentSearchSnapshot.self, from: data)
     }
 
     func save(libraryHash: String) {
         let data = try? JSONEncoder().encode(self)
-        UserDefaults.standard.set(data, forKey: CurrentSearchSnapshot.defaultsKey(libraryHash: libraryHash))
+        CurrentSearchSnapshot.userDefaults.set(data, forKey: CurrentSearchSnapshot.defaultsKey(libraryHash: libraryHash))
     }
 
     static func publish(calibreIDs: [Int], label: String, libraryHash: String) {
@@ -222,6 +228,15 @@ actor LocalFeedServer {
     /// Per-library namespace for UserDefaults-backed prefs (excluded
     /// collections, daily-story toggle, search snapshot).
     /// Empty when no library is set (server shouldn't be running then anyway).
+    /// Matches `ReaderPreferences`'s backing store so feed exclusions, daily-story
+    /// toggles, and `groupBySeries` stay isolated from host defaults during tests
+    /// without hopping onto `@MainActor`.
+    static var preferencesDefaults: UserDefaults {
+        AppEnvironment.isRunningTests
+            ? (UserDefaults(suiteName: "com.ambrosia.test-reader-preferences") ?? .standard)
+            : .standard
+    }
+
     private var libraryNamespace: String {
         library.map { libraryHash(for: $0.root) } ?? ""
     }
@@ -439,7 +454,7 @@ actor LocalFeedServer {
     }
 
     private func handleIndex() async throws -> HTTPResponse {
-        let ud = UserDefaults.standard
+        let ud = Self.preferencesDefaults
         let excludedRaw = ud.string(forKey: "rp.feedServerExcludedCollectionIDs.\(libraryNamespace)") ?? ""
         let excluded = excludedRaw.isEmpty ? Set<String>() : Set(excludedRaw.split(separator: ",").map(String.init))
         let dailyEnabledKey = "rp.feedServerEnableDailyStory.\(libraryNamespace)"
@@ -517,7 +532,7 @@ actor LocalFeedServer {
         }
 
         // Return 404 if this collection has been excluded in Preferences.
-        let excludedRaw = UserDefaults.standard.string(forKey: "rp.feedServerExcludedCollectionIDs.\(libraryNamespace)") ?? ""
+        let excludedRaw = Self.preferencesDefaults.string(forKey: "rp.feedServerExcludedCollectionIDs.\(libraryNamespace)") ?? ""
         let excluded = excludedRaw.isEmpty ? Set<String>() : Set(excludedRaw.split(separator: ",").map(String.init))
         guard !excluded.contains(collectionID) else {
             return HTTPResponse(statusCode: .notFound)
@@ -622,7 +637,7 @@ actor LocalFeedServer {
     /// number of polls within the same day and changes deterministically at
     /// the next UTC midnight.
     private func handleRandomDailyFeed(format: FeedFormat, request: HTTPRequest) async throws -> HTTPResponse {
-        let ud = UserDefaults.standard
+        let ud = Self.preferencesDefaults
         let dailyEnabledKey = "rp.feedServerEnableDailyStory.\(libraryNamespace)"
         let dailyEnabled = ud.object(forKey: dailyEnabledKey).flatMap { _ in ud.bool(forKey: dailyEnabledKey) as Bool? } ?? false
         guard dailyEnabled else {
@@ -706,7 +721,7 @@ actor LocalFeedServer {
         let feedURL = "\(baseURL)/feed/random-daily.sqlite"
         let page = request.query["page"].flatMap { Int($0) } ?? 1
         let wireVersion = request.query["wire_version"].flatMap { Int32($0) }
-        let ud = UserDefaults.standard
+        let ud = Self.preferencesDefaults
         let dailyEnabledKey = "rp.feedServerEnableDailyStory.\(libraryNamespace)"
         let dailyEnabled = ud.object(forKey: dailyEnabledKey).flatMap { _ in ud.bool(forKey: dailyEnabledKey) as Bool? } ?? false
         guard dailyEnabled else {
@@ -735,7 +750,7 @@ actor LocalFeedServer {
     /// daily feed is a permanent entry — it has no collection ID and is
     /// always available once a library is open.
     func generateOPML(baseURL: String) async -> String {
-        let ud = UserDefaults.standard
+        let ud = Self.preferencesDefaults
         let excludedRaw = ud.string(forKey: "rp.feedServerExcludedCollectionIDs.\(libraryNamespace)") ?? ""
         let excluded = excludedRaw.isEmpty ? Set<String>() : Set(excludedRaw.split(separator: ",").map(String.init))
         let dailyEnabledKey = "rp.feedServerEnableDailyStory.\(libraryNamespace)"
@@ -863,7 +878,7 @@ actor LocalFeedServer {
     /// tag-bucket reconstruction both need each member's AO3 record, which
     /// `SeriesGroup` itself doesn't carry.
     private func groupedDisplayUnits(from pairs: [FeedBookPair]) async -> [FeedDisplayUnit] {
-        guard UserDefaults.standard.bool(forKey: "groupBySeries"), let library, let metaDB else {
+        guard Self.preferencesDefaults.bool(forKey: "groupBySeries"), let library, let metaDB else {
             return pairs.map { .book($0) }
         }
 
@@ -1051,7 +1066,7 @@ actor LocalFeedServer {
     /// cache key.
     private func computeFeedETag(units: [FeedDisplayUnit], extra: String) -> String {
         var combined = extra
-        combined += "|groupBySeries:\(UserDefaults.standard.bool(forKey: "groupBySeries"))"
+        combined += "|groupBySeries:\(Self.preferencesDefaults.bool(forKey: "groupBySeries"))"
         for unit in units {
             switch unit {
             case .book(let pair):

@@ -195,7 +195,7 @@ struct ManageFeedsView: View {
             }
             .padding(8)
             .background(Color(NSColor.controlBackgroundColor))
-            .cornerRadius(6)
+            .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Radius.sm, style: .continuous))
 
             // Publish Search action (only relevant for the search target)
             if case .currentSearch = selected {

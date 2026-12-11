@@ -21,7 +21,8 @@ final class BookInfoViewController: NSViewController {
         super.init(nibName: nil, bundle: nil)
     }
 
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     override func loadView() {
         let height = ao3 == nil ? Self.baseHeight : Self.ao3Height
@@ -480,9 +481,7 @@ final class BookInfoViewController: NSViewController {
     }
 
     private func formatNumber(_ num: Int) -> String {
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .decimal
-        return formatter.string(from: NSNumber(value: num)) ?? String(num)
+        num.formatted(.number)
     }
 
     private func ao3TagURL(_ tag: String, isCollection: Bool) -> URL {

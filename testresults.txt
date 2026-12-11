@@ -11,8 +11,8 @@
         "platform" : "macOS"
       },
       "expectedFailures" : 0,
-      "failedTests" : 2,
-      "passedTests" : 1186,
+      "failedTests" : 1,
+      "passedTests" : 1203,
       "skippedTests" : 5,
       "testPlanConfiguration" : {
         "configurationId" : "1",
@@ -22,40 +22,32 @@
   ],
   "environmentDescription" : "Ambrosia · Built with macOS 15.8.3",
   "expectedFailures" : 0,
-  "failedTests" : 2,
-  "finishTime" : 1796962154.645,
-  "passedTests" : 1186,
+  "failedTests" : 1,
+  "finishTime" : 1797017797.544,
+  "passedTests" : 1203,
   "result" : "Failed",
   "skippedTests" : 5,
-  "startTime" : 1796962015.292,
+  "startTime" : 1797017637.586,
   "statistics" : [
 
   ],
   "testFailures" : [
     {
-      "failureText" : "XCTAssertFalse failed",
+      "failureText" : "XCTAssertEqual failed: (\"2\") is not equal to (\"3\") - Clearing snapshot on library close must trigger reload",
       "targetName" : "AmbrosiaTests",
-      "testIdentifier" : 529,
-      "testIdentifierString" : "LibraryIndexManagerTests/testAmbrosiaMetaDBPrunesTestDatabases()",
-      "testIdentifierURL" : "test://com.apple.xcode/Ambrosia/AmbrosiaTests/LibraryIndexManagerTests/testAmbrosiaMetaDBPrunesTestDatabases",
-      "testName" : "testAmbrosiaMetaDBPrunesTestDatabases()"
-    },
-    {
-      "failureText" : "XCTAssertEqual failed: (\"Optional(5)\") is not equal to (\"Optional(6)\")",
-      "targetName" : "AmbrosiaTests",
-      "testIdentifier" : 717,
-      "testIdentifierString" : "PR6HighlightAndEPUBTests/testCrossParagraphElementSelectionAndEditOnlyNonOverlapAndBatchSpeed()",
-      "testIdentifierURL" : "test://com.apple.xcode/Ambrosia/AmbrosiaTests/PR6HighlightAndEPUBTests/testCrossParagraphElementSelectionAndEditOnlyNonOverlapAndBatchSpeed",
-      "testName" : "testCrossParagraphElementSelectionAndEditOnlyNonOverlapAndBatchSpeed()"
+      "testIdentifier" : 1193,
+      "testIdentifierString" : "WidgetTransportAndWriterTests/testWriteSnapshotSkipsUnchangedUnlessForced()",
+      "testIdentifierURL" : "test://com.apple.xcode/Ambrosia/AmbrosiaTests/WidgetTransportAndWriterTests/testWriteSnapshotSkipsUnchangedUnlessForced",
+      "testName" : "testWriteSnapshotSkipsUnchangedUnlessForced()"
     }
   ],
   "title" : "Test - Ambrosia",
   "topInsights" : [
     {
       "category" : "Longest Test Runs",
-      "impact" : "88% of duration",
-      "text" : "51 longest test runs with outlier durations exceeding 1.26s (three standard deviations)"
+      "impact" : "89% of duration",
+      "text" : "52 longest test runs with outlier durations exceeding 1.36s (three standard deviations)"
     }
   ],
-  "totalTestCount" : 1193
+  "totalTestCount" : 1209
 }

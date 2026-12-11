@@ -39,9 +39,16 @@ enum CalibreCLIBridge {
     }
 
     /// Resolves an executable `calibredb` binary from user override, `/Applications/calibre.app`, or `$PATH`.
-    static func resolveCalibredbURL(customPath: String? = nil) -> URL? {
+    static var userDefaults: UserDefaults {
+        AppEnvironment.isRunningTests
+            ? (UserDefaults(suiteName: "com.ambrosia.test-calibre-cli") ?? .standard)
+            : .standard
+    }
+
+    static func resolveCalibredbURL(customPath: String? = nil, userDefaults: UserDefaults? = nil) -> URL? {
         let fm = FileManager.default
-        let override = customPath ?? UserDefaults.standard.string(forKey: calibredbOverrideDefaultsKey)
+        let defaults = userDefaults ?? Self.userDefaults
+        let override = customPath ?? defaults.string(forKey: calibredbOverrideDefaultsKey)
         var candidates: [String] = []
         if let override, !override.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             candidates.append(override.trimmingCharacters(in: .whitespacesAndNewlines))

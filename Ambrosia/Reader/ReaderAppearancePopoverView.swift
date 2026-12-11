@@ -113,7 +113,7 @@ struct ReaderAppearancePopoverView: View {
                     ), in: 10...36, step: 1)
                     .frame(width: 130)
                     Text("\(prefs.fontSize) pt")
-                        .font(.system(size: 11).monospacedDigit())
+                        .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                         .frame(width: 38, alignment: .trailing)
                 }
@@ -146,7 +146,7 @@ struct ReaderAppearancePopoverView: View {
                     Slider(value: $prefs.lineHeight, in: 1.0...3.0, step: 0.1)
                         .frame(width: 130)
                     Text(String(format: "%.1f", prefs.lineHeight))
-                        .font(.system(size: 11).monospacedDigit())
+                        .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                         .frame(width: 24, alignment: .trailing)
                 }
@@ -159,7 +159,7 @@ struct ReaderAppearancePopoverView: View {
                     Slider(value: $prefs.paragraphSpacing, in: 0.0...2.5, step: 0.1)
                         .frame(width: 130)
                     Text(String(format: "%.1fem", prefs.paragraphSpacing))
-                        .font(.system(size: 11).monospacedDigit())
+                        .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                         .frame(width: 34, alignment: .trailing)
                 }

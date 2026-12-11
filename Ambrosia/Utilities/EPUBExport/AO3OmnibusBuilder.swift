@@ -607,8 +607,6 @@ enum AO3OmnibusBuilder {
     }
 
     private static func formatNumber(_ num: Int) -> String {
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .decimal
-        return formatter.string(from: NSNumber(value: num)) ?? "\(num)"
+        num.formatted(.number)
     }
 }

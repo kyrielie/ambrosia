@@ -80,15 +80,14 @@ final class CollectionAssignmentTests: XCTestCase {
 
         let calibreIDs = Array(1_001...1_050)
         var refreshCount = 0
+        let refreshExp = expectation(description: "toggleLiked refresh completes")
         CollectionAssignment.toggleLiked(calibreIDs: calibreIDs, session: session) {
             refreshCount += 1
+            refreshExp.fulfill()
         }
 
         XCTAssertTrue(Set(calibreIDs).isSubset(of: session.explicitLikedIDs))
-        let deadline = Date().addingTimeInterval(2.0)
-        while refreshCount == 0 && Date() < deadline {
-            try await Task.sleep(nanoseconds: 50_000_000)
-        }
+        await fulfillment(of: [refreshExp], timeout: 2.0)
 
         XCTAssertEqual(refreshCount, 1)
         let persistedIDs = Set(try await store.likedIDs())
@@ -109,17 +108,18 @@ final class CollectionAssignmentTests: XCTestCase {
         }
 
         var refreshCount = 0
+        let refreshExp = expectation(description: "mixed toggleLiked refreshes complete")
+        refreshExp.expectedFulfillmentCount = 2
         CollectionAssignment.toggleLiked(calibreIDs: [1_101, 1_102], session: session) {
             refreshCount += 1
+            refreshExp.fulfill()
         }
         CollectionAssignment.toggleLiked(calibreIDs: [1_101], session: session) {
             refreshCount += 1
+            refreshExp.fulfill()
         }
 
-        let deadline = Date().addingTimeInterval(2.0)
-        while refreshCount == 0 && Date() < deadline {
-            try await Task.sleep(nanoseconds: 50_000_000)
-        }
+        await fulfillment(of: [refreshExp], timeout: 2.0)
 
         let persistedIDs = Set(try await store.likedIDs())
         XCTAssertFalse(persistedIDs.contains(1_101))

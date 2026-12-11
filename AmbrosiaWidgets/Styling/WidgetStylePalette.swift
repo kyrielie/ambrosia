@@ -201,11 +201,17 @@ public struct WidgetStylePalette: Equatable, Sendable {
 }
 
 public extension Color {
+    /// Parses a 3- or 6-digit hex color string (with optional `#`).
+    /// Intentionally falls back to solid black (`#000000`) on malformed input
+    /// so broken palette data is visually obvious.
     init(widgetHex: String) {
         var cleaned = widgetHex.trimmingCharacters(in: .whitespacesAndNewlines)
         if cleaned.hasPrefix("#") { cleaned.removeFirst() }
-        var value: UInt64 = 0
-        Scanner(string: cleaned).scanHexInt64(&value)
+        if cleaned.count == 3 { cleaned = cleaned.map { "\($0)\($0)" }.joined() }
+        guard cleaned.count == 6, let value = UInt64(cleaned, radix: 16) else {
+            self.init(.sRGB, red: 0.0, green: 0.0, blue: 0.0, opacity: 1.0)
+            return
+        }
         let red = Double((value >> 16) & 0xFF) / 255.0
         let green = Double((value >> 8) & 0xFF) / 255.0
         let blue = Double(value & 0xFF) / 255.0

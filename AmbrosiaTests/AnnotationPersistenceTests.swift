@@ -9,13 +9,13 @@ final class AnnotationPersistenceTests: XCTestCase {
     }
 
     func testSaveAnnotationSuccessDoesNotTriggerRollback() async {
-        var inserted = false
+        let insertedExp = expectation(description: "insert handler completes")
         var rollbackCalled = false
 
         let persistence = AnnotationPersistence(
             metaDB: nil,
             insertHandler: { _, _ in
-                inserted = true
+                insertedExp.fulfill()
             },
             deleteHandler: { _, _ in }
         )
@@ -25,18 +25,12 @@ final class AnnotationPersistenceTests: XCTestCase {
             rollbackCalled = true
         }
 
-        // Allow unstructured Task to execute
-        for _ in 0..<10 {
-            if inserted { break }
-            try? await Task.sleep(nanoseconds: 10_000_000)
-        }
-
-        XCTAssertTrue(inserted)
+        await fulfillment(of: [insertedExp], timeout: 2.0)
         XCTAssertFalse(rollbackCalled)
     }
 
     func testSaveAnnotationFailureTriggersRollback() async {
-        var rollbackCalled = false
+        let rollbackExp = expectation(description: "rollback invoked on save failure")
 
         let persistence = AnnotationPersistence(
             metaDB: nil,
@@ -48,20 +42,14 @@ final class AnnotationPersistenceTests: XCTestCase {
 
         let annotation = Annotation(spineIndex: 0, startChar: 10, endChar: 20, selectedText: "test", colorHex: "#FFD60A")
         persistence.saveAnnotation(annotation, calibreID: 42) {
-            rollbackCalled = true
+            rollbackExp.fulfill()
         }
 
-        // Allow unstructured Task to execute
-        for _ in 0..<10 {
-            if rollbackCalled { break }
-            try? await Task.sleep(nanoseconds: 10_000_000)
-        }
-
-        XCTAssertTrue(rollbackCalled)
+        await fulfillment(of: [rollbackExp], timeout: 2.0)
     }
 
     func testDeleteAnnotationFailureTriggersRollback() async {
-        var rollbackCalled = false
+        let rollbackExp = expectation(description: "rollback invoked on delete failure")
 
         let persistence = AnnotationPersistence(
             metaDB: nil,
@@ -72,15 +60,9 @@ final class AnnotationPersistenceTests: XCTestCase {
         )
 
         persistence.removeAnnotation(id: UUID(), calibreID: 42) {
-            rollbackCalled = true
+            rollbackExp.fulfill()
         }
 
-        // Allow unstructured Task to execute
-        for _ in 0..<10 {
-            if rollbackCalled { break }
-            try? await Task.sleep(nanoseconds: 10_000_000)
-        }
-
-        XCTAssertTrue(rollbackCalled)
+        await fulfillment(of: [rollbackExp], timeout: 2.0)
     }
 }

@@ -64,20 +64,24 @@ already were.
 Because `AmbrosiaTests` runs hosted inside `Ambrosia.app` (`TEST_HOST`), unmanaged access to `UserDefaults.standard` resolves directly to the developer's live `com.kyrielie.ambrosia` preferences domain (`~/Library/Preferences/com.kyrielie.ambrosia.plist`).
 
 To protect host settings from being modified, reset, or polluted during testing:
-- **`ReaderPreferences`**, **`AO3TagSeedDatabaseConfig`**, and **`LibraryRegistry`** accept an injectable `UserDefaults` instance (`userDefaults: UserDefaults? = nil`).
-- When `AppEnvironment.isRunningTests` is true and no instance is supplied, they automatically route to isolated test suites (`com.ambrosia.test-reader-preferences`, `com.ambrosia.test-seed-config`, `com.ambrosia.test-registry`).
+- **`ReaderPreferences`**, **`AO3TagSeedDatabaseConfig`**, **`LibraryRegistry`**, **`CalibreCLIBridge`**, and **`WidgetSnapshotStore`** (cursor helpers) accept an injectable `UserDefaults` instance (`userDefaults: UserDefaults? = nil`), and **`WidgetPreferences`**, **`WidgetRatingCeilingPreference`**, **`WidgetDefaultStylePreference`**, **`LocalFeedServer`**, **`CurrentSearchSnapshot`**, and **`AO3FilterPopupWindowController`** resolve their defaults through test-isolated suites.
+- When running under tests (`AppEnvironment.isRunningTests`, or `XCTestConfigurationFilePath` inside `WidgetSnapshotStore` which is shared with `AmbrosiaWidgets`), they automatically route to isolated test suites (`com.ambrosia.test-reader-preferences`, `com.ambrosia.test-seed-config`, `com.ambrosia.test-registry`, `com.ambrosia.test-widget-preferences`, `com.ambrosia.test-widget-cursor`, `com.ambrosia.test-feed-server`, `com.ambrosia.test-filter-popup`, `com.ambrosia.test-calibre-cli`).
 - Modals and error alerts in production code (such as `AnnotationPersistence.presentErrorAlert`) must guard on `!AppEnvironment.isRunningTests` so synthetic test errors never display modal `NSAlert` dialogs during test execution.
 
 ## Coverage map
 
-Verified 2026-10-17 by listing `AmbrosiaTests/` and grepping it for each
-source file's type name. This is a name-based heuristic, not line coverage: a
-type defined in a differently named file can be undercounted, and a reference
-in a test does not mean the type is well covered. Real line coverage is
-collected in CI (`-enableCodeCoverage YES`) but is not reported anywhere yet.
+Verified 2026-12-11 by scanning `AmbrosiaTests/` and `AmbrosiaLogicTests/`
+against production Swift files under `Ambrosia/` and `AmbrosiaWidgets/`. This
+is a name-based heuristic, not line coverage: a type defined in a differently
+named file can be undercounted, and a reference in a test does not mean the
+type is well covered. Real line coverage is collected in CI
+(`-enableCodeCoverage YES`) but is not reported anywhere yet.
 
-Current size: 108 test files, 896+ test functions, all `XCTestCase` (no Swift
-Testing), against 112 source files (updated November 2026).
+Current size: 164 test files (159 in `AmbrosiaTests/`, 5 in
+`AmbrosiaLogicTests/`; 162 `XCTestCase` classes with 1,245 `test*` methods, 3
+Swift Testing suites with 13 `@Test` functions, and 2 shared fixture files),
+against 244 production Swift files (226 in `Ambrosia/`, 18 in
+`AmbrosiaWidgets/`).
 
 ### Covered by a dedicated test file
 
@@ -195,6 +199,11 @@ Testing), against 112 source files (updated November 2026).
 | `ReaderMenuState` defaults and updates | `ReaderMenuStateTests` |
 | `ExportManager.csvEscape` and `ExportManager.csvRow` | `ExportCSVTests` |
 | `EPUBFolderScanner` cancellation, `ReaderWindowController.tooltip`, `ImportProgressWindowController` | `Phase8KeyboardAccessibilityPolishTests` |
+| `UserDefaults` test-suite isolation (`WidgetPreferences`, `WidgetSnapshotStore`, `LocalFeedServer`, `CurrentSearchSnapshot`, `AO3FilterPopupWindowController`, `CalibreCLIBridge`) | `UserDefaultsIsolationTests` |
+| `WordCountFormatting.compact`, `NSColor.sRGBHexString`, `Color(hex:)`, `Color(widgetHex:)` | `UtilityFormattingAndColorTests` (`AmbrosiaLogicTests`) |
+| `LibraryHealthViewModel` (WIP age buckets, duplicate tiers, stale WIP, series gaps, sequel checks) | `LibraryHealthViewModelTests` |
+| `JSONFeedBuilder` (JSON Feed 1.1 serialization, `_ambrosia` extensions, minimal non-AO3 items) | `JSONFeedBuilderTests` |
+| `EPUBParser+Rendering` (missing-`<head>` sanitization, unsafe URL stripping, spacer collapsing, AO3 afterword toggle) | `EPUBParserRenderingTests` |
 
 Note on `LRUCache`: eviction is insertion-order, not access-order. Reading a
 key via the `subscript` getter does not move it to the back of `order`; only
@@ -207,9 +216,9 @@ Lines are source LOC. "Tests" is what exists today.
 | Source | LOC | Tests today |
 | --- | --- | --- |
 | `AmbrosiaMetaDB.swift` | 2482 | migrations, `BookStateMetaDBTests`, `AnnotationMetaDBCRUDTests`, and `CollectionStore`; tag queries indirectly through `TagCoverageTests` and `TagCandidateRestrictionTests` |
-| `LocalFeedServer.swift` | 2543 | walk cache only (4 tests); feed XML, JSON feed and OPML output untested |
+| `LocalFeedServer.swift` | 2543 | walk cache (`LocalFeedServerWalkCacheTests`), JSON Feed 1.1 (`JSONFeedBuilderTests`), and isolated defaults (`UserDefaultsIsolationTests`); HTTP routing, RSS XML, and OPML output remain thin |
 | `LibrarySession.swift` | 1058 | full-text cache and failure rules (`LibrarySessionFulltextTests`), filter cache keys and `narrowingBase` (`CacheKeyTests`, `NarrowingBaseTests`, `RuleMatchCacheTests`); open/close lifecycle and collection snapshots untested |
-| `EPUBParser` and extensions (spine, OPF, merged HTML, offsets, `parseTOC`) | about 900 | image reference rewrite |
+| `EPUBParser` and extensions (spine, OPF, merged HTML, offsets, `parseTOC`) | about 900 | image reference rewrite (`EPUBImageReferenceRewriteTests`), sanitization (`EPUBParserSanitizationTests`), and rendering helpers (`EPUBParserRenderingTests`); spine/OPF/TOC parsing remain thin |
 | `ExportManager.swift` | 543 | `exportScope(for:)` only (`ExportScopeTests`); CSV row building and the export panels untested (`AnnotationExportManagerTests` covers a different type) |
 | `CalibreFTSLibrary.swift` | about 380 | `CalibreFTSLibraryTests` (modes, phase 1 and 2, cancellation, busy, file replacement, error mapping) |
 
@@ -240,18 +249,18 @@ templates and example tables. The fixtures are inline in the test file and are
 tracked in git, so the maintainer should confirm they contain no material from
 the reference that the exclusion was meant to keep out.
 
-## CI test-completeness gap
+## Local and CI test-completeness guard
 
-The manually dispatched `macos-tests` job (`.github/workflows/tests.yml`, no push/PR trigger) runs `xcodebuild test`
-and uploads the `.xcresult` bundle on failure, but nothing currently parses
-that bundle to confirm every `.swift` file under `AmbrosiaTests/` that
-defines an `XCTestCase` subclass actually produced a result. The "sanity
-check file count" step added alongside this doc is a weak placeholder (it
-only confirms files exist on disk, not that they ran) — a real check needs
-someone to inspect `xcrun xcresulttool get --format json --path
-<bundle>`'s actual schema on a real Xcode install first, since that schema
-isn't something to guess at. Until that lands, step 3 above (read the
-`./test.sh` output, don't just check its exit code) is the only guard.
+Locally, full unfiltered runs of `./test.sh` now parse the captured
+`xcodebuild` log for each target (`AmbrosiaLogicTests` and `AmbrosiaTests`)
+and fail if any `XCTestCase` subclass with `test*` methods on disk did not
+execute (for example, when a new test file was added without regenerating
+`Ambrosia.xcodeproj` via `xcodegen generate`). Filtered runs (`--filter`) and
+`--lint-only` skip this check.
+
+In GitHub Actions, the manually dispatched `macos-tests` job
+(`.github/workflows/tests.yml`, no push/PR trigger) still relies on its
+file-count sanity check rather than parsing the `.xcresult` bundle.
 
 ## Release Automation and Packaging
 
@@ -283,3 +292,8 @@ git config core.hooksPath scripts/git-hooks
 
 - `AmbrosiaTests/EPUBImportAndTrashTests.swift`: Covers `CalibreCLIBridge.detectMutationMode`, `EPUBImportTriageEngine.collectEPUBURLs` / `inspectAndTriage` classifications (`.newBook`, `.exactDuplicate`, `.newerRevision`, `.olderRevision`), and `CalibreTrashManager.trashBooks` state migration + cleanup.
 - `AmbrosiaTests/Phase8KeyboardAccessibilityPolishTests.swift`: Covers `EPUBFolderScanner.scan` early cancellation, dynamic `ReaderWindowController.tooltip(_:action:)` keybinding sync, and `ImportProgressWindowController` cancellation state.
+- `AmbrosiaTests/UserDefaultsIsolationTests.swift`: Covers isolated test-suite `UserDefaults` routing for `WidgetPreferences`, `WidgetRatingCeilingPreference`, `WidgetDefaultStylePreference`, `WidgetSnapshotStore.cursorDefaults`, `LocalFeedServer.preferencesDefaults`, `CurrentSearchSnapshot`, `AO3FilterPopupWindowController`, and `CalibreCLIBridge`.
+- `AmbrosiaLogicTests/UtilityFormattingAndColorTests.swift`: Covers `WordCountFormatting.compact`/`label` (including 1M+ works), `NSColor.sRGBHexString` rounding, `Color(hex:)` parsing, and `Color(widgetHex:)` 3/6-digit parsing plus black fallback on invalid input.
+- `AmbrosiaTests/LibraryHealthViewModelTests.swift`: Covers `WIPAgeFilter` buckets, duplicate cluster tier filtering and reclaimable byte counts, stale WIP filtering, series gap filters, and sequel check filtering.
+- `AmbrosiaTests/JSONFeedBuilderTests.swift`: Covers `JSONFeedBuilder` item construction, `_ambrosia` extension fields, minimal non-AO3 books, and JSON Feed 1.1 empty-feed serialization.
+- `AmbrosiaTests/EPUBParserRenderingTests.swift`: Covers missing-`<head>` sanitization, unsafe URL scheme stripping, spacer paragraph collapsing, and AO3 afterword toggle behavior.

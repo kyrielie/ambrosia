@@ -416,8 +416,8 @@ struct BookListRow: View, Equatable {
         let ao3Kudos = book.kudos == nil ? ao3Metadata?.kudosCount : nil
         if !kudosText.isEmpty || ao3Kudos != nil {
             HStack(spacing: 14) {
-                if !kudosText.isEmpty { statChip(kudosText, icon: "heart") }
-                if let ao3Kudos { statChip(Self.formatKudos(ao3Kudos), icon: "heart") }
+                if !kudosText.isEmpty { LibraryStatChip(label: kudosText, icon: "heart") }
+                if let ao3Kudos { LibraryStatChip(label: Self.formatKudos(ao3Kudos), icon: "heart") }
                 Spacer()
             }
         }
@@ -444,10 +444,6 @@ struct BookListRow: View, Equatable {
             ao3Metadata: ao3Metadata,
             hideFanworks: hideFanworksTagPill
         )
-    }
-
-    private func statChip(_ label: String, icon: String) -> some View {
-        Label(label, systemImage: icon).font(.caption2).foregroundStyle(.tertiary)
     }
 
     private func logMissingDisplayedMetadataIfNeeded() {
@@ -483,27 +479,32 @@ struct LibraryStatsRow: View {
         if !stats.isEmpty || hasPercent {
             HStack(spacing: 14) {
                 if let chapterText = stats.chapterText {
-                    statChip(chapterText, icon: stats.isComplete ? "checkmark.circle" : "clock")
+                    LibraryStatChip(label: chapterText, icon: stats.isComplete ? "checkmark.circle" : "clock")
                 }
                 if let wordText = stats.wordText {
-                    statChip(wordText, icon: "text.word.spacing")
+                    LibraryStatChip(label: wordText, icon: "text.word.spacing")
                 }
                 if let publishedText = stats.publishedText {
-                    statChip("Pub \(publishedText)", icon: "calendar")
+                    LibraryStatChip(label: "Pub \(publishedText)", icon: "calendar")
                 }
                 if let updatedText = stats.normalizedUpdatedText {
-                    statChip("Upd \(updatedText)", icon: "arrow.triangle.2.circlepath")
+                    LibraryStatChip(label: "Upd \(updatedText)", icon: "arrow.triangle.2.circlepath")
                 }
                 if let pct = readPercent {
-                    statChip(String(format: "%.0f%% read", min(pct, 1.0) * 100), icon: "book.pages")
+                    LibraryStatChip(label: String(format: "%.0f%% read", min(pct, 1.0) * 100), icon: "book.pages")
                 }
                 Spacer()
             }
             .frame(height: 16)
         }
     }
+}
 
-    private func statChip(_ label: String, icon: String) -> some View {
+private struct LibraryStatChip: View {
+    let label: String
+    let icon: String
+
+    var body: some View {
         Label(label, systemImage: icon)
             .font(.caption2)
             .imageScale(.small)

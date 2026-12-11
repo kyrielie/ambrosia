@@ -84,23 +84,17 @@ struct AnnotationSidebarView: View {
             Divider()
 
             if sorted.isEmpty {
-                Spacer()
-                VStack(spacing: 8) {
-                    Image(systemName: "bookmark")
-                        .font(.system(size: 32))
-                        .foregroundStyle(.tertiary)
-                    Text(filterQuery.isEmpty ? "No annotations yet" : "No matching annotations")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
+                ContentUnavailableView {
+                    Label(
+                        filterQuery.isEmpty ? "No annotations yet" : "No matching annotations",
+                        systemImage: "bookmark"
+                    )
+                } description: {
                     if filterQuery.isEmpty {
                         Text("Press \(bookmarkShortcutHint) to bookmark.\nSelect text and right-click to highlight.")
-                            .font(.caption)
-                            .foregroundStyle(.tertiary)
-                            .multilineTextAlignment(.center)
                     }
                 }
-                .padding(24)
-                Spacer()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List {
                     ForEach(sorted) { annotation in

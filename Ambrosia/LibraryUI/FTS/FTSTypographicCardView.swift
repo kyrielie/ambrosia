@@ -103,7 +103,7 @@ struct FTSTypographicCardView: View {
         HStack(alignment: .top, spacing: 10) {
             // Snippet text with highlighted terms
             Text(Self.makeAttributedString(from: snippet.text, highlightColor: accentColor))
-                .font(.system(size: 12))
+                .font(.callout)
                 .lineSpacing(3)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .textSelection(.enabled)

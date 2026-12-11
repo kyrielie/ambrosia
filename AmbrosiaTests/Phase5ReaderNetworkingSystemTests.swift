@@ -129,7 +129,7 @@ final class Phase5ReaderNetworkingSystemTests: XCTestCase {
 
     func testWidgetCursorConcurrentIncrements() async {
         let key = "test.widget.cursor.\(UUID().uuidString)"
-        defer { UserDefaults.standard.removeObject(forKey: key) }
+        defer { WidgetSnapshotStore.cursorDefaults.removeObject(forKey: key) }
 
         await withTaskGroup(of: Void.self) { group in
             for _ in 0..<50 {
@@ -140,5 +140,9 @@ final class Phase5ReaderNetworkingSystemTests: XCTestCase {
         }
 
         XCTAssertEqual(WidgetSnapshotStore.cursor(forKey: key), 50)
+        XCTAssertNil(
+            UserDefaults.standard.object(forKey: key),
+            "WidgetSnapshotStore cursor must not write to UserDefaults.standard during tests"
+        )
     }
 }

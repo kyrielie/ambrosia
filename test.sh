@@ -86,8 +86,72 @@ if [[ "$RUN_LINT" -eq 1 ]]; then
   fi
 fi
 
+verify_test_completeness() {
+  local test_dir="$1"
+  local log_file="$2"
+
+  if [[ ! -d "$test_dir" || ! -f "$log_file" ]]; then
+    return 0
+  fi
+  if ! command -v python3 >/dev/null 2>&1; then
+    echo "==> python3 not found; skipping test-completeness check for $test_dir" >&2
+    return 0
+  fi
+
+  python3 - "$test_dir" "$log_file" << 'PYEOF'
+import glob
+import os
+import re
+import sys
+
+test_dir = sys.argv[1]
+log_file = sys.argv[2]
+
+declared = []
+class_re = re.compile(
+    r"^\s*(?:@[A-Za-z0-9_()]+\s+)*(?:final\s+|open\s+|public\s+|internal\s+|private\s+)*"
+    r"class\s+([A-Za-z0-9_]+)\s*:\s*[^{]*\bXCTestCase\b",
+    re.MULTILINE,
+)
+test_func_re = re.compile(r"^\s*func\s+test[A-Za-z0-9_]*\s*\(", re.MULTILINE)
+
+for path in sorted(glob.glob(os.path.join(test_dir, "**", "*.swift"), recursive=True)):
+    with open(path, "r", encoding="utf-8", errors="replace") as fh:
+        content = fh.read()
+    if not test_func_re.search(content):
+        continue
+    for match in class_re.finditer(content):
+        declared.append((match.group(1), path))
+
+if not declared:
+    sys.exit(0)
+
+with open(log_file, "r", encoding="utf-8", errors="replace") as fh:
+    log_text = fh.read()
+
+suite_matches = set(re.findall(r"Test Suite '([^']+)' (?:started|passed|failed) at", log_text))
+case_matches = set(re.findall(r"Test Case '-\[(?:[A-Za-z0-9_]+\.)?([A-Za-z0-9_]+) ", log_text))
+executed = suite_matches | case_matches
+
+if not executed:
+    print(f"==> Notice: Could not parse XCTest suite names from {log_file}; skipping completeness check for {test_dir}")
+    sys.exit(0)
+
+missing = [(cls, path) for cls, path in declared if cls not in executed]
+if missing:
+    print(f"==> Test completeness check failed for {test_dir}: {len(missing)} XCTestCase class(es) on disk did not run:", file=sys.stderr)
+    for cls, path in missing:
+        print(f"    - {cls} ({path})", file=sys.stderr)
+    print("    Run 'xcodegen generate' if new test files were added since Ambrosia.xcodeproj was last generated.", file=sys.stderr)
+    sys.exit(1)
+
+print(f"==> Verified all {len(declared)} XCTestCase classes in {test_dir} executed")
+PYEOF
+}
+
 run_xcodebuild_scheme() {
   local target_scheme="$1"
+  local test_dir="$2"
   local result_bundle="/tmp/${target_scheme}-test-${TIMESTAMP}.xcresult"
   local log_file="/tmp/${target_scheme}-test-output.log"
 
@@ -114,11 +178,11 @@ run_xcodebuild_scheme() {
     xcodebuild "${xcodebuild_args[@]}" >"$log_file" 2>&1
     test_status=$?
   elif command -v xcbeautify >/dev/null 2>&1; then
-    xcodebuild "${xcodebuild_args[@]}" 2>&1 | xcbeautify
+    xcodebuild "${xcodebuild_args[@]}" 2>&1 | tee "$log_file" | xcbeautify
     test_status=${PIPESTATUS[0]}
   else
-    xcodebuild "${xcodebuild_args[@]}"
-    test_status=$?
+    xcodebuild "${xcodebuild_args[@]}" 2>&1 | tee "$log_file"
+    test_status=${PIPESTATUS[0]}
   fi
   set -e
 
@@ -131,18 +195,23 @@ run_xcodebuild_scheme() {
     echo "    Result bundle: $result_bundle" >&2
   else
     echo "==> $target_scheme passed"
+    if [[ -z "$FILTER" && -n "$test_dir" ]]; then
+      if ! verify_test_completeness "$test_dir" "$log_file"; then
+        status=1
+      fi
+    fi
     rm -rf "$result_bundle"
   fi
 }
 
 if [[ "$RUN_TESTS" -eq 1 ]]; then
   if [[ -z "$FILTER" ]]; then
-    run_xcodebuild_scheme "$LOGIC_SCHEME"
-    run_xcodebuild_scheme "$SCHEME"
+    run_xcodebuild_scheme "$LOGIC_SCHEME" "AmbrosiaLogicTests"
+    run_xcodebuild_scheme "$SCHEME" "AmbrosiaTests"
   elif [[ "$FILTER" == AmbrosiaLogicTests* ]]; then
-    run_xcodebuild_scheme "$LOGIC_SCHEME"
+    run_xcodebuild_scheme "$LOGIC_SCHEME" "AmbrosiaLogicTests"
   else
-    run_xcodebuild_scheme "$SCHEME"
+    run_xcodebuild_scheme "$SCHEME" "AmbrosiaTests"
   fi
 fi
 

@@ -243,7 +243,7 @@ private struct ReadLaterWidgetView: View {
                 }
                 Spacer(minLength: 4)
                 VStack(alignment: .trailing, spacing: 2) {
-                    Text(formatWordCount(item.wordCount))
+                    Text(WordCountFormatting.compact(item.wordCount))
                         .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
                         .monospacedDigit()
                         .foregroundStyle(Color(widgetHex: palette.primaryTextHex))
@@ -518,10 +518,4 @@ private struct ReadLaterWidgetView: View {
         }
     }
 
-    private func formatWordCount(_ words: Int) -> String {
-        if words >= 1_000 {
-            return String(format: "%.1fk", Double(words) / 1_000.0)
-        }
-        return "\(words)"
-    }
 }

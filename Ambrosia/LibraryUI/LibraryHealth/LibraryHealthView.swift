@@ -436,7 +436,7 @@ struct LibraryHealthView: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
         .background(entry.isWinner ? Color.green.opacity(0.06) : Color.clear)
-        .cornerRadius(6)
+        .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Radius.sm, style: .continuous))
     }
 
     // MARK: - Tab 2: Stale WIPs

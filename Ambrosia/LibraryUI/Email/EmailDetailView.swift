@@ -24,17 +24,8 @@ struct EmailDetailView: View {
     }
 
     private var noSelectionPlaceholder: some View {
-        VStack(spacing: 10) {
-            Spacer()
-            Image(systemName: "doc.text")
-                .font(.system(size: 40))
-                .foregroundStyle(.quaternary)
-            Text("Select a book")
-                .font(.title3)
-                .foregroundStyle(.tertiary)
-            Spacer()
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        ContentUnavailableView("Select a book", systemImage: "doc.text")
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
