@@ -12,13 +12,23 @@ struct RandomBookEntry: TimelineEntry {
 }
 
 struct RandomBookProvider: AppIntentTimelineProvider {
-    private func cursorKey(for family: WidgetFamily) -> String {
-        let familyTag = family == .systemMedium ? "medium" : "small"
-        return WidgetAppGroup.randomBookCursorKey(family: familyTag)
+    private func familyTag(for family: WidgetFamily) -> String {
+        switch family {
+        case .systemLarge:
+            return "large"
+        case .systemMedium:
+            return "medium"
+        default:
+            return "small"
+        }
+    }
+
+    private func cursorKey(for configuration: RandomBookIntent, family: WidgetFamily) -> String {
+        WidgetAppGroup.randomBookCursorKey(family: familyTag(for: family), slot: configuration.slot.rawValue)
     }
 
     func placeholder(in context: Context) -> RandomBookEntry {
-        let key = cursorKey(for: context.family)
+        let key = WidgetAppGroup.randomBookCursorKey(family: familyTag(for: context.family), slot: 1)
         return RandomBookEntry(
             date: Date(),
             snapshot: .placeholder,
@@ -31,7 +41,7 @@ struct RandomBookProvider: AppIntentTimelineProvider {
 
     func snapshot(for configuration: RandomBookIntent, in context: Context) async -> RandomBookEntry {
         let snap = await WidgetSnapshotStore.loadWithLoopbackRefresh(timeout: 1.5) ?? .placeholder
-        let key = cursorKey(for: context.family)
+        let key = cursorKey(for: configuration, family: context.family)
         let cursor = WidgetSnapshotStore.cursor(forKey: key)
         return RandomBookEntry(
             date: Date(),
@@ -45,7 +55,7 @@ struct RandomBookProvider: AppIntentTimelineProvider {
 
     func timeline(for configuration: RandomBookIntent, in context: Context) async -> Timeline<RandomBookEntry> {
         let snap = await WidgetSnapshotStore.loadWithLoopbackRefresh() ?? .placeholder
-        let key = cursorKey(for: context.family)
+        let key = cursorKey(for: configuration, family: context.family)
         let cursor = WidgetSnapshotStore.cursor(forKey: key)
         let schedule = WidgetSelectionMath.timelineSchedule(from: Date(), cadence: snap.theme.rotationCadence)
         let entries = schedule.entryDates.map { entryDate in
@@ -75,7 +85,7 @@ struct RandomBookWidget: Widget {
         }
         .configurationDisplayName("Random Book")
         .description("Surface a single random work from your discovery pool.")
-        .supportedFamilies([.systemSmall, .systemMedium])
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
 }
 
@@ -146,9 +156,12 @@ private struct RandomBookWidgetView: View {
     var body: some View {
         Group {
             if let item = selectedItem {
-                if family == .systemMedium {
+                switch family {
+                case .systemLarge:
+                    largeLayout(item: item)
+                case .systemMedium:
                     mediumLayout(item: item)
-                } else {
+                default:
                     smallLayout(item: item)
                 }
             } else {
@@ -200,7 +213,7 @@ private struct RandomBookWidgetView: View {
                 }
             }
 
-            let pillTags = cardTags(for: item, limit: 3)
+            let pillTags = allCardTags(for: item)
             if !pillTags.isEmpty {
                 WidgetTagList(styledTags: pillTags, palette: palette, maxCount: 3, verticalStack: true)
             }
@@ -214,7 +227,8 @@ private struct RandomBookWidgetView: View {
     }
 
     private func mediumLayout(item: WidgetWorkItem) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let pillTags = allCardTags(for: item)
+        return VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top, spacing: 10) {
                 if palette.style == .ao3 {
                     AO3IconGridView(
@@ -226,26 +240,32 @@ private struct RandomBookWidgetView: View {
                         size: 32
                     )
                 }
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 2) {
                     Text(item.title)
-                        .font(palette.style == .ao3 ? .custom("Georgia", size: 15).weight(.semibold) : .system(size: 15, weight: .semibold))
+                        .font(palette.style == .ao3 ? .custom("Georgia", size: 14.5).weight(.semibold) : .system(size: 14.5, weight: .semibold))
                         .foregroundStyle(Color(widgetHex: palette.style == .ao3 ? palette.accentHex : palette.primaryTextHex))
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
                     Text(item.author)
-                        .font(.system(size: 12))
+                        .font(.system(size: 11.5))
                         .foregroundStyle(Color(widgetHex: palette.secondaryTextHex))
                         .lineLimit(1)
                 }
                 Spacer(minLength: 0)
             }
 
-            let pillTags = cardTags(for: item, limit: 4)
             if !pillTags.isEmpty {
-                WidgetTagList(styledTags: pillTags, palette: palette, maxCount: 4, verticalStack: false)
+                WidgetTagList(
+                    styledTags: pillTags,
+                    palette: palette,
+                    maxCount: 10,
+                    wrapping: true
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .clipped()
+            } else {
+                Spacer(minLength: 2)
             }
-
-            Spacer(minLength: 2)
 
             Divider()
                 .opacity(0.24)
@@ -256,8 +276,83 @@ private struct RandomBookWidgetView: View {
         .widgetURL(item.deepLinkURL ?? URL(string: "ambrosia://random-tbr"))
     }
 
+    private func largeLayout(item: WidgetWorkItem) -> some View {
+        let pillTags = allCardTags(for: item)
+        return GeometryReader { geo in
+            VStack(alignment: .leading, spacing: 8) {
+                // Top zone: header + wrapped tag cloud expands into any space unused by summary
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(alignment: .top, spacing: 10) {
+                        if palette.style == .ao3 {
+                            AO3IconGridView(
+                                rating: item.rating,
+                                category: item.category,
+                                hasArchiveWarning: item.hasArchiveWarning,
+                                isComplete: item.isComplete,
+                                palette: palette,
+                                size: 38
+                            )
+                        }
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(item.title)
+                                .font(palette.style == .ao3 ? .custom("Georgia", size: 16.5).weight(.semibold) : .system(size: 16.5, weight: .semibold))
+                                .foregroundStyle(Color(widgetHex: palette.style == .ao3 ? palette.accentHex : palette.primaryTextHex))
+                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Text("by \(item.author)")
+                                .font(.system(size: 12))
+                                .foregroundStyle(Color(widgetHex: palette.secondaryTextHex))
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 0)
+                    }
+
+                    if !pillTags.isEmpty {
+                        WidgetTagList(
+                            styledTags: pillTags,
+                            palette: palette,
+                            maxCount: 20,
+                            wrapping: true
+                        )
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        .clipped()
+                    } else {
+                        Spacer(minLength: 0)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .layoutPriority(0)
+
+                // Bottom zone: unboxed summary sized dynamically up to 50% of widget height, anchored above footer
+                VStack(alignment: .leading, spacing: 6) {
+                    if let summary = item.summary, !summary.isEmpty {
+                        Divider()
+                            .opacity(0.24)
+                        Text(summary)
+                            .font(.system(size: 12.5))
+                            .lineSpacing(2)
+                            .foregroundStyle(Color(widgetHex: palette.primaryTextHex).opacity(0.88))
+                            .multilineTextAlignment(.leading)
+                            .lineLimit(8)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, maxHeight: geo.size.height * 0.50, alignment: .topLeading)
+                            .clipped()
+                    }
+
+                    Divider()
+                        .opacity(0.24)
+
+                    footerRow(item: item)
+                }
+                .layoutPriority(1)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        }
+        .widgetURL(item.deepLinkURL ?? URL(string: "ambrosia://random-tbr"))
+    }
+
     private func footerRow(item: WidgetWorkItem) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 5) {
             Text(WordCountFormatting.compact(item.wordCount))
                 .font(.system(size: 10.5, weight: .bold, design: .monospaced))
                 .monospacedDigit()
@@ -276,7 +371,49 @@ private struct RandomBookWidgetView: View {
                     .foregroundStyle(Color(widgetHex: palette.accentHex))
                     .lineLimit(1)
             }
+            if family != .systemSmall, let chapters = item.chapterText, !chapters.isEmpty {
+                Text("·")
+                    .font(.system(size: 10))
+                    .foregroundStyle(Color(widgetHex: palette.secondaryTextHex))
+                Text(chapters)
+                    .font(.system(size: 10, weight: .medium, design: .monospaced))
+                    .foregroundStyle(Color(widgetHex: palette.secondaryTextHex))
+                    .lineLimit(1)
+            }
+            if family == .systemLarge, let dateText = item.updatedDateText, !dateText.isEmpty {
+                Text("·")
+                    .font(.system(size: 10))
+                    .foregroundStyle(Color(widgetHex: palette.secondaryTextHex))
+                Text(dateText)
+                    .font(.system(size: 10, weight: .regular))
+                    .foregroundStyle(Color(widgetHex: palette.secondaryTextHex))
+                    .lineLimit(1)
+            } else if family == .systemMedium, item.chapterText == nil, let dateText = item.updatedDateText, !dateText.isEmpty {
+                Text("·")
+                    .font(.system(size: 10))
+                    .foregroundStyle(Color(widgetHex: palette.secondaryTextHex))
+                Text(dateText)
+                    .font(.system(size: 10, weight: .regular))
+                    .foregroundStyle(Color(widgetHex: palette.secondaryTextHex))
+                    .lineLimit(1)
+            }
             Spacer(minLength: 2)
+            if family != .systemSmall {
+                WidgetActionIconButton(
+                    intent: ToggleWorkLikeIntent(libraryHash: item.libraryHash, calibreID: item.calibreID),
+                    systemImage: item.isLiked ? "heart.fill" : "heart",
+                    palette: palette,
+                    tintHex: item.isLiked ? "#E11D48" : palette.secondaryTextHex,
+                    accessibilityLabel: item.isLiked ? "Unlike Work" : "Like Work"
+                )
+                WidgetActionIconButton(
+                    intent: ToggleWorkReadLaterIntent(libraryHash: item.libraryHash, calibreID: item.calibreID),
+                    systemImage: item.isInReadLater ? "bookmark.fill" : "bookmark",
+                    palette: palette,
+                    tintHex: item.isInReadLater ? palette.accentHex : palette.secondaryTextHex,
+                    accessibilityLabel: item.isInReadLater ? "Remove from Read Later" : "Mark for Later"
+                )
+            }
             WidgetCycleButton(
                 intent: CycleRandomBookIntent(cursorKey: entry.cursorKey),
                 palette: palette,
@@ -285,15 +422,15 @@ private struct RandomBookWidgetView: View {
         }
     }
 
-    private func cardTags(for item: WidgetWorkItem, limit: Int) -> [WidgetStyledTag] {
+    private func allCardTags(for item: WidgetWorkItem) -> [WidgetStyledTag] {
         if !item.styledTags.isEmpty {
-            return Array(item.styledTags.prefix(limit))
+            return item.styledTags
         }
         var fallback: [WidgetStyledTag] = []
         if !item.primaryFandom.isEmpty {
             fallback.append(WidgetStyledTag(label: item.primaryFandom, role: .fandom))
         }
-        for tag in item.tags where fallback.count < limit {
+        for tag in item.tags where !tag.isEmpty {
             fallback.append(WidgetStyledTag(label: tag, role: .freeform))
         }
         return fallback
@@ -305,5 +442,4 @@ private struct RandomBookWidgetView: View {
         }
         return item.isComplete ? "Complete" : "WIP"
     }
-
 }

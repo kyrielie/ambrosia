@@ -3,16 +3,19 @@ import FlyingFox
 import FlyingSocks
 import os
 
-/// Lightweight read-only HTTP server bound strictly to `127.0.0.1:41927` so
-/// sandboxed WidgetKit extensions can fetch `widget_snapshot.json` over loopback
-/// without requiring Team-ID-matched App Group container access.
+/// Lightweight HTTP server bound strictly to `127.0.0.1:41927` so sandboxed
+/// WidgetKit extensions can fetch `widget_snapshot.json` and trigger whitelisted
+/// Like / Read Later toggles over loopback without App Group TCC prompts.
 actor WidgetLoopbackServer {
     static let shared = WidgetLoopbackServer()
     static let port: UInt16 = 41927
 
+    typealias ActionHandler = @Sendable (WidgetLoopbackActionRequest) async -> Data?
+
     private let logger = Logger(subsystem: "com.kyrielie.ambrosia", category: "widget-loopback")
     private let listenPort: UInt16
     private let snapshotDataProvider: @Sendable () -> Data?
+    private var actionHandler: ActionHandler?
     private var cachedPayload: Data?
     private var httpServer: HTTPServer?
     private var serverTask: Task<Void, Never>?
@@ -23,13 +26,19 @@ actor WidgetLoopbackServer {
 
     init(
         port: UInt16 = WidgetLoopbackServer.port,
-        snapshotDataProvider: (@Sendable () -> Data?)? = nil
+        snapshotDataProvider: (@Sendable () -> Data?)? = nil,
+        actionHandler: ActionHandler? = nil
     ) {
         self.listenPort = port
         self.snapshotDataProvider = snapshotDataProvider ?? {
             guard let url = WidgetAppGroup.appSupportSnapshotURL else { return nil }
             return try? Data(contentsOf: url)
         }
+        self.actionHandler = actionHandler
+    }
+
+    func setActionHandler(_ handler: ActionHandler?) {
+        self.actionHandler = handler
     }
 
     func start() {
@@ -58,6 +67,35 @@ actor WidgetLoopbackServer {
                         HTTPHeader("Cache-Control"): "no-store"
                     ],
                     body: json
+                )
+            }
+            await server.appendRoute("POST /widget-action") { [weak self] request in
+                guard let self else {
+                    return HTTPResponse(
+                        statusCode: .serviceUnavailable,
+                        headers: [HTTPHeader("Cache-Control"): "no-store"]
+                    )
+                }
+                let body = (try? await request.bodyData) ?? Data()
+                guard let actionRequest = try? JSONDecoder().decode(WidgetLoopbackActionRequest.self, from: body) else {
+                    return HTTPResponse(
+                        statusCode: .badRequest,
+                        headers: [HTTPHeader("Cache-Control"): "no-store"]
+                    )
+                }
+                guard let updatedPayload = await self.handleAction(actionRequest) else {
+                    return HTTPResponse(
+                        statusCode: .serviceUnavailable,
+                        headers: [HTTPHeader("Cache-Control"): "no-store"]
+                    )
+                }
+                return HTTPResponse(
+                    statusCode: .ok,
+                    headers: [
+                        .contentType: "application/json",
+                        HTTPHeader("Cache-Control"): "no-store"
+                    ],
+                    body: updatedPayload
                 )
             }
             do {
@@ -91,6 +129,17 @@ actor WidgetLoopbackServer {
 
     func updateCachedPayload(_ data: Data?) {
         cachedPayload = data
+    }
+
+    func latestPayload() -> Data? {
+        currentPayload()
+    }
+
+    private func handleAction(_ request: WidgetLoopbackActionRequest) async -> Data? {
+        guard let handler = actionHandler else { return nil }
+        guard let updated = await handler(request) else { return nil }
+        cachedPayload = updated
+        return updated
     }
 
     private func currentPayload() -> Data? {

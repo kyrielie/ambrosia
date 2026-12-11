@@ -60,22 +60,75 @@ struct WidgetTagPill: View {
     }
 }
 
+struct WidgetTagFlowLayout: Layout {
+    var horizontalSpacing: CGFloat = 4
+    var verticalSpacing: CGFloat = 4
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let maxWidth = proposal.width ?? .infinity
+        var currentX: CGFloat = 0
+        var currentY: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        var usedWidth: CGFloat = 0
+
+        for subview in subviews {
+            let size = subview.sizeThatFits(ProposedViewSize(width: maxWidth, height: nil))
+            if currentX > 0 && currentX + size.width > maxWidth {
+                currentX = 0
+                currentY += rowHeight + verticalSpacing
+                rowHeight = 0
+            }
+            usedWidth = max(usedWidth, min(maxWidth, currentX + size.width))
+            currentX += size.width + horizontalSpacing
+            rowHeight = max(rowHeight, size.height)
+        }
+        return CGSize(width: usedWidth, height: currentY + rowHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var currentX = bounds.minX
+        var currentY = bounds.minY
+        var rowHeight: CGFloat = 0
+
+        for subview in subviews {
+            let size = subview.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+            if currentX > bounds.minX && currentX + size.width > bounds.maxX {
+                currentX = bounds.minX
+                currentY += rowHeight + verticalSpacing
+                rowHeight = 0
+            }
+            subview.place(
+                at: CGPoint(x: currentX, y: currentY),
+                proposal: ProposedViewSize(width: min(size.width, bounds.width), height: size.height)
+            )
+            currentX += size.width + horizontalSpacing
+            rowHeight = max(rowHeight, size.height)
+        }
+    }
+}
+
 struct WidgetTagList: View {
     let styledTags: [WidgetStyledTag]
     let palette: WidgetStylePalette
     var maxCount: Int = 2
     var verticalStack: Bool = false
+    var wrapping: Bool = false
+    var overflowCount: Int = 0
 
     init(
         styledTags: [WidgetStyledTag],
         palette: WidgetStylePalette,
         maxCount: Int = 3,
-        verticalStack: Bool = false
+        verticalStack: Bool = false,
+        wrapping: Bool = false,
+        overflowCount: Int = 0
     ) {
         self.styledTags = styledTags
         self.palette = palette
         self.maxCount = maxCount
         self.verticalStack = verticalStack
+        self.wrapping = wrapping
+        self.overflowCount = overflowCount
     }
 
     init(tags: [String], palette: WidgetStylePalette, maxCount: Int = 2) {
@@ -83,14 +136,34 @@ struct WidgetTagList: View {
         self.palette = palette
         self.maxCount = maxCount
         self.verticalStack = false
+        self.wrapping = false
+        self.overflowCount = 0
     }
 
     var body: some View {
         let visible = Array(styledTags.prefix(maxCount))
+        let hidden = max(overflowCount, max(0, styledTags.count - visible.count))
         if verticalStack {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(visible) { item in
                     WidgetTagPill(item: item, palette: palette)
+                }
+            }
+        } else if wrapping {
+            WidgetTagFlowLayout(horizontalSpacing: 4, verticalSpacing: 4) {
+                ForEach(visible) { item in
+                    WidgetTagPill(item: item, palette: palette)
+                }
+                if hidden > 0 {
+                    Text("+\(hidden)")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(Color(widgetHex: palette.secondaryTextHex))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(Color(widgetHex: palette.borderHex).opacity(max(0.22, palette.borderOpacity)), lineWidth: 0.75)
+                        )
                 }
             }
         } else {

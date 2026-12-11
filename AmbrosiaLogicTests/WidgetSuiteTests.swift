@@ -483,4 +483,48 @@ final class WidgetSuiteTests: XCTestCase {
             XCTAssertGreaterThan(hourly.entryDates[idx], hourly.entryDates[idx - 1])
         }
     }
+
+    func testTagAndRandomBookCursorKeysAreUnlinkedAcrossFamiliesAndSlots() {
+        let tagSmall = WidgetAppGroup.tagCursorKey(family: "small", slot: 1)
+        let tagMedium = WidgetAppGroup.tagCursorKey(family: "medium", slot: 1)
+        let tagMediumSlot2 = WidgetAppGroup.tagCursorKey(family: "medium", slot: 2)
+        XCTAssertNotEqual(tagSmall, tagMedium)
+        XCTAssertNotEqual(tagMedium, tagMediumSlot2)
+        XCTAssertEqual(tagSmall, "widget.tagCursor.small")
+        XCTAssertEqual(tagMedium, "widget.tagCursor.medium")
+        XCTAssertEqual(tagMediumSlot2, "widget.tagCursor.medium.slot2")
+
+        let bookSmall = WidgetAppGroup.randomBookCursorKey(family: "small", slot: 1)
+        let bookMedium = WidgetAppGroup.randomBookCursorKey(family: "medium", slot: 1)
+        let bookLarge = WidgetAppGroup.randomBookCursorKey(family: "large", slot: 1)
+        let bookLargeSlot2 = WidgetAppGroup.randomBookCursorKey(family: "large", slot: 2)
+        XCTAssertEqual(Set([bookSmall, bookMedium, bookLarge, bookLargeSlot2]).count, 4)
+
+        let baseSeed = 42
+        let seedSmall = WidgetSelectionMath.saltedSeed(baseSeed: baseSeed, salt: tagSmall)
+        let seedMedium = WidgetSelectionMath.saltedSeed(baseSeed: baseSeed, salt: tagMedium)
+        XCTAssertNotEqual(seedSmall, seedMedium)
+    }
+
+    func testWidgetWorkItemDecodesLegacyJSONWithoutNewMetadataFields() throws {
+        let legacyJSON = """
+        {
+          "calibreID": 7,
+          "libraryHash": "abc123",
+          "title": "Legacy Work",
+          "author": "Author",
+          "primaryFandom": "Fandom",
+          "wordCount": 12000,
+          "readPercent": 25
+        }
+        """
+        let data = try XCTUnwrap(legacyJSON.data(using: .utf8))
+        let decoded = try JSONDecoder().decode(WidgetWorkItem.self, from: data)
+        XCTAssertEqual(decoded.calibreID, 7)
+        XCTAssertNil(decoded.summary)
+        XCTAssertNil(decoded.chapterText)
+        XCTAssertNil(decoded.updatedDateText)
+        XCTAssertFalse(decoded.isLiked)
+        XCTAssertFalse(decoded.isInReadLater)
+    }
 }

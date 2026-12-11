@@ -562,6 +562,8 @@ final class WidgetSnapshotWriter {
             .union(session.cachedDuplicateLoserIDs)
             .union(session.cachedAnthologyIDs)
         let ratingCeiling = WidgetRatingCeilingPreference.currentLevel()
+        let likedIDs = session.effectiveLikedIDs
+        let readLaterIDs = session.effectiveReadLaterIDs
 
         let theme = buildThemeSnapshot()
 
@@ -597,7 +599,11 @@ final class WidgetSnapshotWriter {
                 book: book,
                 meta: meta,
                 state: state,
-                libraryHash: libraryHash
+                context: WorkItemBuildContext(
+                    libraryHash: libraryHash,
+                    isLiked: likedIDs.contains(book.id),
+                    isInReadLater: readLaterIDs.contains(book.id)
+                )
             ))
         }
 
@@ -635,7 +641,9 @@ final class WidgetSnapshotWriter {
                     now: now,
                     libraryHash: libraryHash,
                     windowDays: 30,
-                    ratingCeilingLevel: ratingCeiling
+                    ratingCeilingLevel: ratingCeiling,
+                    likedIDs: likedIDs,
+                    readLaterIDs: readLaterIDs
                 )
             )
         } else {
@@ -659,7 +667,11 @@ final class WidgetSnapshotWriter {
                     book: book,
                     meta: meta,
                     state: nil,
-                    libraryHash: libraryHash
+                    context: WorkItemBuildContext(
+                        libraryHash: libraryHash,
+                        isLiked: likedIDs.contains(book.id),
+                        isInReadLater: readLaterIDs.contains(book.id)
+                    )
                 ))
             }
         }
@@ -1197,25 +1209,53 @@ final class WidgetSnapshotWriter {
         return (year, month, day)
     }
 
+    struct WorkItemBuildContext: Sendable {
+        let libraryHash: String
+        let yearsAgo: Int?
+        let anniversaryKind: String?
+        let isLiked: Bool
+        let isInReadLater: Bool
+
+        init(
+            libraryHash: String,
+            yearsAgo: Int? = nil,
+            anniversaryKind: String? = nil,
+            isLiked: Bool = false,
+            isInReadLater: Bool = false
+        ) {
+            self.libraryHash = libraryHash
+            self.yearsAgo = yearsAgo
+            self.anniversaryKind = anniversaryKind
+            self.isLiked = isLiked
+            self.isInReadLater = isInReadLater
+        }
+    }
+
     struct AnniversaryBuildOptions: Sendable {
         let calendar: Calendar
         let now: Date
         let libraryHash: String
         let windowDays: Int
         let ratingCeilingLevel: Int
+        let likedIDs: Set<Int>
+        let readLaterIDs: Set<Int>
 
         init(
             calendar: Calendar,
             now: Date,
             libraryHash: String,
             windowDays: Int = 30,
-            ratingCeilingLevel: Int
+            ratingCeilingLevel: Int,
+            likedIDs: Set<Int> = [],
+            readLaterIDs: Set<Int> = []
         ) {
             self.calendar = calendar
             self.now = now
             self.libraryHash = libraryHash
             self.windowDays = windowDays
             self.ratingCeilingLevel = ratingCeilingLevel
+            self.likedIDs = likedIDs
+            self.readLaterIDs = readLaterIDs
         }
     }
 
@@ -1271,9 +1311,13 @@ final class WidgetSnapshotWriter {
                     book: book,
                     meta: meta,
                     state: nil,
-                    libraryHash: options.libraryHash,
-                    yearsAgo: matched.yearsAgo,
-                    anniversaryKind: matched.kind
+                    context: WorkItemBuildContext(
+                        libraryHash: options.libraryHash,
+                        yearsAgo: matched.yearsAgo,
+                        anniversaryKind: matched.kind,
+                        isLiked: options.likedIDs.contains(book.id),
+                        isInReadLater: options.readLaterIDs.contains(book.id)
+                    )
                 )
                 var bucket = grouped[matched.monthDay] ?? []
                 if bucket.count < 20 {
@@ -1321,9 +1365,7 @@ final class WidgetSnapshotWriter {
         book: CalibreBook,
         meta: AO3MetadataRecord?,
         state: BookState?,
-        libraryHash: String,
-        yearsAgo: Int? = nil,
-        anniversaryKind: String? = nil
+        context: WorkItemBuildContext
     ) -> WidgetWorkItem {
         let shortRating: String = {
             switch AO3Rating(rawValue: meta?.rating ?? "") {
@@ -1344,26 +1386,54 @@ final class WidgetSnapshotWriter {
         let percent = Int(((state?.totalReadPercent ?? 0.0) * 100.0).rounded())
         let clampedPercent = max(0, min(100, percent))
 
-        let fallbackTags = Array((meta?.additionalTags ?? []).prefix(3))
+        let allAdditionalTags = meta?.additionalTags ?? []
+        let fallbackTags = Array(allAdditionalTags.prefix(12))
         let fandom = meta?.fandoms.first ?? ""
         let wordCount = meta?.wordCount ?? book.wordCount ?? 0
 
         var styledTags: [WidgetStyledTag] = []
-        if !fandom.isEmpty {
-            styledTags.append(WidgetStyledTag(label: fandom, role: .fandom))
+        for f in (meta?.fandoms ?? []).prefix(2) where !f.isEmpty {
+            styledTags.append(WidgetStyledTag(label: f, role: .fandom))
         }
-        if let relationship = meta?.relationships.first, !relationship.isEmpty {
-            styledTags.append(WidgetStyledTag(label: relationship, role: .relationship))
+        for rel in (meta?.relationships ?? []).prefix(3) where !rel.isEmpty {
+            styledTags.append(WidgetStyledTag(label: rel, role: .relationship))
         }
-        for tag in fallbackTags where styledTags.count < 4 {
+        for char in (meta?.characters ?? []).prefix(3) where !char.isEmpty {
+            styledTags.append(WidgetStyledTag(label: char, role: .character))
+        }
+        for tag in allAdditionalTags where styledTags.count < 24 {
             if !tag.isEmpty {
                 styledTags.append(WidgetStyledTag(label: tag, role: .freeform))
             }
         }
 
+        let summary: String? = {
+            guard let raw = book.displayComment else { return nil }
+            let collapsed = raw
+                .components(separatedBy: .whitespacesAndNewlines)
+                .filter { !$0.isEmpty }
+                .joined(separator: " ")
+            guard !collapsed.isEmpty else { return nil }
+            if collapsed.count <= 320 { return collapsed }
+            return String(collapsed.prefix(319)).trimmingCharacters(in: .whitespaces) + "…"
+        }()
+
+        let chapterText: String? = {
+            guard let current = meta?.chapterCurrent else { return nil }
+            if let total = meta?.chapterTotal {
+                return "\(current)/\(total) ch"
+            }
+            return "\(current)/? ch"
+        }()
+
+        let updatedDateText = formatWidgetMonthYear(
+            isoDate: meta?.updatedDate ?? meta?.publishedDate,
+            fallbackDate: book.publishedDate
+        )
+
         return WidgetWorkItem(
             calibreID: book.id,
-            libraryHash: libraryHash,
+            libraryHash: context.libraryHash,
             title: book.displayTitle,
             author: book.authors.first ?? "Unknown",
             primaryFandom: fandom,
@@ -1376,9 +1446,28 @@ final class WidgetSnapshotWriter {
             isComplete: meta?.isComplete ?? true,
             tags: fallbackTags,
             styledTags: styledTags,
-            yearsAgo: yearsAgo,
-            anniversaryKind: anniversaryKind
+            yearsAgo: context.yearsAgo,
+            anniversaryKind: context.anniversaryKind,
+            summary: summary,
+            chapterText: chapterText,
+            updatedDateText: updatedDateText,
+            isLiked: context.isLiked,
+            isInReadLater: context.isInReadLater
         )
+    }
+
+    private static func formatWidgetMonthYear(isoDate: String?, fallbackDate: Date?) -> String? {
+        let monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+        if let parsed = parseYearMonthDay(isoDate), parsed.month >= 1, parsed.month <= 12 {
+            return "\(monthNames[parsed.month - 1]) \(parsed.year)"
+        }
+        if let fallbackDate {
+            let comps = Calendar.current.dateComponents([.year, .month], from: fallbackDate)
+            if let month = comps.month, let year = comps.year, month >= 1, month <= 12 {
+                return "\(monthNames[month - 1]) \(year)"
+            }
+        }
+        return nil
     }
 
     private func computeStreakDays(history: [ReadingHistoryEntry], calendar: Calendar, now: Date) -> Int {

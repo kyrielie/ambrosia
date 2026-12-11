@@ -55,6 +55,9 @@ struct RandomBookIntent: WidgetConfigurationIntent {
     static var title: LocalizedStringResource = "Random Book"
     static var description = IntentDescription("Surface a single random work from your configured widget pool.")
 
+    @Parameter(title: "Slot", default: .slot1)
+    var slot: WidgetSentenceSlot
+
     @Parameter(title: "Length", default: .any)
     var lengthBucket: ReadLaterLengthBucket
 
@@ -123,7 +126,10 @@ struct CycleRandomBookIntent: AppIntent {
 
 struct RandomTagIntent: WidgetConfigurationIntent {
     static var title: LocalizedStringResource = "Random Freeform Tag"
-    static var description = IntentDescription("Configure the style of your Random Freeform Tag widget.")
+    static var description = IntentDescription("Configure the style and independent slot of your Random Freeform Tag widget.")
+
+    @Parameter(title: "Slot", default: .slot1)
+    var slot: WidgetSentenceSlot
 
     @Parameter(title: "Style", default: .appDefault)
     var style: WidgetStyleOption
@@ -133,8 +139,79 @@ struct CycleTagIntent: AppIntent {
     static var title: LocalizedStringResource = "Next Tag"
     static var description = IntentDescription("Cycles to the next freeform tag from your library.")
 
+    @Parameter(title: "Cursor Key", default: "widget.tagCursor")
+    var cursorKey: String
+
+    init() {
+        self.cursorKey = WidgetAppGroup.tagCursorKey
+    }
+
+    init(cursorKey: String) {
+        self.cursorKey = cursorKey
+    }
+
     func perform() async throws -> some IntentResult {
-        WidgetSnapshotStore.incrementCursor(forKey: WidgetAppGroup.tagCursorKey)
+        WidgetSnapshotStore.incrementCursor(forKey: cursorKey)
+        return .result()
+    }
+}
+
+struct ToggleWorkLikeIntent: AppIntent {
+    static var title: LocalizedStringResource = "Toggle Like"
+    static var description = IntentDescription("Toggles Liked status for a work via Ambrosia loopback.")
+    static var openAppWhenRun: Bool = false
+
+    @Parameter(title: "Library Hash", default: "")
+    var libraryHash: String
+
+    @Parameter(title: "Calibre ID", default: 0)
+    var calibreID: Int
+
+    init() {
+        self.libraryHash = ""
+        self.calibreID = 0
+    }
+
+    init(libraryHash: String, calibreID: Int) {
+        self.libraryHash = libraryHash
+        self.calibreID = calibreID
+    }
+
+    func perform() async throws -> some IntentResult {
+        guard !libraryHash.isEmpty, calibreID > 0 else { return .result() }
+        _ = await WidgetSnapshotStore.performWidgetAction(
+            WidgetLoopbackActionRequest(action: .toggleLike, libraryHash: libraryHash, calibreID: calibreID)
+        )
+        return .result()
+    }
+}
+
+struct ToggleWorkReadLaterIntent: AppIntent {
+    static var title: LocalizedStringResource = "Toggle Read Later"
+    static var description = IntentDescription("Toggles Read Later status for a work via Ambrosia loopback.")
+    static var openAppWhenRun: Bool = false
+
+    @Parameter(title: "Library Hash", default: "")
+    var libraryHash: String
+
+    @Parameter(title: "Calibre ID", default: 0)
+    var calibreID: Int
+
+    init() {
+        self.libraryHash = ""
+        self.calibreID = 0
+    }
+
+    init(libraryHash: String, calibreID: Int) {
+        self.libraryHash = libraryHash
+        self.calibreID = calibreID
+    }
+
+    func perform() async throws -> some IntentResult {
+        guard !libraryHash.isEmpty, calibreID > 0 else { return .result() }
+        _ = await WidgetSnapshotStore.performWidgetAction(
+            WidgetLoopbackActionRequest(action: .toggleReadLater, libraryHash: libraryHash, calibreID: calibreID)
+        )
         return .result()
     }
 }

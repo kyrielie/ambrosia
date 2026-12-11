@@ -2,16 +2,28 @@
 import AppIntents
 import SwiftUI
 
-struct WidgetCycleButton<IntentType: AppIntent>: View {
+struct WidgetActionIconButton<IntentType: AppIntent>: View {
     let intent: IntentType
+    let systemImage: String
     let palette: WidgetStylePalette
-    var accessibilityLabel: String = "Next"
+    var tintHex: String?
+    var accessibilityLabel: String
+
+    private var iconColor: Color {
+        if let tintHex, palette.renderMode.isFullColor {
+            return Color(widgetHex: tintHex)
+        }
+        if palette.style == .vibrant && palette.renderMode.isFullColor {
+            return .white
+        }
+        return Color(widgetHex: palette.accentHex)
+    }
 
     var body: some View {
         Button(intent: intent) {
-            Image(systemName: "arrow.clockwise")
+            Image(systemName: systemImage)
                 .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(Color(widgetHex: palette.style == .vibrant && palette.renderMode.isFullColor ? "#FFFFFF" : palette.accentHex))
+                .foregroundStyle(iconColor)
                 .frame(width: 22, height: 22)
                 .background {
                     if palette.style == .ao3 {
@@ -34,5 +46,20 @@ struct WidgetCycleButton<IntentType: AppIntent>: View {
         .contentShape(palette.style == .ao3 ? AnyShape(RoundedRectangle(cornerRadius: 5, style: .continuous)) : AnyShape(Circle()))
         .buttonStyle(.plain)
         .accessibilityLabel(accessibilityLabel)
+    }
+}
+
+struct WidgetCycleButton<IntentType: AppIntent>: View {
+    let intent: IntentType
+    let palette: WidgetStylePalette
+    var accessibilityLabel: String = "Next"
+
+    var body: some View {
+        WidgetActionIconButton(
+            intent: intent,
+            systemImage: "arrow.clockwise",
+            palette: palette,
+            accessibilityLabel: accessibilityLabel
+        )
     }
 }

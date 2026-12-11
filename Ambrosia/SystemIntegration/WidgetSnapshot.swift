@@ -20,8 +20,20 @@ public enum WidgetAppGroup {
         return "widget.sentenceCursor.\(family).slot\(clampedSlot)"
     }
 
-    public static func randomBookCursorKey(family: String) -> String {
-        "widget.randomBookCursor.\(family)"
+    public static func randomBookCursorKey(family: String, slot: Int = 1) -> String {
+        let clampedSlot = max(1, min(4, slot))
+        if clampedSlot == 1 {
+            return "widget.randomBookCursor.\(family)"
+        }
+        return "widget.randomBookCursor.\(family).slot\(clampedSlot)"
+    }
+
+    public static func tagCursorKey(family: String, slot: Int = 1) -> String {
+        let clampedSlot = max(1, min(4, slot))
+        if clampedSlot == 1 {
+            return "widget.tagCursor.\(family)"
+        }
+        return "widget.tagCursor.\(family).slot\(clampedSlot)"
     }
     public static let defaultStyleKey = "widget.defaultStyle"
     public static let ratingCeilingKey = "widget.ratingCeiling"
@@ -651,6 +663,11 @@ public struct WidgetWorkItem: Codable, Equatable, Identifiable, Sendable {
     public let styledTags: [WidgetStyledTag]
     public let yearsAgo: Int?
     public let anniversaryKind: String?
+    public let summary: String?
+    public let chapterText: String?
+    public let updatedDateText: String?
+    public let isLiked: Bool
+    public let isInReadLater: Bool
 
     public var deepLinkURL: URL? {
         URL(string: "ambrosia://book/\(libraryHash)/\(calibreID)")
@@ -672,7 +689,12 @@ public struct WidgetWorkItem: Codable, Equatable, Identifiable, Sendable {
         tags: [String] = [],
         styledTags: [WidgetStyledTag] = [],
         yearsAgo: Int? = nil,
-        anniversaryKind: String? = nil
+        anniversaryKind: String? = nil,
+        summary: String? = nil,
+        chapterText: String? = nil,
+        updatedDateText: String? = nil,
+        isLiked: Bool = false,
+        isInReadLater: Bool = false
     ) {
         self.calibreID = calibreID
         self.libraryHash = libraryHash
@@ -690,6 +712,11 @@ public struct WidgetWorkItem: Codable, Equatable, Identifiable, Sendable {
         self.styledTags = styledTags
         self.yearsAgo = yearsAgo
         self.anniversaryKind = anniversaryKind
+        self.summary = summary
+        self.chapterText = chapterText
+        self.updatedDateText = updatedDateText
+        self.isLiked = isLiked
+        self.isInReadLater = isInReadLater
     }
 
     enum CodingKeys: String, CodingKey {
@@ -697,6 +724,7 @@ public struct WidgetWorkItem: Codable, Equatable, Identifiable, Sendable {
         case wordCount, readPercent, lastOpenedDate
         case rating, category, hasArchiveWarning, isComplete, tags, styledTags
         case yearsAgo, anniversaryKind
+        case summary, chapterText, updatedDateText, isLiked, isInReadLater
     }
 
     public init(from decoder: Decoder) throws {
@@ -717,6 +745,11 @@ public struct WidgetWorkItem: Codable, Equatable, Identifiable, Sendable {
         styledTags = try container.decodeIfPresent([WidgetStyledTag].self, forKey: .styledTags) ?? []
         yearsAgo = try container.decodeIfPresent(Int.self, forKey: .yearsAgo)
         anniversaryKind = try container.decodeIfPresent(String.self, forKey: .anniversaryKind)
+        summary = try container.decodeIfPresent(String.self, forKey: .summary)
+        chapterText = try container.decodeIfPresent(String.self, forKey: .chapterText)
+        updatedDateText = try container.decodeIfPresent(String.self, forKey: .updatedDateText)
+        isLiked = try container.decodeIfPresent(Bool.self, forKey: .isLiked) ?? false
+        isInReadLater = try container.decodeIfPresent(Bool.self, forKey: .isInReadLater) ?? false
     }
 }
 
@@ -1163,6 +1196,48 @@ public enum WidgetSnapshotStore {
             }
             return result
         }
+
+        func update(_ snapshot: WidgetSnapshot) {
+            lastSnapshot = snapshot
+            lastFetchDate = Date()
+        }
+    }
+
+    public static let loopbackActionURL = URL(string: "http://127.0.0.1:41927/widget-action")
+
+    @discardableResult
+    public static func performWidgetAction(
+        _ actionRequest: WidgetLoopbackActionRequest,
+        timeout: TimeInterval = 2.0,
+        actionURL: URL? = nil,
+        cacheURL: URL? = nil
+    ) async -> Bool {
+        guard let url = actionURL ?? loopbackActionURL else { return false }
+        let encoder = JSONEncoder()
+        guard let body = try? encoder.encode(actionRequest) else { return false }
+
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = body
+
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+                return false
+            }
+            if let snapshot = decodeSnapshot(from: data) {
+                let targetCache = cacheURL ?? privateCacheURL
+                if let targetCache {
+                    try? writePrivateCache(data, to: targetCache)
+                }
+                await LoopbackRefreshCoordinator.shared.update(snapshot)
+            }
+            return true
+        } catch {
+            logger.warning("Widget loopback action failed: \(String(describing: error), privacy: .public)")
+            return false
+        }
     }
 
     public static func loadWithLoopbackRefresh(timeout: TimeInterval = 1.5) async -> WidgetSnapshot? {
@@ -1526,5 +1601,24 @@ public enum WidgetSnapshotMerger {
             freeformTags: mergedTags,
             anniversaryWorksByMonthDay: mergedAnniversaries
         )
+    }
+}
+
+// MARK: - Loopback Widget Actions
+
+public enum WidgetLoopbackActionKind: String, Codable, Sendable {
+    case toggleLike
+    case toggleReadLater
+}
+
+public struct WidgetLoopbackActionRequest: Codable, Equatable, Sendable {
+    public let action: WidgetLoopbackActionKind
+    public let libraryHash: String
+    public let calibreID: Int
+
+    public init(action: WidgetLoopbackActionKind, libraryHash: String, calibreID: Int) {
+        self.action = action
+        self.libraryHash = libraryHash
+        self.calibreID = calibreID
     }
 }

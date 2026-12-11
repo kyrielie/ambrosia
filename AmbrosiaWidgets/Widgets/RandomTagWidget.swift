@@ -6,26 +6,36 @@ struct RandomTagEntry: TimelineEntry {
     let date: Date
     let snapshot: WidgetSnapshot
     let styleOption: WidgetStyleOption
+    let cursorKey: String
     let cursor: Int
 }
 
 struct RandomTagProvider: AppIntentTimelineProvider {
+    private func cursorKey(for configuration: RandomTagIntent, family: WidgetFamily) -> String {
+        let familyTag = family == .systemMedium ? "medium" : "small"
+        return WidgetAppGroup.tagCursorKey(family: familyTag, slot: configuration.slot.rawValue)
+    }
+
     func placeholder(in context: Context) -> RandomTagEntry {
-        RandomTagEntry(date: Date(), snapshot: .placeholder, styleOption: .appDefault, cursor: 0)
+        let familyTag = context.family == .systemMedium ? "medium" : "small"
+        let key = WidgetAppGroup.tagCursorKey(family: familyTag, slot: 1)
+        return RandomTagEntry(date: Date(), snapshot: .placeholder, styleOption: .appDefault, cursorKey: key, cursor: 0)
     }
 
     func snapshot(for configuration: RandomTagIntent, in context: Context) async -> RandomTagEntry {
         let snap = await WidgetSnapshotStore.loadWithLoopbackRefresh(timeout: 1.5) ?? .placeholder
-        let cursor = WidgetSnapshotStore.cursor(forKey: WidgetAppGroup.tagCursorKey)
-        return RandomTagEntry(date: Date(), snapshot: snap, styleOption: configuration.style, cursor: cursor)
+        let key = cursorKey(for: configuration, family: context.family)
+        let cursor = WidgetSnapshotStore.cursor(forKey: key)
+        return RandomTagEntry(date: Date(), snapshot: snap, styleOption: configuration.style, cursorKey: key, cursor: cursor)
     }
 
     func timeline(for configuration: RandomTagIntent, in context: Context) async -> Timeline<RandomTagEntry> {
         let snap = await WidgetSnapshotStore.loadWithLoopbackRefresh() ?? .placeholder
-        let cursor = WidgetSnapshotStore.cursor(forKey: WidgetAppGroup.tagCursorKey)
+        let key = cursorKey(for: configuration, family: context.family)
+        let cursor = WidgetSnapshotStore.cursor(forKey: key)
         let schedule = WidgetSelectionMath.timelineSchedule(from: Date(), cadence: snap.theme.rotationCadence)
         let entries = schedule.entryDates.map { entryDate in
-            RandomTagEntry(date: entryDate, snapshot: snap, styleOption: configuration.style, cursor: cursor)
+            RandomTagEntry(date: entryDate, snapshot: snap, styleOption: configuration.style, cursorKey: key, cursor: cursor)
         }
         return Timeline(entries: entries, policy: .after(schedule.reloadAfter))
     }
@@ -70,10 +80,11 @@ private struct RandomTagWidgetView: View {
             if $0.libraryHash == $1.libraryHash { return $0.tag < $1.tag }
             return $0.libraryHash < $1.libraryHash
         }
-        let seed = WidgetSelectionMath.bucketedSeed(
+        let baseSeed = WidgetSelectionMath.bucketedSeed(
             for: entry.date,
             cadence: entry.snapshot.theme.rotationCadence
         )
+        let seed = WidgetSelectionMath.saltedSeed(baseSeed: baseSeed, salt: entry.cursorKey)
         guard let idx = WidgetSelectionMath.indexedPosition(count: pool.count, seed: seed, cursor: entry.cursor) else {
             return nil
         }
@@ -103,7 +114,7 @@ private struct RandomTagWidgetView: View {
                         .monospacedDigit()
                     Spacer()
                     WidgetCycleButton(
-                        intent: CycleTagIntent(),
+                        intent: CycleTagIntent(cursorKey: entry.cursorKey),
                         palette: palette,
                         accessibilityLabel: "Next Tag"
                     )

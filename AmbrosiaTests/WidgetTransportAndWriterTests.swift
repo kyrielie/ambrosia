@@ -380,4 +380,48 @@ final class WidgetTransportAndWriterTests: XCTestCase {
         XCTAssertEqual(recordedKinds.count, 3)
         XCTAssertNil(recordedKinds[2])
     }
+
+    func testLoopbackServerHandlesWidgetActionAndRejectsInvalidPayloads() async throws {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let updatedPayload = try encoder.encode(WidgetSnapshot.placeholder)
+
+        let port: UInt16 = 41931
+        let server = WidgetLoopbackServer(
+            port: port,
+            snapshotDataProvider: { updatedPayload },
+            actionHandler: { req in
+                guard req.libraryHash == "lib1", req.calibreID == 42 else { return nil }
+                return updatedPayload
+            }
+        )
+        let ready = await server.waitUntilListening(timeout: 3.0)
+        XCTAssertTrue(ready)
+
+        let actionURL = try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)/widget-action"))
+        let ok = await WidgetSnapshotStore.performWidgetAction(
+            WidgetLoopbackActionRequest(action: .toggleLike, libraryHash: "lib1", calibreID: 42),
+            timeout: 2.0,
+            actionURL: actionURL,
+            cacheURL: nil
+        )
+        XCTAssertTrue(ok)
+
+        var badReq = URLRequest(url: actionURL)
+        badReq.httpMethod = "POST"
+        badReq.httpBody = Data("not-json".utf8)
+        let (_, badResp) = try await URLSession.shared.data(for: badReq)
+        let badHTTP = try XCTUnwrap(badResp as? HTTPURLResponse)
+        XCTAssertEqual(badHTTP.statusCode, 400)
+
+        let miss = await WidgetSnapshotStore.performWidgetAction(
+            WidgetLoopbackActionRequest(action: .toggleReadLater, libraryHash: "other", calibreID: 99),
+            timeout: 2.0,
+            actionURL: actionURL,
+            cacheURL: nil
+        )
+        XCTAssertFalse(miss)
+
+        await server.stop()
+    }
 }

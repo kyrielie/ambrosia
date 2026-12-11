@@ -11,7 +11,29 @@ struct AmbrosiaApp: App {
     init() {
         appDelegate.session = session
         if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
-            Task { await WidgetLoopbackServer.shared.start() }
+            let activeSession = session
+            Task {
+                await WidgetLoopbackServer.shared.setActionHandler { request in
+                    let handled = await MainActor.run {
+                        guard activeSession.activeLibraryHash == request.libraryHash else { return false }
+                        switch request.action {
+                        case .toggleLike:
+                            CollectionAssignment.toggleLiked(calibreIDs: [request.calibreID], session: activeSession)
+                        case .toggleReadLater:
+                            CollectionAssignment.toggleReadLater(calibreIDs: [request.calibreID], session: activeSession)
+                        }
+                        return true
+                    }
+                    guard handled else { return nil }
+                    await WidgetSnapshotWriter.shared.flushNow(
+                        session: activeSession,
+                        affectedKinds: [WidgetKindID.randomBook, WidgetKindID.readLater],
+                        force: true
+                    )
+                    return await WidgetLoopbackServer.shared.latestPayload()
+                }
+                await WidgetLoopbackServer.shared.start()
+            }
         }
     }
 

@@ -36,7 +36,7 @@ Ambrosia is a native macOS EPUB reader for AO3-heavy Calibre libraries.
 - AO3 HTML parsing: SwiftSoup 2.13.6.
 - Rendering: `WKWebView`.
 - Networking: FlyingFox 0.27.0 for `LocalFeedServer` and `WidgetLoopbackServer`.
-- Widget loopback trust boundary (D10): `WidgetLoopbackServer` binds strictly to `127.0.0.1:41927` and exposes a single read-only `GET /widget-snapshot.json` endpoint (`Cache-Control: no-store`) with no authentication by design so sandboxed WidgetKit extensions can fetch the already-filtered widget snapshot without triggering macOS 15+ App Group TCC prompts. It never binds to non-loopback interfaces and is reachable only by same-host local processes.
+- Widget loopback trust boundary (D10): `WidgetLoopbackServer` binds strictly to `127.0.0.1:41927` and exposes `GET /widget-snapshot.json` and a whitelisted `POST /widget-action` endpoint (`toggleLike` / `toggleReadLater` on `(libraryHash, calibreID)`, `Cache-Control: no-store`) with no authentication by design so sandboxed WidgetKit extensions can fetch snapshots and toggle Like/Read Later without triggering macOS 15+ App Group TCC prompts. It never binds to non-loopback interfaces and is reachable only by same-host local processes.
 - Packages: SQLite.swift 0.16.0, ZIPFoundation 0.9.20, SwiftSoup 2.13.6, FlyingFox 0.27.0.
 
 ---
