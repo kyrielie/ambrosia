@@ -81,16 +81,33 @@ enum AO3EPUB3Normalizer {
             "avif": "image/avif"
         ]
 
+        let maxSingleImageBytes = AO3OmnibusBuilder.maxSingleImageBytes
+        let maxTotalImageBytes = AO3OmnibusBuilder.maxTotalImageBytes
+        var totalImageBytes = 0
         var usedImageNames: Set<String> = []
         var imageNameByEntryPath: [String: String] = [:]
         for entry in sourceArchive {
+            guard entry.type == .file else { continue }
             let ext = (entry.path as NSString).pathExtension.lowercased()
             if let mediaType = imageExtensions[ext] {
+                if entry.uncompressedSize > UInt64(maxSingleImageBytes)
+                    || totalImageBytes + Int(min(entry.uncompressedSize, UInt64(Int.max))) > maxTotalImageBytes {
+                    continue
+                }
                 var imgData = Data()
+                var exceededLimit = false
                 _ = try? sourceArchive.extract(entry) { chunk in
+                    if exceededLimit { return }
+                    if imgData.count + chunk.count > maxSingleImageBytes
+                        || totalImageBytes + imgData.count + chunk.count > maxTotalImageBytes {
+                        exceededLimit = true
+                        imgData.removeAll(keepingCapacity: false)
+                        return
+                    }
                     imgData.append(chunk)
                 }
-                if !imgData.isEmpty {
+                if !exceededLimit, !imgData.isEmpty {
+                    totalImageBytes += imgData.count
                     let baseName = (entry.path as NSString).lastPathComponent
                     var uniqueName = baseName
                     var suffix = 2
@@ -341,9 +358,11 @@ enum AO3EPUB3Normalizer {
             additionalManifestItems: additionalManifestItems
         )).utf8)
 
-        // 4. Construct destination EPUB 3 zip archive in a temporary file to avoid corrupting or deleting source
-        let tempDestination = FileManager.default.temporaryDirectory
-            .appendingPathComponent("ambrosia_norm_\(UUID().uuidString).epub")
+        // 4. Construct destination EPUB 3 zip archive in a same-volume temporary file to avoid corrupting or deleting source
+        let destinationDir = destinationEPUB.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: destinationDir, withIntermediateDirectories: true)
+        let tempDestination = destinationDir
+            .appendingPathComponent(".ambrosia_norm_\(UUID().uuidString).tmp.epub")
         defer {
             try? FileManager.default.removeItem(at: tempDestination)
         }
@@ -472,12 +491,8 @@ enum AO3EPUB3Normalizer {
             }
         }
 
-        // Safely move the verified archive to the destination path
-        if FileManager.default.fileExists(atPath: destinationEPUB.path) {
-            _ = try FileManager.default.replaceItemAt(destinationEPUB, withItemAt: tempDestination)
-        } else {
-            try FileManager.default.moveItem(at: tempDestination, to: destinationEPUB)
-        }
+        // Safely install the verified archive at the destination path
+        try AO3OmnibusBuilder.installStagedEPUB(from: tempDestination, to: destinationEPUB)
     }
 }
 

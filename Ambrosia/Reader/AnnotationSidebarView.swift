@@ -116,7 +116,7 @@ struct AnnotationSidebarView: View {
                 .listStyle(.plain)
             }
         }
-        .frame(width: 260)
+        .frame(minWidth: 220, maxWidth: .infinity)
         .background(.background)
     }
 }
@@ -129,7 +129,7 @@ private struct AnnotationRow: View {
     let onJump: (Annotation) -> Void
     let onDelete: (UUID) -> Void
 
-    @State private var isEditingNote: Bool = false
+    @State private var showDeleteConfirmation: Bool = false
 
     private var symbolName: String {
         annotation.isPointAnnotation ? "bookmark.fill" : "highlighter"
@@ -167,7 +167,7 @@ private struct AnnotationRow: View {
                             .lineLimit(3)
                             .foregroundStyle(.primary)
 
-                        if let note = annotation.note, !note.isEmpty, !isEditingNote {
+                        if let note = annotation.note, !note.isEmpty {
                             Text(note)
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
@@ -186,7 +186,12 @@ private struct AnnotationRow: View {
             .buttonStyle(.plain)
 
             Button {
-                onDelete(annotation.id)
+                let hasNote = !(annotation.note ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                if hasNote {
+                    showDeleteConfirmation = true
+                } else {
+                    onDelete(annotation.id)
+                }
             } label: {
                 Image(systemName: "xmark")
                     .font(.caption2)
@@ -194,6 +199,19 @@ private struct AnnotationRow: View {
             }
             .buttonStyle(.plain)
             .help("Remove annotation")
+            .accessibilityLabel("Remove annotation")
+            .confirmationDialog(
+                "Delete Annotation?",
+                isPresented: $showDeleteConfirmation,
+                titleVisibility: .visible
+            ) {
+                Button("Delete", role: .destructive) {
+                    onDelete(annotation.id)
+                }
+                Button("Cancel", role: .cancel) { }
+            } message: {
+                Text("This annotation includes a written note. Deleting it cannot be undone.")
+            }
         }
         .padding(.vertical, 4)
         .padding(.horizontal, 8)

@@ -96,7 +96,8 @@ final class EmailLibraryViewController: NSViewController {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-    deinit {
+    override func viewWillDisappear() {
+        super.viewWillDisappear()
         toolbarState.isEmailReaderSidebarVisible = false
     }
 
@@ -155,12 +156,12 @@ final class EmailLibraryViewController: NSViewController {
             }
         }
         sidebarVC.onContextMenuSetLiked = { [weak self] books, liked in
-            guard let self else { return }
-            Task {
-                _ = try? await self.session.collectionStore?.setWorkFlags(
-                    collectionID: SystemCollectionID.liked,
-                    desired: Dictionary(uniqueKeysWithValues: books.map { ($0.id, liked) })
-                )
+            guard let self, !books.isEmpty else { return }
+            CollectionAssignment.toggleLiked(
+                calibreIDs: books.map(\.id),
+                session: self.session,
+                desiredState: liked
+            ) {
                 await self.displayController.refreshVisibilitySnapshots(resetPage: false)
             }
         }
@@ -186,12 +187,12 @@ final class EmailLibraryViewController: NSViewController {
             }
         }
         sidebarVC.onContextMenuReadLater = { [weak self] books in
-            guard let self else { return }
-            Task {
-                _ = try? await self.session.collectionStore?.setWorkFlags(
-                    collectionID: SystemCollectionID.readLater,
-                    desired: Dictionary(uniqueKeysWithValues: books.map { ($0.id, true) })
-                )
+            guard let self, !books.isEmpty else { return }
+            CollectionAssignment.toggleReadLater(
+                calibreIDs: books.map(\.id),
+                session: self.session,
+                desiredState: true
+            ) {
                 await self.displayController.refreshVisibilitySnapshots(resetPage: false)
             }
         }
@@ -704,8 +705,21 @@ final class EmailLibraryViewController: NSViewController {
 
     private func setReaderSidebarVisible(_ visible: Bool) {
         guard let item = annotationsSidebarItem else { return }
+        let minThreePaneWidth = librarySidebarItem.minimumThickness
+            + readerPaneItem.minimumThickness
+            + item.minimumThickness
+            + (splitVC.splitView.dividerThickness * 2)
+        let shouldAutoCollapseLibrarySidebar = visible
+            && !librarySidebarItem.isCollapsed
+            && splitVC.splitView.bounds.width > 0
+            && splitVC.splitView.bounds.width < minThreePaneWidth
+
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = 0.2
+            if shouldAutoCollapseLibrarySidebar {
+                rememberSidebarThicknessIfVisible()
+                librarySidebarItem.isCollapsed = true
+            }
             item.isCollapsed = !visible
             splitVC.splitView.layoutSubtreeIfNeeded()
         }

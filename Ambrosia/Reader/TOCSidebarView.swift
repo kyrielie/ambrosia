@@ -157,7 +157,6 @@ struct TOCSidebarView: View {
                                                 isCurrent: entry.spineIndex == currentSpineIndex,
                                                 onJump: onJump
                                             )
-                                            .focusable(false)
                                         }
                                     }
                                     .padding(.leading, 6)
@@ -180,7 +179,6 @@ struct TOCSidebarView: View {
                                 }
                                 .padding(.horizontal, 12)
                                 .padding(.top, 6)
-                                .focusable(false)
                             }
                         } else {
                             ForEach(filteredEntries) { entry in
@@ -190,7 +188,6 @@ struct TOCSidebarView: View {
                                     onJump: onJump
                                 )
                                 .padding(.horizontal, 10)
-                                .focusable(false)
                             }
                         }
                     }
@@ -198,7 +195,7 @@ struct TOCSidebarView: View {
                 }
             }
         }
-        .frame(minWidth: 260, idealWidth: 280, maxWidth: 360)
+        .frame(minWidth: 220, idealWidth: 280, maxWidth: .infinity)
         .background(Color(nsColor: .windowBackgroundColor))
         .onAppear {
             initializeExpandedWorks()

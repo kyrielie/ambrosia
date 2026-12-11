@@ -389,7 +389,8 @@ final class LibraryIndexManagerTests: XCTestCase {
 
         AmbrosiaMetaDB.pruneStaleTestDatabases(force: true)
         XCTAssertFalse(FileManager.default.fileExists(atPath: dbDir.path))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: orphanDir.path))
+        // P0-01: Unregistered databases without confirmed test-library markers must be preserved.
+        XCTAssertTrue(FileManager.default.fileExists(atPath: orphanDir.path))
     }
 
     func testRelinkToSameURLPreservesMetadataDirectory() throws {

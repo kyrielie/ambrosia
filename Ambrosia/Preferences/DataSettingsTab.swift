@@ -29,6 +29,8 @@ struct DataTab: View {
     @Bindable private var tagSeedConfig = AO3TagSeedDatabaseConfig.shared
     @State private var knownLibraries: [LibraryIndexEntry] = []
     @State private var tagSynonymCacheMessage: String?
+    @State private var isRebuildingSynonyms: Bool = false
+    @State private var semanticIndexingTask: Task<Void, Never>?
     @State private var ao3ExtractionStatus: AO3ExtractionStatus = .noLibrary
     @State private var storageBreakdown: LibraryStorageBreakdown?
     @State private var isCalculatingStorage: Bool = false
@@ -43,7 +45,10 @@ struct DataTab: View {
     @State private var isQueryModelAvailable: Bool = false
     @State private var passageActionMessage: String?
     @State private var showClearPassageConfirmation: Bool = false
+    @State private var showClearFTSConfirmation: Bool = false
+    @State private var showClearSemanticConfirmation: Bool = false
     @State private var libraryFootprints: [String: LibraryStorageBreakdown] = [:]
+    @State private var footprintTask: Task<Void, Never>?
     @State private var showDiagnosticsSheet: Bool = false
     @State private var storageScope: StorageScope = .active
 
@@ -181,6 +186,23 @@ struct DataTab: View {
                         }
                     }
                     Spacer()
+                    if let path = tagSeedConfig.databasePath, !path.isEmpty {
+                        Button("Reveal in Finder") {
+                            let url = URL(fileURLWithPath: path)
+                            if FileManager.default.fileExists(atPath: url.path) {
+                                NSWorkspace.shared.activateFileViewerSelecting([url])
+                            } else {
+                                NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: url.deletingLastPathComponent().path)
+                            }
+                        }
+                        .controlSize(.small)
+
+                        Button("Remove", role: .destructive) {
+                            tagSeedConfig.clearDatabase()
+                            tagSynonymCacheMessage = "Tag synonym database removed."
+                        }
+                        .controlSize(.small)
+                    }
                     Button("Choose Database…") {
                         chooseTagSeedDatabase()
                     }
@@ -189,10 +211,17 @@ struct DataTab: View {
 
                 tagSeedStatusView
 
-                Button("Clear imported synonym cache") {
-                    clearTagSynonymCache()
+                HStack(spacing: 8) {
+                    Button(tagSeedConfig.isEnabled ? "Rebuild Synonym Cache" : "Clear Synonym Cache") {
+                        clearTagSynonymCache()
+                    }
+                    .disabled(AppDelegate.shared?.session?.metaDB == nil || isRebuildingSynonyms)
+
+                    if isRebuildingSynonyms {
+                        ProgressView()
+                            .controlSize(.small)
+                    }
                 }
-                .disabled(AppDelegate.shared?.session?.metaDB == nil)
 
                 if let tagSynonymCacheMessage {
                     Text(tagSynonymCacheMessage)
@@ -202,7 +231,7 @@ struct DataTab: View {
             } header: {
                 Label("Tag Synonyms", systemImage: "tag").font(.headline)
             } footer: {
-                Text("Uses an external ao3_tag_seeds.db. When off or invalid, tag search uses the Calibre tags already in the library.")
+                Text("Uses an optional external AO3 tag synonym database. When off or not configured, tag search uses the tags already in your library.")
                     .font(.caption).foregroundStyle(.secondary)
             }
 
@@ -265,8 +294,8 @@ struct DataTab: View {
                             .controlSize(.small)
 
                             if session.hasFulltextIndex {
-                                Button("Clear Index") {
-                                    clearFTSIndex()
+                                Button("Clear Index…") {
+                                    showClearFTSConfirmation = true
                                 }
                                 .disabled(!session.isOpen || DatabaseMaintenanceCoordinator.shared.isMaintenanceInProgress)
                                 .controlSize(.small)
@@ -371,9 +400,19 @@ struct DataTab: View {
                             .disabled(!session.isOpen || isIndexingSemantic)
                             .controlSize(.small)
 
+                            if isIndexingSemantic {
+                                Button("Cancel") {
+                                    semanticIndexingTask?.cancel()
+                                    semanticIndexingTask = nil
+                                    isIndexingSemantic = false
+                                    semanticIndexMessage = "Semantic indexing cancelled."
+                                }
+                                .controlSize(.small)
+                            }
+
                             if semanticIndexedCount > 0 {
-                                Button("Clear Index") {
-                                    clearSemanticIndex()
+                                Button("Clear Index…") {
+                                    showClearSemanticConfirmation = true
                                 }
                                 .disabled(!session.isOpen || isIndexingSemantic)
                                 .controlSize(.small)
@@ -515,8 +554,8 @@ struct DataTab: View {
                 Label("Full-Text Semantic Search (Passages)", systemImage: "sparkle.magnifyingglass").font(.headline)
             } footer: {
                 Text(
-                    "Stores packed Float16 passage vectors and chapter offset anchors in ambrosia_semantic_passages.db for fine-grained scene search. " +
-                    "Run scripts/ambrosia_embed_cli.py or package the library with scripts/pack_embed_task.sh to generate the database on another machine."
+                    "Stores passage vectors and chapter anchors for fine-grained scene search. " +
+                    "Import a generated semantic passage database file or copy the embedding command to build one on another machine."
                 )
                 .font(.caption).foregroundStyle(.secondary)
             }
@@ -571,6 +610,10 @@ struct DataTab: View {
                 await reloadStorageBreakdown()
             }
         }
+        .onDisappear {
+            footprintTask?.cancel()
+            footprintTask = nil
+        }
         .sheet(isPresented: $showDiagnosticsSheet) {
             AO3ExtractionDiagnosticsSheet(session: session)
                 .preventInitialButtonFocus()
@@ -585,7 +628,31 @@ struct DataTab: View {
             }
             Button("Cancel", role: .cancel) { }
         } message: {
-            Text("This will delete ambrosia_semantic_passages.db and all computed passage vectors for this library.")
+            Text("This will delete the semantic passage database and all computed passage vectors for this library.")
+        }
+        .confirmationDialog(
+            "Clear Full-Text Search Index?",
+            isPresented: $showClearFTSConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Clear Index", role: .destructive) {
+                clearFTSIndex()
+            }
+            Button("Cancel", role: .cancel) { }
+        } message: {
+            Text("This will delete the full-text search index for the active library. You can rebuild it later.")
+        }
+        .confirmationDialog(
+            "Clear Semantic Search Index?",
+            isPresented: $showClearSemanticConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Clear Index", role: .destructive) {
+                clearSemanticIndex()
+            }
+            Button("Cancel", role: .cancel) { }
+        } message: {
+            Text("This will delete all semantic search embeddings for the active library. You can rebuild them later.")
         }
     }
 
@@ -615,7 +682,7 @@ struct DataTab: View {
             Label("Synonym matching is off.", systemImage: "pause.circle")
                 .foregroundStyle(.secondary)
         case .notConfigured:
-            Label("Choose an ao3_tag_seeds.db file to enable synonym matching.", systemImage: "exclamationmark.circle")
+            Label("Choose a tag synonym database file to enable synonym matching.", systemImage: "exclamationmark.circle")
                 .foregroundStyle(.secondary)
         case .valid(let counts):
             Label(
@@ -629,6 +696,28 @@ struct DataTab: View {
         }
     }
 
+    /// Computes segment widths for the stacked storage bar so active segments plus
+    /// inter-segment spacing never exceed `totalWidth`.
+    nonisolated static func storageBarSegmentWidths(
+        proportions: [Double],
+        totalWidth: CGFloat,
+        spacing: CGFloat = 2,
+        minSegmentWidth: CGFloat = 4
+    ) -> [CGFloat] {
+        let activeCount = proportions.filter { $0 > 0 }.count
+        guard activeCount > 0, totalWidth > 0 else { return [] }
+        let totalSpacing = spacing * CGFloat(max(0, activeCount - 1))
+        let usableWidth = max(0, totalWidth - totalSpacing)
+        guard usableWidth > 0 else { return Array(repeating: 0, count: activeCount) }
+
+        let active = proportions.filter { $0 > 0 }
+        let rawWidths = active.map { max(usableWidth * CGFloat($0), minSegmentWidth) }
+        let rawSum = rawWidths.reduce(0, +)
+        guard rawSum > usableWidth, rawSum > 0 else { return rawWidths }
+        let scale = usableWidth / rawSum
+        return rawWidths.map { $0 * scale }
+    }
+
     @ViewBuilder
     private func storageBreakdownView(_ breakdown: LibraryStorageBreakdown, scope: StorageScope) -> some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -636,38 +725,27 @@ struct DataTab: View {
             GeometryReader { geo in
                 let totalWidth = geo.size.width
                 let props = breakdown.proportions
+                let rawSegments: [(id: String, proportion: Double, color: Color)] = [
+                    ("epubs", props.epubs, .blue),
+                    ("fts", props.fts, .orange),
+                    ("calibre", props.calibre, .purple),
+                    ("ambrosia", props.ambrosia, .gray),
+                    ("semantic", props.semantic, .indigo),
+                    ("passages", props.passages, .teal)
+                ]
+                let activeSegments = rawSegments.filter { $0.proportion > 0 }
+                let widths = Self.storageBarSegmentWidths(
+                    proportions: activeSegments.map(\.proportion),
+                    totalWidth: totalWidth
+                )
                 HStack(spacing: 2) {
-                    if props.epubs > 0 {
+                    ForEach(Array(activeSegments.enumerated()), id: \.element.id) { index, segment in
                         Rectangle()
-                            .fill(Color.blue)
-                            .frame(width: max(totalWidth * props.epubs, 4))
-                    }
-                    if props.fts > 0 {
-                        Rectangle()
-                            .fill(Color.orange)
-                            .frame(width: max(totalWidth * props.fts, 4))
-                    }
-                    if props.calibre > 0 {
-                        Rectangle()
-                            .fill(Color.purple)
-                            .frame(width: max(totalWidth * props.calibre, 4))
-                    }
-                    if props.ambrosia > 0 {
-                        Rectangle()
-                            .fill(Color.gray)
-                            .frame(width: max(totalWidth * props.ambrosia, 4))
-                    }
-                    if props.semantic > 0 {
-                        Rectangle()
-                            .fill(Color.indigo)
-                            .frame(width: max(totalWidth * props.semantic, 4))
-                    }
-                    if props.passages > 0 {
-                        Rectangle()
-                            .fill(Color.teal)
-                            .frame(width: max(totalWidth * props.passages, 4))
+                            .fill(segment.color)
+                            .frame(width: widths[index])
                     }
                 }
+                .frame(width: totalWidth, alignment: .leading)
                 .clipShape(RoundedRectangle(cornerRadius: 4))
             }
             .frame(height: 12)
@@ -693,7 +771,7 @@ struct DataTab: View {
                 icon: "cylinder.split.1x2"
             )
             storageRow(
-                label: scope == .active ? "Ambrosia Metadata (ambrosia_meta.db)" : "Ambrosia Metadata",
+                label: "Ambrosia Metadata",
                 size: breakdown.formattedAmbrosiaMetaDBSize,
                 color: .gray,
                 icon: "gearshape"
@@ -709,7 +787,7 @@ struct DataTab: View {
             if breakdown.passageDBSizeBytes > 0 {
                 storageRow(
                     label: scope == .active
-                        ? "Semantic Passage Database (ambrosia_semantic_passages.db)"
+                        ? "Semantic Passage Database"
                         : "Semantic Passage Databases",
                     size: breakdown.formattedPassageDBSize,
                     color: .teal,
@@ -754,12 +832,12 @@ struct DataTab: View {
                     .disabled(!session.isOpen || DatabaseMaintenanceCoordinator.shared.isMaintenanceInProgress)
                     .help("Optimizes search index segment trees, flushes WAL logs, and vacuums databases to reclaim unused disk space.")
 
-                    Button("Clear Search Index") {
-                        clearFTSIndex()
+                    Button("Clear Search Index…") {
+                        showClearFTSConfirmation = true
                     }
                     .controlSize(.small)
                     .disabled(!session.isOpen || DatabaseMaintenanceCoordinator.shared.isMaintenanceInProgress)
-                    .help("Deletes full-text-search.db to reclaim disk space.")
+                    .help("Deletes the full-text search index to reclaim disk space.")
 
                     if breakdown.passageDBSizeBytes > 0 {
                         Button("Clear Passage DB") {
@@ -767,7 +845,7 @@ struct DataTab: View {
                         }
                         .controlSize(.small)
                         .disabled(!session.isOpen || DatabaseMaintenanceCoordinator.shared.isMaintenanceInProgress)
-                        .help("Deletes ambrosia_semantic_passages.db to reclaim disk space.")
+                        .help("Deletes the semantic passage database to reclaim disk space.")
                     }
 
                     Button("Library Health & Duplicates…") {
@@ -796,16 +874,18 @@ struct DataTab: View {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.json]
         panel.nameFieldStringValue = "ambrosia-settings.json"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            let bundle = ReaderPreferences.shared.exportSettingsBundle()
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            let data = try encoder.encode(bundle)
-            try data.write(to: url, options: .atomic)
-        } catch {
-            let alert = NSAlert(error: error)
-            alert.runModal()
+        WindowSheetPresenter.presentPanel(panel) { response in
+            guard response == .OK, let url = panel.url else { return }
+            do {
+                let bundle = ReaderPreferences.shared.exportSettingsBundle()
+                let encoder = JSONEncoder()
+                encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+                let data = try encoder.encode(bundle)
+                try data.write(to: url, options: .atomic)
+            } catch {
+                let alert = NSAlert(error: error)
+                WindowSheetPresenter.presentAlert(alert)
+            }
         }
     }
 
@@ -813,14 +893,16 @@ struct DataTab: View {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.json]
         panel.allowsMultipleSelection = false
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            let data = try Data(contentsOf: url)
-            let bundle = try JSONDecoder().decode(AmbrosiaSettingsBundle.self, from: data)
-            try ReaderPreferences.shared.importSettingsBundle(bundle)
-        } catch {
-            let alert = NSAlert(error: error)
-            alert.runModal()
+        WindowSheetPresenter.presentPanel(panel) { response in
+            guard response == .OK, let url = panel.url else { return }
+            do {
+                let data = try Data(contentsOf: url)
+                let bundle = try JSONDecoder().decode(AmbrosiaSettingsBundle.self, from: data)
+                try ReaderPreferences.shared.importSettingsBundle(bundle)
+            } catch {
+                let alert = NSAlert(error: error)
+                WindowSheetPresenter.presentAlert(alert)
+            }
         }
     }
 
@@ -896,23 +978,37 @@ struct DataTab: View {
                 let beforeBreakdown = await LibraryStorageCalculator.calculate(libraryURL: url)
                 await session.detachFTSLibrary()
                 await session.detachPassageDB()
-                _ = try? await Task.detached(priority: .userInitiated) {
-                    try CalibreFTSWriter.compactAndVacuum(libraryURL: url)
-                    try PassageDatabase.compactAndVacuum(libraryURL: url)
-                }.value
+                var compactionErrors: [String] = []
+                do {
+                    try await Task.detached(priority: .userInitiated) {
+                        try CalibreFTSWriter.compactAndVacuum(libraryURL: url)
+                        try PassageDatabase.compactAndVacuum(libraryURL: url)
+                    }.value
+                } catch {
+                    compactionErrors.append(error.localizedDescription)
+                }
+                guard session.activeURL == url else { return }
                 session.reloadFTSLibrary()
                 if ReaderPreferences.shared.enableSemanticSearch {
                     session.reloadPassageDB()
                 }
                 if let metaDB = session.metaDB {
-                    try? await metaDB.vacuumAndCheckpoint()
+                    do {
+                        try await metaDB.vacuumAndCheckpoint()
+                    } catch {
+                        compactionErrors.append(error.localizedDescription)
+                    }
                 }
                 let afterBreakdown = await LibraryStorageCalculator.calculate(libraryURL: url)
                 let reclaimed = max(0, beforeBreakdown.totalSizeBytes - afterBreakdown.totalSizeBytes)
                 let formattedReclaimed = ByteCountFormatter.string(fromByteCount: reclaimed, countStyle: .file)
-                ftsActionMessage = reclaimed > 0
-                    ? "Compaction complete. Reclaimed \(formattedReclaimed) of disk space."
-                    : "Compaction complete. Databases are already fully compacted."
+                if compactionErrors.isEmpty {
+                    ftsActionMessage = reclaimed > 0
+                        ? "Compaction complete. Reclaimed \(formattedReclaimed) of disk space."
+                        : "Compaction complete. Databases are already fully compacted."
+                } else {
+                    ftsActionMessage = "Compaction finished with errors: \(compactionErrors.joined(separator: "; "))"
+                }
                 await reloadStorageBreakdown()
                 reloadKnownLibraries()
             }
@@ -922,16 +1018,33 @@ struct DataTab: View {
     private func clearFTSIndex() {
         guard let url = session.activeURL else { return }
         Task {
-            await session.detachFTSLibrary()
-            let ftsFile = url.appendingPathComponent("full-text-search.db")
-            let walFile = url.appendingPathComponent("full-text-search.db-wal")
-            let shmFile = url.appendingPathComponent("full-text-search.db-shm")
-            try? FileManager.default.removeItem(at: ftsFile)
-            try? FileManager.default.removeItem(at: walFile)
-            try? FileManager.default.removeItem(at: shmFile)
-            session.reloadFTSLibrary()
-            ftsActionMessage = "Full-text search index cleared."
-            await reloadStorageBreakdown()
+            await DatabaseMaintenanceCoordinator.shared.withMaintenance(
+                kind: .compactAndVacuum,
+                detail: "Clear Search Index"
+            ) {
+                await session.detachFTSLibrary()
+                let files = [
+                    url.appendingPathComponent("full-text-search.db"),
+                    url.appendingPathComponent("full-text-search.db-wal"),
+                    url.appendingPathComponent("full-text-search.db-shm")
+                ]
+                var removeError: Error?
+                for file in files where FileManager.default.fileExists(atPath: file.path) {
+                    do {
+                        try FileManager.default.removeItem(at: file)
+                    } catch {
+                        removeError = error
+                    }
+                }
+                guard session.activeURL == url else { return }
+                session.reloadFTSLibrary()
+                if let removeError {
+                    ftsActionMessage = "Could not clear full-text search index: \(removeError.localizedDescription)"
+                } else {
+                    ftsActionMessage = "Full-text search index cleared."
+                }
+                await reloadStorageBreakdown()
+            }
         }
     }
 
@@ -1042,14 +1155,15 @@ struct DataTab: View {
         alert.addButton(withTitle: "Cancel")
         alert.addButton(withTitle: "Remove & Delete Cached Data")
 
-        let response = alert.runModal()
-        switch response {
-        case .alertFirstButtonReturn:
-            removeLibrary(entry, deleteMetadata: false, closeIfActive: isActive)
-        case .alertThirdButtonReturn:
-            removeLibrary(entry, deleteMetadata: true, closeIfActive: isActive)
-        default:
-            break
+        WindowSheetPresenter.presentAlert(alert) { response in
+            switch response {
+            case .alertFirstButtonReturn:
+                removeLibrary(entry, deleteMetadata: false, closeIfActive: isActive)
+            case .alertThirdButtonReturn:
+                removeLibrary(entry, deleteMetadata: true, closeIfActive: isActive)
+            default:
+                break
+            }
         }
     }
 
@@ -1063,12 +1177,13 @@ struct DataTab: View {
         alert.alertStyle = .warning
         alert.addButton(withTitle: "Remove Missing")
         alert.addButton(withTitle: "Cancel")
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-
-        for entry in missing {
-            let isActive = (entry.lastKnownPath == session.activePath)
-                || (session.activeURL.map { Ambrosia.libraryHash(for: $0) } == entry.hash)
-            removeLibrary(entry, deleteMetadata: true, closeIfActive: isActive)
+        WindowSheetPresenter.presentAlert(alert) { response in
+            guard response == .alertFirstButtonReturn else { return }
+            for entry in missing {
+                let isActive = (entry.lastKnownPath == session.activePath)
+                    || (session.activeURL.map { Ambrosia.libraryHash(for: $0) } == entry.hash)
+                removeLibrary(entry, deleteMetadata: true, closeIfActive: isActive)
+            }
         }
     }
 
@@ -1082,17 +1197,22 @@ struct DataTab: View {
     }
 
     private func reloadKnownLibraries() {
+        footprintTask?.cancel()
         knownLibraries = LibraryIndexManager.shared.entries()
-        for entry in knownLibraries {
-            let path = entry.lastKnownPath
-            let entryHash = entry.hash
-            if FileManager.default.fileExists(atPath: path) {
+        let entries = knownLibraries
+        let validHashes = Set(entries.map(\.hash))
+        libraryFootprints = libraryFootprints.filter { validHashes.contains($0.key) }
+        footprintTask = Task {
+            for entry in entries {
+                guard !Task.isCancelled else { return }
+                let path = entry.lastKnownPath
+                let entryHash = entry.hash
+                guard FileManager.default.fileExists(atPath: path) else { continue }
                 let url = URL(fileURLWithPath: path)
-                Task {
-                    let footprint = await LibraryStorageCalculator.calculate(libraryURL: url)
-                    await MainActor.run {
-                        self.libraryFootprints[entryHash] = footprint
-                    }
+                let footprint = await LibraryStorageCalculator.calculate(libraryURL: url)
+                guard !Task.isCancelled else { return }
+                await MainActor.run {
+                    self.libraryFootprints[entryHash] = footprint
                 }
             }
         }
@@ -1104,16 +1224,18 @@ struct DataTab: View {
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false
         panel.message = "Choose the new location for \(entry.displayName)"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            try LibraryIndexManager.shared.relink(oldHash: entry.hash, newLibraryURL: url)
-            reloadKnownLibraries()
-        } catch {
-            let alert = NSAlert()
-            alert.messageText = "Could Not Re-link Library"
-            alert.informativeText = error.localizedDescription
-            alert.alertStyle = .warning
-            alert.runModal()
+        WindowSheetPresenter.presentPanel(panel) { response in
+            guard response == .OK, let url = panel.url else { return }
+            do {
+                try LibraryIndexManager.shared.relink(oldHash: entry.hash, newLibraryURL: url)
+                reloadKnownLibraries()
+            } catch {
+                let alert = NSAlert()
+                alert.messageText = "Could Not Re-link Library"
+                alert.informativeText = error.localizedDescription
+                alert.alertStyle = .warning
+                WindowSheetPresenter.presentAlert(alert)
+            }
         }
     }
 
@@ -1123,21 +1245,32 @@ struct DataTab: View {
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
         panel.allowedContentTypes = [UTType(filenameExtension: "db") ?? .data]
-        panel.message = "Choose ao3_tag_seeds.db"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        tagSeedConfig.chooseDatabase(url: url)
+        panel.message = "Choose an AO3 tag synonym database"
+        WindowSheetPresenter.presentPanel(panel) { response in
+            guard response == .OK, let url = panel.url else { return }
+            tagSeedConfig.chooseDatabase(url: url)
+        }
     }
 
     private func clearTagSynonymCache() {
         tagSynonymCacheMessage = nil
         guard let metaDB = AppDelegate.shared?.session?.metaDB else { return }
+        isRebuildingSynonyms = true
         Task {
+            defer { isRebuildingSynonyms = false }
             do {
                 try await metaDB.clearAO3TagSynonymCacheAndReloadSeeds()
-                _ = try? await metaDB.syncTagCanonicalMapIfNeeded()
-                tagSynonymCacheMessage = "Imported synonym cache cleared."
+                _ = try await metaDB.syncTagCanonicalMapIfNeeded()
+                if tagSeedConfig.isEnabled {
+                    let counts = try await metaDB.ao3TagSeedCounts()
+                    tagSynonymCacheMessage = counts.synonyms > 0
+                        ? "Rebuilt synonym cache (\(counts.canonicalTags) canonical tags, \(counts.synonyms) synonyms)."
+                        : "Synonym cache cleared (no active synonym database)."
+                } else {
+                    tagSynonymCacheMessage = "Synonym cache cleared."
+                }
             } catch {
-                tagSynonymCacheMessage = error.localizedDescription
+                tagSynonymCacheMessage = "Could not rebuild synonym cache: \(error.localizedDescription)"
             }
         }
     }
@@ -1174,12 +1307,8 @@ struct DataTab: View {
         alert.alertStyle = .warning
         alert.addButton(withTitle: "Re-extract")
         alert.addButton(withTitle: "Cancel")
-        if let window = NSApp.keyWindow {
-            alert.beginSheetModal(for: window) { response in
-                guard response == .alertFirstButtonReturn else { return }
-                AppDelegate.shared?.session?.reextractAO3Metadata()
-            }
-        } else if alert.runModal() == .alertFirstButtonReturn {
+        WindowSheetPresenter.presentAlert(alert) { response in
+            guard response == .alertFirstButtonReturn else { return }
             AppDelegate.shared?.session?.reextractAO3Metadata()
         }
     }
@@ -1198,20 +1327,25 @@ struct DataTab: View {
 
     private func indexSemanticWorks(incremental: Bool) {
         guard let url = session.activeURL, let library = session.library else { return }
+        semanticIndexingTask?.cancel()
         isIndexingSemantic = true
         semanticIndexMessage = nil
-        Task {
+        semanticIndexingTask = Task {
+            defer {
+                isIndexingSemantic = false
+                semanticIndexingTask = nil
+            }
             await DatabaseMaintenanceCoordinator.shared.withMaintenance(
                 kind: .semanticIndexing,
                 detail: url.lastPathComponent
             ) {
                 let allIDs = await library.allBookIDs()
+                guard !Task.isCancelled, session.activeURL == url else { return }
                 let engine = await session.ensureSemanticEngineLoaded() ?? SemanticSearchEngine(storageURL: url)
                 let alreadyIndexed = incremental ? await engine.indexedIDSet() : []
                 let idsToIndex = incremental ? allIDs.filter { !alreadyIndexed.contains($0) } : allIDs
 
                 guard !idsToIndex.isEmpty else {
-                    isIndexingSemantic = false
                     semanticIndexMessage = "All \(allIDs.count) works already indexed."
                     await reloadSemanticStatus()
                     return
@@ -1226,7 +1360,7 @@ struct DataTab: View {
                 docs.reserveCapacity(idsToIndex.count)
 
                 for start in stride(from: 0, to: idsToIndex.count, by: batchSize) {
-                    if Task.isCancelled { break }
+                    if Task.isCancelled || session.activeURL != url { break }
                     let batchIDs = Array(idsToIndex[start..<min(start + batchSize, idsToIndex.count)])
                     let batchBooks = await library.booksForIDs(batchIDs)
                     let batchAO3 = (try? await metaDB?.ao3Metadata(for: batchIDs)) ?? [:]
@@ -1238,10 +1372,7 @@ struct DataTab: View {
                     docs.append(contentsOf: batchDocs)
                 }
 
-                guard !Task.isCancelled else {
-                    isIndexingSemantic = false
-                    return
-                }
+                guard !Task.isCancelled, session.activeURL == url else { return }
 
                 await engine.index(documents: docs, incremental: incremental) { completed, total in
                     Task { @MainActor in
@@ -1250,7 +1381,7 @@ struct DataTab: View {
                     }
                 }
 
-                isIndexingSemantic = false
+                guard !Task.isCancelled, session.activeURL == url else { return }
                 await reloadSemanticStatus()
                 await reloadStorageBreakdown()
                 semanticIndexMessage = "Successfully indexed \(docs.count) works."
@@ -1261,15 +1392,21 @@ struct DataTab: View {
     private func clearSemanticIndex() {
         guard let url = session.activeURL else { return }
         Task {
-            if let engine = session.semanticEngine {
-                await engine.clear(in: url)
-            } else {
-                let engine = SemanticSearchEngine()
-                await engine.clear(in: url)
+            await DatabaseMaintenanceCoordinator.shared.withMaintenance(
+                kind: .semanticIndexing,
+                detail: "Clear Semantic Index"
+            ) {
+                if let engine = session.semanticEngine {
+                    await engine.clear(in: url)
+                } else {
+                    let engine = SemanticSearchEngine()
+                    await engine.clear(in: url)
+                }
+                guard session.activeURL == url else { return }
+                await reloadSemanticStatus()
+                await reloadStorageBreakdown()
+                semanticIndexMessage = "Semantic index cleared."
             }
-            await reloadSemanticStatus()
-            await reloadStorageBreakdown()
-            semanticIndexMessage = "Semantic index cleared."
         }
     }
 
@@ -1305,29 +1442,35 @@ struct DataTab: View {
     private func importPassageDatabase() {
         guard let targetDir = session.activeURL else { return }
         let panel = NSOpenPanel()
-        panel.title = "Select ambrosia_semantic_passages.db"
+        panel.title = "Select Semantic Passage Database"
         panel.prompt = "Import Database"
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
         panel.allowedContentTypes = [UTType(filenameExtension: "db") ?? .data]
-        if panel.runModal() == .OK, let sourceURL = panel.url {
+        WindowSheetPresenter.presentPanel(panel) { response in
+            guard response == .OK, let sourceURL = panel.url else { return }
             let destURL = targetDir.appendingPathComponent("ambrosia_semantic_passages.db")
+            if sourceURL.standardizedFileURL == destURL.standardizedFileURL {
+                passageActionMessage = "Selected database is already active for this library."
+                return
+            }
             Task {
                 await DatabaseMaintenanceCoordinator.shared.withMaintenance(
                     kind: .semanticIndexing,
                     detail: "Import \(targetDir.lastPathComponent)"
                 ) {
                     await session.detachPassageDB()
+                    defer {
+                        if session.activeURL == targetDir {
+                            session.reloadPassageDB()
+                        }
+                    }
                     do {
                         try await Task.detached(priority: .userInitiated) {
-                            if FileManager.default.fileExists(atPath: destURL.path) {
-                                try FileManager.default.removeItem(at: destURL)
-                            }
-                            try FileManager.default.copyItem(at: sourceURL, to: destURL)
+                            try Self.installPassageDatabase(from: sourceURL, into: targetDir)
                         }.value
                         passageActionMessage = "Successfully imported semantic passage database."
-                        session.reloadPassageDB()
                         await reloadPassageStatus()
                         await reloadStorageBreakdown()
                     } catch {
@@ -1335,6 +1478,32 @@ struct DataTab: View {
                     }
                 }
             }
+        }
+    }
+
+    /// Atomically installs a semantic passage database into `targetDir`, clearing any stale
+    /// WAL/SHM sidecars so SQLite cannot replay old frames onto the newly imported file.
+    nonisolated static func installPassageDatabase(from sourceURL: URL, into targetDir: URL) throws {
+        let fm = FileManager.default
+        let destURL = targetDir.appendingPathComponent("ambrosia_semantic_passages.db")
+        if sourceURL.standardizedFileURL == destURL.standardizedFileURL {
+            return
+        }
+        let stagingURL = targetDir.appendingPathComponent(".ambrosia_semantic_passages.tmp-\(UUID().uuidString).db")
+        let walURL = targetDir.appendingPathComponent("ambrosia_semantic_passages.db-wal")
+        let shmURL = targetDir.appendingPathComponent("ambrosia_semantic_passages.db-shm")
+        do {
+            try fm.copyItem(at: sourceURL, to: stagingURL)
+            try? fm.removeItem(at: walURL)
+            try? fm.removeItem(at: shmURL)
+            if fm.fileExists(atPath: destURL.path) {
+                _ = try fm.replaceItemAt(destURL, withItemAt: stagingURL)
+            } else {
+                try fm.moveItem(at: stagingURL, to: destURL)
+            }
+        } catch {
+            try? fm.removeItem(at: stagingURL)
+            throw error
         }
     }
 
@@ -1355,9 +1524,14 @@ struct DataTab: View {
         }
     }
 
+    static func shellQuotedPath(_ path: String) -> String {
+        "'" + path.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+
     private func copyIngestionCLICommand() {
         guard let url = session.activeURL else { return }
-        let cmd = "python3 scripts/ambrosia_embed_cli.py --library \"\(url.path)\" --model Qwen/Qwen3-Embedding-0.6B --batch-size 32"
+        let quotedPath = Self.shellQuotedPath(url.path)
+        let cmd = "python3 scripts/ambrosia_embed_cli.py --library \(quotedPath) --model Qwen/Qwen3-Embedding-0.6B --batch-size 32"
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(cmd, forType: .string)
         passageActionMessage = "Copied CLI command to clipboard."

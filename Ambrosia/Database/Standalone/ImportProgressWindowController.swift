@@ -26,8 +26,10 @@ final class ImportProgressWindowController: NSWindowController {
     private let progressBar = NSProgressIndicator()
     private let cancelButton = NSButton(title: "Cancel", target: nil, action: nil)
 
-    private var cancellation = IngestionCancellation()
+    private nonisolated let cancellation = IngestionCancellation()
     private var onCompletion: ((Bool) -> Void)?
+
+    nonisolated var isCancelled: Bool { cancellation.isCancelled }
 
     convenience init() {
         let window = NSWindow(
@@ -64,7 +66,9 @@ final class ImportProgressWindowController: NSWindowController {
 
         cancelButton.target = self
         cancelButton.action = #selector(cancelTapped)
+        cancelButton.keyEquivalent = "\u{1b}"
         cancelButton.translatesAutoresizingMaskIntoConstraints = false
+        window.appearance = ReaderPreferences.shared.resolvedLibraryNSAppearance
 
         contentView.addSubview(titleLabel)
         contentView.addSubview(statusLabel)
@@ -150,20 +154,27 @@ final class ImportProgressWindowController: NSWindowController {
             self?.progressBar.maxValue = Double(epubs.count)
             self?.progressBar.doubleValue = 0
 
-            _ = try? await Task.detached(priority: .userInitiated) {
-                try CalibreLibraryWriter.importEPUBs(
-                    epubs: epubs,
-                    into: folderURL,
-                    batchSize: 25,
-                    progress: { info in
-                        Task { @MainActor [weak self] in
-                            self?.progressBar.doubleValue = Double(info.current)
-                            self?.statusLabel.stringValue = "(\(info.current)/\(info.total)) \(info.currentTitle)"
-                        }
-                    },
-                    isCancelled: isCancelledClosure
-                )
-            }.value
+            do {
+                _ = try await Task.detached(priority: .userInitiated) {
+                    try CalibreLibraryWriter.importEPUBs(
+                        epubs: epubs,
+                        into: folderURL,
+                        batchSize: 25,
+                        progress: { info in
+                            Task { @MainActor [weak self] in
+                                self?.progressBar.doubleValue = Double(info.current)
+                                self?.statusLabel.stringValue = "(\(info.current)/\(info.total)) \(info.currentTitle)"
+                            }
+                        },
+                        isCancelled: isCancelledClosure
+                    )
+                }.value
+            } catch {
+                self?.close()
+                self?.showErrorAlert(error)
+                completion(false)
+                return
+            }
 
             if token.isCancelled {
                 self?.close()
@@ -176,28 +187,32 @@ final class ImportProgressWindowController: NSWindowController {
             self?.statusLabel.stringValue = "Indexing book text for instant search…"
             self?.progressBar.doubleValue = 0
 
-            _ = try? await DatabaseMaintenanceCoordinator.shared.withMaintenance(
-                kind: .indexingFTS,
-                detail: folderURL.lastPathComponent,
-                onCancel: {
-                    token.cancel()
-                },
-                work: {
-                    try await Task.detached(priority: .userInitiated) {
-                        try CalibreFTSWriter.indexLibrary(
-                            at: folderURL,
-                            batchSize: 10,
-                            progress: { info in
-                                Task { @MainActor [weak self] in
-                                    self?.progressBar.doubleValue = Double(info.current)
-                                    self?.statusLabel.stringValue = "(\(info.current)/\(info.total)) \(info.currentTitle)"
-                                }
-                            },
-                            isCancelled: isCancelledClosure
-                        )
-                    }.value
-                }
-            )
+            do {
+                _ = try await DatabaseMaintenanceCoordinator.shared.withMaintenance(
+                    kind: .indexingFTS,
+                    detail: folderURL.lastPathComponent,
+                    onCancel: {
+                        token.cancel()
+                    },
+                    work: {
+                        try await Task.detached(priority: .userInitiated) {
+                            try CalibreFTSWriter.indexLibrary(
+                                at: folderURL,
+                                batchSize: 10,
+                                progress: { info in
+                                    Task { @MainActor [weak self] in
+                                        self?.progressBar.doubleValue = Double(info.current)
+                                        self?.statusLabel.stringValue = "(\(info.current)/\(info.total)) \(info.currentTitle)"
+                                    }
+                                },
+                                isCancelled: isCancelledClosure
+                            )
+                        }.value
+                    }
+                )
+            } catch {
+                self?.showErrorAlert(error)
+            }
 
             let wasCancelled = token.isCancelled
             self?.close()
@@ -210,6 +225,6 @@ final class ImportProgressWindowController: NSWindowController {
         alert.messageText = "Library Setup Failed"
         alert.informativeText = error.localizedDescription
         alert.alertStyle = .critical
-        alert.runModal()
+        WindowSheetPresenter.presentAlert(alert, for: window)
     }
 }

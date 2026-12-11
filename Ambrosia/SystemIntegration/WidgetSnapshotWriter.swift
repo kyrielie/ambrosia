@@ -85,6 +85,7 @@ final class WidgetSnapshotWriter {
     private var reloadAllStylePending = false
     private var lastContentHash: String?
     private(set) var lastWrittenSnapshot: WidgetSnapshot?
+    private var writeGeneration: UInt64 = 0
 
     private var observerTokens: [NSObjectProtocol] = []
     private var cancellables = Set<AnyCancellable>()
@@ -244,6 +245,7 @@ final class WidgetSnapshotWriter {
     ) async {
         styleDebounceTask?.cancel()
         styleDebounceTask = nil
+        let generation = writeGeneration
 
         let kindsToReload = reloadAllStylePending
             ? nil
@@ -255,7 +257,8 @@ final class WidgetSnapshotWriter {
             return
         }
         let updated = WidgetSnapshotMerger.withTheme(base, theme: buildThemeSnapshot())
-        await writeCanonicalSnapshot(updated, affectedKinds: kindsToReload, force: force)
+        guard generation == writeGeneration else { return }
+        await writeCanonicalSnapshot(updated, affectedKinds: kindsToReload, force: force, expectedGeneration: generation)
     }
 
     private func loadCanonicalSnapshotFromDisk() -> WidgetSnapshot? {
@@ -269,6 +272,8 @@ final class WidgetSnapshotWriter {
     }
 
     func clearSnapshot() {
+        writeGeneration &+= 1
+        let generation = writeGeneration
         debounceTask?.cancel()
         debounceTask = nil
         pendingKinds.removeAll()
@@ -285,7 +290,7 @@ final class WidgetSnapshotWriter {
         pruneRemovedLibraryCaches()
         if let resolved = resolveMergedSnapshot(currentLibrarySnapshot: nil, theme: buildThemeSnapshot()) {
             Task { @MainActor in
-                await writeCanonicalSnapshot(resolved, affectedKinds: nil, force: true)
+                await writeCanonicalSnapshot(resolved, affectedKinds: nil, force: true, expectedGeneration: generation)
             }
         } else {
             if let url = WidgetAppGroup.appSupportSnapshotURL {
@@ -373,6 +378,8 @@ final class WidgetSnapshotWriter {
     ) async {
         debounceTask?.cancel()
         debounceTask = nil
+        writeGeneration &+= 1
+        let generation = writeGeneration
 
         let kindsToReload = reloadAllPending ? nil : (affectedKinds ?? (pendingKinds.isEmpty ? nil : Array(pendingKinds)))
         pendingKinds.removeAll()
@@ -385,6 +392,8 @@ final class WidgetSnapshotWriter {
             currentSnapshot = nil
         }
 
+        guard generation == writeGeneration else { return }
+
         if let currentSnapshot {
             persistPerLibrarySnapshot(currentSnapshot)
             pruneRemovedLibraryCaches()
@@ -395,7 +404,7 @@ final class WidgetSnapshotWriter {
             return
         }
 
-        await writeCanonicalSnapshot(resolved, affectedKinds: kindsToReload, force: force)
+        await writeCanonicalSnapshot(resolved, affectedKinds: kindsToReload, force: force, expectedGeneration: generation)
     }
 
     func writeSnapshot(
@@ -409,8 +418,12 @@ final class WidgetSnapshotWriter {
     private func writeCanonicalSnapshot(
         _ snapshot: WidgetSnapshot,
         affectedKinds: [String]? = nil,
-        force: Bool = false
+        force: Bool = false,
+        expectedGeneration: UInt64? = nil
     ) async {
+        if let expectedGeneration, expectedGeneration != writeGeneration {
+            return
+        }
         let hashEncoder = JSONEncoder()
         hashEncoder.dateEncodingStrategy = .iso8601
         hashEncoder.outputFormatting = [.sortedKeys]

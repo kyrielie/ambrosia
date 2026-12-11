@@ -55,6 +55,7 @@ final class FTSSearchViewModel {
 
     private var searchTask: Task<Void, Never>?
     private var snippetStreamTask: Task<Void, Never>?
+    private var snippetStreamGeneration: UInt64 = 0
     private var lastActivePath: String?
 
     var isLexicalAvailable: Bool {
@@ -76,16 +77,15 @@ final class FTSSearchViewModel {
         switch mode {
         case .lexical:
             if !ReaderPreferences.shared.enableFullTextSearch {
-                return "Full-text search is disabled in Preferences ▸ Data."
+                return "Full-text search is disabled in Settings ▸ Data."
             }
             if AppDelegate.shared?.session.hasFulltextIndex != true {
-                return "Full-text search database (full-text-search.db) not found for this library. You can build it in Preferences ▸ Data."
+                return "Full-text search index not found for this library. You can build it in Settings ▸ Data."
             }
             return nil
         case .semantic:
             if AppDelegate.shared?.session.hasPassageIndex != true {
-                return "Semantic passage database (ambrosia_semantic_passages.db) not found for this library. "
-                    + "Generate it using scripts/ambrosia_embed_cli.py or copy it into the library folder."
+                return "Semantic passage index not found for this library. Import or build one in Settings ▸ Data."
             }
             return nil
         }
@@ -177,12 +177,12 @@ final class FTSSearchViewModel {
         }
 
         guard ReaderPreferences.shared.enableFullTextSearch else {
-            errorMessage = "Full-text search is disabled in Preferences ▸ Data."
+            errorMessage = "Full-text search is disabled in Settings ▸ Data."
             return
         }
 
         guard let ftsLibrary = session.ftsLibrary else {
-            errorMessage = "Full-text search database (full-text-search.db) not found for this library. You can build it in Preferences ▸ Data."
+            errorMessage = "Full-text search index not found for this library. You can build it in Settings ▸ Data."
             return
         }
 
@@ -246,6 +246,8 @@ final class FTSSearchViewModel {
     }
 
     private func streamSnippets(query: FTSQuery, token: SearchToken, ftsLibrary: CalibreFTSLibrary) {
+        snippetStreamGeneration &+= 1
+        let generation = snippetStreamGeneration
         let bookIDs = results.map(\.book.id)
         snippetStreamTask = Task { [weak self] in
             guard let self else { return }
@@ -273,7 +275,9 @@ final class FTSSearchViewModel {
                 self.results[index].isLoadingSnippets = false
                 self.totalOccurrences = runningTotal
             }
-            self.isStreamingSnippets = false
+            if !Task.isCancelled && self.snippetStreamGeneration == generation {
+                self.isStreamingSnippets = false
+            }
         }
     }
 
@@ -296,8 +300,7 @@ final class FTSSearchViewModel {
         }
 
         guard let passageDB = session.ensurePassageDBLoaded() else {
-            errorMessage = "Semantic passage database (ambrosia_semantic_passages.db) not found for this library. "
-                + "Generate it using scripts/ambrosia_embed_cli.py or copy it into the library folder."
+            errorMessage = "Semantic passage index not found for this library. Import or build one in Settings ▸ Data."
             return
         }
 
@@ -378,6 +381,8 @@ final class FTSSearchViewModel {
             return (item.id, epubURL, item.passage.spineIndex, item.passage.startOffset, item.passage.endOffset)
         }
 
+        snippetStreamGeneration &+= 1
+        let generation = snippetStreamGeneration
         snippetStreamTask = Task { [weak self] in
             guard let self else { return }
             self.isStreamingSnippets = true
@@ -398,7 +403,9 @@ final class FTSSearchViewModel {
                     self.passageResults[index].passage.extractedText = excerpt
                 }
             }
-            self.isStreamingSnippets = false
+            if !Task.isCancelled && self.snippetStreamGeneration == generation {
+                self.isStreamingSnippets = false
+            }
         }
     }
 
@@ -450,7 +457,7 @@ struct FTSSearchResultsView: View {
             Divider()
             contentArea
         }
-        .frame(minWidth: 560, minHeight: 460)
+        .frame(minWidth: 660, minHeight: 460)
         .surfaceBackground(.window, fallback: Color(nsColor: .windowBackgroundColor))
         .onAppear {
             syncSessionState()
@@ -564,7 +571,7 @@ struct FTSSearchResultsView: View {
     private var placeholderText: String {
         switch viewModel.mode {
         case .lexical:
-            return "Search book text (e.g. \"dialogue phrase\", tag:angst)..."
+            return "Search chapter text (e.g. \"dialogue phrase\", storm OR rain)…"
         case .semantic:
             return "Search narrative tropes, emotions, or scenes (e.g. \"duel in the snow\")..."
         }
@@ -648,7 +655,13 @@ struct FTSSearchResultsView: View {
         } description: {
             Text(message)
         } actions: {
-            if !isError && viewModel.mode == .lexical {
+            HStack(spacing: 8) {
+                if isError {
+                    Button("Retry") {
+                        viewModel.performSearch()
+                    }
+                    .buttonStyle(.bordered)
+                }
                 Button("Open Data Settings…") {
                     PreferencesWindowController.show(tab: .data)
                 }

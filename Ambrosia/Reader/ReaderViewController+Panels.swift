@@ -163,7 +163,7 @@ extension ReaderViewController {
                     self.restoreVisibleHighlights(from: previousAnnotations)
                 }
             } else {
-                self.webView.evaluateJavaScript("window.ambrosiaHighlight(\(deleted.startChar));", completionHandler: nil)
+                self.webView.evaluateJavaScript("if (window.ambrosiaHighlight) { window.ambrosiaHighlight(\(deleted.startChar)); }", completionHandler: nil)
             }
         }
     }

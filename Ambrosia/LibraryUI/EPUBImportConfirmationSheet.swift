@@ -199,7 +199,7 @@ struct EPUBImportConfirmationSheet: View {
     private var headerView: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("Import & Pre-Triage EPUBs")
+                Text("Review & Import EPUBs")
                     .font(.headline)
                 Spacer()
                 if !viewModel.isScanning && viewModel.commitResult == nil {

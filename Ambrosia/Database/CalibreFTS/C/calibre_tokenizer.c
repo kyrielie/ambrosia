@@ -15,6 +15,7 @@
  */
 #include "calibre_tokenizer.h"
 
+#include <limits.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -96,14 +97,16 @@ typedef struct {
 /* ---- buffers ---- */
 
 static int ct_grow_u16(UChar **buf, int32_t *cap, int32_t need) {
+    if (need < 0) return 0;
     if (need <= *cap) return 1;
-    int32_t ncap = *cap * 2;
+    int64_t ncap = (int64_t)(*cap) * 2;
     if (ncap < need) ncap = need;
     if (ncap < 64) ncap = 64;
+    if (ncap > INT32_MAX || (size_t)ncap > SIZE_MAX / sizeof(UChar)) return 0;
     UChar *p = (UChar *)realloc(*buf, (size_t)ncap * sizeof(UChar));
     if (!p) return 0;
     *buf = p;
-    *cap = ncap;
+    *cap = (int32_t)ncap;
     return 1;
 }
 

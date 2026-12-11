@@ -519,6 +519,10 @@ final class BookInfoViewController: NSViewController {
         picker.show(relativeTo: sender.bounds, of: sender, preferredEdge: .maxY)
     }
 
+    override func cancelOperation(_ sender: Any?) {
+        dismiss(nil)
+    }
+
     @objc private func dismissSheet() {
         dismiss(nil)
     }

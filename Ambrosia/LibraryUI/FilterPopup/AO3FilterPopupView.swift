@@ -53,15 +53,10 @@ struct AO3FilterPopupView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                // Submit + sort, in that order, matching AO3's own <dl> order.
-                HStack {
-                    Button("Sort and Filter") { apply() }
-                    Button("Reset") { resetSelections() }
-                    Spacer()
-                }
-                SortSection(sortField: $state.sortField, ascending: $state.ascending)
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    SortSection(sortField: $state.sortField, ascending: $state.ascending)
 
                 Divider()
 
@@ -111,13 +106,26 @@ struct AO3FilterPopupView: View {
                     }
                     .padding(.top, 4)
                 }
+                }
+                .padding()
             }
-            .padding()
+
+            Divider()
+
+            HStack {
+                Button("Reset") { resetSelections() }
+                Spacer()
+                Button("Sort and Filter") { apply() }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.return, modifiers: [])
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
         }
         .task(id: FacetReloadKey(searchText: toolbarState.searchText, baseIDs: facetController.baseIDs)) {
             refreshFacets()
         }
-        .frame(minWidth: 360, minHeight: 400)
+        .frame(minWidth: 300, minHeight: 400)
         .preventInitialButtonFocus()
     }
 
@@ -143,6 +151,7 @@ struct AO3FilterPopupView: View {
         state.wordsFrom = nil
         state.wordsTo = nil
         facetLimits = [:]
+        apply()
         refreshFacets()
     }
 
@@ -264,6 +273,9 @@ struct AccordionSection<Content: View>: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(title)
+            .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
+            .accessibilityAddTraits(.isHeader)
 
             if isExpanded {
                 content()
@@ -292,6 +304,8 @@ struct RadioRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 

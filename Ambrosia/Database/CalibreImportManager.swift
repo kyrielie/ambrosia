@@ -128,8 +128,13 @@ enum CalibreImportManager {
         }
 
         if mode == .standalone && (!addedIDs.isEmpty || !updatedIDs.isEmpty) {
+            let reindexIDs = Set(updatedIDs.map(Int64.init))
             _ = await Task.detached(priority: .utility) {
-                try? CalibreFTSWriter.indexLibrary(at: rootURL, batchSize: 10)
+                try? CalibreFTSWriter.indexLibrary(
+                    at: rootURL,
+                    batchSize: 10,
+                    forceReindexBookIDs: reindexIDs
+                )
             }.value
         }
 
@@ -245,13 +250,32 @@ enum CalibreImportManager {
             conn.busyTimeout = 5.0
             CalibreFunctions.register(on: conn)
             try conn.execute("PRAGMA foreign_keys = ON;")
+            let relPath = relativePath(of: destinationURL, from: rootURL)
+            let fileStem = destinationURL.deletingPathExtension().lastPathComponent
             try conn.transaction {
-                try conn.run("UPDATE books SET last_modified = ? WHERE id = ?", nowStr, targetBook.calibreID)
+                if targetBook.epubURL == nil {
+                    try conn.run(
+                        "UPDATE books SET path = ?, last_modified = ? WHERE id = ?",
+                        relPath,
+                        nowStr,
+                        targetBook.calibreID
+                    )
+                } else {
+                    try conn.run("UPDATE books SET last_modified = ? WHERE id = ?", nowStr, targetBook.calibreID)
+                }
                 try conn.run(
                     "UPDATE data SET uncompressed_size = ? WHERE book = ? AND format = 'EPUB'",
                     newSize,
                     targetBook.calibreID
                 )
+                if conn.changes == 0 {
+                    try conn.run(
+                        "INSERT INTO data (book, format, uncompressed_size, name) VALUES (?, 'EPUB', ?, ?)",
+                        targetBook.calibreID,
+                        newSize,
+                        fileStem
+                    )
+                }
             }
         }.value
     }
@@ -309,35 +333,69 @@ enum CalibreImportManager {
         let authorSort = CalibreFunctions.authorSort(of: creators)
 
         var insertedID: Int64 = 0
-        try conn.transaction {
-            try conn.run(
-                """
-                INSERT INTO books (title, author_sort, timestamp, pubdate, series_index, last_modified, path, has_cover)
-                VALUES (?, ?, ?, ?, 1.0, ?, '', 0)
-                """,
-                title,
-                authorSort,
-                nowStr,
-                nowStr,
-                nowStr
-            )
-            insertedID = conn.lastInsertRowid
+        var createdBookDir: URL?
+        var createdDestEPUB: URL?
+        do {
+            try conn.transaction {
+                try conn.run(
+                    """
+                    INSERT INTO books (title, author_sort, timestamp, pubdate, series_index, last_modified, path, has_cover)
+                    VALUES (?, ?, ?, ?, 1.0, ?, '', 0)
+                    """,
+                    title,
+                    authorSort,
+                    nowStr,
+                    nowStr,
+                    nowStr
+                )
+                insertedID = conn.lastInsertRowid
 
-            let relDir = "\(safeAuthor)/\(safeTitle) (\(insertedID))"
-            let bookDir = rootURL.appendingPathComponent(relDir)
-            try FileManager.default.createDirectory(at: bookDir, withIntermediateDirectories: true)
+                let relDir = "\(safeAuthor)/\(safeTitle) (\(insertedID))"
+                let bookDir = rootURL.appendingPathComponent(relDir)
+                let dirExistedBefore = FileManager.default.fileExists(atPath: bookDir.path)
+                try FileManager.default.createDirectory(at: bookDir, withIntermediateDirectories: true)
+                if !dirExistedBefore {
+                    createdBookDir = bookDir
+                }
 
-            let fileStem = "\(safeTitle) - \(safeAuthor)"
-            let destEPUB = bookDir.appendingPathComponent("\(fileStem).epub")
-            try FileManager.default.copyItem(at: incomingURL, to: destEPUB)
+                let fileStem = "\(safeTitle) - \(safeAuthor)"
+                let destEPUB = bookDir.appendingPathComponent("\(fileStem).epub")
+                try FileManager.default.copyItem(at: incomingURL, to: destEPUB)
+                createdDestEPUB = destEPUB
 
-            try conn.run("UPDATE books SET path = ? WHERE id = ?", relDir, insertedID)
-            try conn.run(
-                "INSERT INTO data (book, format, uncompressed_size, name) VALUES (?, 'EPUB', ?, ?)",
-                insertedID,
-                fileSize(of: destEPUB),
-                fileStem
-            )
+                try conn.run("UPDATE books SET path = ? WHERE id = ?", relDir, insertedID)
+                try conn.run(
+                    "INSERT INTO data (book, format, uncompressed_size, name) VALUES (?, 'EPUB', ?, ?)",
+                    insertedID,
+                    fileSize(of: destEPUB),
+                    fileStem
+                )
+
+                for creator in creators {
+                    let trimmed = creator.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !trimmed.isEmpty else { continue }
+                    let sort = CalibreFunctions.authorSort(trimmed)
+                    try conn.run("INSERT OR IGNORE INTO authors (name, sort) VALUES (?, ?)", trimmed, sort)
+                    if let authorID = try conn.scalar(
+                        "SELECT id FROM authors WHERE name = ? COLLATE NOCASE",
+                        trimmed
+                    ) as? Int64 {
+                        try conn.run(
+                            "INSERT OR IGNORE INTO books_authors_link (book, author) VALUES (?, ?)",
+                            insertedID,
+                            authorID
+                        )
+                    }
+                }
+            }
+        } catch {
+            if let epub = createdDestEPUB {
+                try? FileManager.default.removeItem(at: epub)
+            }
+            if let dir = createdBookDir {
+                try? FileManager.default.removeItem(at: dir)
+            }
+            throw error
         }
         return Int(insertedID)
     }
@@ -402,13 +460,12 @@ enum CalibreImportManager {
         }
     }
 
-    private static func relativePath(of fileURL: URL, from rootURL: URL) -> String {
+    static func relativePath(of fileURL: URL, from rootURL: URL) -> String {
         let stdFile = fileURL.standardizedFileURL.path
         let stdRoot = rootURL.standardizedFileURL.path
-        guard stdFile.hasPrefix(stdRoot) else { return fileURL.lastPathComponent }
-        var rel = String(stdFile.dropFirst(stdRoot.count))
-        while rel.hasPrefix("/") { rel.removeFirst() }
-        return rel
+        let rootPrefix = stdRoot.hasSuffix("/") ? stdRoot : stdRoot + "/"
+        guard stdFile.hasPrefix(rootPrefix) else { return fileURL.lastPathComponent }
+        return String(stdFile.dropFirst(rootPrefix.count))
     }
 
     private static func fileSize(of url: URL) -> Int64 {

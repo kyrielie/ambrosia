@@ -285,10 +285,12 @@ struct ReaderTab: View {
         alert.alertStyle = .warning
         alert.addButton(withTitle: "Restore Defaults")
         alert.addButton(withTitle: "Cancel")
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        prefs.resetReaderToDefaults()
-        readerBgColor   = Color(hex: prefs.readerBackgroundColor) ?? .white
-        readerTextColor = Color(hex: prefs.readerTextColor) ?? .black
+        WindowSheetPresenter.presentAlert(alert) { response in
+            guard response == .alertFirstButtonReturn else { return }
+            prefs.resetReaderToDefaults()
+            readerBgColor   = Color(hex: prefs.readerBackgroundColor) ?? .white
+            readerTextColor = Color(hex: prefs.readerTextColor) ?? .black
+        }
     }
 
     private func chooseCustomReaderApp() {
@@ -300,8 +302,10 @@ struct ReaderTab: View {
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
         panel.prompt = "Choose"
         panel.message = "Select an EPUB reader application"
-        if panel.runModal() == .OK, let url = panel.url {
-            prefs.customReaderAppPath = url.path
+        WindowSheetPresenter.presentPanel(panel) { response in
+            if response == .OK, let url = panel.url {
+                prefs.customReaderAppPath = url.path
+            }
         }
     }
 
@@ -371,32 +375,48 @@ struct ReaderTab: View {
     @ViewBuilder
     private func themePresetRow(onPick: @escaping (String, String) -> Void) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
+            HStack(alignment: .top, spacing: 8) {
                 Text("Preset")
-                Spacer()
-                ForEach(ReaderTheme.allCases) { theme in
-                    Button(theme.label) { onPick(theme.bg, theme.fg) }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
+                    .frame(minWidth: 52, alignment: .leading)
+                    .padding(.top, 2)
+                LazyVGrid(
+                    columns: [GridItem(.adaptive(minimum: 74), spacing: 6)],
+                    alignment: .leading,
+                    spacing: 6
+                ) {
+                    ForEach(ReaderTheme.allCases) { theme in
+                        Button(theme.label) { onPick(theme.bg, theme.fg) }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .lineLimit(1)
+                    }
                 }
             }
             if !prefs.savedThemes.isEmpty {
-                HStack(spacing: 8) {
+                HStack(alignment: .top, spacing: 8) {
                     Text("Saved")
-                    Spacer()
-                    ForEach(prefs.savedThemes) { theme in
-                        HStack(spacing: 2) {
-                            Button(theme.name) { onPick(theme.bg, theme.fg) }
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
-                            Button {
-                                confirmDeleteTheme(theme)
-                            } label: {
-                                Image(systemName: "xmark.circle.fill")
-                                    .foregroundStyle(.secondary)
+                        .frame(minWidth: 52, alignment: .leading)
+                        .padding(.top, 2)
+                    LazyVGrid(
+                        columns: [GridItem(.adaptive(minimum: 100), spacing: 6)],
+                        alignment: .leading,
+                        spacing: 6
+                    ) {
+                        ForEach(prefs.savedThemes) { theme in
+                            HStack(spacing: 2) {
+                                Button(theme.name) { onPick(theme.bg, theme.fg) }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
+                                    .lineLimit(1)
+                                Button {
+                                    confirmDeleteTheme(theme)
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Delete theme \(theme.name)")
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Delete theme \(theme.name)")
                         }
                     }
                 }
@@ -447,8 +467,10 @@ struct ReaderTab: View {
         alert.alertStyle = .warning
         alert.addButton(withTitle: "Delete")
         alert.addButton(withTitle: "Cancel")
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        prefs.savedThemes.removeAll { $0.id == theme.id }
+        WindowSheetPresenter.presentAlert(alert) { response in
+            guard response == .alertFirstButtonReturn else { return }
+            prefs.savedThemes.removeAll { $0.id == theme.id }
+        }
     }
 
     @ViewBuilder

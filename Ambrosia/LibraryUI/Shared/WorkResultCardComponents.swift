@@ -56,13 +56,7 @@ struct WorkCardHeader<Trailing: View>: View {
                         .multilineTextAlignment(.leading)
                 }
                 .buttonStyle(.plain)
-                .onHover { hovering in
-                    if hovering {
-                        NSCursor.pointingHand.push()
-                    } else {
-                        NSCursor.pop()
-                    }
-                }
+                .pointerStyle(.link)
 
                 if let seriesText = book.displaySeries {
                     Text(seriesText)
@@ -153,12 +147,14 @@ struct WorkMetadataBadgeStrip: View {
 struct NoticeStripView: View {
     enum Tone {
         case info
+        case success
         case warning
         case error
 
         var icon: String {
             switch self {
             case .info:    return "info.circle.fill"
+            case .success: return "checkmark.circle.fill"
             case .warning: return "exclamationmark.triangle.fill"
             case .error:   return "xmark.octagon.fill"
             }
@@ -167,6 +163,7 @@ struct NoticeStripView: View {
         var tint: Color {
             switch self {
             case .info:    return .accentColor
+            case .success: return .green
             case .warning: return .orange
             case .error:   return .red
             }

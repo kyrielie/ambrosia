@@ -115,7 +115,6 @@ targets:
         PRODUCT_NAME: "$(TARGET_NAME)"
         SWIFT_VERSION: 5.0
         SWIFT_STRICT_CONCURRENCY: targeted
-        TARGETED_DEVICE_FAMILY: 1
 
   AmbrosiaWidgets:
     type: app-extension
@@ -159,7 +158,6 @@ targets:
         SKIP_INSTALL: YES
         SWIFT_VERSION: 5.0
         SWIFT_STRICT_CONCURRENCY: targeted
-        TARGETED_DEVICE_FAMILY: 1
 
   AmbrosiaTests:
     type: bundle.unit-test
@@ -180,7 +178,6 @@ targets:
         PRODUCT_NAME: "$(TARGET_NAME)"
         SWIFT_VERSION: 5.0
         SWIFT_STRICT_CONCURRENCY: targeted
-        TARGETED_DEVICE_FAMILY: 1
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Ambrosia.app/Contents/MacOS/Ambrosia"
 
   AmbrosiaLogicTests:
@@ -201,7 +198,6 @@ targets:
         PRODUCT_NAME: "$(TARGET_NAME)"
         SWIFT_VERSION: 5.0
         SWIFT_STRICT_CONCURRENCY: targeted
-        TARGETED_DEVICE_FAMILY: 1
 
 schemes:
   Ambrosia:

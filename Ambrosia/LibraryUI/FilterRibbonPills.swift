@@ -174,6 +174,7 @@ struct HiddenByRulePillView: View {
             }
             .buttonStyle(.plain)
             .help("Hide blacklisted works again")
+            .accessibilityLabel("Hide blacklisted works again")
         }
         .filterPillChrome()
     }

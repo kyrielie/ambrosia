@@ -181,27 +181,31 @@ struct ReaderAppearancePopoverView: View {
                 }
 
                 // Paragraph Indent
-                HStack {
-                    Text("Paragraph Indent")
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("Paragraph Indent")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Toggle("Default", isOn: Binding(
+                            get: { prefs.paragraphIndent == nil },
+                            set: { isDef in prefs.paragraphIndent = isDef ? nil : 1.5 }
+                        ))
+                        .toggleStyle(.checkbox)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Toggle("Default", isOn: Binding(
-                        get: { prefs.paragraphIndent == nil },
-                        set: { isDef in prefs.paragraphIndent = isDef ? nil : 1.5 }
-                    ))
-                    .toggleStyle(.checkbox)
-                    .font(.caption)
+                    }
 
                     if let indent = prefs.paragraphIndent {
-                        Slider(value: Binding(
-                            get: { indent },
-                            set: { prefs.paragraphIndent = $0 }
-                        ), in: 0.5...3.0, step: 0.25)
-                        .frame(width: 70)
-                        Text(String(format: "%.2fem", indent))
-                            .font(.system(size: 11).monospacedDigit())
-                            .foregroundStyle(.secondary)
+                        HStack(spacing: 8) {
+                            Slider(value: Binding(
+                                get: { indent },
+                                set: { prefs.paragraphIndent = $0 }
+                            ), in: 0.5...3.0, step: 0.25)
+                            Text(String(format: "%.2fem", indent))
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .frame(width: 44, alignment: .trailing)
+                        }
                     }
                 }
 
@@ -253,7 +257,7 @@ struct ReaderAppearancePopoverView: View {
             }
         }
         .padding(14)
-        .frame(width: 320)
+        .frame(width: 340)
         .preventInitialButtonFocus()
     }
 }

@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import os
 import SQLite
 
 struct ReadingHistoryEntry: Identifiable, Hashable, Sendable {
@@ -87,18 +88,14 @@ actor AmbrosiaMetaDB {
         self.databaseURL = dir.appendingPathComponent("ambrosia_meta.db")
         let writePath = databaseURL.path
         self.db = try Connection(writePath)
-        self.readDB = try Connection(writePath, readonly: true)
         db.busyTimeout = 5.0
-        readDB.busyTimeout = 5.0
         SQLiteRegexRegistration.register(on: db)
-        SQLiteRegexRegistration.register(on: readDB)
         // WAL mode: readers never block writers and writers never block readers.
-        // Must be set on the write connection before migrations run.
+        // Must be set on the write connection before migrations run and before readDB opens.
         try db.execute("PRAGMA journal_mode = WAL")
         try db.execute("PRAGMA synchronous = NORMAL")
         // Pass 3 / D2: Enable memory-mapped I/O on ambrosia_meta.db only (256 MB cap).
         try? db.execute("PRAGMA mmap_size = 268435456")
-        try? readDB.execute("PRAGMA mmap_size = 268435456")
         #if DEBUG
         if let currentMmapSize = try? db.scalar("PRAGMA mmap_size") as? Int64 {
             print("[AmbrosiaMetaDB] PRAGMA mmap_size = \(currentMmapSize)")
@@ -106,9 +103,18 @@ actor AmbrosiaMetaDB {
         #endif
         try Self.runMigrations(db: db)
         _ = try? db.run("INSERT OR REPLACE INTO library_state (key, value) VALUES (?, ?)", ["library_path", libraryURL.path])
+        self.readDB = try Connection(writePath, readonly: true)
+        readDB.busyTimeout = 5.0
+        SQLiteRegexRegistration.register(on: readDB)
+        try? readDB.execute("PRAGMA mmap_size = 268435456")
     }
 
-    public static var baseDirectoryOverride: URL?
+    private static let baseDirectoryOverrideLock = OSAllocatedUnfairLock<URL?>(initialState: nil)
+
+    public static var baseDirectoryOverride: URL? {
+        get { baseDirectoryOverrideLock.withLock { $0 } }
+        set { baseDirectoryOverrideLock.withLock { $0 = newValue } }
+    }
 
     static func librariesBaseDirectory() throws -> URL {
         if let baseDirectoryOverride {
@@ -164,9 +170,14 @@ actor AmbrosiaMetaDB {
                 continue
             }
 
+            // Only prune confirmed test-library databases; never delete unregistered
+            // user databases on transient read-only open errors or moved local folders.
+            #if !DEBUG
+            let shouldPrune = false
+            #else
             let shouldPrune: Bool = autoreleasepool {
                 guard let db = try? Connection(dbFile.path, readonly: true) else {
-                    return !isRegistered
+                    return false
                 }
                 let pathVal = (try? db.scalar("SELECT value FROM library_state WHERE key = 'library_path'")) as? String
                 if let pathVal {
@@ -174,16 +185,7 @@ actor AmbrosiaMetaDB {
                     if AppEnvironment.isTestLibraryURL(libURL) {
                         return true
                     }
-                    // Never prune registered user libraries or disconnected external volumes
-                    if pathVal.hasPrefix("/Volumes/") || isRegistered {
-                        return false
-                    }
-                    if !fm.fileExists(atPath: libURL.path) {
-                        return true
-                    }
-                } else if !isRegistered {
-                    // Orphaned or test database with no recorded library_path and not in index.json/knownPaths
-                    return true
+                    return false
                 }
 
                 // Check diagnostics table for any test EPUB paths, safely verifying table existence first
@@ -196,6 +198,7 @@ actor AmbrosiaMetaDB {
                 }
                 return false
             }
+            #endif
 
             if shouldPrune {
                 try? fm.removeItem(at: dir)
@@ -245,43 +248,67 @@ actor AmbrosiaMetaDB {
         }
 
         guard targetIdentity != "off", let validURL = resolvedURL else {
-            try run("DELETE FROM tag_canonical_map")
-            try setLibraryState(LibraryStateKey.tagCanonicalSeedIdentity, "off")
+            try db.transaction {
+                try run("DELETE FROM tag_canonical_map")
+                try setLibraryState(LibraryStateKey.tagCanonicalSeedIdentity, "off")
+            }
             lastSyncedTagCanonicalRevision = bookTagsRevision
             return true
         }
 
-        let escapedPath = validURL.path.replacingOccurrences(of: "'", with: "''")
-        try db.execute("ATTACH '\(escapedPath)' AS seed_sync;")
-        defer {
-            _ = try? db.execute("DETACH seed_sync;")
+        // Collect distinct library tags and query the external seed database strictly read-only.
+        var tagsByLower: [String: [String]] = [:]
+        let libTagsStmt = try readDB.prepare("SELECT DISTINCT tag_name FROM book_tags")
+        while let row = try libTagsStmt.failableNext() {
+            if let tagName = row[0] as? String {
+                tagsByLower[tagName.lowercased(), default: []].append(tagName)
+            }
+        }
+
+        var canonicalByLower: [String: String] = [:]
+        if !tagsByLower.isEmpty {
+            let seedConn = try Connection(validURL.path, readonly: true)
+            seedConn.busyTimeout = 5.0
+            let lowerList = Array(tagsByLower.keys)
+            let jsonData = try JSONSerialization.data(withJSONObject: lowerList)
+            let jsonString = String(data: jsonData, encoding: .utf8) ?? "[]"
+
+            // 1. Synonyms: map library tag to its canonical name
+            let synStmt = try seedConn.prepare("""
+                SELECT LOWER(s.synonym), c.name
+                FROM tag_synonyms s
+                JOIN canonical_tags c ON c.id = s.canonical_id
+                WHERE LOWER(s.synonym) IN (SELECT value FROM json_each(?))
+            """, [jsonString])
+            while let row = try synStmt.failableNext() {
+                if let synLower = row[0] as? String, let canonical = row[1] as? String {
+                    canonicalByLower[synLower] = canonical
+                }
+            }
+
+            // 2. Canonicals: normalize casing to the canonical tag name (takes precedence over synonyms)
+            let canonStmt = try seedConn.prepare("""
+                SELECT LOWER(c.name), c.name
+                FROM canonical_tags c
+                WHERE LOWER(c.name) IN (SELECT value FROM json_each(?))
+            """, [jsonString])
+            while let row = try canonStmt.failableNext() {
+                if let canonLower = row[0] as? String, let canonical = row[1] as? String {
+                    canonicalByLower[canonLower] = canonical
+                }
+            }
         }
 
         try db.transaction {
             try db.execute("DELETE FROM tag_canonical_map;")
-            try db.execute("CREATE TEMP TABLE IF NOT EXISTS distinct_lib_tags (tag_name TEXT PRIMARY KEY);")
-            try db.execute("DELETE FROM distinct_lib_tags;")
-            try db.execute("INSERT OR IGNORE INTO distinct_lib_tags SELECT DISTINCT tag_name FROM book_tags;")
-            try db.execute("CREATE INDEX IF NOT EXISTS temp.dlt_lower ON distinct_lib_tags(LOWER(tag_name));")
-
-            // 1. Synonyms: map library tag to its canonical name
-            try db.execute("""
-                INSERT OR REPLACE INTO tag_canonical_map (tag_name, canonical_name)
-                SELECT dlt.tag_name, c.name
-                FROM distinct_lib_tags dlt
-                JOIN seed_sync.tag_synonyms s ON LOWER(s.synonym) = LOWER(dlt.tag_name)
-                JOIN seed_sync.canonical_tags c ON c.id = s.canonical_id;
-            """)
-
-            // 2. Canonicals: normalize casing to the canonical tag name
-            try db.execute("""
-                INSERT OR REPLACE INTO tag_canonical_map (tag_name, canonical_name)
-                SELECT dlt.tag_name, c.name
-                FROM distinct_lib_tags dlt
-                JOIN seed_sync.canonical_tags c ON LOWER(c.name) = LOWER(dlt.tag_name);
-            """)
-
-            try db.execute("DROP TABLE distinct_lib_tags;")
+            let insertStmt = try db.prepare(
+                "INSERT OR REPLACE INTO tag_canonical_map (tag_name, canonical_name) VALUES (?, ?)"
+            )
+            for (lower, canonicalName) in canonicalByLower {
+                for originalTag in tagsByLower[lower] ?? [] {
+                    try insertStmt.run(originalTag, canonicalName)
+                }
+            }
             try setLibraryState(LibraryStateKey.tagCanonicalSeedIdentity, targetIdentity)
         }
 

@@ -167,7 +167,7 @@ struct LibraryRootView: View {
         Button {
             displayController.rebuildItems()
         } label: {
-            Label("Some library data couldn't load — tap to retry", systemImage: "exclamationmark.triangle")
+            Label("Some library data couldn't load — click to retry", systemImage: "exclamationmark.triangle")
                 .font(.callout)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 12)
@@ -744,19 +744,35 @@ struct LibraryRootView: View {
 
     private func addToReadLater(_ books: [CalibreBook]) {
         let ids = books.map(\.id)
-        Task {
-            _ = try? await session.collectionStore?.setWorkFlags(
-                collectionID: SystemCollectionID.readLater,
-                desired: Dictionary(uniqueKeysWithValues: ids.map { ($0, true) })
-            )
-            await displayController.refreshVisibilitySnapshots(resetPage: false)
+        Task { @MainActor in
+            do {
+                _ = try await session.collectionStore?.setWorkFlags(
+                    collectionID: SystemCollectionID.readLater,
+                    desired: Dictionary(uniqueKeysWithValues: ids.map { ($0, true) })
+                )
+                await displayController.refreshVisibilitySnapshots(resetPage: false)
+            } catch {
+                let alert = NSAlert()
+                alert.messageText = "Could Not Update Read Later"
+                alert.informativeText = error.localizedDescription
+                alert.alertStyle = .warning
+                await WindowSheetPresenter.presentAlert(alert)
+            }
         }
     }
 
     private func skip(_ books: [CalibreBook]) {
-        Task {
-            try? await session.collectionStore?.skip(calibreIDs: books.map(\.id))
-            await displayController.refreshVisibilitySnapshots(resetPage: false)
+        Task { @MainActor in
+            do {
+                try await session.collectionStore?.skip(calibreIDs: books.map(\.id))
+                await displayController.refreshVisibilitySnapshots(resetPage: false)
+            } catch {
+                let alert = NSAlert()
+                alert.messageText = "Could Not Skip Works"
+                alert.informativeText = error.localizedDescription
+                alert.alertStyle = .warning
+                await WindowSheetPresenter.presentAlert(alert)
+            }
         }
     }
 
@@ -969,12 +985,23 @@ struct LibraryRootView: View {
         panel.prompt = "Select Library"
         panel.message = "Locate the moved or renamed library folder."
 
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        if let currentPath = session.activePath {
-            let oldHash = Ambrosia.libraryHash(for: URL(fileURLWithPath: currentPath))
-            try? LibraryIndexManager.shared.relink(oldHash: oldHash, newLibraryURL: url)
+        let currentPath = session.activePath
+        WindowSheetPresenter.presentPanel(panel) { response in
+            guard response == .OK, let url = panel.url else { return }
+            if let currentPath {
+                let oldHash = Ambrosia.libraryHash(for: URL(fileURLWithPath: currentPath))
+                do {
+                    try LibraryIndexManager.shared.relink(oldHash: oldHash, newLibraryURL: url)
+                } catch {
+                    let alert = NSAlert()
+                    alert.messageText = "Could Not Re-link Library"
+                    alert.informativeText = error.localizedDescription
+                    alert.alertStyle = .warning
+                    WindowSheetPresenter.presentAlert(alert)
+                }
+            }
+            AppDelegate.shared?.openLibraryAtURL(url)
         }
-        AppDelegate.shared?.openLibraryAtURL(url)
     }
 
     private var loadingState: some View {
@@ -988,10 +1015,13 @@ struct LibraryRootView: View {
         return VStack(spacing: 10) {
             Spacer()
             Image(systemName: "books.vertical").font(.system(size: 40)).foregroundStyle(.quaternary)
-            Text(hiddenBySettings ? "All books are hidden by your settings" : "This library has no books")
+            Text(hiddenBySettings ? "All works are hidden by your settings" : "This library has no works")
                 .font(.title3).foregroundStyle(.secondary)
             if hiddenBySettings {
-                Button("Open Preferences") { PreferencesWindowController.show() }
+                Button("Open Library Settings…") { PreferencesWindowController.show(tab: .library) }
+            } else {
+                Button("Import Books…") { AppDelegate.shared?.importBooksFromPanel() }
+                    .buttonStyle(.borderedProminent)
             }
             Spacer()
         }
@@ -999,14 +1029,22 @@ struct LibraryRootView: View {
     }
 
     private var noResultsState: some View {
-        VStack(spacing: 10) {
+        let hasActiveFilters = !toolbarState.searchText.isEmpty || !toolbarState.filterExpression.isEmpty
+        return VStack(spacing: 10) {
             Spacer()
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 36))
                 .foregroundStyle(.quaternary)
-            Text("No matching fics")
+            Text("No matching works")
                 .font(.title3)
                 .foregroundStyle(.secondary)
+            if hasActiveFilters {
+                Button("Clear Filters") {
+                    toolbarState.searchText = ""
+                    toolbarState.filterExpression = FilterExpression()
+                    toolbarState.activeFilterResult = nil
+                }
+            }
             Spacer()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1049,7 +1087,7 @@ struct LibraryRootView: View {
                             let alert = NSAlert()
                             alert.messageText = "Nothing to Export"
                             alert.informativeText = "No matching EPUBs found with the current filter."
-                            alert.runModal()
+                            _ = await WindowSheetPresenter.presentAlert(alert)
                             return
                         }
 
@@ -1059,20 +1097,21 @@ struct LibraryRootView: View {
                             "to a folder you choose. Large libraries may take a minute."
                         confirm.addButton(withTitle: "Export")
                         confirm.addButton(withTitle: "Cancel")
-                        guard confirm.runModal() == .alertFirstButtonReturn else { return }
+                        guard await WindowSheetPresenter.presentAlert(confirm) == .alertFirstButtonReturn else { return }
 
                         let panel = NSOpenPanel()
                         panel.canChooseFiles = false
                         panel.canChooseDirectories = true
                         panel.canCreateDirectories = true
                         panel.prompt = "Choose Export Folder"
-                        guard panel.runModal() == .OK, let destination = panel.url else { return }
+                        guard await WindowSheetPresenter.presentPanel(panel) == .OK, let destination = panel.url else { return }
 
                         let progressAlert = NSAlert()
                         progressAlert.messageText = "Exporting EPUBs…"
                         progressAlert.informativeText = "Copying 0 of \(count)"
                         let okButton = progressAlert.addButton(withTitle: "OK")
                         okButton.isEnabled = false
+                        let cancelButton = progressAlert.addButton(withTitle: "Cancel")
                         let progressBar = NSProgressIndicator()
                         progressBar.style = .bar
                         progressBar.isIndeterminate = false
@@ -1082,6 +1121,7 @@ struct LibraryRootView: View {
                         progressBar.frame = NSRect(x: 0, y: 0, width: 300, height: 20)
                         progressAlert.accessoryView = progressBar
 
+                        var exportTask: Task<Void, Never>?
                         let win = AppDelegate.shared?.libraryWindowController?.window ?? NSApp.mainWindow ?? NSApp.keyWindow
                         exportLogger.info("Starting EPUB export UI session. Target window resolved: \(win != nil)")
                         if let win {
@@ -1089,58 +1129,67 @@ struct LibraryRootView: View {
                                 exportLogger.warning("Dismissing pre-existing sheet before attaching export progress sheet")
                                 win.endSheet(existingSheet)
                             }
-                            progressAlert.beginSheetModal(for: win) { _ in
+                            progressAlert.beginSheetModal(for: win) { response in
+                                if response == .alertSecondButtonReturn {
+                                    exportTask?.cancel()
+                                }
                                 exportLogger.info("Export progress sheet callback invoked (dismissed)")
                             }
                         }
-
-                        let ao3Map = LibraryQueryHelpers.indexed(rows.compactMap { row in
-                            row.ao3.map { (row.book.id, $0) }
-                        })
-                        var seriesEntriesByBook: [Int: [SeriesCacheEntry]] = [:]
-                        if toolbarState.groupBySeries, let metaDB = session.metaDB {
-                            let ids = rows.map(\.book.id)
-                            let currentAnthologyIDs = await session.library?.anthologyBookIDs() ?? []
-                            if let entries = try? await metaDB.seriesEntries(for: ids) {
-                                seriesEntriesByBook = Dictionary(grouping: entries.filter { !currentAnthologyIDs.contains($0.calibreID) }, by: \.calibreID)
-                            }
-                        }
-                        let (copied, skipped) = await ExportManager.exportEPUBs(
-                            books: rows.map(\.book),
-                            libraryRoot: libraryRoot,
-                            options: ExportManager.ExportEPUBsOptions(
-                                destination: destination,
-                                ao3Map: ao3Map,
-                                groupBySeries: toolbarState.groupBySeries,
-                                seriesEntries: seriesEntriesByBook
-                            ),
-                            progress: { done in
-                                Task { @MainActor in
-                                    progressBar.doubleValue = Double(done)
-                                    progressAlert.informativeText = "Copying \(done) of \(count)"
+                        let task = Task {
+                            let ao3Map = LibraryQueryHelpers.indexed(rows.compactMap { row in
+                                row.ao3.map { (row.book.id, $0) }
+                            })
+                            var seriesEntriesByBook: [Int: [SeriesCacheEntry]] = [:]
+                            if toolbarState.groupBySeries, let metaDB = session.metaDB {
+                                let ids = rows.map(\.book.id)
+                                let currentAnthologyIDs = await session.library?.anthologyBookIDs() ?? []
+                                if let entries = try? await metaDB.seriesEntries(for: ids) {
+                                    seriesEntriesByBook = Dictionary(grouping: entries.filter { !currentAnthologyIDs.contains($0.calibreID) }, by: \.calibreID)
                                 }
                             }
-                        )
+                            guard !Task.isCancelled else { return }
+                            let (copied, skipped) = await ExportManager.exportEPUBs(
+                                books: rows.map(\.book),
+                                libraryRoot: libraryRoot,
+                                options: ExportManager.ExportEPUBsOptions(
+                                    destination: destination,
+                                    ao3Map: ao3Map,
+                                    groupBySeries: toolbarState.groupBySeries,
+                                    seriesEntries: seriesEntriesByBook
+                                ),
+                                progress: { done in
+                                    Task { @MainActor in
+                                        progressBar.doubleValue = Double(done)
+                                        progressAlert.informativeText = "Copying \(done) of \(count)"
+                                    }
+                                }
+                            )
+                            guard !Task.isCancelled else { return }
 
-                        await MainActor.run {
-                            exportLogger.info("Export completed (\(copied) copied, \(skipped.count) skipped). Updating alert in-place.")
-                            if skipped.isEmpty {
-                                progressAlert.messageText = "Export Complete"
-                                let sfx = copied == 1 ? "" : "s"
-                                progressAlert.informativeText = "Successfully exported \(copied) EPUB\(sfx) to:\n\(destination.path)"
-                                progressAlert.alertStyle = .informational
-                            } else {
-                                progressAlert.messageText = "Export Finished with Warnings"
-                                let skippedList = skipped.prefix(8).joined(separator: "\n")
-                                let more = skipped.count > 8 ? "\n… and \(skipped.count - 8) more." : ""
-                                let sfx = copied == 1 ? "" : "s"
-                                progressAlert.informativeText = "Copied \(copied) EPUB\(sfx).\n\nCould not copy:\n\(skippedList)\(more)"
-                                progressAlert.alertStyle = .warning
+                            await MainActor.run {
+                                exportLogger.info("Export completed (\(copied) copied, \(skipped.count) skipped). Updating alert in-place.")
+                                if skipped.isEmpty {
+                                    progressAlert.messageText = "Export Complete"
+                                    let sfx = copied == 1 ? "" : "s"
+                                    progressAlert.informativeText = "Successfully exported \(copied) EPUB\(sfx) to:\n\(destination.path)"
+                                    progressAlert.alertStyle = .informational
+                                } else {
+                                    progressAlert.messageText = "Export Finished with Warnings"
+                                    let skippedList = skipped.prefix(8).joined(separator: "\n")
+                                    let more = skipped.count > 8 ? "\n… and \(skipped.count - 8) more." : ""
+                                    let sfx = copied == 1 ? "" : "s"
+                                    progressAlert.informativeText = "Copied \(copied) EPUB\(sfx).\n\nCould not copy:\n\(skippedList)\(more)"
+                                    progressAlert.alertStyle = .warning
+                                }
+                                progressBar.isHidden = true
+                                cancelButton.isEnabled = false
+                                okButton.isEnabled = true
+                                okButton.keyEquivalent = "\r"
                             }
-                            progressBar.isHidden = true
-                            okButton.isEnabled = true
-                            okButton.keyEquivalent = "\r"
                         }
+                        exportTask = task
+                        await task.value
                     }
                 }
             }

@@ -18,6 +18,7 @@ import Foundation
 final class AO3FilterFacetController {
     let metaDB: AmbrosiaMetaDB
     let library: CalibreLibrary
+    let ftsLibrary: CalibreFTSLibrary?
     let filterBuilder: FilterBuilder
 
     /// Fixed for the popup's lifetime: the toolbar/drawer's current match
@@ -42,7 +43,8 @@ final class AO3FilterFacetController {
     private let seriesNamesMap: [Int: [String]]
     private weak var session: LibrarySession?
 
-    private init(metaDB: AmbrosiaMetaDB, library: CalibreLibrary, filterBuilder: FilterBuilder,
+    private init(metaDB: AmbrosiaMetaDB, library: CalibreLibrary, ftsLibrary: CalibreFTSLibrary?,
+                 filterBuilder: FilterBuilder,
                  baseIDs: Set<Int>, baseExpressionIsEmpty: Bool,
                  hasBlockedExclusions: Bool,
                  crossoverMap: Set<Int>, statusMap: [AO3CompletionStatus: Set<Int>],
@@ -53,6 +55,7 @@ final class AO3FilterFacetController {
                  session: LibrarySession?) {
         self.metaDB = metaDB
         self.library = library
+        self.ftsLibrary = ftsLibrary
         self.filterBuilder = filterBuilder
         self.baseIDs = baseIDs
         self.baseExpressionIsEmpty = baseExpressionIsEmpty
@@ -88,7 +91,7 @@ final class AO3FilterFacetController {
             if expression.referencesSeriesOrMergedCollection {
                 collectionMap[SystemCollectionID.seriesOrMergedName] = (try? await metaDB.leadsAtLeastOneSeriesIDs()) ?? []
             }
-            if expression.groups.flatMap(\.completeRules).contains(where: { $0.field == .collection }) {
+            if expression.referencesFailedExtractionCollection {
                 let failedIDs = Set((try? await metaDB.allAO3Diagnostics(failedOnly: false).map(\.calibreID)) ?? [])
                 collectionMap[SystemCollectionID.failedExtractionName] = failedIDs
             }
@@ -109,7 +112,7 @@ final class AO3FilterFacetController {
 
         let rawBaseIDs: Set<Int>
         let trimmedSearch = toolbarState.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        let searchQuery = trimmedSearch.isEmpty ? nil : SearchQueryParser.parse(trimmedSearch)
+        let searchQuery = trimmedSearch.isEmpty ? nil : SearchQueryParser.parseMultiToken(trimmedSearch)
 
         if expression.hasCompleteRules {
             let baseResult = await filterBuilder.matchingIDs(
@@ -158,7 +161,7 @@ final class AO3FilterFacetController {
         }
 
         return AO3FilterFacetController(
-            metaDB: metaDB, library: library, filterBuilder: filterBuilder,
+            metaDB: metaDB, library: library, ftsLibrary: ftsLibrary, filterBuilder: filterBuilder,
             baseIDs: baseIDs, baseExpressionIsEmpty: !expression.hasCompleteRules && trimmedSearch.isEmpty,
             hasBlockedExclusions: hasBlockedExclusions,
             crossoverMap: crossoverMap, statusMap: statusMap,
@@ -174,14 +177,25 @@ final class AO3FilterFacetController {
         let popupExpression = otherFieldsExpression(ignoring: field, state: state)
         guard !popupExpression.isEmpty else { return Array(baseIDs) }
 
-        let result = await filterBuilder.matchingIDs(
+        let popupTagExpansions = await TagExpansionResolver.filterTagExpansions(
+            for: popupExpression,
+            metaDB: metaDB
+        )
+        let scopedBuilder = FilterBuilder(
+            library: library,
+            ftsLibrary: ftsLibrary,
+            metaDB: metaDB,
+            tagExpansions: popupTagExpansions
+        )
+        let result = await scopedBuilder.matchingIDs(
             expression: popupExpression,
             collectionMap: collectionMap,
             statusMap: statusMap,
             crossoverMap: crossoverMap,
             wordCountFallbackMap: wordCountFallbackMap,
             kudosFallbackMap: kudosFallbackMap,
-            seriesNamesMap: seriesNamesMap
+            seriesNamesMap: seriesNamesMap,
+            candidateIDs: baseIDs
         )
         return Array(baseIDs.intersection(result.calibreIDs))
     }
@@ -204,15 +218,21 @@ final class AO3FilterFacetController {
     func topFacets(for field: AO3FacetField, state: AO3FilterPopupState,
                    limit: Int, visibilityVersion: Int) async -> [(name: String, count: Int)] {
         let seedIdentity = AO3TagSeedDatabaseConfig.shared.currentSeedIdentity()
+        let bookTagsRevision = session?.bookTagsRevision ?? 0
         if isWhollyUnconstrained(ignoring: field, state: state) {
-            if let cached = session?.wholeLibraryFacetCache[field],
+            if let session,
+               session.metaDB === metaDB,
+               let cached = session.wholeLibraryFacetCache[field],
                cached.version == visibilityVersion,
                cached.seedIdentity == seedIdentity,
+               cached.bookTagsRevision == bookTagsRevision,
                cached.entries.count >= limit {
                 return Array(cached.entries.prefix(limit))
             }
             let entries = await metaDB.canonicalFacetsUnconstrained(for: field, limit: limit)
-            session?.wholeLibraryFacetCache[field] = (visibilityVersion, seedIdentity, entries)
+            if let session, session.metaDB === metaDB, session.bookTagsRevision == bookTagsRevision {
+                session.wholeLibraryFacetCache[field] = (visibilityVersion, seedIdentity, bookTagsRevision, entries)
+            }
             return entries
         }
         let ids = await scopedIDs(ignoring: field, state: state)
@@ -223,14 +243,20 @@ final class AO3FilterFacetController {
     func topRatingFacets(state: AO3FilterPopupState, visibilityVersion: Int) async -> [(name: String, count: Int)] {
         let ratingScopedState = ratingExcludedState(state)
         let seedIdentity = AO3TagSeedDatabaseConfig.shared.currentSeedIdentity()
+        let bookTagsRevision = session?.bookTagsRevision ?? 0
         if isWhollyUnconstrained(ignoring: nil, state: ratingScopedState) {
-            if let cached = session?.wholeLibraryRatingCache,
+            if let session,
+               session.metaDB === metaDB,
+               let cached = session.wholeLibraryRatingCache,
                cached.version == visibilityVersion,
-               cached.seedIdentity == seedIdentity {
+               cached.seedIdentity == seedIdentity,
+               cached.bookTagsRevision == bookTagsRevision {
                 return cached.entries
             }
             let entries = await metaDB.topRatingFacetsUnconstrained()
-            session?.wholeLibraryRatingCache = (visibilityVersion, seedIdentity, entries)
+            if let session, session.metaDB === metaDB, session.bookTagsRevision == bookTagsRevision {
+                session.wholeLibraryRatingCache = (visibilityVersion, seedIdentity, bookTagsRevision, entries)
+            }
             return entries
         }
         let ids = await scopedIDs(ignoring: nil, state: ratingScopedState)

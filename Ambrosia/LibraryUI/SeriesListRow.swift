@@ -128,19 +128,29 @@ struct SeriesListRow: View, Equatable {
                 }
                 Button(action: onReadLaterToggle) {
                     Image(systemName: readLaterState == .none ? "bookmark" : "bookmark.fill")
+                        .font(.system(size: 14))
                         .foregroundStyle(
                             readLaterState == .full
                                 ? ThemePaletteStore.shared.appAccentPalette.primaryColor
                                 : (readLaterState == .partial ? Color.orange : Color.secondary)
                         )
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
                 .disabled(!series.isFlaggable)
                 .help(readLaterState == .full ? "Remove Series from Read Later" : "Add Series to Read Later")
                 .accessibilityLabel(readLaterState == .full ? "Remove Series from Read Later" : "Add Series to Read Later")
                 Button(action: onLikeToggle) {
-                    Image(systemName: likeState == .full ? "star.fill" : (likeState == .partial ? "star.leadinghalf.filled" : "star"))
-                        .foregroundStyle(likeState == .full ? Color.yellow : (likeState == .partial ? Color.orange : Color.secondary))
+                    Image(systemName: likeState == .none ? "heart" : "heart.fill")
+                        .font(.system(size: 14))
+                        .foregroundStyle(
+                            likeState == .full
+                                ? Color.pink
+                                : (likeState == .partial ? Color.pink.opacity(0.55) : Color.secondary)
+                        )
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
                 .disabled(!series.isFlaggable)
@@ -300,7 +310,7 @@ struct SeriesListRow: View, Equatable {
                     alert.messageText = "Failed to Save Manifest"
                     alert.informativeText = error.localizedDescription
                     alert.alertStyle = .warning
-                    alert.runModal()
+                    WindowSheetPresenter.presentAlert(alert)
                 }
             }
         }
@@ -351,7 +361,7 @@ struct SeriesListRow: View, Equatable {
                         alert.messageText = "Omnibus Export Failed"
                         alert.informativeText = error.localizedDescription
                         alert.alertStyle = .warning
-                        alert.runModal()
+                        WindowSheetPresenter.presentAlert(alert)
                     }
                 }
             }

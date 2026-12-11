@@ -199,7 +199,12 @@ final class AO3FilterPopupWindowController: NSWindowController, NSWindowDelegate
                 self?.syncPanelPosition()
             }
         }
-        anchorObservers = [move]
+        let resize = nc.addObserver(forName: NSWindow.didResizeNotification, object: anchorWindow, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.syncPanelPosition()
+            }
+        }
+        anchorObservers = [move, resize]
     }
 
     private func removeAnchorObservers() {

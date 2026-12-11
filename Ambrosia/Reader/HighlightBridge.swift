@@ -9,8 +9,16 @@ enum HighlightBridge {
 
     static var selectionListenerJS: String { ReaderScriptBundle.selectionListener }
 
+    private static func hasAnnotationEngineUserScript(in webView: WKWebView) -> Bool {
+        webView.configuration.userContentController.userScripts.contains {
+            $0.source.contains("__ambrosiaAnnotationEngineInstalled")
+        }
+    }
+
     static func injectSelectionListener(into webView: WKWebView) {
-        webView.evaluateJavaScript(AnnotationEngineJS.script, completionHandler: nil)
+        if !hasAnnotationEngineUserScript(in: webView) {
+            webView.evaluateJavaScript(AnnotationEngineJS.script, completionHandler: nil)
+        }
         webView.evaluateJavaScript(selectionListenerJS, completionHandler: nil)
     }
 
@@ -31,6 +39,7 @@ enum HighlightBridge {
 
     private struct BatchRenderItem: Encodable {
         let id: String
+        let spineIndex: Int
         let startChar: Int
         let endChar: Int
         let selectedText: String
@@ -61,6 +70,7 @@ enum HighlightBridge {
         let items = annotations.map { ann in
             BatchRenderItem(
                 id: ann.id.uuidString,
+                spineIndex: ann.spineIndex,
                 startChar: ann.startChar,
                 endChar: ann.endChar,
                 selectedText: ann.selectedText,
@@ -78,9 +88,9 @@ enum HighlightBridge {
             return
         }
         let base64 = encoded.base64EncodedString()
+        let preamble = hasAnnotationEngineUserScript(in: webView) ? "" : AnnotationEngineJS.script + "\n"
         let callJS = """
-        \(AnnotationEngineJS.script)
-        window.ambrosiaAnnotationEngine.renderBatchEncoded('\(base64)');
+        \(preamble)window.ambrosiaAnnotationEngine.renderBatchEncoded('\(base64)');
         """
         webView.evaluateJavaScript(callJS) { result, _ in
             guard let jsonStr = result as? String,
@@ -98,14 +108,19 @@ enum HighlightBridge {
         offset: Int,
         in webView: WKWebView,
         workCalibreID: Int? = nil,
+        spineIndex: Int? = nil,
         completion: @escaping (_ quotePrefix: String, _ quoteSuffix: String, _ chapterTitle: String?) -> Void
     ) {
         let workIDLiteral = workCalibreID.map(String.init) ?? "null"
+        let spineLiteral = spineIndex.map(String.init) ?? "null"
+        let preamble = hasAnnotationEngineUserScript(in: webView) ? "" : AnnotationEngineJS.script + "\n"
         let js = """
-        \(AnnotationEngineJS.script)
-        (function() {
+        \(preamble)(function() {
             var workID = \(workIDLiteral);
-            var root = (workID !== null ? document.querySelector('.ambrosia-work[data-work-calibre-id="' + workID + '"]') : null) || document.body;
+            var spineIndex = \(spineLiteral);
+            var root = (spineIndex !== null ? document.querySelector('section[data-spine-index="' + spineIndex + '"]') : null)
+                || (workID !== null ? document.querySelector('.ambrosia-work[data-work-calibre-id="' + workID + '"]') : null)
+                || document.body;
             var idx = window.ambrosiaAnnotationEngine.buildTextIndex(root);
             var pageStart = window._ambrosiaPageStart || 0;
             var localOffset = Math.max(0, Math.min(idx.length, \(offset) - pageStart));

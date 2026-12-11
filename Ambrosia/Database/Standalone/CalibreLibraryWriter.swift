@@ -11,6 +11,18 @@ public enum CalibreLibraryWriter {
         public let currentTitle: String
     }
 
+    private static func loadNameLookupCache(table: String, conn: Connection) throws -> [String: Int64] {
+        var cache: [String: Int64] = [:]
+        if let rows = try? conn.prepare("SELECT id, name FROM \(table)") {
+            while let row = try rows.failableNext() {
+                if let id = row[0] as? Int64, let name = row[1] as? String {
+                    cache[name.lowercased()] = id
+                }
+            }
+        }
+        return cache
+    }
+
     /// Ingests discovered EPUB files into Calibre's `metadata.db`.
     /// Skips files whose `relativePath` already exists in `books.path`.
     @discardableResult
@@ -23,6 +35,7 @@ public enum CalibreLibraryWriter {
     ) throws -> Int {
         let dbURL = rootURL.appendingPathComponent("metadata.db")
         let conn = try Connection(dbURL.path)
+        conn.busyTimeout = 5.0
         CalibreFunctions.register(on: conn)
 
         try conn.execute("PRAGMA foreign_keys = ON;")
@@ -32,7 +45,7 @@ public enum CalibreLibraryWriter {
         // Fetch already imported paths to support incremental diffing / rescanning
         var existingPaths = Set<String>()
         if let rows = try? conn.prepare("SELECT path FROM books") {
-            for row in rows {
+            while let row = try rows.failableNext() {
                 if let pathStr = row[0] as? String {
                     existingPaths.insert(pathStr)
                 }
@@ -43,47 +56,21 @@ public enum CalibreLibraryWriter {
         guard !toImport.isEmpty else { return 0 }
 
         // In-memory lookup caches to avoid repeated SELECT queries
-        var authorCache: [String: Int64] = [:]
-        if let rows = try? conn.prepare("SELECT id, name FROM authors") {
-            for row in rows {
-                if let id = row[0] as? Int64, let name = row[1] as? String {
-                    authorCache[name.lowercased()] = id
-                }
-            }
-        }
-
-        var tagCache: [String: Int64] = [:]
-        if let rows = try? conn.prepare("SELECT id, name FROM tags") {
-            for row in rows {
-                if let id = row[0] as? Int64, let name = row[1] as? String {
-                    tagCache[name.lowercased()] = id
-                }
-            }
-        }
-
-        var seriesCache: [String: Int64] = [:]
-        if let rows = try? conn.prepare("SELECT id, name FROM series") {
-            for row in rows {
-                if let id = row[0] as? Int64, let name = row[1] as? String {
-                    seriesCache[name.lowercased()] = id
-                }
-            }
-        }
-
-        var publisherCache: [String: Int64] = [:]
-        if let rows = try? conn.prepare("SELECT id, name FROM publishers") {
-            for row in rows {
-                if let id = row[0] as? Int64, let name = row[1] as? String {
-                    publisherCache[name.lowercased()] = id
-                }
-            }
-        }
+        var authorCache = try loadNameLookupCache(table: "authors", conn: conn)
+        var tagCache = try loadNameLookupCache(table: "tags", conn: conn)
+        var seriesCache = try loadNameLookupCache(table: "series", conn: conn)
+        var publisherCache = try loadNameLookupCache(table: "publishers", conn: conn)
 
         let coversDir = rootURL.appendingPathComponent(".covers")
         try? FileManager.default.createDirectory(at: coversDir, withIntermediateDirectories: true)
 
         let isoFormatter = ISO8601DateFormatter()
         isoFormatter.formatOptions = [.withInternetDateTime, .withDashSeparatorInDate, .withColonSeparatorInTime]
+        let parseISOFormatter = ISO8601DateFormatter()
+        parseISOFormatter.formatOptions = [.withInternetDateTime, .withDashSeparatorInDate]
+        let parseYMDFormatter = DateFormatter()
+        parseYMDFormatter.dateFormat = "yyyy-MM-dd"
+        parseYMDFormatter.locale = Locale(identifier: "en_US_POSIX")
 
         var importedCount = 0
         let total = toImport.count
@@ -95,13 +82,18 @@ public enum CalibreLibraryWriter {
 
             let chunkEnd = min(batchIndex + batchSize, total)
             let chunk = toImport[batchIndex..<chunkEnd]
+            var pendingCovers: [(bookID: Int64, data: Data)] = []
 
             try conn.transaction {
                 for epub in chunk {
                     if isCancelled?() == true { break }
 
                     autoreleasepool {
-                        let parsed = parseEPUBMetadata(epub: epub)
+                        let parsed = parseEPUBMetadata(
+                            epub: epub,
+                            isoFormatter: parseISOFormatter,
+                            ymdFormatter: parseYMDFormatter
+                        )
                         let nowStr = isoFormatter.string(from: Date())
                         let pubDateStr = parsed.pubDate.map { isoFormatter.string(from: $0) } ?? nowStr
                         let authorSort = CalibreFunctions.authorSort(of: parsed.authors)
@@ -129,12 +121,9 @@ public enum CalibreLibraryWriter {
                             return
                         }
 
-                        // 2. Extract and save cover if present
+                        // 2. Defer cover disk write until after transaction commits
                         if let coverData = parsed.coverData {
-                            let coverURL = coversDir.appendingPathComponent("\(bookID).jpg")
-                            if (try? coverData.write(to: coverURL)) != nil {
-                                _ = try? conn.run("UPDATE books SET has_cover = 1 WHERE id = ?", bookID)
-                            }
+                            pendingCovers.append((bookID: bookID, data: coverData))
                         }
 
                         // 3. Insert data row
@@ -199,6 +188,22 @@ public enum CalibreLibraryWriter {
                 }
             }
 
+            // Persist covers after SQLite commit so rolled-back transactions leave no orphan files
+            var savedCoverIDs: [Int64] = []
+            for item in pendingCovers {
+                let coverURL = coversDir.appendingPathComponent("\(item.bookID).jpg")
+                if (try? item.data.write(to: coverURL, options: .atomic)) != nil {
+                    savedCoverIDs.append(item.bookID)
+                }
+            }
+            if !savedCoverIDs.isEmpty {
+                try? conn.transaction {
+                    for bookID in savedCoverIDs {
+                        _ = try? conn.run("UPDATE books SET has_cover = 1 WHERE id = ?", bookID)
+                    }
+                }
+            }
+
             batchIndex = chunkEnd
         }
 
@@ -220,7 +225,11 @@ public enum CalibreLibraryWriter {
         var coverData: Data?
     }
 
-    private static func parseEPUBMetadata(epub: DiscoveredEPUB) -> ExtractedMetadata {
+    private static func parseEPUBMetadata(
+        epub: DiscoveredEPUB,
+        isoFormatter: ISO8601DateFormatter,
+        ymdFormatter: DateFormatter
+    ) -> ExtractedMetadata {
         var parser = EPUBParser(epubURL: epub.fileURL)
         try? parser.parse()
 
@@ -287,16 +296,8 @@ public enum CalibreLibraryWriter {
 
         // Date
         var pubDate: Date?
-        let isoFormatter = ISO8601DateFormatter()
-        isoFormatter.formatOptions = [.withInternetDateTime, .withDashSeparatorInDate]
         if let dateStr = ao3Record?.publishedDate ?? parser.opfDate {
-            pubDate = isoFormatter.date(from: dateStr)
-            if pubDate == nil {
-                let ymd = DateFormatter()
-                ymd.dateFormat = "yyyy-MM-dd"
-                ymd.locale = Locale(identifier: "en_US_POSIX")
-                pubDate = ymd.date(from: dateStr)
-            }
+            pubDate = isoFormatter.date(from: dateStr) ?? ymdFormatter.date(from: dateStr)
         }
 
         // Description / Comments

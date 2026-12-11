@@ -186,24 +186,30 @@ final class PaginationEngine: NSObject {
         webView?.evaluateJavaScript("window.ambrosiaScrollToAnchor(\(literal));", completionHandler: nil)
     }
 
-    func queryProgress(completion: @escaping (_ fraction: Double, _ column: Int, _ total: Int) -> Void) {
-        guard isReady, let webViewRef = webView else { completion(0, 0, 1); return }
+    func queryProgress(completion: @escaping (_ result: (fraction: Double, column: Int, total: Int)?) -> Void) {
+        guard isReady, let webViewRef = webView else { completion(nil); return }
         let progressJS = """
-        JSON.stringify({
-            f: window.ambrosiaProgressFraction(),
-            c: window.ambrosiaCurrentColumn(),
-            t: window.ambrosiaColumnCount()
-        });
+        (typeof window.ambrosiaProgressFraction === 'function'
+            && typeof window.ambrosiaCurrentColumn === 'function'
+            && typeof window.ambrosiaColumnCount === 'function')
+            ? JSON.stringify({
+                f: window.ambrosiaProgressFraction(),
+                c: window.ambrosiaCurrentColumn(),
+                t: window.ambrosiaColumnCount()
+            })
+            : null;
         """
         webViewRef.evaluateJavaScript(progressJS) { [weak self] result, _ in
-            guard let str = result as? String,
+            guard let self, self.isReady,
+                  let str = result as? String,
                   let data = str.data(using: .utf8),
-                  let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Double]
-            else { completion(0, 0, 1); return }
-            let fraction = dict["f"] ?? 0
-            let col = Int(dict["c"] ?? 0)
-            let total = Int(dict["t"] ?? 1)
-            completion(fraction, col, total)
+                  let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Double],
+                  let fraction = dict["f"],
+                  let rawCol = dict["c"],
+                  let rawTotal = dict["t"],
+                  rawTotal >= 1
+            else { completion(nil); return }
+            completion((fraction: fraction, column: Int(rawCol), total: Int(rawTotal)))
         }
     }
 }

@@ -84,6 +84,7 @@ actor WidgetLoopbackServer {
             return true
         } catch {
             logger.warning("WidgetLoopbackServer waitUntilListening timed out/failed: \(String(describing: error), privacy: .public)")
+            stop()
             return false
         }
     }

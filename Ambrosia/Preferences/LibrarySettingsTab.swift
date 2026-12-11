@@ -111,9 +111,7 @@ struct LibraryTab: View {
                 Label("EPUB Export", systemImage: "square.and.arrow.up").font(.headline)
             } footer: {
                 Text(
-                    "Directly copies original EPUBs 1:1 preserving series organization and metadata. " +
-                    "To normalize exported EPUBs into modern EPUB 3 packages conforming to the epub-otwarchive specification, " +
-                    "use the scripts/modernize_epubs.py command-line tool."
+                    "Copies original EPUB files 1:1 while preserving series organization and metadata."
                 )
                 .font(.caption).foregroundStyle(.secondary)
             }
@@ -140,8 +138,10 @@ struct LibraryTab: View {
         alert.alertStyle = .warning
         alert.addButton(withTitle: "Restore Defaults")
         alert.addButton(withTitle: "Cancel")
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        prefs.resetLibraryToDefaults()
+        WindowSheetPresenter.presentAlert(alert) { response in
+            guard response == .alertFirstButtonReturn else { return }
+            prefs.resetLibraryToDefaults()
+        }
     }
 }
 

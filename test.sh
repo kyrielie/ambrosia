@@ -13,6 +13,7 @@
 #                                  (xcodebuild -only-testing:PATTERN, e.g.
 #                                  AmbrosiaTests/CollectionStoreTests or
 #                                  AmbrosiaLogicTests/WidgetSuiteTests)
+#   ./test.sh --universal         Also verify universal (arm64 + x86_64) compilation
 #   ./test.sh -q | --quiet        Suppress xcodebuild's own output; only
 #                                  print the final pass/fail summary
 #   ./test.sh -h | --help         Show this message
@@ -29,8 +30,10 @@ LOGIC_SCHEME="AmbrosiaLogicTests"
 SCHEME="Ambrosia"
 TIMESTAMP="$(date +%s)"
 
+HOST_ARCH="$(uname -m)"
 RUN_LINT=1
 RUN_TESTS=1
+RUN_UNIVERSAL=0
 QUIET=0
 FILTER=""
 
@@ -44,6 +47,10 @@ while [[ $# -gt 0 ]]; do
       RUN_TESTS=0
       shift
       ;;
+    --universal)
+      RUN_UNIVERSAL=1
+      shift
+      ;;
     --filter)
       FILTER="${2:?--filter requires a PATTERN argument}"
       shift 2
@@ -53,7 +60,7 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     -h|--help)
-      sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *)
@@ -89,7 +96,7 @@ run_xcodebuild_scheme() {
   local xcodebuild_args=(
     -project "$PROJECT"
     -scheme "$target_scheme"
-    -destination "platform=macOS,arch=arm64"
+    -destination "platform=macOS,arch=${HOST_ARCH}"
     -resultBundlePath "$result_bundle"
     CODE_SIGNING_ALLOWED=NO
     CODE_SIGNING_REQUIRED=NO
@@ -136,6 +143,45 @@ if [[ "$RUN_TESTS" -eq 1 ]]; then
     run_xcodebuild_scheme "$LOGIC_SCHEME"
   else
     run_xcodebuild_scheme "$SCHEME"
+  fi
+fi
+
+if [[ "$RUN_UNIVERSAL" -eq 1 ]]; then
+  echo "==> Verifying universal compilation (arm64 + x86_64)"
+  univ_log="/tmp/${SCHEME}-universal-build.log"
+  univ_args=(
+    -project "$PROJECT"
+    -scheme "$SCHEME"
+    -configuration Release
+    -destination "generic/platform=macOS"
+    ARCHS="arm64 x86_64"
+    ONLY_ACTIVE_ARCH=NO
+    CODE_SIGNING_ALLOWED=NO
+    CODE_SIGNING_REQUIRED=NO
+    CODE_SIGN_IDENTITY=""
+    build
+  )
+  univ_status=0
+  set +e
+  if [[ "$QUIET" -eq 1 ]]; then
+    xcodebuild "${univ_args[@]}" >"$univ_log" 2>&1
+    univ_status=$?
+  elif command -v xcbeautify >/dev/null 2>&1; then
+    xcodebuild "${univ_args[@]}" 2>&1 | xcbeautify
+    univ_status=${PIPESTATUS[0]}
+  else
+    xcodebuild "${univ_args[@]}"
+    univ_status=$?
+  fi
+  set -e
+  if [[ "$univ_status" -ne 0 ]]; then
+    status=1
+    echo "==> Universal build failed (exit $univ_status)" >&2
+    if [[ "$QUIET" -eq 1 ]]; then
+      echo "    Full output: $univ_log" >&2
+    fi
+  else
+    echo "==> Universal build passed"
   fi
 fi
 

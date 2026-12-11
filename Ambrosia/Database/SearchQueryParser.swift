@@ -36,6 +36,10 @@ struct SearchQuery {
     var excludedAuthorTerms: [String] = []
     var excludedTitleTerms: [String] = []
     var excludedSeriesTerms: [String] = []
+    var scopedExcludedTagTerms: [SearchTerm] = []
+    var scopedExcludedAuthorTerms: [SearchTerm] = []
+    var scopedExcludedTitleTerms: [SearchTerm] = []
+    var scopedExcludedSeriesTerms: [SearchTerm] = []
     var wordCountGT: Int?
     var wordCountLT: Int?
 
@@ -79,9 +83,16 @@ struct SearchQuery {
     /// resolution, provided by the async caller via `AmbrosiaMetaDB.canonicalTerm`.
     /// When nil (seeds disabled or metaDB unavailable), the raw tag term is used.
     func asSingleFilterRule(resolvedTagTerm: String? = nil) -> FilterRule? {
+        guard excludedTagTerms.isEmpty && excludedAuthorTerms.isEmpty
+            && excludedTitleTerms.isEmpty && excludedSeriesTerms.isEmpty
+            && wordCountGT == nil && wordCountLT == nil else {
+            return nil
+        }
+        let hasFulltext = !(fulltextPhrase?.isEmpty ?? true)
         // Exactly one scoped term and no plain text
         if tagTerms.count == 1 && authorTerms.isEmpty && titleTerms.isEmpty
-            && seriesTerms.isEmpty && statusTerms.isEmpty && plainTerms.isEmpty && (semanticPhrase?.isEmpty ?? true) {
+            && seriesTerms.isEmpty && statusTerms.isEmpty && plainTerms.isEmpty
+            && !hasFulltext && (semanticPhrase?.isEmpty ?? true) {
             let term = scopedTagTerms.first ?? SearchTerm.parse(prefixValue: tagTerms[0])
             let resolvedTag = resolvedTagTerm ?? term.value
             // AO3 rating/warning/category tags get their proper field and operator.
@@ -102,7 +113,8 @@ struct SearchQuery {
             return FilterRule(field: field, op: op, value: resolvedTag)
         }
         if authorTerms.count == 1 && tagTerms.isEmpty && titleTerms.isEmpty
-            && seriesTerms.isEmpty && statusTerms.isEmpty && plainTerms.isEmpty && (semanticPhrase?.isEmpty ?? true) {
+            && seriesTerms.isEmpty && statusTerms.isEmpty && plainTerms.isEmpty
+            && !hasFulltext && (semanticPhrase?.isEmpty ?? true) {
             let term = scopedAuthorTerms.first ?? SearchTerm.parse(prefixValue: authorTerms[0])
             let op: FilterOperator
             switch term.mode {
@@ -114,7 +126,8 @@ struct SearchQuery {
             return FilterRule(field: .authorName, op: op, value: term.value)
         }
         if titleTerms.count == 1 && tagTerms.isEmpty && authorTerms.isEmpty
-            && seriesTerms.isEmpty && statusTerms.isEmpty && plainTerms.isEmpty && (semanticPhrase?.isEmpty ?? true) {
+            && seriesTerms.isEmpty && statusTerms.isEmpty && plainTerms.isEmpty
+            && !hasFulltext && (semanticPhrase?.isEmpty ?? true) {
             let term = scopedTitleTerms.first ?? SearchTerm.parse(prefixValue: titleTerms[0])
             let op: FilterOperator
             switch term.mode {
@@ -126,7 +139,8 @@ struct SearchQuery {
             return FilterRule(field: .title, op: op, value: term.value)
         }
         if seriesTerms.count == 1 && tagTerms.isEmpty && authorTerms.isEmpty
-            && titleTerms.isEmpty && statusTerms.isEmpty && plainTerms.isEmpty && (semanticPhrase?.isEmpty ?? true) {
+            && titleTerms.isEmpty && statusTerms.isEmpty && plainTerms.isEmpty
+            && !hasFulltext && (semanticPhrase?.isEmpty ?? true) {
             let term = scopedSeriesTerms.first ?? SearchTerm.parse(prefixValue: seriesTerms[0])
             let op: FilterOperator
             switch term.mode {
@@ -138,7 +152,8 @@ struct SearchQuery {
             return FilterRule(field: .series, op: op, value: term.value)
         }
         if statusTerms.count == 1 && tagTerms.isEmpty && authorTerms.isEmpty
-            && titleTerms.isEmpty && seriesTerms.isEmpty && plainTerms.isEmpty && (semanticPhrase?.isEmpty ?? true),
+            && titleTerms.isEmpty && seriesTerms.isEmpty && plainTerms.isEmpty
+            && !hasFulltext && (semanticPhrase?.isEmpty ?? true),
            let status = AO3CompletionStatus(userValue: statusTerms[0]) {
             return FilterRule(field: .status, op: .equals, value: status.rawValue)
         }
@@ -240,12 +255,16 @@ struct SearchQuery {
             rules.append(FilterRule(field: .authorName, op: .notEquals, value: author))
         }
 
-        for title in excludedTitleTerms {
-            rules.append(FilterRule(field: .title, op: .notContains, value: title))
+        for (index, title) in excludedTitleTerms.enumerated() {
+            let mode = scopedExcludedTitleTerms.indices.contains(index) ? scopedExcludedTitleTerms[index].mode : .contains
+            let op: FilterOperator = (mode == .exact) ? .notEquals : .notContains
+            rules.append(FilterRule(field: .title, op: op, value: title))
         }
 
-        for series in excludedSeriesTerms {
-            rules.append(FilterRule(field: .series, op: .notContains, value: series))
+        for (index, series) in excludedSeriesTerms.enumerated() {
+            let mode = scopedExcludedSeriesTerms.indices.contains(index) ? scopedExcludedSeriesTerms[index].mode : .contains
+            let op: FilterOperator = (mode == .exact) ? .notEquals : .notContains
+            rules.append(FilterRule(field: .series, op: op, value: series))
         }
 
         if let gt = wordCountGT {
@@ -478,26 +497,86 @@ struct SearchQueryParser {
         var excludedAuthors: [String] = []
         var excludedTitles: [String] = []
         var excludedSeries: [String] = []
+        var scopedExcludedTags: [SearchTerm] = []
+        var scopedExcludedAuthors: [SearchTerm] = []
+        var scopedExcludedTitles: [SearchTerm] = []
+        var scopedExcludedSeries: [SearchTerm] = []
         var wordGT: Int?
         var wordLT: Int?
         var plain: [String] = []
 
         let tokens = tokenize(trimmed)
         let prefixMap: [(String, (String) -> Void)] = [
-            ("-author:=", { val in excludedAuthors.append(unquoted(val)) }),
-            ("-author:~", { val in excludedAuthors.append(unquoted(val)) }),
-            ("-author:", { val in excludedAuthors.append(unquoted(val)) }),
-            ("-series:=", { val in excludedSeries.append(unquoted(val)) }),
-            ("-series:~", { val in excludedSeries.append(unquoted(val)) }),
-            ("-series:", { val in excludedSeries.append(unquoted(val)) }),
-            ("-title:=", { val in excludedTitles.append(unquoted(val)) }),
-            ("-title:~", { val in excludedTitles.append(unquoted(val)) }),
-            ("-title:", { val in excludedTitles.append(unquoted(val)) }),
-            ("-tag:=", { val in excludedTags.append(unquoted(val)) }),
-            ("-tag:~", { val in excludedTags.append(unquoted(val)) }),
-            ("-tag:", { val in excludedTags.append(unquoted(val)) }),
-            ("-warning:", { val in excludedTags.append(unquoted(val)) }),
-            ("-category:", { val in excludedTags.append(unquoted(val)) }),
+            ("-author:=", { val in
+                let clean = unquoted(val)
+                excludedAuthors.append(clean)
+                scopedExcludedAuthors.append(SearchTerm(mode: .exact, value: clean))
+            }),
+            ("-author:~", { val in
+                let clean = unquoted(val)
+                excludedAuthors.append(clean)
+                scopedExcludedAuthors.append(SearchTerm(mode: .regex, value: clean))
+            }),
+            ("-author:", { val in
+                let term = SearchTerm.parse(prefixValue: val)
+                excludedAuthors.append(term.value)
+                scopedExcludedAuthors.append(term)
+            }),
+            ("-series:=", { val in
+                let clean = unquoted(val)
+                excludedSeries.append(clean)
+                scopedExcludedSeries.append(SearchTerm(mode: .exact, value: clean))
+            }),
+            ("-series:~", { val in
+                let clean = unquoted(val)
+                excludedSeries.append(clean)
+                scopedExcludedSeries.append(SearchTerm(mode: .regex, value: clean))
+            }),
+            ("-series:", { val in
+                let term = SearchTerm.parse(prefixValue: val)
+                excludedSeries.append(term.value)
+                scopedExcludedSeries.append(term)
+            }),
+            ("-title:=", { val in
+                let clean = unquoted(val)
+                excludedTitles.append(clean)
+                scopedExcludedTitles.append(SearchTerm(mode: .exact, value: clean))
+            }),
+            ("-title:~", { val in
+                let clean = unquoted(val)
+                excludedTitles.append(clean)
+                scopedExcludedTitles.append(SearchTerm(mode: .regex, value: clean))
+            }),
+            ("-title:", { val in
+                let term = SearchTerm.parse(prefixValue: val)
+                excludedTitles.append(term.value)
+                scopedExcludedTitles.append(term)
+            }),
+            ("-tag:=", { val in
+                let clean = unquoted(val)
+                excludedTags.append(clean)
+                scopedExcludedTags.append(SearchTerm(mode: .exact, value: clean))
+            }),
+            ("-tag:~", { val in
+                let clean = unquoted(val)
+                excludedTags.append(clean)
+                scopedExcludedTags.append(SearchTerm(mode: .regex, value: clean))
+            }),
+            ("-tag:", { val in
+                let term = SearchTerm.parse(prefixValue: val)
+                excludedTags.append(term.value)
+                scopedExcludedTags.append(term)
+            }),
+            ("-warning:", { val in
+                let term = SearchTerm.parse(prefixValue: val)
+                excludedTags.append(term.value)
+                scopedExcludedTags.append(term)
+            }),
+            ("-category:", { val in
+                let term = SearchTerm.parse(prefixValue: val)
+                excludedTags.append(term.value)
+                scopedExcludedTags.append(term)
+            }),
             ("author:=", { val in
                 let clean = unquoted(val)
                 authors.append(clean)
@@ -648,6 +727,10 @@ struct SearchQueryParser {
         query.excludedAuthorTerms = excludedAuthors
         query.excludedTitleTerms = excludedTitles
         query.excludedSeriesTerms = excludedSeries
+        query.scopedExcludedTagTerms = scopedExcludedTags
+        query.scopedExcludedAuthorTerms = scopedExcludedAuthors
+        query.scopedExcludedTitleTerms = scopedExcludedTitles
+        query.scopedExcludedSeriesTerms = scopedExcludedSeries
         query.wordCountGT = wordGT
         query.wordCountLT = wordLT
         return query
@@ -657,11 +740,17 @@ struct SearchQueryParser {
         let lower = str.lowercased().trimmingCharacters(in: .whitespaces)
         if lower.hasSuffix("k") {
             let num = String(lower.dropLast())
-            if let doubleVal = Double(num) {
-                return Int(doubleVal * 1000)
+            if let doubleVal = Double(num), doubleVal.isFinite {
+                let scaled = doubleVal * 1000
+                guard scaled.isFinite, scaled >= 0, scaled < Double(Int.max) else {
+                    return nil
+                }
+                return Int(scaled)
             }
+            return nil
         }
-        return Int(lower)
+        guard let value = Int(lower), value >= 0 else { return nil }
+        return value
     }
 
     /// Splits input into tokens while respecting double quotes (e.g. `tag:"Slow Burn"`).

@@ -43,7 +43,7 @@ final class PR6HighlightAndEPUBTests: XCTestCase {
         _ = try await webView.evaluateJavaScript(HighlightBridge.selectionListenerJS)
 
         let idxMapBefore = try await webView.evaluateJavaScript(
-            "window.ambrosiaAnnotationEngine.buildTextIndex(document.body).fullText"
+            "window.ambrosiaAnnotationEngine.buildTextIndex(document.querySelector('section[data-spine-index=\"3\"]')).fullText"
         ) as? String ?? ""
         let expectedStart = try XCTUnwrap(idxMapBefore.range(of: "Paragraph 0")?.lowerBound.utf16Offset(in: idxMapBefore))
 
@@ -85,7 +85,7 @@ final class PR6HighlightAndEPUBTests: XCTestCase {
 
         // 3. 200 highlights render fast (O(N))
         let idxMap = try await webView.evaluateJavaScript(
-            "window.ambrosiaAnnotationEngine.buildTextIndex(document.body).fullText"
+            "window.ambrosiaAnnotationEngine.buildTextIndex(document.querySelector('section[data-spine-index=\"3\"]')).fullText"
         ) as? String ?? ""
         var batch: [Annotation] = []
         for idx in 1...200 {

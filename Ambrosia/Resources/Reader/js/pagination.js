@@ -218,16 +218,22 @@
     return true;
     }
 
-    window.ambrosiaHighlight = function (offset) {
+    window.ambrosiaHighlight = function (offset, spineIndex) {
+    var root = (spineIndex !== undefined && spineIndex !== null)
+    ? (document.querySelector('section[data-spine-index="' + spineIndex + '"]') || document.body)
+    : document.body;
+    if (window.ambrosiaNavigateToOffset) {
     window.ambrosiaNavigateToOffset(offset);
-    var endOffset = Math.min(offset + 80, _countAllChars());
+    }
+    var endOffset = Math.min(offset + 80, _countAllChars(root));
     _renderOverlayFlash(
     '__ambrosia_highlight__',
     offset,
     endOffset,
     'background-color:rgba(255,214,10,0.45);border-radius:2px;',
     500,
-    1500
+    1500,
+    root
     );
     };
 
@@ -246,7 +252,7 @@
     2000,
     root
     )) {
-    window.ambrosiaHighlight(offset);
+    window.ambrosiaHighlight(offset, spineIndex);
     }
     };
 

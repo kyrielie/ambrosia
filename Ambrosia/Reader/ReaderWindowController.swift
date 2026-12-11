@@ -239,10 +239,17 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
         case .default:
             window.titlebarAppearsTransparent = false
             window.backgroundColor = .windowBackgroundColor
+            window.appearance = ReaderPreferences.shared.resolvedLibraryNSAppearance
         case .blend:
             window.titlebarAppearsTransparent = true
-            window.backgroundColor = NSColor(cssHex: ReaderPreferences.shared.readerBackgroundColor) ?? .windowBackgroundColor
+            let bgColor = NSColor(cssHex: ReaderPreferences.shared.readerBackgroundColor) ?? .windowBackgroundColor
+            window.backgroundColor = bgColor
+            if let rgb = bgColor.usingColorSpace(.sRGB) {
+                let luminance = 0.2126 * rgb.redComponent + 0.7152 * rgb.greenComponent + 0.0722 * rgb.blueComponent
+                window.appearance = NSAppearance(named: luminance < 0.5 ? .darkAqua : .aqua)
+            }
         case .tinted:
+            window.appearance = ReaderPreferences.shared.resolvedLibraryNSAppearance
             let isDark = window.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             if let hex = ThemePaletteStore.shared.resolvedSurfaceHexSet(isDark: isDark)?.toolbarBackground,
                let color = NSColor(cssHex: hex) {
@@ -290,7 +297,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
     /// on the target screen.
     private func applyDefaultWindowSize() {
         guard let window else { return }
-        let screen  = window.screen ?? Self.screenUnderMouse() ?? NSScreen.main ?? NSScreen.screens[0]
+        guard let screen = window.screen ?? Self.screenUnderMouse() ?? NSScreen.main ?? NSScreen.screens.first else { return }
         let visible = screen.visibleFrame
 
         let size: NSSize
@@ -419,17 +426,17 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
         switch identifier {
         case .readerTOC:
             return makeButtonItem(identifier, label: "Table of Contents",
-                                  toolTip: "Table of Contents (⌘T)",
+                                  toolTip: Self.tooltip("Table of Contents", action: .showTOCSidebar),
                                   symbol: "list.bullet", action: #selector(tocClicked(_:)))
 
         case .readerSearch:
             return makeButtonItem(identifier, label: "Search in Book",
-                                  toolTip: "Search in Book (⌘F)",
+                                  toolTip: Self.tooltip("Search in Book", action: .toggleFindBar),
                                   symbol: "magnifyingglass", action: #selector(searchClicked(_:)))
 
         case .readerAnnotations:
             return makeButtonItem(identifier, label: "Annotations",
-                                  toolTip: "Annotations (⌘B)",
+                                  toolTip: Self.tooltip("Annotations", action: .showAnnotationSidebar),
                                   symbol: "highlighter", action: #selector(annotationsClicked(_:)))
 
         case .readerNavigation:
@@ -455,6 +462,13 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
     }
 
     // MARK: - Item Builders
+
+    static func tooltip(_ title: String, action: RebindableAction) -> String {
+        if let shortcut = ReaderPreferences.shared.keyBindings[action]?.displayString, !shortcut.isEmpty {
+            return "\(title) (\(shortcut))"
+        }
+        return title
+    }
 
     private func makeButtonItem(_ identifier: NSToolbarItem.Identifier,
                                 label: String,

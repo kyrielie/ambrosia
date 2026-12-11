@@ -77,6 +77,7 @@ public enum CalibreFTSWriter {
     public static func indexLibrary(
         at rootURL: URL,
         batchSize: Int = 10,
+        forceReindexBookIDs: Set<Int64> = [],
         progress: ((FTSProgress) -> Void)? = nil,
         isCancelled: (() -> Bool)? = nil
     ) throws -> Int {
@@ -92,31 +93,30 @@ public enum CalibreFTSWriter {
         // Read books from metadata.db to resolve path -> book ID
         let metaURL = rootURL.appendingPathComponent("metadata.db")
         let metaConn = try Connection(metaURL.path, readonly: true)
+        metaConn.busyTimeout = 5.0
 
         var pathToID: [String: Int64] = [:]
         var idToTitle: [Int64: String] = [:]
-        if let rows = try? metaConn.prepare("SELECT id, path, title FROM books") {
-            for row in rows {
-                if let id = row[0] as? Int64, let path = row[1] as? String {
-                    pathToID[path] = id
-                    idToTitle[id] = row[2] as? String ?? "Untitled"
-                }
+        let metaRows = try metaConn.prepare("SELECT id, path, title FROM books")
+        while let row = try metaRows.failableNext() {
+            if let id = row[0] as? Int64, let path = row[1] as? String {
+                pathToID[path] = id
+                idToTitle[id] = row[2] as? String ?? "Untitled"
             }
         }
 
         // Check which books already have text in books_text
         var indexedBookIDs = Set<Int64>()
-        if let rows = try? ftsConn.prepare("SELECT book FROM books_text WHERE format = 'EPUB'") {
-            for row in rows {
-                if let bookID = row[0] as? Int64 {
-                    indexedBookIDs.insert(bookID)
-                }
+        let ftsRows = try ftsConn.prepare("SELECT book FROM books_text WHERE format = 'EPUB'")
+        while let row = try ftsRows.failableNext() {
+            if let bookID = row[0] as? Int64 {
+                indexedBookIDs.insert(bookID)
             }
         }
 
-        // Filter to unindexed books
+        // Filter to unindexed or explicitly invalidated books
         let unindexed = pathToID.compactMap { path, bookID -> (id: Int64, path: String, title: String)? in
-            guard !indexedBookIDs.contains(bookID) else { return nil }
+            guard !indexedBookIDs.contains(bookID) || forceReindexBookIDs.contains(bookID) else { return nil }
             return (id: bookID, path: path, title: idToTitle[bookID] ?? "Untitled")
         }.sorted { $0.id < $1.id }
 
@@ -163,6 +163,13 @@ public enum CalibreFTSWriter {
                         let fullText = textParts.joined(separator: "\n\n")
                         let textSize = Int64(fullText.utf8.count)
                         let formatSize = (try? FileManager.default.attributesOfItem(atPath: bookFileURL.path)[.size] as? NSNumber)?.int64Value ?? 0
+
+                        if forceReindexBookIDs.contains(item.id) {
+                            _ = try? ftsConn.run(
+                                "DELETE FROM books_text WHERE book = ? AND format = 'EPUB'",
+                                item.id
+                            )
+                        }
 
                         _ = try? ftsConn.run(
                             """

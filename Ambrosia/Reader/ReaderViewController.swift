@@ -341,6 +341,11 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
         config.userContentController.add(scriptMessageHandler, name: "highlightAdded")
         config.userContentController.add(scriptMessageHandler, name: "highlightTapped")
         config.userContentController.add(scriptMessageHandler, name: "consoleLog")   // JS console → Xcode log
+        config.userContentController.addUserScript(WKUserScript(
+            source: AnnotationEngineJS.script,
+            injectionTime: .atDocumentEnd,
+            forMainFrameOnly: true
+        ))
 
         let container = NSView()
         container.wantsLayer = true
@@ -523,6 +528,10 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
         loadTask?.cancel()
         loadTask = nil
         autoSaveDebouncer.cancel()
+        resizeDebounce.cancel()
+        preferencesReloadDebounce.cancel()
+        searchDebounceTimer?.invalidate()
+        searchDebounceTimer = nil
         inputMonitor.removeAll()
         saveTimer?.invalidate()
         saveTimer = nil
@@ -541,6 +550,10 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
         loadTask?.cancel()
         loadTask = nil
         autoSaveDebouncer.cancel()
+        resizeDebounce.cancel()
+        preferencesReloadDebounce.cancel()
+        searchDebounceTimer?.invalidate()
+        searchDebounceTimer = nil
         webView.stopLoading()
         webView.configuration.userContentController.removeAllScriptMessageHandlers()
         webView.loadHTMLString("", baseURL: nil)
@@ -608,11 +621,34 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
         #endif
     }
 
+    /// Returns true only for safe non-link initial document loads (`about:blank` or
+    /// the active work's extracted image base URL), rejecting redirects/forms/external URLs.
+    static func isAllowedNonLinkNavigation(
+        type: WKNavigationType,
+        url: URL?,
+        allowedBaseURLs: [URL]
+    ) -> Bool {
+        guard type == .other else { return false }
+        guard let url else { return true }
+        if url.scheme?.lowercased() == "about" { return true }
+        guard url.isFileURL else { return false }
+        let targetPath = url.standardizedFileURL.path
+        return allowedBaseURLs.contains { base in
+            let basePath = base.standardizedFileURL.path
+            return targetPath == basePath || targetPath.hasPrefix(basePath + "/")
+        }
+    }
+
     func webView(_ webView: WKWebView,
                  decidePolicyFor navigationAction: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard navigationAction.navigationType == .linkActivated else {
-            decisionHandler(.allow)
+            let allowed = Self.isAllowedNonLinkNavigation(
+                type: navigationAction.navigationType,
+                url: navigationAction.request.url,
+                allowedBaseURLs: workImageBaseURLs
+            )
+            decisionHandler(allowed ? .allow : .cancel)
             return
         }
 
@@ -960,18 +996,33 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
     @MainActor
     func showError(_ message: String) {
         clearErrorView()
-        let errorView = VStack(spacing: 14) {
-            Image(systemName: "book.closed")
-                .font(.system(size: 48))
-                .foregroundStyle(.quaternary)
-            Text("Could Not Open Book")
-                .font(.title3)
-                .foregroundStyle(.tertiary)
+        let bookFolderURL = AppDelegate.shared?.session.activeURL?.appendingPathComponent(book.relativePath)
+        let errorView = ContentUnavailableView {
+            Label("Could Not Open Book", systemImage: "book.closed")
+                .foregroundStyle(.primary)
+        } description: {
             Text(message)
-                .font(.callout)
-                .foregroundStyle(.quaternary)
+                .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
-                .frame(maxWidth: 320)
+                .frame(maxWidth: 360)
+        } actions: {
+            HStack(spacing: 10) {
+                Button("Retry") { [weak self] in
+                    guard let self else { return }
+                    self.clearErrorView()
+                    Task { @MainActor in
+                        await self.loadEPUB()
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+
+                if let folderURL = bookFolderURL {
+                    Button("Reveal in Finder") {
+                        NSWorkspace.shared.activateFileViewerSelecting([folderURL])
+                    }
+                    .buttonStyle(.bordered)
+                }
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .preferredColorScheme(ReaderPreferences.shared.resolvedLibraryColorScheme)

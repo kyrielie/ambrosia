@@ -33,8 +33,11 @@ public enum HybridSearchCoordinator {
         var semanticRanks: [Int: Int] = [:]
         var semanticScores: [Int: Double] = [:]
 
-        for (rankIndex, bookID) in lexicalIDs.enumerated() {
-            let rank = rankIndex + 1
+        var nextLexicalRank = 1
+        for bookID in lexicalIDs {
+            guard lexicalRanks[bookID] == nil else { continue }
+            let rank = nextLexicalRank
+            nextLexicalRank += 1
             lexicalRanks[bookID] = rank
             if lexicalIsRanked {
                 scores[bookID, default: 0.0] += 1.0 / (kConstant + Double(rank))
@@ -43,8 +46,11 @@ public enum HybridSearchCoordinator {
             }
         }
 
-        for (rankIndex, hit) in semanticHits.enumerated() {
-            let rank = rankIndex + 1
+        var nextSemanticRank = 1
+        for hit in semanticHits {
+            guard semanticRanks[hit.id] == nil else { continue }
+            let rank = nextSemanticRank
+            nextSemanticRank += 1
             semanticRanks[hit.id] = rank
             semanticScores[hit.id] = hit.score
             scores[hit.id, default: 0.0] += 1.0 / (kConstant + Double(rank))

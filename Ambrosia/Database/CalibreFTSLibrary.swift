@@ -15,8 +15,10 @@ import Foundation
 ///     `user_version` is not the one this code was written against).
 ///
 /// Invariants:
-///   - Opened `readonly: true`. Never written to, no write PRAGMAs, no hot-journal
-///     recovery (D21). A read-only failure surfaces as `FTSSearchError.sqlite`.
+///   - Normal operation is `readonly: true` with no write PRAGMAs (D21). If opening
+///     read-only fails on a writable file (e.g. hot rollback journal), a one-shot
+///     read-write recovery runs and closes its handle before reopening `readonly: true`.
+///     Any remaining failure surfaces as `FTSSearchError.sqlite`.
 ///   - No `LIMIT` anywhere (D8). Ids only, unranked, `DISTINCT book` (D11).
 ///   - Lock discipline (D20): every statement is drained into memory and reset with no
 ///     suspension point in between; `BEGIN` is never issued.
@@ -60,6 +62,10 @@ actor CalibreFTSLibrary {
         self.control = SearchControl(handle: opened.conn.handle)
     }
 
+    deinit {
+        control.swap(handle: nil)
+    }
+
     /// Releases SQLite connection handle before deleting or vacuuming `full-text-search.db`.
     func close() {
         control.swap(handle: nil)
@@ -90,9 +96,19 @@ actor CalibreFTSLibrary {
             // SQLite refuses to open read-only (error: attempt to write a readonly database)
             // because recovery requires write access. If the file is writable, opening
             // read-write once lets SQLite recover the journal cleanly before opening read-only.
-            if FileManager.default.isWritableFile(atPath: ftsURL.path),
-               let recovered = try? Connection(ftsURL.path, readonly: false) {
-                _ = try? recovered.execute("PRAGMA schema_version;")
+            if FileManager.default.isWritableFile(atPath: ftsURL.path) {
+                let recoveredOK: Bool = {
+                    guard let recovered = try? Connection(ftsURL.path, readonly: false) else {
+                        return false
+                    }
+                    recovered.busyTimeout = 10
+                    _ = try? recovered.execute("PRAGMA schema_version;")
+                    return true
+                }()
+                guard recoveredOK else {
+                    log("could not open full-text-search.db for hot-journal recovery: \(error)")
+                    return nil
+                }
                 do {
                     conn = try Connection(ftsURL.path, readonly: true)
                 } catch {

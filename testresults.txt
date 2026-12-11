@@ -1,24 +1,61 @@
 {
   "devicesAndConfigurations" : [
-
+    {
+      "device" : {
+        "architecture" : "arm64",
+        "deviceId" : "00006000-0014084634E2801E",
+        "deviceName" : "My Mac",
+        "modelName" : "MacBook Pro",
+        "osBuildNumber" : "24H241",
+        "osVersion" : "15.8.3",
+        "platform" : "macOS"
+      },
+      "expectedFailures" : 0,
+      "failedTests" : 2,
+      "passedTests" : 1186,
+      "skippedTests" : 5,
+      "testPlanConfiguration" : {
+        "configurationId" : "1",
+        "configurationName" : "Test Scheme Action"
+      }
+    }
   ],
   "environmentDescription" : "Ambrosia · Built with macOS 15.8.3",
   "expectedFailures" : 0,
-  "failedTests" : 0,
-  "finishTime" : 1796926447.559,
-  "passedTests" : 0,
-  "result" : "unknown",
-  "skippedTests" : 0,
-  "startTime" : 1796926442.805,
+  "failedTests" : 2,
+  "finishTime" : 1796962154.645,
+  "passedTests" : 1186,
+  "result" : "Failed",
+  "skippedTests" : 5,
+  "startTime" : 1796962015.292,
   "statistics" : [
 
   ],
   "testFailures" : [
-
+    {
+      "failureText" : "XCTAssertFalse failed",
+      "targetName" : "AmbrosiaTests",
+      "testIdentifier" : 529,
+      "testIdentifierString" : "LibraryIndexManagerTests/testAmbrosiaMetaDBPrunesTestDatabases()",
+      "testIdentifierURL" : "test://com.apple.xcode/Ambrosia/AmbrosiaTests/LibraryIndexManagerTests/testAmbrosiaMetaDBPrunesTestDatabases",
+      "testName" : "testAmbrosiaMetaDBPrunesTestDatabases()"
+    },
+    {
+      "failureText" : "XCTAssertEqual failed: (\"Optional(5)\") is not equal to (\"Optional(6)\")",
+      "targetName" : "AmbrosiaTests",
+      "testIdentifier" : 717,
+      "testIdentifierString" : "PR6HighlightAndEPUBTests/testCrossParagraphElementSelectionAndEditOnlyNonOverlapAndBatchSpeed()",
+      "testIdentifierURL" : "test://com.apple.xcode/Ambrosia/AmbrosiaTests/PR6HighlightAndEPUBTests/testCrossParagraphElementSelectionAndEditOnlyNonOverlapAndBatchSpeed",
+      "testName" : "testCrossParagraphElementSelectionAndEditOnlyNonOverlapAndBatchSpeed()"
+    }
   ],
   "title" : "Test - Ambrosia",
   "topInsights" : [
-
+    {
+      "category" : "Longest Test Runs",
+      "impact" : "88% of duration",
+      "text" : "51 longest test runs with outlier durations exceeding 1.26s (three standard deviations)"
+    }
   ],
-  "totalTestCount" : 0
+  "totalTestCount" : 1193
 }

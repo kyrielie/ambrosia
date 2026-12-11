@@ -21,7 +21,22 @@ enum CollectionAssignment {
     private static var pendingSeriesActions: [String: [SeriesPressAction]] = [:]
     private static var pendingSeriesRefreshes: [String: [() async -> Void]] = [:]
     private static var seriesActionTasks: [String: Task<Void, Never>] = [:]
+    private static var seriesActionTaskTokens: [String: UUID] = [:]
     private(set) static var inFlightSeriesFlagKeys: Set<String> = []
+
+    /// True whenever any debounced or in-flight Like, Read Later, or Series flag
+    /// mutation has not finished persisting to SQLite.
+    static var hasPendingWrites: Bool {
+        !pendingLikedIDs.isEmpty
+            || !pendingReadLaterIDs.isEmpty
+            || !pendingSeriesActions.isEmpty
+            || !inFlightLikedIDs.isEmpty
+            || !inFlightReadLaterIDs.isEmpty
+            || !inFlightSeriesFlagKeys.isEmpty
+            || likedDebounceTask != nil
+            || readLaterDebounceTask != nil
+            || !seriesActionTasks.isEmpty
+    }
 
     private struct FlushedBatch {
         let targetStore: CollectionStore?
@@ -58,6 +73,7 @@ enum CollectionAssignment {
         likedDebounceTask = nil
         for task in seriesActionTasks.values { task.cancel() }
         seriesActionTasks.removeAll()
+        seriesActionTaskTokens.removeAll()
         pendingReadLaterIDs.removeAll()
         pendingLikedIDs.removeAll()
         inFlightReadLaterIDs.removeAll()
@@ -224,10 +240,11 @@ enum CollectionAssignment {
     static func toggleLiked(
         calibreIDs: [Int],
         session: LibrarySession,
+        desiredState: Bool? = nil,
         onRefresh: (() async -> Void)? = nil
     ) {
         guard !calibreIDs.isEmpty else { return }
-        let shouldLike = !calibreIDs.allSatisfy { session.effectiveLikedIDs.contains($0) }
+        let shouldLike = desiredState ?? !calibreIDs.allSatisfy { session.effectiveLikedIDs.contains($0) }
         for id in calibreIDs {
             if shouldLike {
                 if !session.effectiveLikedIDs.contains(id) { session.explicitLikedIDs.insert(id) }
@@ -285,10 +302,11 @@ enum CollectionAssignment {
     static func toggleReadLater(
         calibreIDs: [Int],
         session: LibrarySession,
+        desiredState: Bool? = nil,
         onRefresh: (() async -> Void)? = nil
     ) {
         guard !calibreIDs.isEmpty else { return }
-        let shouldAdd = !calibreIDs.allSatisfy { session.effectiveReadLaterIDs.contains($0) }
+        let shouldAdd = desiredState ?? !calibreIDs.allSatisfy { session.effectiveReadLaterIDs.contains($0) }
         for id in calibreIDs {
             if shouldAdd {
                 if !session.effectiveReadLaterIDs.contains(id) { session.explicitReadLaterIDs.insert(id) }
@@ -410,21 +428,28 @@ enum CollectionAssignment {
         if let onRefresh { pendingSeriesRefreshes[queueKey, default: []].append(onRefresh) }
         guard seriesActionTasks[queueKey] == nil else { return }
         let targetStore = session.collectionStore
+        let taskToken = UUID()
+        seriesActionTaskTokens[queueKey] = taskToken
         seriesActionTasks[queueKey] = Task { @MainActor in
             while !Task.isCancelled, session.collectionStore === targetStore {
                 await Task.yield()
+                guard !Task.isCancelled, session.collectionStore === targetStore else { break }
                 let actions = pendingSeriesActions.removeValue(forKey: queueKey) ?? []
                 if actions.isEmpty { break }
                 let refreshes = pendingSeriesRefreshes.removeValue(forKey: queueKey) ?? []
                 _ = try? await targetStore?.applySeriesActions(
                     collectionID: collectionID, seriesID: seriesID, actions: actions
                 )
+                guard !Task.isCancelled, session.collectionStore === targetStore else { break }
                 session.noteCollectionMutationPersisted()
                 for refresh in refreshes { await refresh() }
             }
-            seriesActionTasks[queueKey] = nil
-            pendingSeriesRefreshes[queueKey] = nil
-            inFlightSeriesFlagKeys.remove(queueKey)
+            if seriesActionTaskTokens[queueKey] == taskToken {
+                seriesActionTaskTokens[queueKey] = nil
+                seriesActionTasks[queueKey] = nil
+                pendingSeriesRefreshes[queueKey] = nil
+                inFlightSeriesFlagKeys.remove(queueKey)
+            }
         }
     }
 }

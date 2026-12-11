@@ -162,7 +162,7 @@ enum AO3MetadataExtractor {
                 series: [],
                 rating: nil,
                 warnings: [],
-                extractedAt: ISO8601DateFormatter().string(from: Date())
+                extractedAt: Date.ISO8601FormatStyle().format(Date())
             )
 
             if let link = try doc.select("p.message a[href*=\\/works\\/], p.message a[href*=works]").first() {

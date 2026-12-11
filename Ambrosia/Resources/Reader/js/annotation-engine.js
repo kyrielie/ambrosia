@@ -273,6 +273,8 @@
             if (!node || typeof document === 'undefined') return document.body;
             var el = node.nodeType === 3 ? node.parentElement : node;
             if (el && el.closest) {
+                var section = el.closest('section[data-spine-index]');
+                if (section) return section;
                 var work = el.closest('.ambrosia-work');
                 if (work) return work;
             }
@@ -425,21 +427,10 @@
             return decodeURIComponent(escape(bin));
         }
 
-        function renderBatchEncoded(payloadBase64) {
-            var jsonStr = decodeBase64UTF8(payloadBase64);
-            var payload = JSON.parse(jsonStr);
-            var items = payload.annotations || [];
+        function renderGroupInRoot(root, items, reanchored, orphanedIDs) {
             var pageStart = window._ambrosiaPageStart || 0;
             var pageEnd = window._ambrosiaPageEnd || Number.MAX_SAFE_INTEGER;
-            var root = document.body;
-            if (payload.workCalibreID !== undefined && payload.workCalibreID !== null) {
-                var scoped = document.querySelector('.ambrosia-work[data-work-calibre-id="' + payload.workCalibreID + '"]');
-                if (scoped) root = scoped;
-            }
-
             var index = buildTextIndex(root);
-            var reanchored = [];
-            var orphanedIDs = [];
             var resolved = [];
 
             for (var i = 0; i < items.length; i++) {
@@ -549,8 +540,156 @@
                     lastWrappedStart = itemToWrap._s;
                 }
             }
+        }
+
+        function renderBatchEncoded(payloadBase64) {
+            var jsonStr = decodeBase64UTF8(payloadBase64);
+            var payload = JSON.parse(jsonStr);
+            var items = payload.annotations || [];
+            var workRoot = document.body;
+            if (payload.workCalibreID !== undefined && payload.workCalibreID !== null) {
+                var scoped = document.querySelector('.ambrosia-work[data-work-calibre-id="' + payload.workCalibreID + '"]');
+                if (scoped) workRoot = scoped;
+            }
+
+            var reanchored = [];
+            var orphanedIDs = [];
+            var workSections = workRoot.querySelectorAll('section[data-spine-index]');
+
+            if (workSections && workSections.length > 0) {
+                // Scroll mode: unify on spine-local UTF-16 coordinates (D8), grouping annotations by section.
+                var groups = [];
+                var groupByKey = {};
+                for (var i = 0; i < items.length; i++) {
+                    var item = items[i];
+                    var sec = null;
+                    if (typeof item.spineIndex === 'number' && item.spineIndex >= 0 && item.spineIndex < workSections.length) {
+                        sec = workSections[item.spineIndex];
+                    } else if (typeof item.spineIndex === 'number') {
+                        sec = workRoot.querySelector('section[data-spine-index="' + item.spineIndex + '"]');
+                    }
+                    var targetRoot = sec || workRoot;
+                    var key = sec ? ('s:' + (sec.getAttribute('data-spine-index') || i)) : 'work';
+                    if (!groupByKey[key]) {
+                        groupByKey[key] = { root: targetRoot, items: [] };
+                        groups.push(groupByKey[key]);
+                    }
+                    groupByKey[key].items.push(item);
+                }
+                for (var g = 0; g < groups.length; g++) {
+                    renderGroupInRoot(groups[g].root, groups[g].items, reanchored, orphanedIDs);
+                }
+            } else {
+                renderGroupInRoot(workRoot, items, reanchored, orphanedIDs);
+            }
 
             return JSON.stringify({ reanchored: reanchored, orphanedIDs: orphanedIDs });
+        }
+
+        // Shared overlay flash helpers available in both Scroll and Paginated modes (P3-07, P3-11).
+        function _clearOverlay(id) {
+            var existing = document.getElementById(id);
+            if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+        }
+
+        function _resolveOverlayRoot(spineIndex) {
+            if (spineIndex !== undefined && spineIndex !== null) {
+                return document.querySelector('section[data-spine-index="' + spineIndex + '"]') || document.body;
+            }
+            return document.body;
+        }
+
+        function _nodeAtCharInScope(offset, scope) {
+            var idx = buildTextIndex(scope || document.body);
+            if (idx.nodes.length === 0) return null;
+            var clamped = Math.max(0, Math.min(offset, idx.length));
+            for (var i = 0; i < idx.nodes.length; i++) {
+                var nStart = idx.offsets[i];
+                var nEnd = nStart + idx.nodes[i].length;
+                if (clamped <= nEnd) {
+                    return { node: idx.nodes[i], localOffset: clamped - nStart, total: idx.length };
+                }
+            }
+            var last = idx.nodes[idx.nodes.length - 1];
+            return { node: last, localOffset: last.length, total: idx.length };
+        }
+
+        function _renderOverlayFlash(id, startOffset, endOffset, rectStyle, holdMs, fadeMs, root) {
+            _clearOverlay(id);
+            var scope = root || document.body;
+            var pos = _nodeAtCharInScope(startOffset, scope);
+            var endPos = _nodeAtCharInScope(endOffset, scope);
+            if (!pos || !endPos) return false;
+            var range = document.createRange();
+            range.setStart(pos.node, pos.localOffset);
+            range.setEnd(endPos.node, endPos.localOffset);
+            var rects = range.getClientRects();
+            if (!rects || rects.length === 0) return false;
+            var overlay = document.createElement('ambrosia-flash');
+            overlay.id = id;
+            var fadeSec = (fadeMs / 1000).toFixed(2);
+            overlay.style.cssText =
+                'position:fixed !important;left:0 !important;top:0 !important;width:0 !important;height:0 !important;' +
+                'pointer-events:none !important;z-index:2147483646 !important;opacity:1;transition:opacity ' + fadeSec + 's;';
+            for (var i = 0; i < rects.length; i++) {
+                var r = rects[i];
+                if (r.width <= 0 || r.height <= 0) continue;
+                var box = document.createElement('ambrosia-flash-rect');
+                box.style.cssText =
+                    'position:fixed !important;left:' + r.left + 'px !important;top:' + r.top + 'px !important;' +
+                    'width:' + r.width + 'px !important;height:' + r.height + 'px !important;' +
+                    'pointer-events:none !important;' + rectStyle;
+                overlay.appendChild(box);
+            }
+            if (!overlay.firstChild) return false;
+            (document.documentElement || document.body).appendChild(overlay);
+            setTimeout(function() {
+                overlay.style.opacity = '0';
+                setTimeout(function() {
+                    if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+                }, fadeMs);
+            }, holdMs);
+            return true;
+        }
+
+        if (!window.ambrosiaHighlight) {
+            window.ambrosiaHighlight = function(offset, spineIndex) {
+                var root = _resolveOverlayRoot(spineIndex);
+                if (window.ambrosiaNavigateToOffset) {
+                    window.ambrosiaNavigateToOffset(offset);
+                }
+                var idx = buildTextIndex(root);
+                var endOffset = Math.min(offset + 80, idx.length);
+                _renderOverlayFlash(
+                    '__ambrosia_highlight__',
+                    offset,
+                    endOffset,
+                    'background-color:rgba(255,214,10,0.45);border-radius:2px;',
+                    500,
+                    1500,
+                    root
+                );
+            };
+        }
+
+        if (!window.ambrosiaGlowPassage) {
+            window.ambrosiaGlowPassage = function(offset, length, anchorPhrase, spineIndex) {
+                var root = _resolveOverlayRoot(spineIndex);
+                var idx = buildTextIndex(root);
+                var targetLength = (length > 0) ? Math.min(length, 300) : 100;
+                var endOffset = Math.min(offset + targetLength, idx.length);
+                if (!_renderOverlayFlash(
+                    '__ambrosia_passage_glow__',
+                    offset,
+                    endOffset,
+                    'background-color:rgba(255,200,0,0.35);box-shadow:0 0 8px rgba(255,200,0,0.45);border-radius:4px;',
+                    1500,
+                    2000,
+                    root
+                )) {
+                    window.ambrosiaHighlight(offset, spineIndex);
+                }
+            };
         }
 
         window.ambrosiaAnnotationEngine = {

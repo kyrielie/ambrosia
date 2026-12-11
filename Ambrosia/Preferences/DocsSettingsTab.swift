@@ -91,7 +91,7 @@ struct DocsTab: View {
                     syntaxRow(syntax: "Shift+Cmd+F", description: "Open Search Library Body Text window")
                     syntaxRow(syntax: "Shift+Cmd+D", description: "Toggle Filter Drawer")
                     syntaxRow(syntax: "Cmd+1 / Cmd+2", description: "Switch between List view and Email view")
-                    syntaxRow(syntax: "Cmd+,", description: "Open Preferences")
+                    syntaxRow(syntax: "Cmd+,", description: "Open Settings")
                     syntaxRow(syntax: "Space", description: "Toggle Quick Look / Book Info inspector")
                     syntaxRow(syntax: "Esc", description: "Dismiss search completions, filter drawer, or popover")
                 }

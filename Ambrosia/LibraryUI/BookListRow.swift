@@ -332,9 +332,9 @@ struct BookListRow: View, Equatable {
                 optimisticLiked = next
                 onLikeToggle()
             }, label: {
-                Image(systemName: effectiveLiked ? "star.fill" : "star")
+                Image(systemName: effectiveLiked ? "heart.fill" : "heart")
                     .font(.system(size: 14))
-                    .foregroundStyle(effectiveLiked ? Color.yellow : Color.secondary)
+                    .foregroundStyle(effectiveLiked ? Color.pink : Color.secondary)
                     .frame(width: 24, height: 24)
                     .contentShape(Rectangle())
             })

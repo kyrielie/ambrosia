@@ -10,7 +10,10 @@ enum IncrementalFilterFlag {
     static let defaultsKey = "incrementalFilterEvaluation"
 
     static var isEnabled: Bool {
-        if let stored = UserDefaults.standard.object(forKey: defaultsKey) as? Bool { return stored }
+        if !AppEnvironment.isRunningTests,
+           let stored = UserDefaults.standard.object(forKey: defaultsKey) as? Bool {
+            return stored
+        }
         #if DEBUG
         return true
         #else
@@ -91,7 +94,7 @@ struct FilterEvaluator {
             if needsCollection && expression.referencesSeriesOrMergedCollection {
                 collectionMap[SystemCollectionID.seriesOrMergedName] = (try? await metaDB.leadsAtLeastOneSeriesIDs()) ?? []
             }
-            if needsCollection {
+            if needsCollection && expression.referencesFailedExtractionCollection {
                 let failedIDs = Set((try? await metaDB.allAO3Diagnostics(failedOnly: false).map(\.calibreID)) ?? [])
                 collectionMap[SystemCollectionID.failedExtractionName] = failedIDs
             }

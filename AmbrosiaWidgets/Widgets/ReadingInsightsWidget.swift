@@ -319,6 +319,8 @@ private struct ReadingInsightsWidgetView: View {
                                 Text(month.label)
                                     .font(.system(size: 8.5, weight: .medium))
                                     .foregroundStyle(Color(widgetHex: palette.secondaryTextHex))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.75)
                             }
                             .frame(maxWidth: .infinity)
                         }

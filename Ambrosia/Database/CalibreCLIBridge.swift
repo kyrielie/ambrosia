@@ -130,15 +130,26 @@ enum CalibreCLIBridge {
                     }
                 }
 
+                if state.withLock({ $0.cancelled }) {
+                    process.terminationHandler = nil
+                    continuation.resume(throwing: CancellationError())
+                    return
+                }
+
+                // Enter before process.run() so a fast-exiting process cannot
+                // run terminationHandler's group.wait() before pipe readers start.
+                group.enter()
+                group.enter()
                 do {
                     try process.run()
-                    group.enter()
+                    if state.withLock({ $0.cancelled }) && process.isRunning {
+                        process.terminate()
+                    }
                     DispatchQueue.global(qos: .userInitiated).async {
                         let data = outPipe.fileHandleForReading.readDataToEndOfFile()
                         state.withLock { $0.outData = data }
                         group.leave()
                     }
-                    group.enter()
                     DispatchQueue.global(qos: .userInitiated).async {
                         let data = errPipe.fileHandleForReading.readDataToEndOfFile()
                         state.withLock { $0.errData = data }
@@ -146,6 +157,8 @@ enum CalibreCLIBridge {
                     }
                 } catch {
                     process.terminationHandler = nil
+                    group.leave()
+                    group.leave()
                     continuation.resume(throwing: error)
                 }
             }

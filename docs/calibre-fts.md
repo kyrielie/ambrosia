@@ -110,7 +110,7 @@ something this repo has observed.
   Every call stats the path and compares `(st_dev, st_ino)` with the value taken before
   the connection was opened; a mismatch reopens (full open sequence). A missing file
   throws `.sqlite` and is not cached. The index stamp is `(device, inode, data_version)`.
-- Hot journals: when an interrupted write leaves a hot rollback journal (-journal) or WAL, SQLite refuses read-only connections (`attempt to write a readonly database`). `CalibreFTSLibrary.openConnection` now automatically checks if the file is writable, performs a brief read-write open so SQLite recovers the journal, and then proceeds with read-only access. If the file is not writable, opening the library in Calibre once clears it.
+- Hot journals (D21): when an interrupted write leaves a hot rollback journal (`-journal`) or WAL, SQLite refuses read-only connections (`attempt to write a readonly database`). Because `full-text-search.db` is regenerable, `CalibreFTSLibrary.openConnection` performs a one-shot read-write open when the file is writable, closes that recovery handle completely, and then reopens the database `readonly: true`. If the file is not writable or reopening still fails, the error surfaces as `.sqlite` and opening the library in Calibre once clears it.
 - Network or cloud-synced library folders: SQLite locking is unreliable there. Documented
   limitation, no code (D24).
 - Vacuum: Calibre's `VACUUM fts_db` is user-initiated only (found by reading its source,

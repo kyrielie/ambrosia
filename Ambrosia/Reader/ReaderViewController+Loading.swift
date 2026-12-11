@@ -22,15 +22,19 @@ extension ReaderViewController {
         }
         let libraryRoot = URL(fileURLWithPath: pathStr)
         do {
+            guard !Task.isCancelled else { return }
             let record = await fetchAO3Record()
+            guard !Task.isCancelled else { return }
             let loaded = try await loadWorks(for: target, libraryRoot: libraryRoot, primaryAO3Record: record)
+            guard !Task.isCancelled else { return }
             var fetchedStates: [Int: BookState] = [:]
             if let metaDB = await MainActor.run(body: { AppDelegate.shared?.session.metaDB }) {
                 fetchedStates = await metaDB.bookStates(for: loaded.workIDs)
             }
+            guard !Task.isCancelled else { return }
 
             await MainActor.run { [weak self] in
-                guard let self else { return }
+                guard let self, !Task.isCancelled else { return }
                 for (cid, st) in fetchedStates {
                     self.bookStates[cid] = st
                 }
@@ -58,6 +62,7 @@ extension ReaderViewController {
                 }
             }
         } catch {
+            if error is CancellationError || Task.isCancelled { return }
             await MainActor.run { self.showError(error.localizedDescription) }
         }
     }

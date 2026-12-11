@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// Simple viewer for `error_log` (see `AmbrosiaMetaDB.recentErrors`), opened
@@ -103,10 +104,21 @@ struct ErrorLogView: View {
                     }
                     Text(entry.message)
                         .font(.body)
-                    if let calibreID = entry.calibreID {
-                        Text("Book ID: \(calibreID)")
+                        .textSelection(.enabled)
+                    HStack(spacing: 10) {
+                        if let calibreID = entry.calibreID {
+                            Button("Open Work #\(calibreID)") {
+                                openWorkInReader(calibreID: calibreID)
+                            }
+                            .buttonStyle(.link)
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("Copy") {
+                            copyEntry(entry)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
                     }
                 }
                 .padding(.vertical, 4)
@@ -130,6 +142,26 @@ struct ErrorLogView: View {
             errorMessage = error.localizedDescription
         }
         isLoading = false
+    }
+
+    private func copyEntry(_ entry: ErrorLogEntry) {
+        var text = "[\(Self.dateFormatter.string(from: entry.occurredAt))] [\(entry.subsystem)/\(entry.operation)] \(entry.message)"
+        if let calibreID = entry.calibreID {
+            text += " (Work #\(calibreID))"
+        }
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(text, forType: .string)
+    }
+
+    private func openWorkInReader(calibreID: Int) {
+        guard let library = session.library else { return }
+        Task { @MainActor in
+            let books = await library.booksForIDs([calibreID])
+            if let book = books.first {
+                AppDelegate.shared?.openReaderWindow(book: book)
+            }
+        }
     }
 
     @MainActor

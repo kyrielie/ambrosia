@@ -98,7 +98,14 @@ public enum VectorStore {
     }
 
     public static func write(_ matrix: EmbeddingMatrix, to url: URL) throws {
-        guard matrix.values.count == matrix.rows * matrix.dimension else {
+        guard matrix.rows >= 0,
+              matrix.dimension >= 0,
+              matrix.rows <= Int(UInt32.max),
+              matrix.dimension <= Int(UInt32.max) else {
+            throw CocoaError(.fileWriteInvalidFileName)
+        }
+        let (expectedElements, overflow) = matrix.rows.multipliedReportingOverflow(by: matrix.dimension)
+        guard !overflow, matrix.values.count == expectedElements else {
             throw CocoaError(.fileWriteInvalidFileName)
         }
         var data = Data()

@@ -150,8 +150,9 @@ extension EPUBParser {
                 bodyContent = Self.rewriteImageReferences(in: bodyContent, imageBaseURL: imageBase)
             }
             let globalSpineIndex = payload.index + spineIndexOffset
+            let escapedID = xmlEscape(payload.id)
             return """
-            <section data-spine-index="\(globalSpineIndex)" data-spine-id="\(payload.id)">
+            <section data-spine-index="\(globalSpineIndex)" data-spine-id="\(escapedID)">
             \(bodyContent)
             </section>
             """
@@ -313,7 +314,10 @@ extension EPUBParser {
         _ = try? scriptElement.appendChild(DataNode(Array(scriptText.utf8), []))
         _ = try? head.appendChild(scriptElement)
 
-        return (try? doc.outerHtml()) ?? xhtml
+        if let html = try? doc.outerHtml() {
+            return html
+        }
+        return fallbackSanitise(xhtml, userCSS: userCSS, spineIndex: spineIndex)
     }
 
     /// Extracts the content between <body> and </body> tags, or the whole string if not found,
@@ -371,19 +375,22 @@ extension EPUBParser {
     /// and active attributes (event handlers, javascript: URLs).
     private static func cleanDOM(_ doc: Document, removeParagraphIndents: Bool, collapseSpacerParagraphs: Bool) {
         // 1. Remove active and styling elements
-        if let elementsToRemove = try? doc.select("link[rel*='stylesheet'], link[rel*='Stylesheet'], style, script, iframe, object, embed, base") {
+        let selector = "link[rel*='stylesheet'], link[rel*='Stylesheet'], style, script, iframe, "
+            + "object, embed, base, meta[http-equiv], form, noscript, template"
+        if let elementsToRemove = try? doc.select(selector) {
             for el in elementsToRemove {
                 _ = try? el.remove()
             }
         }
 
-        // 2. Remove inline style attributes and JavaScript event handlers / javascript: URLs
+        // 2. Remove inline style attributes, event handlers, and unsafe URL schemes
         if let allElements = try? doc.getAllElements() {
-            let urlAttrs: Set<String> = ["href", "src", "xlink:href", "action", "data"]
+            let urlAttrs: Set<String> = ["href", "src", "xlink:href", "action", "formaction", "data"]
             for el in allElements {
                 if el.hasAttr("style") {
                     _ = try? el.removeAttr("style")
                 }
+                let tagName = el.tagName().lowercased()
                 guard let attrs = el.getAttributes() else { continue }
                 for attr in attrs.asList() {
                     let key = attr.getKey()
@@ -393,8 +400,7 @@ extension EPUBParser {
                         continue
                     }
                     if urlAttrs.contains(lower) {
-                        let val = attr.getValue().trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                        if val.hasPrefix("javascript:") {
+                        if !isSafeURLAttributeValue(attr.getValue(), tagName: tagName, attrName: lower) {
                             _ = try? el.removeAttr(key)
                         }
                     }
@@ -715,6 +721,32 @@ extension EPUBParser {
         return false
     }
 
+    /// Validates URL attribute values after stripping ASCII control characters and whitespace
+    /// that HTML/WebKit URL parsers ignore before scheme resolution.
+    private static func isSafeURLAttributeValue(_ raw: String, tagName: String, attrName: String) -> Bool {
+        let stripped = String(raw.unicodeScalars.filter { $0.value > 0x20 && $0.value != 0x7F }).lowercased()
+        if stripped.isEmpty { return true }
+        // Relative URLs and fragment links have no ':' before '/', '?', or '#'.
+        if let colonIdx = stripped.firstIndex(of: ":") {
+            let prefix = stripped[..<colonIdx]
+            let isRelative = prefix.contains("/") || prefix.contains("?") || prefix.contains("#")
+            if !isRelative {
+                if prefix == "http" || prefix == "https" || prefix == "mailto" {
+                    return true
+                }
+                if prefix == "data" && tagName == "img" && attrName == "src" {
+                    let allowedDataImages = [
+                        "data:image/png;", "data:image/jpeg;", "data:image/jpg;",
+                        "data:image/gif;", "data:image/webp;", "data:image/avif;"
+                    ]
+                    return allowedDataImages.contains { stripped.hasPrefix($0) }
+                }
+                return false
+            }
+        }
+        return true
+    }
+
     /// Fallback sanitisation using regular expressions if SwiftSoup parsing fails on severely malformed markup.
     private static func fallbackSanitise(
         _ xhtml: String,
@@ -722,21 +754,23 @@ extension EPUBParser {
         spineIndex: Int
     ) -> String {
         var html = xhtml
-        html = html.replacingOccurrences(
-            of: #"<link[^>]+stylesheet[^>]*/?>|<link[^>]+rel\s*=\s*["']stylesheet["'][^>]*/?>"#,
-            with: "", options: .regularExpression)
-        html = html.replacingOccurrences(
-            of: #"<style[^>]*>[\s\S]*?</style>"#,
-            with: "", options: .regularExpression)
-        html = html.replacingOccurrences(
-            of: #"\s+style\s*=\s*"[^"]*""#,
-            with: "", options: .regularExpression)
-        html = html.replacingOccurrences(
-            of: #"\s+style\s*=\s*'[^']*'"#,
-            with: "", options: .regularExpression)
-        html = html.replacingOccurrences(
-            of: #"<script[^>]*>[\s\S]*?</script>"#,
-            with: "", options: .regularExpression)
+        let regexes = [
+            #"(?i)<link[^>]+stylesheet[^>]*/?>|<link[^>]+rel\s*=\s*["']stylesheet["'][^>]*/?>"#,
+            #"(?i)<style[^>]*>[\s\S]*?</style>"#,
+            #"(?i)<script[^>]*>[\s\S]*?</script>"#,
+            #"(?i)<script[^>]*/?>"#,
+            #"(?i)<(?:iframe|object|embed|form|noscript|template)[^>]*>[\s\S]*?</(?:iframe|object|embed|form|noscript|template)>"#,
+            #"(?i)<(?:iframe|object|embed|base|form)[^>]*/?>"#,
+            #"(?i)<meta[^>]+http-equiv[^>]*>"#,
+            #"(?i)\s+style\s*=\s*"[^"]*""#,
+            #"(?i)\s+style\s*=\s*'[^']*'"#,
+            #"(?i)\s+(?:on[a-z]+|srcdoc)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)"#,
+            #"(?i)\s+(?:href|src|xlink:href|action|formaction|data)\s*=\s*"\s*(?:javascript|vbscript|data):[^"]*""#,
+            #"(?i)\s+(?:href|src|xlink:href|action|formaction|data)\s*=\s*'\s*(?:javascript|vbscript|data):[^']*'"#
+        ]
+        for pattern in regexes {
+            html = html.replacingOccurrences(of: pattern, with: "", options: .regularExpression)
+        }
 
         let injection = """
         <style>

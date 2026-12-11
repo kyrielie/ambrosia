@@ -114,10 +114,10 @@ struct FilterDrawerView: View {
                     onClear()
                     onDismiss()
                 } label: {
-                    Label("Clear All", systemImage: "trash")
+                    Label("Clear Filters", systemImage: "trash")
                 }
                 .buttonStyle(.borderless).foregroundStyle(.red)
-                .disabled(draftExpression.isEmpty)
+                .disabled(!draftExpression.groups.flatMap(\.rules).contains(where: { $0.field != .collection }))
 
                 Spacer()
 
@@ -207,7 +207,7 @@ private struct GroupSection: View {
 
             // Rules
             if group.rules.isEmpty {
-                Text("No rules — tap + Rule to add one.")
+                Text("No rules — click + Rule to add one.")
                     .font(.caption).foregroundStyle(.tertiary)
                     .padding(.horizontal, 20).padding(.bottom, 6)
             } else {
@@ -354,9 +354,12 @@ struct FilterRuleRow: View {
                     HStack {
                         Text(rating.rawValue)
                         if let level = rating.level {
-                            Text("(\(["", "low", "", "", "high"][min(level, 4)]))")
-                                .foregroundStyle(.secondary)
-                                .font(.caption)
+                            let hint = ["", "low", "", "", "high"][min(level, 4)]
+                            if !hint.isEmpty {
+                                Text("(\(hint))")
+                                    .foregroundStyle(.secondary)
+                                    .font(.caption)
+                            }
                         }
                     }
                     .tag(rating.rawValue)
@@ -384,7 +387,7 @@ struct FilterRuleRow: View {
                 get: { rule.matchVariants ?? false },
                 set: { rule.matchVariants = $0 }
             )
-            HStack(spacing: 6) {
+            VStack(alignment: .leading, spacing: 4) {
                 FilterValueTextField(
                     placeholder: placeholder,
                     text: $rule.value,
@@ -394,18 +397,20 @@ struct FilterRuleRow: View {
                 ) { selected in
                     rule.value = selected
                 }
-                Picker("", selection: limitBinding) {
-                    Text("First").tag(1)
-                    Text("First 2").tag(2)
-                    Text("First 3").tag(3)
-                    Text("First 5").tag(5)
+                HStack(spacing: 8) {
+                    Picker("", selection: limitBinding) {
+                        Text("First").tag(1)
+                        Text("First 2").tag(2)
+                        Text("First 3").tag(3)
+                        Text("First 5").tag(5)
+                    }
+                    .labelsHidden()
+                    .frame(width: 85)
+                    Toggle("Variants", isOn: variantsBinding)
+                        .toggleStyle(.checkbox)
+                        .font(.caption)
+                        .help("Match spelling and alias variants of the tag")
                 }
-                .labelsHidden()
-                .frame(width: 85)
-                Toggle("Variants", isOn: variantsBinding)
-                    .toggleStyle(.checkbox)
-                    .font(.caption)
-                    .help("Match spelling and alias variants of the tag")
             }
         case .relationshipCount:
             let variantsBinding = Binding<Bool>(

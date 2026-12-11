@@ -141,17 +141,29 @@ enum CalibreTrashManager {
         }
 
         // 5. Migrate reading state, annotations, and collection memberships to winners after removal succeeds
+        var migrationError: Error?
         if let metaDB = session.metaDB {
             for loserID in uniqueLosers {
                 if let winnerID = winnerByLoserID[loserID] {
-                    try await metaDB.transferBookState(fromLoserID: loserID, toWinnerID: winnerID)
+                    do {
+                        try await metaDB.transferBookState(fromLoserID: loserID, toWinnerID: winnerID)
+                    } catch {
+                        if migrationError == nil { migrationError = error }
+                    }
                 }
             }
-            try? await metaDB.cleanupDeletedBooks(calibreIDs: uniqueLosers)
+            do {
+                try await metaDB.cleanupDeletedBooks(calibreIDs: uniqueLosers)
+            } catch {
+                if migrationError == nil { migrationError = error }
+            }
         }
 
-        // 6. Refresh session caches and UI
+        // 6. Always refresh session caches and UI even if metadata migration had a partial failure
         await session.checkForLibraryChanges(force: true)
+        if let migrationError {
+            throw migrationError
+        }
         return result
     }
 
@@ -230,23 +242,27 @@ enum CalibreTrashManager {
         }.value
     }
 
-    private static func resolveTrashTargets(
+    static func resolveTrashTargets(
         rootURL: URL,
         dbURL: URL,
         bookIDs: [Int],
         mode: LibraryMutationMode
     ) -> [URL] {
         guard let conn = try? Connection(dbURL.path, readonly: true) else { return [] }
+        let stdRoot = rootURL.standardizedFileURL.path
+        let rootPrefix = stdRoot.hasSuffix("/") ? stdRoot : stdRoot + "/"
         var urls: [URL] = []
         for bookID in bookIDs {
             if let relPath = try? conn.scalar("SELECT path FROM books WHERE id = ?", bookID) as? String,
                !relPath.isEmpty {
-                let target = rootURL.appendingPathComponent(relPath)
-                urls.append(target)
+                let target = rootURL.appendingPathComponent(relPath).standardizedFileURL
+                if target.path.hasPrefix(rootPrefix), target.path != stdRoot {
+                    urls.append(target)
+                }
             }
             if mode == .standalone {
-                let cover = rootURL.appendingPathComponent(".covers/\(bookID).jpg")
-                if FileManager.default.fileExists(atPath: cover.path) {
+                let cover = rootURL.appendingPathComponent(".covers/\(bookID).jpg").standardizedFileURL
+                if cover.path.hasPrefix(rootPrefix), FileManager.default.fileExists(atPath: cover.path) {
                     urls.append(cover)
                 }
             }

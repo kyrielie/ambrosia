@@ -1,4 +1,5 @@
 import Foundation
+import os
 import AppKit
 import OSLog
 
@@ -158,15 +159,17 @@ struct ExportManager {
                     filterResult: filterResult,
                     toolbarState: toolbarState
                 )
-                let csv = exportToCSV(rows: rows, tagOptions: tagOptions)
                 do {
-                    try csv.write(to: url, atomically: true, encoding: .utf8)
+                    try await Task.detached(priority: .userInitiated) {
+                        let csv = exportToCSV(rows: rows, tagOptions: tagOptions)
+                        try csv.write(to: url, atomically: true, encoding: .utf8)
+                    }.value
                 } catch {
                     let alert = NSAlert()
                     alert.messageText = "Export Failed"
                     alert.informativeText = error.localizedDescription
                     alert.alertStyle = .warning
-                    alert.runModal()
+                    await WindowSheetPresenter.presentAlert(alert)
                 }
             }
         }
@@ -395,7 +398,8 @@ struct ExportManager {
                         var seenFolderNames = Set<String>()
                         targetFolders = entries.compactMap { entry -> (URL, Int?, String?)? in
                             let sanitizedName = CalibreBook.sanitizedForFilename(entry.seriesName)
-                            let idSuffix = entry.ao3SeriesID ?? entry.calibreSeriesID.map(String.init) ?? ""
+                            let rawIDSuffix = entry.ao3SeriesID ?? entry.calibreSeriesID.map(String.init) ?? ""
+                            let idSuffix = rawIDSuffix.isEmpty ? "" : CalibreBook.sanitizedForFilename(rawIDSuffix)
                             let folderName = idSuffix.isEmpty ? sanitizedName : "\(sanitizedName)-\(idSuffix)"
                             guard seenFolderNames.insert(folderName).inserted else { return nil }
                             return (destination.appendingPathComponent(folderName), entry.seriesIndex, entry.seriesName)
@@ -424,13 +428,18 @@ struct ExportManager {
                             continue
                         }
 
-                        if options.overwriteExisting && FileManager.default.fileExists(atPath: dest.path) {
-                            try? FileManager.default.removeItem(at: dest)
-                        }
+                        let fm = FileManager.default
+                        let stagingURL = targetFolder.url.appendingPathComponent(".\(dest.lastPathComponent).tmp-\(UUID().uuidString)")
                         do {
-                            try FileManager.default.copyItem(at: source, to: dest)
+                            try fm.copyItem(at: source, to: stagingURL)
+                            if options.overwriteExisting && fm.fileExists(atPath: dest.path) {
+                                _ = try fm.replaceItemAt(dest, withItemAt: stagingURL)
+                            } else {
+                                try fm.moveItem(at: stagingURL, to: dest)
+                            }
                             copiedThisBook = true
                         } catch let copyErr {
+                            try? fm.removeItem(at: stagingURL)
                             exportLogger.error("Direct copy failed for book ID \(book.id) to '\(dest.path)': \(copyErr.localizedDescription)")
                         }
                     }
@@ -506,17 +515,17 @@ struct ExportManager {
         panel.begin { response in
             guard response == .OK, let destination = panel.url else { return }
 
-            if books.count >= largeExportThreshold {
-                let confirm = NSAlert()
-                confirm.messageText = "Export \(books.count) EPUBs?"
-                confirm.informativeText = "This will copy \(books.count) files to \"\(destination.lastPathComponent)\" and may take a while."
-                confirm.addButton(withTitle: "Export")
-                confirm.addButton(withTitle: "Cancel")
-                confirm.alertStyle = .warning
-                guard confirm.runModal() == .alertFirstButtonReturn else { return }
-            }
+            Task { @MainActor in
+                if books.count >= largeExportThreshold {
+                    let confirm = NSAlert()
+                    confirm.messageText = "Export \(books.count) EPUBs?"
+                    confirm.informativeText = "This will copy \(books.count) files to \"\(destination.lastPathComponent)\" and may take a while."
+                    confirm.addButton(withTitle: "Export")
+                    confirm.addButton(withTitle: "Cancel")
+                    confirm.alertStyle = .warning
+                    guard await WindowSheetPresenter.presentAlert(confirm) == .alertFirstButtonReturn else { return }
+                }
 
-            Task {
                 let (copied, skipped) = await exportEPUBs(
                     books: books,
                     libraryRoot: libraryRoot,
@@ -564,34 +573,22 @@ struct ExportManager {
         }
         alert.addButton(withTitle: "OK")
 
-        let targetWin = window ?? NSApp.keyWindow ?? NSApp.mainWindow
-        if let targetWin {
-            if targetWin.attachedSheet == nil {
-                alert.beginSheetModal(for: targetWin) { _ in }
-            } else {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                    let win = window ?? NSApp.keyWindow ?? NSApp.mainWindow
-                    if let win, win.attachedSheet == nil {
-                        alert.beginSheetModal(for: win) { _ in }
-                    } else {
-                        alert.runModal()
-                    }
-                }
-            }
-        } else {
-            alert.runModal()
-        }
+        WindowSheetPresenter.presentAlert(alert, for: window)
     }
 
     // MARK: - Helpers
 
-    /// ISO date string for a Date value (yyyy-MM-dd).
-    /// Internal (not private): reused by AnnotationExportManager.
-    static func isoDate(_ date: Date) -> String {
+    private static let isoDateFormatterLock = OSAllocatedUnfairLock<DateFormatter>(initialState: {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd"
         formatter.locale = Locale(identifier: "en_US_POSIX")
-        return formatter.string(from: date)
+        return formatter
+    }())
+
+    /// ISO date string for a Date value (yyyy-MM-dd).
+    /// Internal (not private): reused by AnnotationExportManager.
+    static func isoDate(_ date: Date) -> String {
+        isoDateFormatterLock.withLock { $0.string(from: date) }
     }
 
     /// §5: Map AO3 completion state to a human-readable string using the new case names.
@@ -638,13 +635,20 @@ extension CalibreBook {
                         idSource: ExportFilenameIDSource = .ao3ThenCalibre,
                         seriesIndexPrefix: Int? = nil) -> String {
         let base = Self.sanitizedForFilename(displayTitle)
-        let suffix = ao3?.workID ?? String(id)
+        let rawWorkID = ao3?.workID?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let sanitizedWorkID = rawWorkID.flatMap { raw -> String? in
+            guard !raw.isEmpty else { return nil }
+            let clean = Self.sanitizedForFilename(raw)
+            return clean == "Untitled" ? nil : clean
+        }
+        let suffix = sanitizedWorkID ?? String(id)
         let prefix = seriesIndexPrefix.map { String(format: "%02d - ", $0) } ?? ""
         return "\(prefix)\(base)-\(suffix).epub"
     }
 
     /// Strip characters that are illegal or problematic in macOS filenames.
-    /// Truncates to 120 characters to stay well under HFS+ limits.
+    /// Truncates to 120 characters to stay well under HFS+ limits and guards
+    /// against empty names or dot-only traversal segments (`.`, `..`).
     static func sanitizedForFilename(_ raw: String) -> String {
         // Characters forbidden in macOS filenames (HFS+): / and NUL.
         // We also strip characters that cause problems cross-platform or in shells.
@@ -657,7 +661,10 @@ extension CalibreBook {
         let collapsed = cleaned.components(separatedBy: .whitespacesAndNewlines)
             .filter { !$0.isEmpty }
             .joined(separator: " ")
-        // Truncate — String.prefix returns a Substring; convert to String
-        return String(collapsed.prefix(120))
+        let truncated = String(collapsed.prefix(120))
+        if truncated.isEmpty || truncated.allSatisfy({ $0 == "." }) {
+            return "Untitled"
+        }
+        return truncated
     }
 }

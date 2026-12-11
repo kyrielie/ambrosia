@@ -503,14 +503,21 @@ struct ReadingGoalView: View {
                             }
 
                             GeometryReader { geo in
+                                let clampedFraction = min(1.0, max(0.0, fraction))
+                                let fillWidth: CGFloat = clampedFraction > 0
+                                    ? min(geo.size.width, max(4, geo.size.width * clampedFraction))
+                                    : 0
                                 ZStack(alignment: .leading) {
                                     RoundedRectangle(cornerRadius: 3)
                                         .fill(Color.secondary.opacity(0.12))
                                         .frame(height: 6)
-                                    RoundedRectangle(cornerRadius: 3)
-                                        .fill(barColor)
-                                        .frame(width: max(4, geo.size.width * fraction), height: 6)
+                                    if fillWidth > 0 {
+                                        RoundedRectangle(cornerRadius: 3)
+                                            .fill(barColor)
+                                            .frame(width: fillWidth, height: 6)
+                                    }
                                 }
+                                .clipShape(RoundedRectangle(cornerRadius: 3))
                             }
                             .frame(height: 6)
                         }
@@ -1143,7 +1150,7 @@ struct ReadingGoalView: View {
                     alert.messageText = "Failed to Save Goal"
                     alert.informativeText = error.localizedDescription
                     alert.alertStyle = .warning
-                    alert.runModal()
+                    WindowSheetPresenter.presentAlert(alert)
                 }
             }
         }
@@ -1168,7 +1175,7 @@ struct ReadingGoalView: View {
                     alert.messageText = "Failed to Delete Goal"
                     alert.informativeText = error.localizedDescription
                     alert.alertStyle = .warning
-                    alert.runModal()
+                    WindowSheetPresenter.presentAlert(alert)
                 }
             }
         }

@@ -121,14 +121,22 @@ enum BlockedMenuBuilder {
         value: String,
         session: LibrarySession
     ) {
-        Task {
-            _ = try? await session.metaDB?.addVisibilityRule(
-                ruleType: .block,
-                field: field,
-                value: value,
-                matchMode: .exact
-            )
-            await session.refreshVisibilityRules()
+        Task { @MainActor in
+            do {
+                _ = try await session.metaDB?.addVisibilityRule(
+                    ruleType: .block,
+                    field: field,
+                    value: value,
+                    matchMode: .exact
+                )
+                await session.refreshVisibilityRules()
+            } catch {
+                let alert = NSAlert()
+                alert.messageText = "Could Not Add Visibility Rule"
+                alert.informativeText = error.localizedDescription
+                alert.alertStyle = .warning
+                await WindowSheetPresenter.presentAlert(alert)
+            }
         }
     }
 }
@@ -252,10 +260,18 @@ struct VisibilityRulesView: View {
                             Toggle("", isOn: Binding(
                                 get: { rule.enabled },
                                 set: { enabled in
-                                    Task {
-                                        try? await session.metaDB?.setVisibilityRuleEnabled(id: rule.id, enabled: enabled)
-                                        await session.refreshVisibilityRules()
-                                        await reload()
+                                    Task { @MainActor in
+                                        do {
+                                            try await session.metaDB?.setVisibilityRuleEnabled(id: rule.id, enabled: enabled)
+                                            await session.refreshVisibilityRules()
+                                            await reload()
+                                        } catch {
+                                            let alert = NSAlert()
+                                            alert.messageText = "Could Not Update Visibility Rule"
+                                            alert.informativeText = error.localizedDescription
+                                            alert.alertStyle = .warning
+                                            await WindowSheetPresenter.presentAlert(alert)
+                                        }
                                     }
                                 }
                             ))
@@ -280,10 +296,18 @@ struct VisibilityRulesView: View {
                             Spacer()
 
                             Button(role: .destructive) {
-                                Task {
-                                    try? await session.metaDB?.deleteVisibilityRule(id: rule.id)
-                                    await session.refreshVisibilityRules()
-                                    await reload()
+                                Task { @MainActor in
+                                    do {
+                                        try await session.metaDB?.deleteVisibilityRule(id: rule.id)
+                                        await session.refreshVisibilityRules()
+                                        await reload()
+                                    } catch {
+                                        let alert = NSAlert()
+                                        alert.messageText = "Could Not Delete Visibility Rule"
+                                        alert.informativeText = error.localizedDescription
+                                        alert.alertStyle = .warning
+                                        await WindowSheetPresenter.presentAlert(alert)
+                                    }
                                 }
                             } label: {
                                 Image(systemName: "trash")
@@ -336,14 +360,22 @@ struct VisibilityRulesView: View {
                                 let ao3 = (try? await session.metaDB?.ao3Metadata(for: [book.id]))?[book.id]
                                 let field: VisibilityRuleField = (ao3?.workID != nil) ? .workID : .calibreID
                                 let value = ao3?.workID ?? String(book.id)
-                                _ = try? await session.metaDB?.addVisibilityRule(
-                                    ruleType: .allow,
-                                    field: field,
-                                    value: value,
-                                    matchMode: .exact
-                                )
-                                await session.refreshVisibilityRules()
-                                await reload()
+                                do {
+                                    _ = try await session.metaDB?.addVisibilityRule(
+                                        ruleType: .allow,
+                                        field: field,
+                                        value: value,
+                                        matchMode: .exact
+                                    )
+                                    await session.refreshVisibilityRules()
+                                    await reload()
+                                } catch {
+                                    let alert = NSAlert()
+                                    alert.messageText = "Could Not Whitelist Work"
+                                    alert.informativeText = error.localizedDescription
+                                    alert.alertStyle = .warning
+                                    await WindowSheetPresenter.presentAlert(alert)
+                                }
                             }
                         }
                         .buttonStyle(.bordered)
@@ -359,15 +391,23 @@ struct VisibilityRulesView: View {
         let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         newValue = ""
-        Task {
-            _ = try? await session.metaDB?.addVisibilityRule(
-                ruleType: ruleType,
-                field: newField,
-                value: trimmed,
-                matchMode: newMatchMode
-            )
-            await session.refreshVisibilityRules()
-            await reload()
+        Task { @MainActor in
+            do {
+                _ = try await session.metaDB?.addVisibilityRule(
+                    ruleType: ruleType,
+                    field: newField,
+                    value: trimmed,
+                    matchMode: newMatchMode
+                )
+                await session.refreshVisibilityRules()
+                await reload()
+            } catch {
+                let alert = NSAlert()
+                alert.messageText = "Could Not Add Visibility Rule"
+                alert.informativeText = error.localizedDescription
+                alert.alertStyle = .warning
+                await WindowSheetPresenter.presentAlert(alert)
+            }
         }
     }
 

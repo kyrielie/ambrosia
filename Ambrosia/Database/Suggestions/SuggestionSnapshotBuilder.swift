@@ -29,7 +29,8 @@ public enum SuggestionSnapshotBuilder {
         var primaryRoles: [AO3TagRole] = []
         var roleMasks: [UInt8] = []
 
-        for row in try db.prepare(tagsSQL) {
+        let tagsStmt = try db.prepare(tagsSQL)
+        while let row = try tagsStmt.failableNext() {
             guard let name = row[0] as? String else { continue }
             let freq = (row[1] as? Int64).map(Int.init) ?? 1
             let roleInfo = tagTypes[name] ?? (primaryRole: .unknown, roleMask: 0)
@@ -58,7 +59,8 @@ public enum SuggestionSnapshotBuilder {
         var authorNames: [String] = []
         var authorFreqs: [Int] = []
 
-        for row in try db.prepare(authorsSQL) {
+        let authorsStmt = try db.prepare(authorsSQL)
+        while let row = try authorsStmt.failableNext() {
             guard let name = row[0] as? String else { continue }
             let freq = (row[1] as? Int64).map(Int.init) ?? 1
             authorNames.append(name)
@@ -79,7 +81,8 @@ public enum SuggestionSnapshotBuilder {
         var seriesNames: [String] = []
         var seriesFreqs: [Int] = []
 
-        for row in try db.prepare(seriesSQL) {
+        let seriesStmt = try db.prepare(seriesSQL)
+        while let row = try seriesStmt.failableNext() {
             guard let name = row[0] as? String else { continue }
             let freq = (row[1] as? Int64).map(Int.init) ?? 1
             seriesNames.append(name)

@@ -398,13 +398,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             let quitButton = alert.addButton(withTitle: "Quit Anyway")
             quitButton.hasDestructiveAction = true
 
-            let response = alert.runModal()
-            if response == .alertFirstButtonReturn {
-                return .terminateCancel
-            } else {
-                DatabaseMaintenanceCoordinator.shared.cancelAll()
-                return .terminateNow
+            WindowSheetPresenter.presentAlert(alert, for: libraryWindowController?.window) { response in
+                if response == .alertFirstButtonReturn {
+                    NSApp.reply(toApplicationShouldTerminate: false)
+                } else {
+                    DatabaseMaintenanceCoordinator.shared.cancelAll()
+                    NSApp.reply(toApplicationShouldTerminate: true)
+                }
             }
+            return .terminateLater
         }
 
         libraryWindowController?.toolbarStateForCommands?.flushPendingLastView()
@@ -412,7 +414,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         let hasOpenReaders = ReaderWindowController.hasOpenWindows || libraryWindowController?.currentReaderVC != nil
         let hasFeedServer = session?.feedServer != nil
-        if hasOpenReaders || hasFeedServer || WidgetSnapshotWriter.shared.hasPendingWrite {
+        let hasPendingWrites = WidgetSnapshotWriter.shared.hasPendingWrite
+            || CollectionAssignment.hasPendingWrites
+            || AnnotationBackupManager.shared.hasPendingBackupsSync
+        if hasOpenReaders || hasFeedServer || hasPendingWrites {
             Task { @MainActor in
                 var didReply = false
                 let replyOnce: () -> Void = {
@@ -428,6 +433,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
                 await ReaderWindowController.flushAllOpenReaders()
                 await self.libraryWindowController?.currentReaderVC?.flushPositionAndWait()
+                await AnnotationBackupManager.shared.flushAllPending()
                 await WidgetSnapshotWriter.shared.flushNow(session: self.session)
                 if let session = self.session {
                     await CollectionAssignment.flushAndResetAndWait(for: session)
@@ -583,7 +589,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         alert.messageText = "Could Not Open Book"
         alert.informativeText = message
         alert.alertStyle = .warning
-        alert.runModal()
+        WindowSheetPresenter.presentAlert(alert, for: libraryWindowController?.window)
     }
 
     // MARK: - Library selection
@@ -638,11 +644,19 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         self.importProgressController = progressController
         progressController.showScanningState(folderURL: url)
 
+        let checkCancelled: @Sendable () -> Bool = { [weak progressController] in
+            progressController?.isCancelled == true
+        }
         Task { @MainActor [weak self, weak progressController] in
             let epubs = await Task.detached(priority: .userInitiated) {
-                EPUBFolderScanner.scan(rootURL: url)
+                EPUBFolderScanner.scan(rootURL: url, isCancelled: checkCancelled)
             }.value
             guard let self else { return }
+            if progressController?.isCancelled == true {
+                progressController?.close()
+                self.importProgressController = nil
+                return
+            }
             if epubs.isEmpty {
                 progressController?.close()
                 self.importProgressController = nil
@@ -650,11 +664,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 alert.messageText = "Not a Calibre Library"
                 alert.informativeText = "No readable metadata.db or EPUB files found in \"\(url.lastPathComponent)\"."
                 alert.alertStyle = .warning
-                if let win = self.libraryWindowController?.window, win.isVisible {
-                    _ = await alert.beginSheetModal(for: win)
-                } else {
-                    alert.runModal()
-                }
+                _ = await WindowSheetPresenter.presentAlert(alert, for: self.libraryWindowController?.window)
                 return
             }
 
@@ -685,81 +695,99 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
 
-            if let win = self.libraryWindowController?.window, win.isVisible {
-                alert.beginSheetModal(for: win) { response in
-                    handleAlertResponse(response)
-                }
-            } else {
-                let response = alert.runModal()
-                handleAlertResponse(response)
-            }
+            let response = await WindowSheetPresenter.presentAlert(alert, for: self.libraryWindowController?.window)
+            handleAlertResponse(response)
         }
     }
 
     func scanLibraryForNewBooks() {
         guard let rootURL = session.activePath.map(URL.init(fileURLWithPath:)) else { return }
-        let epubs = EPUBFolderScanner.scan(rootURL: rootURL)
 
-        let dbPath = rootURL.appendingPathComponent("metadata.db").path
-        guard let conn = try? Connection(dbPath, readonly: true) else { return }
-        var existingPaths = Set<String>()
-        if let rows = try? conn.prepare("SELECT path FROM books") {
-            for row in rows {
-                if let path = row[0] as? String {
-                    existingPaths.insert(path)
-                }
-            }
+        let progressController = ImportProgressWindowController()
+        self.importProgressController = progressController
+        progressController.showScanningState(folderURL: rootURL)
+
+        let checkCancelled: @Sendable () -> Bool = { [weak progressController] in
+            progressController?.isCancelled == true
         }
-
-        let newEPUBs = epubs.filter { !existingPaths.contains($0.relativePath) }
-        guard !newEPUBs.isEmpty else {
-            let alert = NSAlert()
-            alert.messageText = "Library Up to Date"
-            alert.informativeText = "No new EPUB files were found in \"\(rootURL.lastPathComponent)\"."
-            alert.alertStyle = .informational
-            if let win = libraryWindowController?.window, win.isVisible {
-                alert.beginSheetModal(for: win)
-            } else {
-                alert.runModal()
-            }
-            return
-        }
-
-        let newCount = newEPUBs.count
-        let sfx = newCount == 1 ? "" : "s"
-        let alert = NSAlert()
-        alert.messageText = "New Books Found"
-        alert.informativeText = "Ambrosia found \(newCount) new EPUB file\(sfx) in \"\(rootURL.lastPathComponent)\". "
-            + "Would you like to add them to this library?"
-        alert.addButton(withTitle: "Import Books")
-        alert.addButton(withTitle: "Cancel")
-        alert.alertStyle = .informational
-
-        let handleAlertResponse = { (response: NSApplication.ModalResponse) in
-            if response == .alertFirstButtonReturn {
-                let progressController = ImportProgressWindowController()
-                self.importProgressController = progressController
-                progressController.startIngestion(folderURL: rootURL, epubs: newEPUBs, createDB: false) { [weak self] success in
-                    self?.importProgressController = nil
-                    if success {
-                        Task {
-                            await self?.session.open(url: rootURL)
-                            await MainActor.run {
-                                self?.showLibraryWindow()
-                            }
+        Task { @MainActor [weak self, weak progressController] in
+            let scanResult: Swift.Result<[DiscoveredEPUB], Error> = await Task.detached(priority: .userInitiated) {
+                let epubs = EPUBFolderScanner.scan(rootURL: rootURL, isCancelled: checkCancelled)
+                let dbPath = rootURL.appendingPathComponent("metadata.db").path
+                do {
+                    let conn = try Connection(dbPath, readonly: true)
+                    conn.busyTimeout = 5.0
+                    var existingPaths = Set<String>()
+                    let stmt = try conn.prepare("SELECT path FROM books")
+                    while let row = try stmt.failableNext() {
+                        if let path = row[0] as? String {
+                            existingPaths.insert(path)
                         }
                     }
+                    let newEPUBs = epubs.filter { !existingPaths.contains($0.relativePath) }
+                    return .success(newEPUBs)
+                } catch {
+                    return .failure(error)
                 }
-            }
-        }
+            }.value
 
-        if let win = libraryWindowController?.window, win.isVisible {
-            alert.beginSheetModal(for: win) { response in
+            guard let self else { return }
+            switch scanResult {
+            case .failure:
+                progressController?.close()
+                self.importProgressController = nil
+                let alert = NSAlert()
+                alert.messageText = "Could Not Scan Library"
+                alert.informativeText = "Ambrosia could not read metadata.db in \"\(rootURL.lastPathComponent)\". "
+                    + "Check that the library folder is connected and readable, then try again."
+                alert.alertStyle = .warning
+                _ = await WindowSheetPresenter.presentAlert(alert, for: self.libraryWindowController?.window)
+                return
+
+            case .success(let newEPUBs):
+                guard !newEPUBs.isEmpty else {
+                    progressController?.close()
+                    self.importProgressController = nil
+                    let alert = NSAlert()
+                    alert.messageText = "Library Up to Date"
+                    alert.informativeText = "No new EPUB files were found in \"\(rootURL.lastPathComponent)\"."
+                    alert.alertStyle = .informational
+                    _ = await WindowSheetPresenter.presentAlert(alert, for: self.libraryWindowController?.window)
+                    return
+                }
+
+                let newCount = newEPUBs.count
+                let sfx = newCount == 1 ? "" : "s"
+                let alert = NSAlert()
+                alert.messageText = "New Books Found"
+                alert.informativeText = "Ambrosia found \(newCount) new EPUB file\(sfx) in \"\(rootURL.lastPathComponent)\". "
+                    + "Would you like to add them to this library?"
+                alert.addButton(withTitle: "Import Books")
+                alert.addButton(withTitle: "Cancel")
+                alert.alertStyle = .informational
+
+                let handleAlertResponse = { (response: NSApplication.ModalResponse) in
+                    if response == .alertFirstButtonReturn {
+                        progressController?.startIngestion(folderURL: rootURL, epubs: newEPUBs, createDB: false) { [weak self] success in
+                            self?.importProgressController = nil
+                            if success {
+                                Task {
+                                    await self?.session.open(url: rootURL)
+                                    await MainActor.run {
+                                        self?.showLibraryWindow()
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        progressController?.close()
+                        self.importProgressController = nil
+                    }
+                }
+
+                let response = await WindowSheetPresenter.presentAlert(alert, for: self.libraryWindowController?.window)
                 handleAlertResponse(response)
             }
-        } else {
-            let response = alert.runModal()
-            handleAlertResponse(response)
         }
     }
 
@@ -770,13 +798,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         guard session.activePath != nil else { return }
         let panel = NSOpenPanel()
         panel.title = "Import EPUB Books"
-        panel.message = "Select EPUB files or folders containing EPUBs to pre-triage and import."
+        panel.message = "Select EPUB files or folders containing EPUBs to review and import."
         panel.canChooseFiles = true
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = true
         panel.allowedContentTypes = [.epub]
-        guard panel.runModal() == .OK, !panel.urls.isEmpty else { return }
-        presentImportTriage(urls: panel.urls)
+        WindowSheetPresenter.presentPanel(panel, for: libraryWindowController?.window) { [weak self] response in
+            guard response == .OK, !panel.urls.isEmpty else { return }
+            self?.presentImportTriage(urls: panel.urls)
+        }
     }
 
     @MainActor

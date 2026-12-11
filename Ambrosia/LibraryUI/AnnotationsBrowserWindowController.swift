@@ -57,8 +57,16 @@ final class AnnotationsBrowserViewModel {
     }
 
     func deleteAnnotation(_ annotation: Annotation, calibreID: Int, session: LibrarySession) async {
-        try? await session.metaDB?.deleteAnnotation(id: annotation.id, calibreID: calibreID)
-        await reload(session: session)
+        do {
+            try await session.metaDB?.deleteAnnotation(id: annotation.id, calibreID: calibreID)
+            await reload(session: session)
+        } catch {
+            let alert = NSAlert()
+            alert.messageText = "Could Not Delete Annotation"
+            alert.informativeText = error.localizedDescription
+            alert.alertStyle = .warning
+            await WindowSheetPresenter.presentAlert(alert)
+        }
     }
 }
 
@@ -68,6 +76,7 @@ struct AnnotationsBrowserView: View {
 
     @State private var queryDebounceTask: Task<Void, Never>?
     @State private var pendingDeleteItem: (annotation: Annotation, calibreID: Int)?
+    @State private var selectedAnnotationID: UUID?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -80,9 +89,10 @@ struct AnnotationsBrowserView: View {
             } else if viewModel.rows.isEmpty {
                 emptyState
             } else {
-                List {
+                List(selection: $selectedAnnotationID) {
                     ForEach(viewModel.rows, id: \.annotation.id) { item in
                         annotationRow(annotation: item.annotation, book: item.book)
+                            .tag(item.annotation.id)
                             .contentShape(Rectangle())
                             .onTapGesture {
                                 jumpTo(annotation: item.annotation, book: item.book)
@@ -104,6 +114,14 @@ struct AnnotationsBrowserView: View {
                                 }
                             }
                     }
+                }
+                .onKeyPress(.return) {
+                    guard let selectedID = selectedAnnotationID,
+                          let match = viewModel.rows.first(where: { $0.annotation.id == selectedID }) else {
+                        return .ignored
+                    }
+                    jumpTo(annotation: match.annotation, book: match.book)
+                    return .handled
                 }
             }
         }

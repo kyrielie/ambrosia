@@ -162,6 +162,8 @@ final class LibraryHealthViewModel {
 
     private var lastLoadedPath: String?
     private var verificationTask: Task<Void, Never>?
+    private var reloadGeneration: UInt64 = 0
+    private var verificationGeneration: UInt64 = 0
 
     static let dismissalKindWIP = "stale_wip"
     static let dismissalKindSequel = "series_sequel"
@@ -285,8 +287,13 @@ final class LibraryHealthViewModel {
     }
 
     func reload(session: LibrarySession) async {
+        reloadGeneration &+= 1
+        let generation = reloadGeneration
+        let expectedPath = session.activePath
         verificationTask?.cancel()
-        lastLoadedPath = session.activePath
+        verificationTask = nil
+        isVerifyingExactDuplicates = false
+        lastLoadedPath = expectedPath
         isLoading = true
         verificationComplete = false
         statusMessage = nil
@@ -319,6 +326,11 @@ final class LibraryHealthViewModel {
         let wipDismissals = await wipDismissalsTask
         let sequelDismissals = await sequelDismissalsTask
 
+        guard generation == reloadGeneration, !Task.isCancelled, session.activePath == expectedPath else {
+            if generation == reloadGeneration { isLoading = false }
+            return
+        }
+
         // 1. Build Duplicates
         await loadDuplicates(
             snapshots: snapshots,
@@ -327,6 +339,11 @@ final class LibraryHealthViewModel {
             metaDB: metaDB
         )
 
+        guard generation == reloadGeneration, !Task.isCancelled, session.activePath == expectedPath else {
+            if generation == reloadGeneration { isLoading = false }
+            return
+        }
+
         // 2. Build Stale WIPs
         await loadStaleWIPs(
             snapshots: snapshots,
@@ -334,6 +351,11 @@ final class LibraryHealthViewModel {
             wipDismissals: wipDismissals,
             session: session
         )
+
+        guard generation == reloadGeneration, !Task.isCancelled, session.activePath == expectedPath else {
+            if generation == reloadGeneration { isLoading = false }
+            return
+        }
 
         // 3. Build Series Gaps & Sequels
         await loadSeriesHealth(
@@ -346,6 +368,11 @@ final class LibraryHealthViewModel {
             ),
             session: session
         )
+
+        guard generation == reloadGeneration, !Task.isCancelled, session.activePath == expectedPath else {
+            if generation == reloadGeneration { isLoading = false }
+            return
+        }
 
         isLoading = false
         startExactDuplicateVerification(session: session)
@@ -580,9 +607,12 @@ final class LibraryHealthViewModel {
 
     func startExactDuplicateVerification(session: LibrarySession) {
         verificationTask?.cancel()
+        verificationGeneration &+= 1
+        let generation = verificationGeneration
         guard let libraryRoot = session.activeURL,
               let library = session.library,
               !clusters.isEmpty else {
+            isVerifyingExactDuplicates = false
             verificationComplete = true
             return
         }
@@ -590,6 +620,11 @@ final class LibraryHealthViewModel {
         isVerifyingExactDuplicates = true
         let snapshotClusters = clusters
         verificationTask = Task { [weak self] in
+            defer {
+                if self?.verificationGeneration == generation {
+                    self?.isVerifyingExactDuplicates = false
+                }
+            }
             var updatedClusters = snapshotClusters
             for idx in updatedClusters.indices {
                 if Task.isCancelled { return }
@@ -645,7 +680,7 @@ final class LibraryHealthViewModel {
                 )
             }
 
-            guard let self, !Task.isCancelled else { return }
+            guard let self, !Task.isCancelled, self.verificationGeneration == generation else { return }
             self.clusters = updatedClusters
             self.isVerifyingExactDuplicates = false
             self.verificationComplete = true
@@ -697,16 +732,31 @@ final class LibraryHealthViewModel {
             ? [.exactFileMatch, .contentMatch]
             : [.exactFileMatch]
         var migratedCount = 0
+        var failedCount = 0
+        var lastError: Error?
         for cluster in clusters {
             let matchingLosers = cluster.loserEntries.filter { entry in
                 entry.matchTier.map { targetTiers.contains($0) } ?? false
             }
             guard !matchingLosers.isEmpty else { continue }
+            var clusterSucceeded = true
             for loser in matchingLosers {
-                try? await metaDB.transferBookState(fromLoserID: loser.calibreID, toWinnerID: cluster.winnerID)
-                migratedCount += 1
+                do {
+                    try await metaDB.transferBookState(fromLoserID: loser.calibreID, toWinnerID: cluster.winnerID)
+                    migratedCount += 1
+                } catch {
+                    clusterSucceeded = false
+                    failedCount += 1
+                    lastError = error
+                }
             }
-            migratedClusterIDs.insert(cluster.workID)
+            if clusterSucceeded {
+                migratedClusterIDs.insert(cluster.workID)
+            }
+        }
+        if failedCount > 0 {
+            let detail = lastError?.localizedDescription ?? "Unknown database error."
+            statusMessage = "Migrated \(migratedCount) work(s); \(failedCount) failed: \(detail)"
         }
         return migratedCount
     }
@@ -774,13 +824,17 @@ final class LibraryHealthViewModel {
         guard let metaDB = session.metaDB else { return }
         let key = "\(item.calibreID)"
         Task {
-            if item.isDismissed {
-                try? await metaDB.undismissMaintenanceItem(kind: Self.dismissalKindWIP, targetKey: key)
-            } else {
-                try? await metaDB.dismissMaintenanceItem(kind: Self.dismissalKindWIP, targetKey: key)
-            }
-            if let idx = staleWIPs.firstIndex(where: { $0.calibreID == item.calibreID }) {
-                staleWIPs[idx].isDismissed.toggle()
+            do {
+                if item.isDismissed {
+                    try await metaDB.undismissMaintenanceItem(kind: Self.dismissalKindWIP, targetKey: key)
+                } else {
+                    try await metaDB.dismissMaintenanceItem(kind: Self.dismissalKindWIP, targetKey: key)
+                }
+                if let idx = staleWIPs.firstIndex(where: { $0.calibreID == item.calibreID }) {
+                    staleWIPs[idx].isDismissed.toggle()
+                }
+            } catch {
+                statusMessage = "Could not update dismissal: \(error.localizedDescription)"
             }
         }
     }
@@ -788,13 +842,17 @@ final class LibraryHealthViewModel {
     func toggleDismissSequel(_ item: SequelCheckSeriesItem, session: LibrarySession) {
         guard let metaDB = session.metaDB else { return }
         Task {
-            if item.isDismissed {
-                try? await metaDB.undismissMaintenanceItem(kind: Self.dismissalKindSequel, targetKey: item.seriesKey)
-            } else {
-                try? await metaDB.dismissMaintenanceItem(kind: Self.dismissalKindSequel, targetKey: item.seriesKey)
-            }
-            if let idx = sequelCheckItems.firstIndex(where: { $0.seriesKey == item.seriesKey }) {
-                sequelCheckItems[idx].isDismissed.toggle()
+            do {
+                if item.isDismissed {
+                    try await metaDB.undismissMaintenanceItem(kind: Self.dismissalKindSequel, targetKey: item.seriesKey)
+                } else {
+                    try await metaDB.dismissMaintenanceItem(kind: Self.dismissalKindSequel, targetKey: item.seriesKey)
+                }
+                if let idx = sequelCheckItems.firstIndex(where: { $0.seriesKey == item.seriesKey }) {
+                    sequelCheckItems[idx].isDismissed.toggle()
+                }
+            } catch {
+                statusMessage = "Could not update dismissal: \(error.localizedDescription)"
             }
         }
     }

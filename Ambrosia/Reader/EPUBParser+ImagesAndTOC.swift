@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import SwiftSoup
 import ZIPFoundation
@@ -14,30 +15,49 @@ extension EPUBParser {
     ///
     /// Temp path: <tmpDir>/ambrosia/<calibreID>/
     /// Cleaned up in AppDelegate.applicationWillTerminate.
+    private static let maxSingleImageBytes: UInt64 = 50 * 1024 * 1024   // 50 MB per image
+    private static let maxBookImagesBytes: UInt64 = 250 * 1024 * 1024   // 250 MB per book
+
     @discardableResult
     static func extractImages(from epubURL: URL, calibreID: Int) throws -> URL {
+        let stdPath = epubURL.standardizedFileURL.path
+        let attrs = try? FileManager.default.attributesOfItem(atPath: stdPath)
+        let fileSize = (attrs?[.size] as? NSNumber)?.uint64Value ?? 0
+        let modTime = (attrs?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+        let fingerprintInput = "\(stdPath)|\(fileSize)|\(Int64(modTime))"
+        let digest = SHA256.hash(data: Data(fingerprintInput.utf8))
+        let shortHash = digest.prefix(8).map { String(format: "%02x", $0) }.joined()
+
         let tmp = FileManager.default.temporaryDirectory
             .appendingPathComponent("ambrosia")
-            .appendingPathComponent("\(calibreID)")
+            .appendingPathComponent("\(calibreID)-\(shortHash)")
         try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
 
         let imageExtensions: Set<String> = ["jpg", "jpeg", "png", "gif", "svg", "webp", "bmp", "avif"]
         let archive = try Archive(url: epubURL, accessMode: .read)
 
         let tmpStandardized = tmp.standardizedFileURL.path
+        var cumulativeBytes: UInt64 = 0
         for entry in archive {
+            guard entry.type == .file else { continue }
             let ext = (entry.path as NSString).pathExtension.lowercased()
             guard imageExtensions.contains(ext) else { continue }
-            // Flatten: just the filename, so baseURL resolves them via href="images/foo.png"
-            // We must preserve relative paths from OPF base so src= attributes resolve correctly.
+            guard entry.uncompressedSize <= maxSingleImageBytes else { continue }
+            guard cumulativeBytes + entry.uncompressedSize <= maxBookImagesBytes else { break }
+
+            // Preserve relative paths from OPF base so src= attributes resolve correctly.
             let dest = tmp.appendingPathComponent(entry.path)
             guard dest.standardizedFileURL.path.hasPrefix(tmpStandardized + "/") else { continue }
             try FileManager.default.createDirectory(
                 at: dest.deletingLastPathComponent(),
                 withIntermediateDirectories: true
             )
-            if FileManager.default.fileExists(atPath: dest.path) { continue }
+            if FileManager.default.fileExists(atPath: dest.path) {
+                cumulativeBytes += entry.uncompressedSize
+                continue
+            }
             _ = try archive.extract(entry, to: dest)
+            cumulativeBytes += entry.uncompressedSize
         }
         return tmp
     }

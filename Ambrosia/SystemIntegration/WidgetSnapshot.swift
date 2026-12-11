@@ -28,12 +28,8 @@ public enum WidgetAppGroup {
     public static let heatmapWeekCount = 16
     public static let heatmapDayCount = heatmapWeekCount * 7
 
-    /// Disabled to avoid macOS 15+ TCC "access data from other apps" prompts on non-sandboxed builds.
     /// Snapshots sync via `appSupportSnapshotURL` and `WidgetLoopbackServer` (`127.0.0.1:41927`).
-    public static var containerURL: URL? {
-        nil
-    }
-
+    /// App Group container access is intentionally omitted on non-sandboxed builds to avoid macOS 15+ TCC prompts.
     public static var appSupportSnapshotURL: URL? {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
             .appendingPathComponent("Ambrosia", isDirectory: true)
@@ -48,18 +44,6 @@ public enum WidgetAppGroup {
 
     public static func perLibrarySnapshotURL(for libraryHash: String) -> URL? {
         perLibraryCacheDirectoryURL?.appendingPathComponent("library_\(libraryHash).json")
-    }
-
-    public static var snapshotURL: URL? {
-        containerURL?.appendingPathComponent(snapshotFilename)
-    }
-
-    public static var literaryClockURL: URL? {
-        containerURL?.appendingPathComponent(literaryClockFilename)
-    }
-
-    public static var sharedDefaults: UserDefaults? {
-        nil
     }
 }
 
@@ -1128,7 +1112,7 @@ public enum WidgetSnapshotStore {
     }
 
     public static func load() -> WidgetSnapshot? {
-        load(privateCacheURL: privateCacheURL, groupSnapshotURL: WidgetAppGroup.snapshotURL)
+        load(privateCacheURL: privateCacheURL, groupSnapshotURL: nil)
     }
 
     static func load(privateCacheURL: URL?, groupSnapshotURL: URL?) -> WidgetSnapshot? {
@@ -1186,7 +1170,7 @@ public enum WidgetSnapshotStore {
             timeout: timeout,
             loopbackURL: loopbackURL,
             cacheURL: privateCacheURL,
-            groupSnapshotURL: WidgetAppGroup.snapshotURL
+            groupSnapshotURL: nil
         )
     }
 
@@ -1221,15 +1205,21 @@ public enum WidgetSnapshotStore {
         return load(privateCacheURL: cacheURL, groupSnapshotURL: groupSnapshotURL)
     }
 
+    private static let cursorLock = OSAllocatedUnfairLock()
+
     public static func cursor(forKey key: String) -> Int {
-        UserDefaults.standard.integer(forKey: key)
+        cursorLock.withLock {
+            UserDefaults.standard.integer(forKey: key)
+        }
     }
 
     @discardableResult
     public static func incrementCursor(forKey key: String, by step: Int = 1) -> Int {
-        let next = UserDefaults.standard.integer(forKey: key) + step
-        UserDefaults.standard.set(next, forKey: key)
-        return next
+        cursorLock.withLock {
+            let next = UserDefaults.standard.integer(forKey: key) + step
+            UserDefaults.standard.set(next, forKey: key)
+            return next
+        }
     }
 }
 

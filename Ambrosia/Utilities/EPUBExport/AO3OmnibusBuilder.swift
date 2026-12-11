@@ -94,6 +94,7 @@ enum AO3OmnibusBuilder {
         // 3. Extract chapters and assets across all available books
         var parts: [OmnibusPart] = []
         var allImageEntries: [(path: String, data: Data, mediaType: String)] = []
+        var totalImageBytes = 0
 
         let imageExtensions: [String: String] = [
             "jpg": "image/jpeg",
@@ -134,7 +135,8 @@ enum AO3OmnibusBuilder {
                 let (partImages, partImageNameMap) = extractImages(
                     from: archive,
                     partIndex: partIndex,
-                    imageExtensions: imageExtensions
+                    imageExtensions: imageExtensions,
+                    totalImageBytes: &totalImageBytes
                 )
                 allImageEntries.append(contentsOf: partImages)
 
@@ -211,7 +213,7 @@ enum AO3OmnibusBuilder {
                     <h2>Part \(partIndex): Missing Work</h2>
                     <div class="placeholder-notice">
                         <p><em>This work is missing from your local library compilation.</em></p>
-                        \(report.ao3SeriesID.map { "<p>Canonical Series URL: <a href=\"https://archiveofourown.org/series/\($0)\">AO3 Series Page</a></p>" } ?? "")
+                        \(report.ao3SeriesID.map { "<p>Canonical Series URL: <a href=\"https://archiveofourown.org/series/\(xmlEscape($0))\">AO3 Series Page</a></p>" } ?? "")
                     </div>
                 </section>
                 """
@@ -334,7 +336,7 @@ enum AO3OmnibusBuilder {
                 <ul>
                     <li>Total Works Compiled: \(parts.count)</li>
                     <li>Total Words: \(formatNumber(series.totalWordCount))</li>
-                    \(report.ao3SeriesID.map { "<li>AO3 Series ID: \($0)</li>" } ?? "")
+                    \(report.ao3SeriesID.map { "<li>AO3 Series ID: \(xmlEscape($0))</li>" } ?? "")
                 </ul>
             </section>
         </body>
@@ -378,9 +380,11 @@ enum AO3OmnibusBuilder {
             identifierURLOverride: seriesIdentifierURL
         )
 
-        // 8. Package atomically via temp file with ZIPFoundation
-        let tempEPUB = FileManager.default.temporaryDirectory
-            .appendingPathComponent("ambrosia-omnibus-\(UUID().uuidString).epub")
+        // 8. Package atomically via same-volume temp file with ZIPFoundation
+        let destinationDir = destinationEPUB.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: destinationDir, withIntermediateDirectories: true)
+        let tempEPUB = destinationDir
+            .appendingPathComponent(".ambrosia-omnibus-\(UUID().uuidString).tmp.epub")
         defer { try? FileManager.default.removeItem(at: tempEPUB) }
 
         guard let destArchive = try? Archive(url: tempEPUB, accessMode: .create, pathEncoding: nil) else {
@@ -512,27 +516,64 @@ enum AO3OmnibusBuilder {
             }
         }
 
-        if FileManager.default.fileExists(atPath: destinationEPUB.path) {
-            _ = try FileManager.default.replaceItemAt(destinationEPUB, withItemAt: tempEPUB)
+        try Self.installStagedEPUB(from: tempEPUB, to: destinationEPUB)
+    }
+
+    static let maxSingleImageBytes = 50 * 1024 * 1024
+    static let maxTotalImageBytes = 250 * 1024 * 1024
+
+    static func installStagedEPUB(from tempURL: URL, to destinationURL: URL) throws {
+        let fm = FileManager.default
+        if fm.fileExists(atPath: destinationURL.path) {
+            do {
+                _ = try fm.replaceItemAt(destinationURL, withItemAt: tempURL)
+            } catch {
+                // Fallback for cross-volume or filesystem-restricted destinations
+                try fm.removeItem(at: destinationURL)
+                try fm.copyItem(at: tempURL, to: destinationURL)
+                try? fm.removeItem(at: tempURL)
+            }
         } else {
-            try FileManager.default.moveItem(at: tempEPUB, to: destinationEPUB)
+            do {
+                try fm.moveItem(at: tempURL, to: destinationURL)
+            } catch {
+                try fm.copyItem(at: tempURL, to: destinationURL)
+                try? fm.removeItem(at: tempURL)
+            }
         }
     }
 
     private static func extractImages(
         from archive: Archive,
         partIndex: Int,
-        imageExtensions: [String: String]
+        imageExtensions: [String: String],
+        totalImageBytes: inout Int
     ) -> (entries: [(path: String, data: Data, mediaType: String)], nameMap: [String: String]) {
         var entries: [(path: String, data: Data, mediaType: String)] = []
         var usedNames: Set<String> = []
         var nameMap: [String: String] = [:]
         for entry in archive {
+            guard entry.type == .file else { continue }
             let ext = (entry.path as NSString).pathExtension.lowercased()
             guard let mediaType = imageExtensions[ext] else { continue }
+            if entry.uncompressedSize > UInt64(maxSingleImageBytes)
+                || totalImageBytes + Int(min(entry.uncompressedSize, UInt64(Int.max))) > maxTotalImageBytes {
+                continue
+            }
             var imgData = Data()
-            _ = try? archive.extract(entry) { chunk in imgData.append(chunk) }
-            guard !imgData.isEmpty else { continue }
+            var exceededLimit = false
+            _ = try? archive.extract(entry) { chunk in
+                if exceededLimit { return }
+                if imgData.count + chunk.count > maxSingleImageBytes
+                    || totalImageBytes + imgData.count + chunk.count > maxTotalImageBytes {
+                    exceededLimit = true
+                    imgData.removeAll(keepingCapacity: false)
+                    return
+                }
+                imgData.append(chunk)
+            }
+            guard !exceededLimit, !imgData.isEmpty else { continue }
+            totalImageBytes += imgData.count
             let baseName = (entry.path as NSString).lastPathComponent
             var uniqueName = baseName
             var suffix = 2

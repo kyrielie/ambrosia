@@ -127,7 +127,7 @@ extension ReaderViewController {
             }
 
             if offset > 0 || annotation.selectedText.isEmpty {
-                self.scrollToCharOffset(offset, workCalibreID: calibreID)
+                self.scrollToCharOffset(offset, workCalibreID: calibreID, spineIndex: globalIndex)
             } else {
                 self.performFindAndJump(annotation.selectedText)
             }
@@ -174,8 +174,9 @@ extension ReaderViewController {
         })();
         """
         webView.evaluateJavaScript(js, completionHandler: nil)
+        let spineLiteral = spineIndex.map(String.init) ?? "null"
         webView.evaluateJavaScript(
-            "if (window.ambrosiaHighlight) window.ambrosiaHighlight(\(offset));",
+            "if (window.ambrosiaHighlight) window.ambrosiaHighlight(\(offset), \(spineLiteral));",
             completionHandler: nil
         )
     }

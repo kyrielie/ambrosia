@@ -65,11 +65,20 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
 
     private var suggestionPanel: NSPanel?
     private var suggestionHostingVC: NSHostingController<SearchSuggestionsView>?
+    private var currentSuggestionSections: [SuggestionSection] = []
+    private var currentSuggestionHasTrailingWarning: Bool = false
+    private var selectedSuggestionIndex: Int?
     private var suggestionMouseMonitor: Any?
     private var searchDismissMouseMonitor: Any?
     private var filterToolbarItem: NSToolbarItem?
     private let suggestionDebouncer = DebounceTimer(delay: 0.2)
     private var suggestionTask: Task<Void, Never>?
+    private var searchCommitTask: Task<Void, Never>?
+    private static let countFormatter: NumberFormatter = {
+        let fmt = NumberFormatter()
+        fmt.numberStyle = .decimal
+        return fmt
+    }()
     private var suggestionGeneration: Int = 0
 
     // MARK: - Init
@@ -111,6 +120,7 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
         startObservingFTSAvailability()
         startObservingFilterIconState()
         startObservingFilterDrawer()
+        startObservingViewMode()
     }
 
     @available(*, unavailable)
@@ -122,6 +132,9 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
         if let surfacePaletteObserver {
             NotificationCenter.default.removeObserver(surfacePaletteObserver)
         }
+        suggestionTask?.cancel()
+        searchCommitTask?.cancel()
+        suggestionDebouncer.cancel()
         removeSuggestionMouseMonitor()
         removeSearchDismissMouseMonitor()
         removeWindowMoveResizeObservers()
@@ -280,7 +293,7 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
         items.append(contentsOf: [
             .libraryFilter, .libraryAO3Filter, .librarySort,
             .flexibleSpace,
-            .libraryCollections, .libraryReadingGoal, .libraryExport, .libraryViewMode
+            .libraryCollections, .libraryViewMode
         ])
         return items
     }
@@ -299,7 +312,7 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
 
         case .librarySearch:
             let item = NSSearchToolbarItem(itemIdentifier: identifier)
-            item.toolTip = "Search library (see Preferences ▸ Documentation for syntax)"
+            item.toolTip = "Search library (see Help ▸ Search & Keyboard Reference for syntax)"
             item.resignsFirstResponderWithCancel = false
             item.searchField.delegate = self
             item.searchField.placeholderString = "Search"
@@ -399,6 +412,7 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
                              accessibilityDescription: "Export")?.withSymbolConfiguration(Self.toolbarSymbolConfig)
         item.showsIndicator = true
         item.menu = makeExportMenu()
+        item.isEnabled = (toolbarState?.viewMode != .ranking)
         exportMenuToolbarItem = item
         return item
     }
@@ -569,7 +583,7 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
         let seg = NSSegmentedControl(
             images: [
                 toolbarSegmentImage(systemSymbolName: "list.bullet", accessibilityDescription: "List View"),
-                toolbarSegmentImage(systemSymbolName: "envelope", accessibilityDescription: "Reading View"),
+                toolbarSegmentImage(systemSymbolName: "rectangle.split.2x1", accessibilityDescription: "Split Reading View"),
                 toolbarSegmentImage(systemSymbolName: "clock", accessibilityDescription: "Activity")
             ],
             trackingMode: .selectOne,
@@ -577,7 +591,7 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
             action: #selector(viewModeSegmentChanged(_:))
         )
         seg.setToolTip("List View", forSegment: 0)
-        seg.setToolTip("Reading View", forSegment: 1)
+        seg.setToolTip("Split Reading View", forSegment: 1)
         seg.setToolTip("Activity", forSegment: 2)
         seg.selectedSegment = 0
         viewModeControl = seg
@@ -597,6 +611,7 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
 
         let progress = AccentIndeterminateBarView()
         progress.isHidden = true
+        progress.setAccessibilityLabel("Updating library results")
         progress.translatesAutoresizingMaskIntoConstraints = false
         progress.heightAnchor.constraint(equalToConstant: 4).isActive = true
 
@@ -650,9 +665,35 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
         } else {
             count = sess.totalCount
         }
-        let fmt   = NumberFormatter()
-        fmt.numberStyle = .decimal
-        ficCountLabel?.stringValue = "\(fmt.string(from: NSNumber(value: count)) ?? "\(count)") fics"
+        let formatted = Self.countFormatter.string(from: NSNumber(value: count)) ?? "\(count)"
+        ficCountLabel?.stringValue = count == 1 ? "1 work" : "\(formatted) works"
+    }
+
+    private func startObservingViewMode() {
+        syncViewModeSegment()
+        withObservationTracking {
+            _ = toolbarState?.viewMode
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.syncViewModeSegment()
+                self.startObservingViewMode()
+            }
+        }
+    }
+
+    private func syncViewModeSegment() {
+        guard let mode = toolbarState?.viewMode else { return }
+        exportMenuToolbarItem?.isEnabled = (mode != .ranking)
+        let segment: Int
+        switch mode {
+        case .list: segment = 0
+        case .email: segment = 1
+        case .ranking: segment = 2
+        }
+        if viewModeControl?.selectedSegment != segment {
+            viewModeControl?.selectedSegment = segment
+        }
     }
 
     private func startObservingFilterIconState() {
@@ -716,17 +757,38 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
     /// Called when the user presses Return in the search field.
     func control(_ control: NSControl, textView: NSTextView,
                  doCommandBy commandSelector: Selector) -> Bool {
+        let flatSuggestions = currentSuggestionSections.flatMap(\.suggestions)
+        let panelOpen = suggestionPanel?.isVisible == true && !flatSuggestions.isEmpty
+
         if commandSelector == #selector(NSResponder.insertNewline(_:)) {
+            if panelOpen, let idx = selectedSuggestionIndex, flatSuggestions.indices.contains(idx) {
+                commitSuggestion(flatSuggestions[idx])
+                return true
+            }
             commitCurrentSearchText()
             return true
         }
         if commandSelector == #selector(NSResponder.cancelOperation(_:)) {
-            closeSuggestionPanel()
+            if suggestionPanel?.isVisible == true {
+                closeSuggestionPanel()
+                return true
+            }
             return false  // let NSSearchToolbarItem handle the Cancel button normally
         }
-        if commandSelector == #selector(NSResponder.moveDown(_:)),
-           suggestionPanel?.isVisible != true {
+        if commandSelector == #selector(NSResponder.moveDown(_:)) {
+            if panelOpen {
+                let next = selectedSuggestionIndex.map { ($0 + 1) % flatSuggestions.count } ?? 0
+                selectedSuggestionIndex = next
+                refreshSuggestionPanelView()
+                return true
+            }
             focusLibraryList(selectFirstIfEmpty: true)
+            return true
+        }
+        if commandSelector == #selector(NSResponder.moveUp(_:)), panelOpen {
+            let prev = selectedSuggestionIndex.map { ($0 - 1 + flatSuggestions.count) % flatSuggestions.count } ?? (flatSuggestions.count - 1)
+            selectedSuggestionIndex = prev
+            refreshSuggestionPanelView()
             return true
         }
         return false
@@ -760,14 +822,21 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
         let totalScopedCount = multiQuery.tagTerms.count + multiQuery.authorTerms.count
             + multiQuery.titleTerms.count + multiQuery.seriesTerms.count + multiQuery.statusTerms.count
 
+        searchCommitTask?.cancel()
         if totalScopedCount > 1 && multiQuery.plainTerms.isEmpty {
-            Task { @MainActor [weak self] in
+            let committedText = text
+            searchCommitTask = Task { @MainActor [weak self] in
                 guard let self else { return }
                 let rules = await multiQuery.asFilterRules { tag in
                     if let metaDB {
                         return await metaDB.canonicalTerm(for: tag)
                     }
                     return tag
+                }
+                guard !Task.isCancelled,
+                      AppDelegate.shared?.session.metaDB === metaDB,
+                      self.searchToolbarItem?.searchField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) == committedText else {
+                    return
                 }
                 if !rules.isEmpty {
                     self.toolbarState?.suppressNextSearchTextReload()
@@ -788,9 +857,15 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
         // building the FilterRule. This was previously done synchronously inside
         // asSingleFilterRule via AO3TagSearchResolver (Invariant 10 violation).
         if query.tagTerms.count == 1, let metaDB {
-            Task { @MainActor [weak self] in
+            let committedText = text
+            searchCommitTask = Task { @MainActor [weak self] in
                 guard let self else { return }
                 let resolved = await metaDB.canonicalTerm(for: query.tagTerms[0])
+                guard !Task.isCancelled,
+                      AppDelegate.shared?.session.metaDB === metaDB,
+                      self.searchToolbarItem?.searchField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) == committedText else {
+                    return
+                }
                 if let rule = query.asSingleFilterRule(resolvedTagTerm: resolved) {
                     LibraryFilterDebug.log("commit.scopedSearch", [
                         "field": rule.field.rawValue,
@@ -837,10 +912,12 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
             return
         }
 
+        searchCommitTask?.cancel()
         let metaDB = AppDelegate.shared?.session.metaDB
-        Task { @MainActor [weak self] in
+        searchCommitTask = Task { @MainActor [weak self] in
             guard let self else { return }
             let rule = await FilterRuleFactory.rule(for: suggestion, metaDB: metaDB)
+            guard !Task.isCancelled, AppDelegate.shared?.session.metaDB === metaDB else { return }
             LibraryFilterDebug.log("commit.suggestion", [
                 "kind": "\(suggestion.kind)",
                 "value": suggestion.value,
@@ -861,6 +938,8 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
     }
 
     private func clearSearchField() {
+        searchCommitTask?.cancel()
+        searchCommitTask = nil
         searchToolbarItem?.searchField.stringValue = ""
         toolbarState?.searchText = ""
     }
@@ -891,13 +970,29 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
         }
     }
 
+    private func refreshSuggestionPanelView() {
+        guard let vc = suggestionHostingVC else { return }
+        vc.rootView = SearchSuggestionsView(
+            sections: currentSuggestionSections,
+            showsTrailingPrefixWarning: currentSuggestionHasTrailingWarning,
+            selectedIndex: selectedSuggestionIndex
+        ) { [weak self] suggestion in
+            self?.commitSuggestion(suggestion)
+        }
+    }
+
     private func showSuggestionPanel(sections: [SuggestionSection], hasTrailingPrefixWarning: Bool = false) {
         guard let searchField = searchToolbarItem?.searchField,
               let parentWindow = window else { return }
 
+        currentSuggestionSections = sections
+        currentSuggestionHasTrailingWarning = hasTrailingPrefixWarning
+        selectedSuggestionIndex = nil
+
         let view = SearchSuggestionsView(
             sections: sections,
-            showsTrailingPrefixWarning: hasTrailingPrefixWarning
+            showsTrailingPrefixWarning: hasTrailingPrefixWarning,
+            selectedIndex: selectedSuggestionIndex
         ) { [weak self] suggestion in
             self?.commitSuggestion(suggestion)
         }
@@ -1471,13 +1566,14 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
 
     @MainActor
     private func showManageFeedsSheet(feedServer: LocalFeedServer) {
-        Task { @MainActor in
+        Task { @MainActor [weak self] in
             let collections = await feedServer.collectionList()
+            guard let self, self.window?.isVisible == true, self.window?.attachedSheet == nil else { return }
             let baseURL = feedServer.localNetworkURLSync ?? "http://localhost:\(feedServer.port)"
             let libHash = self.session?.activePath.map { libraryHash(for: URL(fileURLWithPath: $0)) } ?? ""
             let snapshot = CurrentSearchSnapshot.load(libraryHash: libHash)
 
-            presentSwiftUISheet(
+            self.presentSwiftUISheet(
                 ManageFeedsView(
                     collections: collections,
                     baseURL: baseURL,
@@ -1618,7 +1714,7 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
             let alert = NSAlert()
             alert.messageText = "Export Failed"
             alert.informativeText = "The OPML file could not be written: \(error.localizedDescription)"
-            alert.runModal()
+            _ = await WindowSheetPresenter.presentAlert(alert, for: window)
             return false
         }
     }

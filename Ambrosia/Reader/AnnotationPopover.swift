@@ -29,6 +29,7 @@ struct AnnotationPopover: View {
     let allowTextEdit: Bool
     let onSave: (SavePayload) -> Void
     let onCancel: () -> Void
+    let onDelete: (() -> Void)?
 
     // MARK: - State
 
@@ -52,13 +53,15 @@ struct AnnotationPopover: View {
         allowTextEdit: Bool = true,
         isExisting: Bool = false,
         onSave: @escaping (SavePayload) -> Void,
-        onCancel: @escaping () -> Void
+        onCancel: @escaping () -> Void,
+        onDelete: (() -> Void)? = nil
     ) {
         self.selectedText = selectedText
         self.allowTextEdit = allowTextEdit
         self.isEditingExistingAnnotation = isExisting
         self.onSave = onSave
         self.onCancel = onCancel
+        self.onDelete = onDelete
         _noteText = State(initialValue: initialNote ?? "")
         _colorKey = State(initialValue: initialColorKey)
         _hasHighlight = State(initialValue: initialHasHighlight)
@@ -113,7 +116,7 @@ struct AnnotationPopover: View {
 
             // Colour picker
             VStack(alignment: .leading, spacing: 6) {
-                Text("Highlight colour")
+                Text("Highlight color")
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
@@ -143,7 +146,7 @@ struct AnnotationPopover: View {
 
             // Non-destructive text edit (optional)
             if allowTextEdit && !selectedText.isEmpty {
-                DisclosureGroup("Edit Text (Non-Destructive)", isExpanded: $showTextEditor) {
+                DisclosureGroup("Replace Displayed Text", isExpanded: $showTextEditor) {
                     VStack(alignment: .leading, spacing: 6) {
                         TextField("Replacement text", text: $replacementText, axis: .vertical)
                             .textFieldStyle(.roundedBorder)
@@ -161,11 +164,6 @@ struct AnnotationPopover: View {
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
-                .onChange(of: showTextEditor) { _, isExpanded in
-                    if isExpanded && !isEditingExistingAnnotation && !userExplicitlyToggledHighlight {
-                        hasHighlight = false
-                    }
-                }
                 .onChange(of: replacementText) { _, newValue in
                     if !isEditingExistingAnnotation && !userExplicitlyToggledHighlight && newValue != selectedText {
                         hasHighlight = false
@@ -173,8 +171,13 @@ struct AnnotationPopover: View {
                 }
             }
 
-            // Cancel / Save
+            // Delete / Cancel / Save
             HStack {
+                if isEditingExistingAnnotation, let onDelete {
+                    Button("Delete", role: .destructive) {
+                        onDelete()
+                    }
+                }
                 Spacer()
                 Button("Cancel") { onCancel() }
                     .keyboardShortcut(.escape, modifiers: [])

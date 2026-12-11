@@ -20,13 +20,25 @@ final class AO3TagSeedDatabaseConfig {
         case invalid(String)
     }
 
-    enum SeedError: LocalizedError {
+    enum SeedError: LocalizedError, Equatable {
+        case fileNotFound(String)
+        case unreadableFile(String)
+        case notADatabase(String)
         case missingTables([String])
+        case openFailed(String)
 
         var errorDescription: String? {
             switch self {
+            case .fileNotFound(let name):
+                return "Tag synonym database \"\(name)\" could not be found. Choose a new file or reconnect the drive."
+            case .unreadableFile(let name):
+                return "Ambrosia does not have permission to read \"\(name)\". Check file permissions or choose another copy."
+            case .notADatabase(let name):
+                return "\"\(name)\" is not a valid SQLite tag synonym database. Choose a valid AO3 tag synonym database file."
             case .missingTables(let tables):
-                return "AO3 tag seed database is missing tables: \(tables.joined(separator: ", "))."
+                return "Tag synonym database is missing required tables (\(tables.joined(separator: ", "))). Choose a valid AO3 tag synonym database."
+            case .openFailed(let detail):
+                return "Could not open the tag synonym database: \(detail)"
             }
         }
     }
@@ -178,13 +190,59 @@ final class AO3TagSeedDatabaseConfig {
         return seedID
     }
 
+    static func mapError(_ error: Error, fileName: String) -> SeedError {
+        if let seedError = error as? SeedError {
+            return seedError
+        }
+        if let sqliteError = error as? SQLite.Result {
+            switch sqliteError {
+            case .error(let message, let code, _):
+                switch code {
+                case 26, 11: // SQLITE_NOTADB, SQLITE_CORRUPT
+                    return .notADatabase(fileName)
+                case 3, 13: // SQLITE_PERM, SQLITE_ACCES
+                    return .unreadableFile(fileName)
+                case 14: // SQLITE_CANTOPEN
+                    return .fileNotFound(fileName)
+                default:
+                    let clean = message.trimmingCharacters(in: .whitespacesAndNewlines)
+                    return .openFailed(clean.isEmpty ? "The database file could not be read." : clean)
+                }
+            default:
+                return .openFailed("The database file could not be read.")
+            }
+        }
+        if let cocoaError = error as? CocoaError {
+            switch cocoaError.code {
+            case .fileReadNoSuchFile, .fileNoSuchFile:
+                return .fileNotFound(fileName)
+            case .fileReadNoPermission:
+                return .unreadableFile(fileName)
+            default:
+                break
+            }
+        }
+        return .openFailed(error.localizedDescription)
+    }
+
     static func validate(url: URL) throws {
-        let db = try Connection(url.path, readonly: true)
-        let rows = try db.prepare("SELECT name FROM sqlite_master WHERE type='table'").map { $0[0] as? String ?? "" }
-        let tables = Set(rows)
-        let required = ["canonical_tags", "tag_synonyms", "tag_parent_links", "tag_subtag_sections"]
-        let missing = required.filter { !tables.contains($0) }
-        guard missing.isEmpty else { throw SeedError.missingTables(missing) }
+        let fileName = url.lastPathComponent
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            throw SeedError.fileNotFound(fileName)
+        }
+        guard FileManager.default.isReadableFile(atPath: url.path) else {
+            throw SeedError.unreadableFile(fileName)
+        }
+        do {
+            let db = try Connection(url.path, readonly: true)
+            let rows = try db.prepare("SELECT name FROM sqlite_master WHERE type='table'").map { $0[0] as? String ?? "" }
+            let tables = Set(rows)
+            let required = ["canonical_tags", "tag_synonyms", "tag_parent_links", "tag_subtag_sections"]
+            let missing = required.filter { !tables.contains($0) }
+            guard missing.isEmpty else { throw SeedError.missingTables(missing) }
+        } catch {
+            throw mapError(error, fileName: fileName)
+        }
     }
 
     static func counts(url: URL) throws -> Counts {

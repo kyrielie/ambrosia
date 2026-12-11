@@ -2,6 +2,7 @@ import CryptoKit
 import Darwin
 import FlyingFox
 import Foundation
+import os
 
 // MARK: - §9 / §4: LocalFeedServer
 //
@@ -179,24 +180,38 @@ actor LocalFeedServer {
 
     // MARK: - MainActor-readable mirrors
     //
-    // `isRunning` and `localNetworkURLSync` are read synchronously from @MainActor
-    // code (toolbar menu, alert). Because LocalFeedServer is an actor those
-    // properties are normally actor-isolated. These nonisolated(unsafe) mirrors are
-    // written only from within actor methods (start/stop) so there is no data race
-    // in practice — the tiny lag between Task spawn and mirror update is fine for UI.
+    // `isRunning`, `port`, and `localNetworkURLSync` are read synchronously from
+    // @MainActor UI code while written from actor-isolated lifecycle methods.
+    // Guarded with OSAllocatedUnfairLock for Swift 6 data-race safety.
 
-    nonisolated(unsafe) private var _isRunning: Bool = false
-    nonisolated(unsafe) private var _port: UInt16 = Config().port
+    private struct RuntimeMirrorState: Sendable {
+        var isRunning: Bool = false
+        var port: UInt16 = Config().port
+    }
 
-    /// Synchronous read for @MainActor UI. May lag one run-loop behind actor state.
-    nonisolated var isRunning: Bool { _isRunning }
-    nonisolated var port: UInt16 { _port }
+    private let runtimeMirror = OSAllocatedUnfairLock(initialState: RuntimeMirrorState())
+
+    /// Synchronous read for @MainActor UI.
+    nonisolated var isRunning: Bool {
+        runtimeMirror.withLock { $0.isRunning }
+    }
+    nonisolated var port: UInt16 {
+        runtimeMirror.withLock { $0.port }
+    }
+
+    private func setRuntimeMirror(isRunning: Bool? = nil, port: UInt16? = nil) {
+        runtimeMirror.withLock { state in
+            if let isRunning { state.isRunning = isRunning }
+            if let port { state.port = port }
+        }
+    }
 
     /// Synchronous URL for the started-server alert. Returns nil when not running.
     nonisolated var localNetworkURLSync: String? {
-        guard _isRunning else { return nil }
-        if let ip = Self.localLANIP() { return "http://\(ip):\(_port)" }
-        return "http://localhost:\(_port)"
+        let snapshot = runtimeMirror.withLock { $0 }
+        guard snapshot.isRunning else { return nil }
+        if let ip = Self.localLANIP() { return "http://\(ip):\(snapshot.port)" }
+        return "http://localhost:\(snapshot.port)"
     }
 
     // Injected at start — replaced on library switch.
@@ -261,9 +276,8 @@ actor LocalFeedServer {
         self.metaDB  = metaDB
         self.collectionStore = collectionStore
         self.config  = config
-        _port = config.port
+        setRuntimeMirror(isRunning: true, port: config.port)
         restartServerTask()
-        _isRunning = true
     }
 
     /// Start the server and suspend until the socket is actually bound and
@@ -279,11 +293,12 @@ actor LocalFeedServer {
                                     config: Config = Config(),
                                     timeout: TimeInterval = 5) async -> Bool {
         start(library: library, metaDB: metaDB, collectionStore: collectionStore, config: config)
-        guard let server = httpServer else { return _isRunning }
+        guard let server = httpServer else { return isRunning }
         do {
             try await server.waitUntilListening(timeout: timeout)
             return true
         } catch {
+            stop()
             return false
         }
     }
@@ -293,7 +308,7 @@ actor LocalFeedServer {
         serverTask?.cancel()
         serverTask = nil
         httpServer = nil
-        _isRunning = false
+        setRuntimeMirror(isRunning: false)
         library = nil
         metaDB  = nil
         collectionStore = nil
@@ -395,12 +410,12 @@ actor LocalFeedServer {
                 })
                 try await server.run()
                 if httpServer === server {
-                    _isRunning = false
+                    setRuntimeMirror(isRunning: false)
                     httpServer = nil
                 }
             } catch {
                 if httpServer === server {
-                    _isRunning = false
+                    setRuntimeMirror(isRunning: false)
                     httpServer = nil
                 }
                 if !Task.isCancelled {
@@ -433,8 +448,9 @@ actor LocalFeedServer {
         let collections = ((try? await collectionStore?.collections()) ?? [])
             .filter { !excluded.contains($0.id) }
         var links = collections.map { col in
-            "<li><a href=\"/feed/collection/\(col.id).xml\">\(htmlEscape(col.name))</a> " +
-                "(<a href=\"/feed/collection/\(col.id).json\">JSON</a>)</li>"
+            let encodedID = htmlEscape(col.id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? col.id)
+            return "<li><a href=\"/feed/collection/\(encodedID).xml\">\(htmlEscape(col.name))</a> " +
+                "(<a href=\"/feed/collection/\(encodedID).json\">JSON</a>)</li>"
         }.joined(separator: "\n")
 
         if dailyEnabled {
@@ -516,9 +532,9 @@ actor LocalFeedServer {
                 calibreIDs: memberIDs,
                 ifNoneMatch: ifNoneMatchHeader(request)
             )
-            return httpResponse(for: result, contentType: "application/rss+xml; charset=utf-8") { Data($0.utf8) }
+            return await httpResponse(for: result, request: request, contentType: "application/rss+xml; charset=utf-8") { Data($0.utf8) }
         case .json:
-            let baseURL = localNetworkURLSync ?? "http://localhost:\(_port)"
+            let baseURL = localNetworkURLSync ?? "http://localhost:\(port)"
             let page = request.query["page"].flatMap { Int($0) } ?? 1
             // per_page is still parsed for backward source-compatibility but no
             // longer controls page size — see jsonFeedMaxBooksPerPage in
@@ -535,9 +551,9 @@ actor LocalFeedServer {
                 perPage: perPage,
                 ifNoneMatch: ifNoneMatchHeader(request)
             )
-            return httpResponse(for: result, contentType: "application/feed+json; charset=utf-8") { $0 }
+            return await httpResponse(for: result, request: request, contentType: "application/feed+json; charset=utf-8") { $0 }
         case .sqlite:
-            let baseURL = localNetworkURLSync ?? "http://localhost:\(_port)"
+            let baseURL = localNetworkURLSync ?? "http://localhost:\(port)"
             let page = request.query["page"].flatMap { Int($0) } ?? 1
             let wireVersion = request.query["wire_version"].flatMap { Int32($0) }
             return try await buildSQLiteTransferResponse(
@@ -561,7 +577,7 @@ actor LocalFeedServer {
             case .json:
                 let empty = JSONFeedBuilder.buildEmptyJSONFeed(title: "Current Search",
                                                feedDescription: "No search has been published yet.",
-                                               feedURL: "\(localNetworkURLSync ?? "http://localhost:\(_port)")/feed/search.json")
+                                               feedURL: "\(localNetworkURLSync ?? "http://localhost:\(port)")/feed/search.json")
                 return HTTPResponse(statusCode: .ok,
                                     headers: [.contentType: "application/feed+json; charset=utf-8"],
                                     body: empty)
@@ -580,9 +596,9 @@ actor LocalFeedServer {
                 calibreIDs: snapshot.calibreIDs,
                 ifNoneMatch: ifNoneMatchHeader(request)
             )
-            return httpResponse(for: result, contentType: "application/rss+xml; charset=utf-8") { Data($0.utf8) }
+            return await httpResponse(for: result, request: request, contentType: "application/rss+xml; charset=utf-8") { Data($0.utf8) }
         case .json:
-            let baseURL = localNetworkURLSync ?? "http://localhost:\(_port)"
+            let baseURL = localNetworkURLSync ?? "http://localhost:\(port)"
             let page = request.query["page"].flatMap { Int($0) } ?? 1
             let perPage: Int? = request.query["per_page"].flatMap { Int($0) }
             let result = try await buildJSONFeed(
@@ -594,7 +610,7 @@ actor LocalFeedServer {
                 perPage: perPage,
                 ifNoneMatch: ifNoneMatchHeader(request)
             )
-            return httpResponse(for: result, contentType: "application/feed+json; charset=utf-8") { $0 }
+            return await httpResponse(for: result, request: request, contentType: "application/feed+json; charset=utf-8") { $0 }
         case .sqlite:
             assertionFailure("handleSearchFeed(.sqlite) — use handleSearchSQLiteFeed")
             return HTTPResponse(statusCode: .notFound)
@@ -626,7 +642,7 @@ actor LocalFeedServer {
             case .json:
                 let empty = JSONFeedBuilder.buildEmptyJSONFeed(title: "Daily Story",
                                                                feedDescription: "No books in library.",
-                                                               feedURL: "\(localNetworkURLSync ?? "http://localhost:\(_port)")/feed/random-daily.json")
+                                                               feedURL: "\(localNetworkURLSync ?? "http://localhost:\(port)")/feed/random-daily.json")
                 return HTTPResponse(statusCode: .ok,
                                     headers: [.contentType: "application/feed+json; charset=utf-8"],
                                     body: empty)
@@ -635,8 +651,8 @@ actor LocalFeedServer {
                 return HTTPResponse(statusCode: .notFound)
             }
         }
-        let seed = Int(Date().timeIntervalSince1970 / 86400)
-        let picked = allIDs[seed % allIDs.count]
+        let seed = Int(floor(Date().timeIntervalSince1970 / 86400))
+        let picked = allIDs[Self.dailyIndex(seed: seed, count: allIDs.count)]
         switch format {
         case .rss:
             let result = try await buildRSSFeed(
@@ -645,9 +661,9 @@ actor LocalFeedServer {
                 calibreIDs: [picked],
                 ifNoneMatch: ifNoneMatchHeader(request)
             )
-            return httpResponse(for: result, contentType: "application/rss+xml; charset=utf-8") { Data($0.utf8) }
+            return await httpResponse(for: result, request: request, contentType: "application/rss+xml; charset=utf-8") { Data($0.utf8) }
         case .json:
-            let baseURL = localNetworkURLSync ?? "http://localhost:\(_port)"
+            let baseURL = localNetworkURLSync ?? "http://localhost:\(port)"
             let result = try await buildJSONFeed(
                 title: "Daily Story",
                 feedDescription: "A random story from your library, refreshed each day.",
@@ -655,7 +671,7 @@ actor LocalFeedServer {
                 feedURL: "\(baseURL)/feed/random-daily.json",
                 ifNoneMatch: ifNoneMatchHeader(request)
             )
-            return httpResponse(for: result, contentType: "application/feed+json; charset=utf-8") { $0 }
+            return await httpResponse(for: result, request: request, contentType: "application/feed+json; charset=utf-8") { $0 }
         case .sqlite:
             assertionFailure("handleRandomDailyFeed(.sqlite) — use handleRandomDailySQLiteFeed")
             return HTTPResponse(statusCode: .notFound)
@@ -671,7 +687,7 @@ actor LocalFeedServer {
     // the raw per-book data.
 
     private func handleSearchSQLiteFeed(request: HTTPRequest) async throws -> HTTPResponse {
-        let baseURL = localNetworkURLSync ?? "http://localhost:\(_port)"
+        let baseURL = localNetworkURLSync ?? "http://localhost:\(port)"
         let feedURL = "\(baseURL)/feed/search.sqlite"
         let page = request.query["page"].flatMap { Int($0) } ?? 1
         let wireVersion = request.query["wire_version"].flatMap { Int32($0) }
@@ -686,7 +702,7 @@ actor LocalFeedServer {
     }
 
     private func handleRandomDailySQLiteFeed(request: HTTPRequest) async throws -> HTTPResponse {
-        let baseURL = localNetworkURLSync ?? "http://localhost:\(_port)"
+        let baseURL = localNetworkURLSync ?? "http://localhost:\(port)"
         let feedURL = "\(baseURL)/feed/random-daily.sqlite"
         let page = request.query["page"].flatMap { Int($0) } ?? 1
         let wireVersion = request.query["wire_version"].flatMap { Int32($0) }
@@ -709,8 +725,8 @@ actor LocalFeedServer {
         // by both reading from the day-index seed rather than a stored value,
         // so a client polling both the .json and .sqlite routes on the same
         // UTC day always gets the same picked book from either.
-        let seed = Int(Date().timeIntervalSince1970 / 86400)
-        let picked = allIDs[seed % allIDs.count]
+        let seed = Int(floor(Date().timeIntervalSince1970 / 86400))
+        let picked = allIDs[Self.dailyIndex(seed: seed, count: allIDs.count)]
         return try await buildSQLiteTransferResponse(
             calibreIDs: [picked], feedURL: feedURL, page: page, wireVersion: wireVersion
         )
@@ -738,7 +754,7 @@ actor LocalFeedServer {
     }
 
     private func handleOPML() async throws -> HTTPResponse {
-        let baseURL = localNetworkURLSync ?? "http://localhost:\(_port)"
+        let baseURL = localNetworkURLSync ?? "http://localhost:\(port)"
         let opml = await generateOPML(baseURL: baseURL)
         return HTTPResponse(
             statusCode: .ok,
@@ -1075,26 +1091,78 @@ actor LocalFeedServer {
     /// If compression fails for any reason, falls back to serving the
     /// uncompressed body with no `Content-Encoding` header rather than
     /// dropping the response — a slightly bigger response beats a broken one.
+    /// Non-negative modulo index safe even if system clock is pre-1970.
+    nonisolated static func dailyIndex(seed: Int, count: Int) -> Int {
+        precondition(count > 0)
+        return ((seed % count) + count) % count
+    }
+
+    /// Returns true if the `Accept-Encoding` header explicitly permits `gzip`
+    /// with a non-zero quality factor (RFC 9110 §12.5.3).
+    nonisolated static func acceptsGzip(_ acceptEncoding: String?) -> Bool {
+        guard let acceptEncoding, !acceptEncoding.isEmpty else { return false }
+        for part in acceptEncoding.split(separator: ",") {
+            let segments = part.split(separator: ";").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+            guard let encoding = segments.first, encoding == "gzip" || encoding == "x-gzip" else { continue }
+            var quality: Double = 1.0
+            for param in segments.dropFirst() where param.hasPrefix("q=") {
+                if let parsed = Double(param.dropFirst(2)) {
+                    quality = parsed
+                }
+            }
+            if quality > 0 { return true }
+        }
+        return false
+    }
+
     private func httpResponse<Body>(for result: FeedBuildResult<Body>,
+                                    request: HTTPRequest,
                                     contentType: String,
-                                    toData: (Body) -> Data) -> HTTPResponse {
+                                    toData: (Body) -> Data) async -> HTTPResponse {
         switch result {
         case .notModified(let etag):
-            return HTTPResponse(statusCode: .notModified, headers: [.eTag: etag])
+            return HTTPResponse(
+                statusCode: .notModified,
+                headers: [.eTag: etag, HTTPHeader("Vary"): "Accept-Encoding"]
+            )
         case .body(let etag, let data):
             let uncompressed = toData(data)
-            guard let gzipped = try? GzipEncoder.gzip(uncompressed) else {
-                return HTTPResponse(statusCode: .ok,
-                                    headers: [.contentType: contentType, .eTag: etag],
-                                    body: uncompressed)
+            let clientAcceptsGzip = Self.acceptsGzip(request.headers[HTTPHeader("Accept-Encoding")])
+            guard clientAcceptsGzip else {
+                return HTTPResponse(
+                    statusCode: .ok,
+                    headers: [
+                        .contentType: contentType,
+                        .eTag: etag,
+                        HTTPHeader("Vary"): "Accept-Encoding"
+                    ],
+                    body: uncompressed
+                )
             }
-            return HTTPResponse(statusCode: .ok,
-                                headers: [
-                                    .contentType: contentType,
-                                    .eTag: etag,
-                                    HTTPHeader("Content-Encoding"): "gzip"
-                                ],
-                                body: gzipped)
+            let gzipped = await Task.detached(priority: .utility) {
+                try? GzipEncoder.gzip(uncompressed)
+            }.value
+            guard let gzipped else {
+                return HTTPResponse(
+                    statusCode: .ok,
+                    headers: [
+                        .contentType: contentType,
+                        .eTag: etag,
+                        HTTPHeader("Vary"): "Accept-Encoding"
+                    ],
+                    body: uncompressed
+                )
+            }
+            return HTTPResponse(
+                statusCode: .ok,
+                headers: [
+                    .contentType: contentType,
+                    .eTag: etag,
+                    HTTPHeader("Content-Encoding"): "gzip",
+                    HTTPHeader("Vary"): "Accept-Encoding"
+                ],
+                body: gzipped
+            )
         }
     }
 
@@ -1491,13 +1559,20 @@ actor LocalFeedServer {
     /// `paginate(_:page:maxBooksPerPage:)` since every element here is
     /// exactly one book (no series units that can't be split), so page
     /// boundaries are plain index slices.
-    private func paginatePairs(_ pairs: [FeedBookPair], page: Int, maxPerPage: Int) -> (pairs: [FeedBookPair], hasMore: Bool) {
-        guard maxPerPage > 0 else { return (pairs, false) }
+    static func safePageRange(totalCount: Int, page: Int, maxPerPage: Int) -> (range: Range<Int>, hasMore: Bool) {
+        guard maxPerPage > 0 else { return (0..<max(0, totalCount), false) }
         let index = max(page, 1) - 1
-        let start = index * maxPerPage
-        guard start < pairs.count else { return ([], false) }
-        let end = min(start + maxPerPage, pairs.count)
-        return (Array(pairs[start..<end]), end < pairs.count)
+        let (start, overflow) = index.multipliedReportingOverflow(by: maxPerPage)
+        guard !overflow, start < totalCount else { return (0..<0, false) }
+        let (endCandidate, endOverflow) = start.addingReportingOverflow(maxPerPage)
+        let end = endOverflow ? totalCount : min(endCandidate, totalCount)
+        return (start..<end, end < totalCount)
+    }
+
+    private func paginatePairs(_ pairs: [FeedBookPair], page: Int, maxPerPage: Int) -> (pairs: [FeedBookPair], hasMore: Bool) {
+        let (range, hasMore) = Self.safePageRange(totalCount: pairs.count, page: page, maxPerPage: maxPerPage)
+        guard !range.isEmpty else { return ([], false) }
+        return (Array(pairs[range]), hasMore)
     }
 
     #if DEBUG
@@ -1904,46 +1979,36 @@ actor LocalFeedServer {
         manifest: TransferDatabaseBuilder.ManifestRow,
         wireVersion: Int32 = TransferDatabaseBuilder.wireFormatVersion
     ) async throws -> HTTPResponse {
-        let tempURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("ambrosia-feed-transfer-\(UUID().uuidString).sqlite")
-        defer { try? FileManager.default.removeItem(at: tempURL) }
+        let compressed: Data? = await Task.detached(priority: .utility) {
+            let tempURL = FileManager.default.temporaryDirectory
+                .appendingPathComponent("ambrosia-feed-transfer-\(UUID().uuidString).sqlite")
+            defer { try? FileManager.default.removeItem(at: tempURL) }
+            do {
+                try TransferDatabaseBuilder.build(
+                    rows: rows,
+                    manifest: manifest,
+                    wireVersion: wireVersion,
+                    at: tempURL
+                )
+                let fileData = try Data(contentsOf: tempURL)
+                let nsData = fileData as NSData
+                return try nsData.compressed(using: .lzfse) as Data
+            } catch {
+                #if DEBUG
+                print("[LocalFeedServer] sqlite transfer build/compress failed: \(error)")
+                #endif
+                return nil
+            }
+        }.value
 
-        do {
-            try TransferDatabaseBuilder.build(
-                rows: rows,
-                manifest: manifest,
-                wireVersion: wireVersion,
-                at: tempURL
-            )
-        } catch {
-            #if DEBUG
-            print("[LocalFeedServer] sqlite transfer build failed: \(error)")
-            #endif
-            return HTTPResponse(statusCode: .internalServerError)
-        }
-
-        let fileData: Data
-        do {
-            fileData = try Data(contentsOf: tempURL)
-        } catch {
-            return HTTPResponse(statusCode: .internalServerError)
-        }
-
-        // NSData.compressed(using:), per the Wire Contract's reference
-        // implementation (matches Nectar's CloudKitArticlesZone.swift
-        // exactly) — plain Foundation, no `import Compression` needed for
-        // this half (unlike Phase 1's gzip work). Unlike the reference's
-        // `try?`-swallowed-failure pattern, a failed compress here is a hard
-        // error, not a silent fallback (Wire Contract: Compression section).
-        let nsData = fileData as NSData
-        guard let compressed = try? nsData.compressed(using: .lzfse) else {
+        guard let compressed else {
             return HTTPResponse(statusCode: .internalServerError)
         }
 
         return HTTPResponse(
             statusCode: .ok,
             headers: [.contentType: "application/x-ambrosia-feed-transfer"],
-            body: compressed as Data
+            body: compressed
         )
     }
 
@@ -1991,7 +2056,9 @@ actor LocalFeedServer {
         }
         htmlInFlight[cacheKey] = parseTask
         let parsedHTML = await parseTask.value
-        htmlInFlight.removeValue(forKey: cacheKey)
+        if generation == cacheGeneration {
+            htmlInFlight.removeValue(forKey: cacheKey)
+        }
 
         guard let html = parsedHTML else {
             return ""

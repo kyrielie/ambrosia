@@ -91,6 +91,7 @@ final class LibraryDisplayController {
     private var loadPageTask: Task<Void, Never>?
     private var filterComputeTask: Task<Void, Never>?
     private var filterCountTask: Task<Void, Never>?
+    private var searchCountTask: Task<Void, Never>?
     private var fullTextTask: Task<Void, Never>?
     private var rebuildTask: Task<Void, Never>?
     private var bookStatesTask: Task<Void, Never>?
@@ -290,27 +291,60 @@ final class LibraryDisplayController {
         if startPendingSearchTextFullTextIfNeeded() {
             return
         }
+        filterCountTask?.cancel()
+        filterCountTask = nil
+        searchCountTask?.cancel()
+        searchCountTask = nil
+
         let tagTerms = toolbarState.searchText.isEmpty
             ? []
             : SearchQueryParser.parse(toolbarState.searchText).tagTerms
         let needsTagExpansion = tagTerms != Array(resolvedTagExpansions.keys).sorted()
         if toolbarState.filterExpression.hasCompleteRules {
-            applyFilterRules()
+            // Let applyFilterRules() drive the reload rather than racing with a parallel scheduleLoadPage().
+            if needsTagExpansion {
+                searchCountTask = Task {
+                    await resolveTagExpansionsIfNeeded()
+                    guard !Task.isCancelled else { return }
+                    applyFilterRules()
+                }
+            } else {
+                applyFilterRules()
+            }
+            return
         }
         let token = toolbarState.beginLibraryFilterApplication()
-        Task {
+        let expectedLibrary = session.library
+        searchCountTask = Task {
             if needsTagExpansion {
                 await resolveTagExpansionsIfNeeded()
             }
+            guard !Task.isCancelled, session.library === expectedLibrary else {
+                toolbarState.finishLibraryFilterApplication(token: token)
+                return
+            }
             await scheduleLoadPage().value
+            guard !Task.isCancelled,
+                  session.library === expectedLibrary,
+                  toolbarState.libraryFilterApplicationToken == token else {
+                toolbarState.finishLibraryFilterApplication(token: token)
+                return
+            }
             if toolbarState.searchText.isEmpty {
                 filteredCount = nil
             } else {
                 let query = SearchQueryParser.parse(toolbarState.searchText)
-                filteredCount = await session.library?.bookCount(query: query)
+                let count = await expectedLibrary?.bookCount(query: query)
+                guard !Task.isCancelled,
+                      session.library === expectedLibrary,
+                      toolbarState.libraryFilterApplicationToken == token else {
+                    toolbarState.finishLibraryFilterApplication(token: token)
+                    return
+                }
+                filteredCount = count
                 await session.refreshLastSearchError()
             }
-            if toolbarState.libraryFilterApplicationToken == token {
+            if !Task.isCancelled && toolbarState.libraryFilterApplicationToken == token {
                 let resultCount = toolbarState.activeFilterResult?.totalCount
                     ?? filteredCount
                     ?? books.count
@@ -1002,12 +1036,16 @@ final class LibraryDisplayController {
 
         var loadedPageBooks: [CalibreBook] = []
         var pageHasMore = false
+        var pendingSearchMatchBadges: [Int: SearchMatchBadge]?
+        var shouldTriggerDeferredSQLCount = false
 
         if toolbarState.sortField == .relevance {
             if rawQuery.isEmpty && toolbarState.activeFilterResult == nil {
                 toolbarState.clearRelevanceSortIfNeeded()
             }
-            let ranking = await resolveRelevanceRankedIDs(query: query)
+            let resolved = await resolveRelevanceRankedIDs(query: query)
+            let ranking = resolved.ranking
+            pendingSearchMatchBadges = resolved.badges
             let mergedExpansions = TagRelevanceTargets.mergedExpansions(
                 filter: cachedFilterTagExpansions,
                 search: resolvedTagExpansions
@@ -1035,7 +1073,7 @@ final class LibraryDisplayController {
             )
             loadedPageBooks = page
             pageHasMore = hasMore
-            triggerDeferredSQLCountIfNeeded(query: query)
+            shouldTriggerDeferredSQLCount = true
         } else if toolbarState.sortField == .random {
             let (page, hasMore) = await library.randomSortedPage(
                 offset: offsetState.currentPage * pageSize, limit: pageSize,
@@ -1066,7 +1104,7 @@ final class LibraryDisplayController {
             )
             loadedPageBooks = page
             pageHasMore = hasMore
-            triggerDeferredSQLCountIfNeeded(query: query)
+            shouldTriggerDeferredSQLCount = true
         } else if toolbarState.sortField == .kudos {
             let (page, hasMore) = await library.kudosSortedPage(
                 offset: offsetState.currentPage * pageSize, limit: pageSize, ascending: toolbarState.ascending,
@@ -1082,7 +1120,7 @@ final class LibraryDisplayController {
             )
             loadedPageBooks = page
             pageHasMore = hasMore
-            triggerDeferredSQLCountIfNeeded(query: query)
+            shouldTriggerDeferredSQLCount = true
         } else if toolbarState.sortField == .published || toolbarState.sortField == .updated {
             let (page, hasMore) = await library.dateSortedPage(
                 offset: offsetState.currentPage * pageSize,
@@ -1101,7 +1139,7 @@ final class LibraryDisplayController {
             )
             loadedPageBooks = page
             pageHasMore = hasMore
-            triggerDeferredSQLCountIfNeeded(query: query)
+            shouldTriggerDeferredSQLCount = true
         } else if toolbarState.sortField == .title && shouldGroupSeriesRows {
             let (page, hasMore) = await library.groupAwareTitleSortedPage(
                 offset: offsetState.currentPage * pageSize, limit: pageSize, ascending: toolbarState.ascending,
@@ -1118,12 +1156,12 @@ final class LibraryDisplayController {
             )
             loadedPageBooks = page
             pageHasMore = hasMore
-            triggerDeferredSQLCountIfNeeded(query: query)
+            shouldTriggerDeferredSQLCount = true
         } else if let result = toolbarState.activeFilterResult, result.isSQLBacked {
             let (page, hasMore) = await executeGroupAwareSQLDrain(library: library, query: query, filter: toolbarState.filterExpression)
             loadedPageBooks = page
             pageHasMore = hasMore
-            triggerDeferredSQLCountIfNeeded(query: query)
+            shouldTriggerDeferredSQLCount = true
         } else if let result = toolbarState.activeFilterResult, !result.calibreIDs.isEmpty {
             let ids = currentVisibilityPolicy.filter(LibraryQueryHelpers.intersect(result.calibreIDs, with: query.ftsMatchedIDs))
             let raw = await library.books(
@@ -1162,6 +1200,13 @@ final class LibraryDisplayController {
         guard generation == loadGeneration, !Task.isCancelled else {
             if generation == loadGeneration { isLoading = false }
             return
+        }
+
+        if let pendingSearchMatchBadges {
+            self.searchMatchBadges = pendingSearchMatchBadges
+        }
+        if shouldTriggerDeferredSQLCount {
+            triggerDeferredSQLCountIfNeeded(query: query)
         }
 
         if accumulate {
@@ -1245,6 +1290,8 @@ final class LibraryDisplayController {
             visible.append(contentsOf: currentVisibilityPolicy.filter(raw))
             if raw.count < pageFetchLimit { exhausted = true; break }
         }
+
+        guard !Task.isCancelled else { return ([], false) }
 
         let overflow = Array(visible.dropFirst(pageSize))
         if isNewPage {
@@ -1562,8 +1609,8 @@ final class LibraryDisplayController {
         return true
     }
 
-    private func resolveRelevanceRankedIDs(query: SearchQuery) async -> RelevanceRanking? {
-        guard let library = session.library else { return nil }
+    private func resolveRelevanceRankedIDs(query: SearchQuery) async -> (ranking: RelevanceRanking?, badges: [Int: SearchMatchBadge]?) {
+        guard let library = session.library else { return (nil, nil) }
 
         var semanticHits: [(id: Int, score: Double)] = []
         if let phrase = query.semanticPhrase, !phrase.isEmpty {
@@ -1572,6 +1619,8 @@ final class LibraryDisplayController {
             let joined = query.plainTerms.joined(separator: " ")
             semanticHits = await session.semanticSearch(query: joined)
         }
+
+        guard !Task.isCancelled else { return (nil, nil) }
 
         let ftsIDs = query.ftsMatchedIDs ?? []
         let plan = RelevanceRankingPlanner.plan(
@@ -1582,20 +1631,20 @@ final class LibraryDisplayController {
 
         switch plan {
         case .empty:
-            updateSearchMatchBadges(query: query, fused: nil, semanticHits: [], ftsIDs: [])
-            return nil
+            let badges = computeSearchMatchBadges(query: query, fused: nil, semanticHits: [], ftsIDs: [])
+            return (nil, badges)
 
         case .ftsOnly(let ids):
-            updateSearchMatchBadges(query: query, fused: nil, semanticHits: [], ftsIDs: Set(ids))
-            return RelevanceRanking(ids: ids, isOrdered: false)
+            let badges = computeSearchMatchBadges(query: query, fused: nil, semanticHits: [], ftsIDs: Set(ids))
+            return (RelevanceRanking(ids: ids, isOrdered: false), badges)
 
         case .semanticOnly(let ranking, let hits):
-            updateSearchMatchBadges(query: query, fused: nil, semanticHits: hits, ftsIDs: [])
-            return ranking
+            let badges = computeSearchMatchBadges(query: query, fused: nil, semanticHits: hits, ftsIDs: [])
+            return (ranking, badges)
 
         case .fused(let ranking, let fused, let hits, let ftsIDs):
-            updateSearchMatchBadges(query: query, fused: fused, semanticHits: hits, ftsIDs: ftsIDs)
-            return ranking
+            let badges = computeSearchMatchBadges(query: query, fused: fused, semanticHits: hits, ftsIDs: ftsIDs)
+            return (ranking, badges)
 
         case .needsLexicalFallback(let hits):
             let lexicalIDs = await library.fetchAllMatchingIDs(
@@ -1604,21 +1653,22 @@ final class LibraryDisplayController {
                 restrictIDs: resolveRestrictIDs(query: query),
                 filterTagExpansions: cachedFilterTagExpansions
             )
+            guard !Task.isCancelled else { return (nil, nil) }
             let (ranking, fused) = RelevanceRankingPlanner.fuseLexicalFallback(
                 lexicalIDs: lexicalIDs,
                 semanticHits: hits
             )
-            updateSearchMatchBadges(query: query, fused: fused, semanticHits: hits, ftsIDs: [])
-            return ranking
+            let badges = computeSearchMatchBadges(query: query, fused: fused, semanticHits: hits, ftsIDs: [])
+            return (ranking, badges)
         }
     }
 
-    private func updateSearchMatchBadges(
+    private func computeSearchMatchBadges(
         query: SearchQuery,
         fused: [HybridSearchResult]? = nil,
         semanticHits: [(id: Int, score: Double)]? = nil,
         ftsIDs: Set<Int> = []
-    ) {
+    ) -> [Int: SearchMatchBadge] {
         var badges: [Int: SearchMatchBadge] = [:]
 
         if let fused {
@@ -1645,7 +1695,7 @@ final class LibraryDisplayController {
             badges[id] = .bodyText()
         }
 
-        self.searchMatchBadges = badges
+        return badges
     }
 
     private func assignPrecisionBadgesForLoadedBooks(query: SearchQuery, books: [CalibreBook]) {

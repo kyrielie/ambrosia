@@ -194,6 +194,7 @@ Testing), against 112 source files (updated November 2026).
 | `ActivityFeedFilter`, `SearchActivityEntry`, `ActivityFeedEntry` | `ActivityFeedModelTests` |
 | `ReaderMenuState` defaults and updates | `ReaderMenuStateTests` |
 | `ExportManager.csvEscape` and `ExportManager.csvRow` | `ExportCSVTests` |
+| `EPUBFolderScanner` cancellation, `ReaderWindowController.tooltip`, `ImportProgressWindowController` | `Phase8KeyboardAccessibilityPolishTests` |
 
 Note on `LRUCache`: eviction is insertion-order, not access-order. Reading a
 key via the `subscript` getter does not move it to the back of `order`; only
@@ -281,3 +282,4 @@ git config core.hooksPath scripts/git-hooks
 ### Recently Added Test Suites
 
 - `AmbrosiaTests/EPUBImportAndTrashTests.swift`: Covers `CalibreCLIBridge.detectMutationMode`, `EPUBImportTriageEngine.collectEPUBURLs` / `inspectAndTriage` classifications (`.newBook`, `.exactDuplicate`, `.newerRevision`, `.olderRevision`), and `CalibreTrashManager.trashBooks` state migration + cleanup.
+- `AmbrosiaTests/Phase8KeyboardAccessibilityPolishTests.swift`: Covers `EPUBFolderScanner.scan` early cancellation, dynamic `ReaderWindowController.tooltip(_:action:)` keybinding sync, and `ImportProgressWindowController` cancellation state.

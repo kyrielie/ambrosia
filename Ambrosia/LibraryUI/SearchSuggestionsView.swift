@@ -157,6 +157,7 @@ struct SearchSuggestion: Identifiable {
 /// Individual row with macOS-native hover highlight.
 private struct SuggestionRowView: View {
     let suggestion: SearchSuggestion
+    var isHighlighted: Bool = false
     let onSelect: (SearchSuggestion) -> Void
     @State private var isHovered = false
 
@@ -176,8 +177,11 @@ private struct SuggestionRowView: View {
             .contentShape(Rectangle())
             .padding(.horizontal, 12)
             .padding(.vertical, 7)
-            .background(isHovered ? Color(NSColor.selectedContentBackgroundColor).opacity(0.15)
-                            : Color.clear)
+            .background(
+                isHighlighted
+                    ? Color(NSColor.selectedContentBackgroundColor).opacity(0.24)
+                    : (isHovered ? Color(NSColor.selectedContentBackgroundColor).opacity(0.15) : Color.clear)
+            )
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
@@ -222,9 +226,23 @@ struct SuggestionSection: Identifiable {
 struct SearchSuggestionsView: View {
     let sections: [SuggestionSection]
     let showsTrailingPrefixWarning: Bool
+    var selectedIndex: Int?
     let onSelect: (SearchSuggestion) -> Void
 
+    private var flatIndices: [UUID: Int] {
+        var map: [UUID: Int] = [:]
+        var cursor = 0
+        for section in sections {
+            for suggestion in section.suggestions {
+                map[suggestion.id] = cursor
+                cursor += 1
+            }
+        }
+        return map
+    }
+
     var body: some View {
+        let indexMap = flatIndices
         VStack(alignment: .leading, spacing: 0) {
             if showsTrailingPrefixWarning {
                 trailingPrefixWarningBanner
@@ -233,7 +251,7 @@ struct SearchSuggestionsView: View {
                 if !section.suggestions.isEmpty {
                     sectionHeader(section.kind)
                     ForEach(Array(section.suggestions.enumerated()), id: \.element.id) { idx, suggestion in
-                        suggestionRow(suggestion)
+                        suggestionRow(suggestion, isHighlighted: selectedIndex != nil && indexMap[suggestion.id] == selectedIndex)
                         if idx < section.suggestions.count - 1 {
                             Divider().padding(.leading, 34)
                         }
@@ -282,15 +300,15 @@ struct SearchSuggestionsView: View {
             Spacer()
             Text(kind == .fulltext ? "searches body" : (kind == .semantic ? "searches meaning" : "adds filter"))
                 .font(.caption2)
-                .foregroundStyle(.quaternary)
+                .foregroundStyle(.secondary)
         }
         .padding(.horizontal, 12)
         .padding(.top, 8)
         .padding(.bottom, 3)
     }
 
-    private func suggestionRow(_ suggestion: SearchSuggestion) -> some View {
-        SuggestionRowView(suggestion: suggestion, onSelect: onSelect)
+    private func suggestionRow(_ suggestion: SearchSuggestion, isHighlighted: Bool) -> some View {
+        SuggestionRowView(suggestion: suggestion, isHighlighted: isHighlighted, onSelect: onSelect)
     }
 }
 

@@ -15,7 +15,9 @@ Ambrosia is a native macOS EPUB reader for AO3-heavy Calibre libraries.
 
 - Target: macOS 15.0+ (standardized in `project.yml`).
 - Calibre is the source of truth for book metadata and EPUB files.
-- Calibre `metadata.db` is opened read-only for normal browsing and querying, while explicit user-initiated import/trash flows (`CalibreImportManager` / `CalibreTrashManager`) mutate it. and never modified.
+- Calibre `metadata.db` is opened read-only for normal browsing and querying, while explicit user-initiated import/trash flows (`CalibreImportManager` / `CalibreTrashManager`) mutate it.
+- Calibre `full-text-search.db` is opened read-write for indexing, compaction, and clearing because it is regenerable from local EPUBs.
+- Modal dialogs and utility sheets are presented window-modally via `WindowSheetPresenter` rather than blocking the app event loop with `NSApplication.runModal()`.
 - App-owned state is stored outside the Calibre library.
 - Publisher CSS/scripts are stripped; reader styling is app/user controlled.
 - Reader is custom `WKWebView` plus injected JavaScript. No Readium.
@@ -33,7 +35,8 @@ Ambrosia is a native macOS EPUB reader for AO3-heavy Calibre libraries.
 - EPUB parsing: ZIPFoundation 0.9.20, `NSXMLParser`, and single-pass `SwiftSoup` DOM transformation (Phase 3).
 - AO3 HTML parsing: SwiftSoup 2.13.6.
 - Rendering: `WKWebView`.
-- Networking: FlyingFox 0.27.0 for `LocalFeedServer`.
+- Networking: FlyingFox 0.27.0 for `LocalFeedServer` and `WidgetLoopbackServer`.
+- Widget loopback trust boundary (D10): `WidgetLoopbackServer` binds strictly to `127.0.0.1:41927` and exposes a single read-only `GET /widget-snapshot.json` endpoint (`Cache-Control: no-store`) with no authentication by design so sandboxed WidgetKit extensions can fetch the already-filtered widget snapshot without triggering macOS 15+ App Group TCC prompts. It never binds to non-loopback interfaces and is reachable only by same-host local processes.
 - Packages: SQLite.swift 0.16.0, ZIPFoundation 0.9.20, SwiftSoup 2.13.6, FlyingFox 0.27.0.
 
 ---

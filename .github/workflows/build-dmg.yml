@@ -19,8 +19,8 @@ jobs:
 
       # Ambrosia.xcodeproj is generated from project.yml, not committed --
       # see CLAUDE.md's "Keeping this current" section.
-      - name: Install XcodeGen
-        run: brew install xcodegen
+      - name: Install XcodeGen & xcbeautify
+        run: brew install xcodegen xcbeautify
 
       - name: Generate Xcode project
         run: xcodegen generate
@@ -34,15 +34,22 @@ jobs:
           build_log="${RUNNER_TEMP}/Ambrosia-build.log"
 
           set -o pipefail
+          formatter=(cat)
+          if command -v xcbeautify >/dev/null 2>&1; then
+            formatter=(xcbeautify --renderer github-actions)
+          fi
           xcodebuild \
             -project Ambrosia.xcodeproj \
             -scheme Ambrosia \
             -configuration Release \
+            -destination "generic/platform=macOS" \
+            ARCHS="arm64 x86_64" \
+            ONLY_ACTIVE_ARCH=NO \
             -derivedDataPath "$build_dir" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            build 2>&1 | tee "$build_log" | xcbeautify --renderer github-actions
+            build 2>&1 | tee "$build_log" | "${formatter[@]}"
 
       - name: Locate built app
         shell: bash
@@ -59,6 +66,17 @@ jobs:
           echo "APP_PATH=$app_path" >> "$GITHUB_ENV"
           echo "APP_NAME=$(basename "$app_path" .app)" >> "$GITHUB_ENV"
 
+          for bin in "$app_path/Contents/MacOS/Ambrosia" "$app_path/Contents/PlugIns/AmbrosiaWidgets.appex/Contents/MacOS/AmbrosiaWidgets"; do
+            if [ -f "$bin" ]; then
+              archs=$(lipo -archs "$bin")
+              echo "Architectures ($(basename "$bin")): $archs"
+              if [[ "$archs" != *"arm64"* || "$archs" != *"x86_64"* ]]; then
+                echo "::error::Expected universal (arm64 + x86_64) binary for $bin, got: $archs" >&2
+                exit 1
+              fi
+            fi
+          done
+
       - name: Ad-hoc sign app
         shell: bash
         run: |
@@ -72,8 +90,6 @@ jobs:
           ADHOC_WIDGET_ENTITLEMENTS="$(mktemp "${TMPDIR:-/tmp}/ambrosia-widget-adhoc.XXXXXX.entitlements")"
           cp Ambrosia/Ambrosia.entitlements "$ADHOC_APP_ENTITLEMENTS"
           cp AmbrosiaWidgets/AmbrosiaWidgets.entitlements "$ADHOC_WIDGET_ENTITLEMENTS"
-          /usr/libexec/PlistBuddy -c "Delete :com.apple.security.application-groups" "$ADHOC_APP_ENTITLEMENTS" 2>/dev/null || true
-          /usr/libexec/PlistBuddy -c "Delete :com.apple.security.application-groups" "$ADHOC_WIDGET_ENTITLEMENTS" 2>/dev/null || true
 
           WIDGET_APPEX="$APP_PATH/Contents/PlugIns/AmbrosiaWidgets.appex"
           if [ -d "$WIDGET_APPEX" ]; then

@@ -107,8 +107,11 @@ public actor PassageDatabase {
         restrictBookIDs: Set<Int>? = nil
     ) throws -> [SemanticPassageMatch] {
         guard let dbHandle, isLoaded else { return [] }
+        if let restrictBookIDs, restrictBookIDs.isEmpty {
+            return []
+        }
         let dimension = metadata.dimension
-        guard queryVector.count == dimension else {
+        guard topK > 0, dimension > 0, queryVector.count == dimension else {
             return []
         }
 

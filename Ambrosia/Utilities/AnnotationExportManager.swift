@@ -104,7 +104,7 @@ struct AnnotationExportManager {
                     alert.messageText = "Nothing to Export"
                     alert.informativeText = "No annotations found in this library."
                     alert.alertStyle = .informational
-                    alert.runModal()
+                    await WindowSheetPresenter.presentAlert(alert)
                     return
                 }
                 let csv = exportToCSV(rows: rows)
@@ -115,7 +115,7 @@ struct AnnotationExportManager {
                     alert.messageText = "Export Failed"
                     alert.informativeText = error.localizedDescription
                     alert.alertStyle = .warning
-                    alert.runModal()
+                    await WindowSheetPresenter.presentAlert(alert)
                 }
             }
         }

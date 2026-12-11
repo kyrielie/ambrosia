@@ -28,6 +28,7 @@ struct AppearanceSettingsTab: View {
     }
 
     @Bindable private var prefs = ReaderPreferences.shared
+    @State private var showResetAppearanceConfirmation: Bool = false
     @Bindable private var themeStore = ThemePaletteStore.shared
     @Environment(\.colorScheme) private var systemColorScheme
     @Namespace private var a11y
@@ -153,6 +154,7 @@ struct AppearanceSettingsTab: View {
 
                 Toggle("Tint library titlebar", isOn: $themeStore.tintLibraryTitlebar)
                     .disabled(prefs.libraryColorMode == .custom || themeStore.surfacePalette == .default)
+                    .help("Available when using a named surface palette in standard library color mode.")
 
                 Picker("Reader titlebar", selection: $themeStore.readerToolbarStyle) {
                     ForEach(ReaderToolbarStyle.allCases) { style in
@@ -224,12 +226,8 @@ struct AppearanceSettingsTab: View {
             Section {
                 HStack {
                     Spacer()
-                    Button("Reset Appearance to Defaults") {
-                        themeStore.resetToDefaults()
-                        prefs.highlightPalette = .default
-                        prefs.libraryAppearanceMode = .system
-                        prefs.libraryColorMode = .systemDefault
-                        syncCustomColours()
+                    Button("Reset Appearance to Defaults…", role: .destructive) {
+                        showResetAppearanceConfirmation = true
                     }
                 }
             }
@@ -238,6 +236,22 @@ struct AppearanceSettingsTab: View {
         .tint(themeStore.appAccentPalette == .default ? nil : themeStore.appAccentPalette.primaryColor)
         .onAppear {
             syncCustomColours()
+        }
+        .confirmationDialog(
+            "Reset Appearance to Defaults?",
+            isPresented: $showResetAppearanceConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Reset Appearance", role: .destructive) {
+                themeStore.resetToDefaults()
+                prefs.highlightPalette = .default
+                prefs.libraryAppearanceMode = .system
+                prefs.libraryColorMode = .systemDefault
+                syncCustomColours()
+            }
+            Button("Cancel", role: .cancel) { }
+        } message: {
+            Text("Surface, accent, tag, and highlight palettes will be restored to their default values.")
         }
     }
 
@@ -401,7 +415,7 @@ struct AppearanceSettingsTab: View {
                     Circle().fill(Color.secondary.opacity(0.35)).frame(width: 6, height: 6)
                     Circle().fill(Color.secondary.opacity(0.35)).frame(width: 6, height: 6)
                     Spacer()
-                    Text(themeStore.tintLibraryTitlebar ? "Tinted Titlebar" : "System Titlebar")
+                    Text("Library")
                         .font(.caption2)
                         .foregroundStyle(secondaryTextColor)
                 }
@@ -428,7 +442,7 @@ struct AppearanceSettingsTab: View {
                         Text("Sample Work Title")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(textColor)
-                        Text("Container vs. Card contrast preview")
+                        Text("Author Name · 42,500 words · Complete")
                             .font(.caption2)
                             .foregroundStyle(secondaryTextColor)
                     }

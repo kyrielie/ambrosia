@@ -296,6 +296,13 @@ extension FilterExpression {
                 $0.value == SystemCollectionID.seriesOrMergedName
         }
     }
+
+    var referencesFailedExtractionCollection: Bool {
+        groups.flatMap(\.rules).contains {
+            $0.field == .collection &&
+                $0.value == SystemCollectionID.failedExtractionName
+        }
+    }
 }
 
 // MARK: - Per-call tag evaluation state
@@ -348,9 +355,13 @@ struct RuleMatchKey: Hashable {
         limit = rule.effectiveLimit
         matchVariants = rule.usesVariants
         let usesSynonyms = rule.field == .tag || rule.field == .firstRelationship || rule.field == .firstCharacter
-        termsDigest = usesSynonyms
-            ? tagExpansionsDigest([rule.value: tagExpansions[rule.value] ?? [rule.value]])
-            : ""
+        if usesSynonyms {
+            termsDigest = tagExpansionsDigest([rule.value: tagExpansions[rule.value] ?? [rule.value]])
+        } else if rule.field == .relationshipCount && rule.usesVariants {
+            termsDigest = AO3TagSeedDatabaseConfig.shared.currentSeedIdentity()
+        } else {
+            termsDigest = ""
+        }
     }
 }
 
@@ -1515,10 +1526,16 @@ extension CalibreLibrary {
             return calibreMatches(excluding: [])
         }
         let restrictedIDs: [Int]? = coverage == nil ? nil : candidates.map { Array($0) }
-        let bookTagsMatches = (try? await metaDB.bookTagMatchIDs(
-            op: positiveOp, terms: terms, tagType: tagType,
-            coverage: coverage?.covered, restrictedTo: restrictedIDs
-        )) ?? []
+        let bookTagsMatches: Set<Int>
+        do {
+            bookTagsMatches = try await metaDB.bookTagMatchIDs(
+                op: positiveOp, terms: terms, tagType: tagType,
+                coverage: coverage?.covered, restrictedTo: restrictedIDs
+            )
+        } catch {
+            recordSearchError("bookTagMatchIDs error: \(error)")
+            return calibreMatches(excluding: [], restrictedTo: candidates)
+        }
         if let coverage {
             let fallbackScope: Set<Int>?
             if let candidates {

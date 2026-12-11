@@ -25,7 +25,7 @@ struct RSSPublishWarningView: View {
 
                 All collections will be published as live feeds that update \
                 immediately whenever collection membership changes. You can \
-                exclude specific collections in Preferences > Data after \
+                exclude specific collections in Settings ▸ Data after \
                 starting the server.
 
                 Feed URLs are tied to this Mac's current local network address. \
@@ -91,6 +91,8 @@ struct ManageFeedsView: View {
     @Bindable private var prefs = ReaderPreferences.shared
     @State private var selected: FeedTarget = .currentSearch
     @State private var copyConfirmation: Bool = false
+    @State private var publishConfirmation: Bool = false
+    @State private var showStopServerConfirmation: Bool = false
     @State private var snapshotLabel: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -159,7 +161,7 @@ struct ManageFeedsView: View {
 
             // Excluded warning
             if isExcluded {
-                Label("This collection is excluded from publishing. Enable it in Preferences > Data.", systemImage: "exclamationmark.triangle")
+                Label("This collection is excluded from publishing. Enable it in Settings ▸ Data.", systemImage: "exclamationmark.triangle")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -198,13 +200,20 @@ struct ManageFeedsView: View {
             // Publish Search action (only relevant for the search target)
             if case .currentSearch = selected {
                 VStack(alignment: .leading, spacing: 4) {
-                    Button("Publish Current Search") {
-                        onPublishSearch()
-                        // onPublishSearch is async work on the caller's side (it writes
-                        // the snapshot then the caller re-presents this sheet), so the
-                        // label shown here is just optimistic UI until the next reload;
-                        // the caller passes the authoritative label back in via
-                        // `snapshotLabel` on next sheet presentation.
+                    HStack(spacing: 8) {
+                        Button("Publish Current Search") {
+                            onPublishSearch()
+                            publishConfirmation = true
+                            Task { @MainActor in
+                                try? await Task.sleep(for: .seconds(2))
+                                publishConfirmation = false
+                            }
+                        }
+                        if publishConfirmation {
+                            Label("Published", systemImage: "checkmark.circle.fill")
+                                .font(.caption)
+                                .foregroundStyle(.green)
+                        }
                     }
                     if let label = snapshotLabel {
                         Text("Last snapshot: \"\(label)\"")
@@ -222,10 +231,9 @@ struct ManageFeedsView: View {
 
             // Footer actions
             HStack {
-                Button("Stop Server") {
-                    onStopServer()
+                Button("Stop Server…", role: .destructive) {
+                    showStopServerConfirmation = true
                 }
-                .foregroundStyle(.red)
                 Button("Save OPML…") {
                     onSaveOPML()
                 }
@@ -237,6 +245,18 @@ struct ManageFeedsView: View {
         .padding(20)
         .frame(width: 460)
         .preventInitialButtonFocus()
+        .confirmationDialog(
+            "Stop RSS Feed Server?",
+            isPresented: $showStopServerConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Stop Server", role: .destructive) {
+                onStopServer()
+            }
+            Button("Cancel", role: .cancel) { }
+        } message: {
+            Text("Local RSS feed URLs will become unreachable until you start the server again.")
+        }
     }
 }
 

@@ -320,14 +320,8 @@ extension ReaderViewController {
             completion?()
             return
         }
-        engine.queryProgress { [weak self] fraction, col, total in
-            guard let self else {
-                completion?()
-                return
-            }
-            // total==1 with col==0 means ambrosiaSetup hasn't run yet — don't
-            // write 100% progress from a spurious 1.0 fraction.
-            guard total > 1 || col > 0 else {
+        engine.queryProgress { [weak self] result in
+            guard let self, let (fraction, col, total) = result else {
                 completion?()
                 return
             }
@@ -593,8 +587,21 @@ extension ReaderViewController {
                 guard let metaDB = await MainActor.run(body: { AppDelegate.shared?.session.metaDB }) else { return }
                 try await metaDB.closeZombieReadingSessions(calibreID: calibreID)
                 let id = try await metaDB.startReadingSession(calibreID: calibreID, percentStart: percentStart)
-                await MainActor.run {
+                let adopted = await MainActor.run { [weak self] () -> Bool in
+                    guard let self,
+                          self.readingHistoryCalibreID == calibreID,
+                          self.view.window != nil else {
+                        return false
+                    }
                     self.readingHistorySessionID = id
+                    return true
+                }
+                if !adopted {
+                    try? await metaDB.updateReadingSession(
+                        id: id,
+                        calibreID: calibreID,
+                        percentEnd: percentStart ?? 0
+                    )
                 }
             } catch {
                 #if DEBUG

@@ -121,7 +121,7 @@ struct CollectionsView: View {
                             alert.messageText = "Failed to Delete Collection"
                             alert.informativeText = error.localizedDescription
                             alert.alertStyle = .warning
-                            alert.runModal()
+                            WindowSheetPresenter.presentAlert(alert)
                         }
                     }
                 }
@@ -688,11 +688,19 @@ struct CollectionsView: View {
         isCreating = false
         newName = ""
         guard !trimmed.isEmpty else { return }
-        Task {
-            if let created = try? await session.collectionStore?.createCollection(name: trimmed, calibreIDs: []) {
-                session.bumpCollectionVersion()
-                await reload()
-                selectedCollectionID = created.id
+        Task { @MainActor in
+            do {
+                if let created = try await session.collectionStore?.createCollection(name: trimmed, calibreIDs: []) {
+                    session.bumpCollectionVersion()
+                    await reload()
+                    selectedCollectionID = created.id
+                }
+            } catch {
+                let alert = NSAlert()
+                alert.messageText = "Could Not Create Collection"
+                alert.informativeText = error.localizedDescription
+                alert.alertStyle = .warning
+                await WindowSheetPresenter.presentAlert(alert)
             }
         }
     }
@@ -700,12 +708,20 @@ struct CollectionsView: View {
     private func commitRename(_ collection: CollectionRow) {
         let trimmed = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { renamingID = nil; return }
-        Task {
-            try? await session.collectionStore?.renameCollection(id: collection.id, name: trimmed)
-            session.bumpCollectionVersion()
-            await session.refreshCollectionSnapshots()
-            await reload()
-            renamingID = nil
+        Task { @MainActor in
+            do {
+                try await session.collectionStore?.renameCollection(id: collection.id, name: trimmed)
+                session.bumpCollectionVersion()
+                await session.refreshCollectionSnapshots()
+                await reload()
+                renamingID = nil
+            } catch {
+                let alert = NSAlert()
+                alert.messageText = "Could Not Rename Collection"
+                alert.informativeText = error.localizedDescription
+                alert.alertStyle = .warning
+                await WindowSheetPresenter.presentAlert(alert)
+            }
         }
     }
 }

@@ -28,23 +28,43 @@ extension CalibreLibrary {
             args.append(contentsOf: fuzzyArgs)
         }
 
+        appendInclusionClauses(for: query, clauses: &clauses, args: &args)
+        appendExclusionClauses(for: query, clauses: &clauses, args: &args)
+
+        if clauses.isEmpty { return ("", []) }
+        return (clauses.joined(separator: " AND "), args)
+    }
+
+    private func appendInclusionClauses(
+        for query: SearchQuery,
+        clauses: inout [String],
+        args: inout [Binding?]
+    ) {
         for (index, term) in query.tagTerms.enumerated() {
             let mode = query.scopedTagTerms.indices.contains(index) ? query.scopedTagTerms[index].mode : .contains
             switch mode {
             case .exact:
-                clauses.append("EXISTS (SELECT 1 FROM books_tags_link btl2 JOIN tags t2 ON t2.id = btl2.tag WHERE btl2.book = b.id AND LOWER(t2.name) = ?)")
+                clauses.append(
+                    "EXISTS (SELECT 1 FROM books_tags_link btl2 JOIN tags t2 ON t2.id = btl2.tag WHERE btl2.book = b.id AND LOWER(t2.name) = ?)"
+                )
                 args.append(term.lowercased())
             case .regex:
-                clauses.append("EXISTS (SELECT 1 FROM books_tags_link btl2 JOIN tags t2 ON t2.id = btl2.tag WHERE btl2.book = b.id AND t2.name REGEXP ?)")
+                clauses.append(
+                    "EXISTS (SELECT 1 FROM books_tags_link btl2 JOIN tags t2 ON t2.id = btl2.tag WHERE btl2.book = b.id AND t2.name REGEXP ?)"
+                )
                 args.append(term)
             case .word:
                 let escaped = NSRegularExpression.escapedPattern(for: term)
-                clauses.append("EXISTS (SELECT 1 FROM books_tags_link btl2 JOIN tags t2 ON t2.id = btl2.tag WHERE btl2.book = b.id AND t2.name REGEXP ?)")
+                clauses.append(
+                    "EXISTS (SELECT 1 FROM books_tags_link btl2 JOIN tags t2 ON t2.id = btl2.tag WHERE btl2.book = b.id AND t2.name REGEXP ?)"
+                )
                 args.append("(?i)\\b\(escaped)\\b")
             case .contains:
                 let expandedTerms = query.expandedTagTerms[term] ?? [term]
-                let matcher = expandedTerms.map { _ in "LOWER(t2.name) LIKE ?" }.joined(separator: " OR ")
-                let termArgs: [Binding?] = expandedTerms.map { "%\($0.lowercased())%" as Binding? }
+                let matcher = expandedTerms.map { _ in "LOWER(t2.name) LIKE ? ESCAPE '\\'" }.joined(separator: " OR ")
+                let termArgs: [Binding?] = expandedTerms.map {
+                    "%\(LibraryQueryHelpers.escapeLikePattern($0.lowercased()))%" as Binding?
+                }
                 if let (clause, fragArgs) = MatchingSubqueryBuilder.tagFragment(matcher: matcher, args: termArgs, negated: false) {
                     clauses.append(clause)
                     args.append(contentsOf: fragArgs)
@@ -81,8 +101,8 @@ extension CalibreLibrary {
                 clauses.append("b.title REGEXP ?")
                 args.append("(?i)\\b\(escaped)\\b")
             case .contains:
-                clauses.append("LOWER(b.title) LIKE ?")
-                args.append("%\(term.lowercased())%")
+                clauses.append("LOWER(b.title) LIKE ? ESCAPE '\\'")
+                args.append("%\(LibraryQueryHelpers.escapeLikePattern(term.lowercased()))%")
             }
         }
 
@@ -100,9 +120,123 @@ extension CalibreLibrary {
                 args.append(contentsOf: fragArgs)
             }
         }
+    }
 
-        if clauses.isEmpty { return ("", []) }
-        return (clauses.joined(separator: " AND "), args)
+    private func appendExclusionClauses(
+        for query: SearchQuery,
+        clauses: inout [String],
+        args: inout [Binding?]
+    ) {
+        for (index, term) in query.excludedTagTerms.enumerated() {
+            let mode = query.scopedExcludedTagTerms.indices.contains(index) ? query.scopedExcludedTagTerms[index].mode : .contains
+            switch mode {
+            case .exact:
+                clauses.append(
+                    "NOT EXISTS (SELECT 1 FROM books_tags_link btl2 JOIN tags t2 ON t2.id = btl2.tag WHERE btl2.book = b.id AND LOWER(t2.name) = ?)"
+                )
+                args.append(term.lowercased())
+            case .regex:
+                clauses.append(
+                    "NOT EXISTS (SELECT 1 FROM books_tags_link btl2 JOIN tags t2 ON t2.id = btl2.tag WHERE btl2.book = b.id AND t2.name REGEXP ?)"
+                )
+                args.append(term)
+            case .word:
+                let escaped = NSRegularExpression.escapedPattern(for: term)
+                clauses.append(
+                    "NOT EXISTS (SELECT 1 FROM books_tags_link btl2 JOIN tags t2 ON t2.id = btl2.tag WHERE btl2.book = b.id AND t2.name REGEXP ?)"
+                )
+                args.append("(?i)\\b\(escaped)\\b")
+            case .contains:
+                let expandedTerms = query.expandedTagTerms[term] ?? [term]
+                let matcher = expandedTerms.map { _ in "LOWER(t2.name) LIKE ? ESCAPE '\\'" }.joined(separator: " OR ")
+                let termArgs: [Binding?] = expandedTerms.map {
+                    "%\(LibraryQueryHelpers.escapeLikePattern($0.lowercased()))%" as Binding?
+                }
+                if let (clause, fragArgs) = MatchingSubqueryBuilder.tagFragment(matcher: matcher, args: termArgs, negated: true) {
+                    clauses.append(clause)
+                    args.append(contentsOf: fragArgs)
+                }
+            }
+        }
+
+        for (index, term) in query.excludedAuthorTerms.enumerated() {
+            let mode = query.scopedExcludedAuthorTerms.indices.contains(index) ? query.scopedExcludedAuthorTerms[index].mode : .contains
+            switch mode {
+            case .exact:
+                clauses.append(
+                    "NOT EXISTS (SELECT 1 FROM books_authors_link bal2 JOIN authors a2 "
+                        + "ON a2.id = bal2.author WHERE bal2.book = b.id AND LOWER(a2.name) = ?)"
+                )
+                args.append(term.lowercased())
+            case .regex:
+                clauses.append(
+                    "NOT EXISTS (SELECT 1 FROM books_authors_link bal2 JOIN authors a2 "
+                        + "ON a2.id = bal2.author WHERE bal2.book = b.id AND a2.name REGEXP ?)"
+                )
+                args.append(term)
+            case .word:
+                let escaped = NSRegularExpression.escapedPattern(for: term)
+                clauses.append(
+                    "NOT EXISTS (SELECT 1 FROM books_authors_link bal2 JOIN authors a2 "
+                        + "ON a2.id = bal2.author WHERE bal2.book = b.id AND a2.name REGEXP ?)"
+                )
+                args.append("(?i)\\b\(escaped)\\b")
+            case .contains:
+                if let (clause, fragArgs) = MatchingSubqueryBuilder.authorFragment(op: .notContains, value: term) {
+                    clauses.append(clause)
+                    args.append(contentsOf: fragArgs)
+                }
+            }
+        }
+
+        for (index, term) in query.excludedTitleTerms.enumerated() {
+            let mode = query.scopedExcludedTitleTerms.indices.contains(index) ? query.scopedExcludedTitleTerms[index].mode : .contains
+            switch mode {
+            case .exact:
+                clauses.append("LOWER(b.title) != ?")
+                args.append(term.lowercased())
+            case .regex:
+                clauses.append("NOT (b.title REGEXP ?)")
+                args.append(term)
+            case .word:
+                let escaped = NSRegularExpression.escapedPattern(for: term)
+                clauses.append("NOT (b.title REGEXP ?)")
+                args.append("(?i)\\b\(escaped)\\b")
+            case .contains:
+                clauses.append("LOWER(b.title) NOT LIKE ? ESCAPE '\\'")
+                args.append("%\(LibraryQueryHelpers.escapeLikePattern(term.lowercased()))%")
+            }
+        }
+
+        for (index, term) in query.excludedSeriesTerms.enumerated() {
+            let mode = query.scopedExcludedSeriesTerms.indices.contains(index) ? query.scopedExcludedSeriesTerms[index].mode : .contains
+            switch mode {
+            case .exact:
+                clauses.append(
+                    "NOT EXISTS (SELECT 1 FROM books_series_link bsl2 JOIN series s2 "
+                        + "ON s2.id = bsl2.series WHERE bsl2.book = b.id AND LOWER(s2.name) = ?)"
+                )
+                args.append(term.lowercased())
+            case .regex:
+                clauses.append(
+                    "NOT EXISTS (SELECT 1 FROM books_series_link bsl2 JOIN series s2 "
+                        + "ON s2.id = bsl2.series WHERE bsl2.book = b.id AND s2.name REGEXP ?)"
+                )
+                args.append(term)
+            case .word:
+                let escaped = NSRegularExpression.escapedPattern(for: term)
+                clauses.append(
+                    "NOT EXISTS (SELECT 1 FROM books_series_link bsl2 JOIN series s2 "
+                        + "ON s2.id = bsl2.series WHERE bsl2.book = b.id AND s2.name REGEXP ?)"
+                )
+                args.append("(?i)\\b\(escaped)\\b")
+            case .contains:
+                if let (clause, fragArgs) = MatchingSubqueryBuilder.seriesFragment(op: .notContains, value: term) {
+                    clauses.append(clause)
+                    args.append(contentsOf: fragArgs)
+                }
+            }
+        }
     }
 
     // MARK: - Count queries using SearchQuery

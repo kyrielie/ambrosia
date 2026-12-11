@@ -51,10 +51,11 @@ class ToolWindowController: NSWindowController, NSWindowDelegate {
     private(set) var hasRootView = false
 
     func setRootView<Content: View>(_ view: Content) {
-        let wrapped = view
-            .preferredColorScheme(ReaderPreferences.shared.resolvedLibraryColorScheme)
-            .appAccentTint()
-            .preventInitialButtonFocus()
+        let wrapped = ToolWindowAppearanceWrapper {
+            view
+                .appAccentTint()
+                .preventInitialButtonFocus()
+        }
         window?.contentView = NSHostingView(rootView: wrapped)
         hasRootView = true
     }
@@ -88,5 +89,15 @@ class ToolWindowController: NSWindowController, NSWindowDelegate {
                 self?.observeLibraryAppearance()
             }
         }
+    }
+}
+
+private struct ToolWindowAppearanceWrapper<Content: View>: View {
+    @Bindable private var prefs = ReaderPreferences.shared
+    let content: () -> Content
+
+    var body: some View {
+        content()
+            .preferredColorScheme(prefs.resolvedLibraryColorScheme)
     }
 }

@@ -255,6 +255,26 @@ struct LibraryItemTable<Row: View>: NSViewRepresentable {
             parent.onOpen(selected)
         }
 
+        func quickLookSelectedItem() {
+            guard let tableView, let window = tableView.window else { return }
+            let row = tableView.selectedRow >= 0 ? tableView.selectedRow : (tableView.selectedRowIndexes.first ?? -1)
+            guard row >= 0, row < items.count else { return }
+            let item = items[row]
+            let book: CalibreBook?
+            switch item {
+            case .book(let selectedBook):                book = selectedBook
+            case .series(let selectedSeries):            book = selectedSeries.works.first
+            case .orphanedSeriesEntry(let selectedBook, _): book = selectedBook
+            }
+            guard let book else { return }
+            BookInfoPresenter.present(
+                book: book,
+                ao3Record: nil,
+                session: AppDelegate.shared?.session,
+                in: window
+            )
+        }
+
         func clearSelection() {
             tableView?.deselectAll(nil)
         }
@@ -310,6 +330,7 @@ protocol LibraryItemTableHandling: AnyObject {
     func updateSelectionForContextClick(row: Int, event: NSEvent)
     func contextMenu(for row: Int) -> NSMenu?
     func openSelectedItems()
+    func quickLookSelectedItem()
     func clearSelection()
 }
 
@@ -332,8 +353,8 @@ final class LibraryItemNSTableView: NSTableView {
             } else {
                 handler?.openSelectedItems()
             }
-        case 49 where modifiers.isEmpty: // Spacebar (Quick-open selected item)
-            handler?.openSelectedItems()
+        case 49 where modifiers.isEmpty: // Spacebar (Quick Info)
+            handler?.quickLookSelectedItem()
         case 53: // Escape
             handler?.clearSelection()
         case 109 where modifiers.contains(.shift), 110: // Shift+F10 or Menu key

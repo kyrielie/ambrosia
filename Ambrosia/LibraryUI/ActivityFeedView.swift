@@ -129,9 +129,11 @@ struct ActivityFeedView: View {
     private func handleRowTap(_ entry: ActivityFeedEntry) {
         switch entry {
         case .session(_, let book),
-             .annotation(_, _, let book),
              .collectionChange(_, let book):
-            ReaderWindowController.open(book: book)
+            AppDelegate.shared?.openReaderWindow(book: book)
+
+        case .annotation(let annotation, _, let book):
+            AppDelegate.shared?.openReaderWindow(book: book, jumpToAnnotation: annotation)
 
         case .search(let searchEntry):
             // Re-apply the search and filter, then switch to list view.
@@ -295,6 +297,12 @@ struct ActivityFeedRow: View {
         .buttonStyle(.plain)
     }
 
+    private static let relativeDateFormatter: RelativeDateTimeFormatter = {
+        let formatter = RelativeDateTimeFormatter()
+        formatter.unitsStyle = .short
+        return formatter
+    }()
+
     // MARK: Common lines
 
     @ViewBuilder
@@ -310,10 +318,7 @@ struct ActivityFeedRow: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 8)
-            Text(entry.date, style: .relative)
-                .font(.caption)
-                .foregroundStyle(.tertiary)
-                + Text(" ago")
+            Text(Self.relativeDateFormatter.localizedString(for: entry.date, relativeTo: Date()))
                 .font(.caption)
                 .foregroundStyle(.tertiary)
         }
@@ -445,7 +450,7 @@ struct ActivityFeedRow: View {
                         .font(.caption).foregroundStyle(.secondary)
                     Text("·")
                         .font(.caption).foregroundStyle(.tertiary)
-                    Text("Tap to re-apply")
+                    Text("Click to re-apply")
                         .font(.caption).foregroundStyle(.tertiary)
                 }
             }

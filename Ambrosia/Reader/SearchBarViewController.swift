@@ -205,7 +205,7 @@ final class SearchBarViewController: NSViewController {
             text = "\(count) found"
         }
         resultLabel?.stringValue = text
-        resultLabel?.textColor = count == 0 ? .systemRed : .secondaryLabelColor
+        resultLabel?.textColor = .secondaryLabelColor
 
         prevButton?.isEnabled = count > 0
         nextButton?.isEnabled = count > 0

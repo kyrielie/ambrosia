@@ -30,6 +30,13 @@ struct AmbrosiaApp: App {
             }
 
             CommandGroup(replacing: .help) {
+                Button("Search & Keyboard Reference…") {
+                    DocumentationWindowController.show(session: session)
+                }
+                .keyboardShortcut("?", modifiers: [.command])
+
+                Divider()
+
                 Button("Ambrosia Help") {
                     if let url = URL(string: "https://github.com/kyrielie/ambrosia") {
                         NSWorkspace.shared.open(url)
@@ -45,7 +52,6 @@ struct AmbrosiaApp: App {
             // next to the working one.
             CommandGroup(replacing: .saveItem) { }
             CommandGroup(replacing: .printItem) { }
-            CommandGroup(replacing: .textEditing) { }
 
             CommandGroup(after: .pasteboard) {
                 Divider()
@@ -125,34 +131,12 @@ struct AmbrosiaApp: App {
                     AppDelegate.shared?.openCurrentOrSelectedInExternalReader()
                 }
                 .keyboardShortcut("o", modifiers: [.command, .shift])
-                .disabled(session.activePath == nil)
+                .disabled(session.activePath == nil || (!readerMenuState.isReaderFocused && !readerMenuState.hasSelectedLibraryBook))
 
                 Button("Reveal in Finder") {
                     AppDelegate.shared?.revealCurrentOrLibraryInFinder()
                 }
                 .keyboardShortcut("r", modifiers: [.command, .option])
-                .disabled(session.activePath == nil)
-
-                Button("Manage Duplicate AO3 Works…") {
-                    LibraryHealthWindowController.show(tab: .duplicates)
-                }
-                .keyboardShortcut("d", modifiers: [.command, .shift])
-                .disabled(session.activePath == nil)
-
-                Button("Library Health & File Management…") {
-                    LibraryHealthWindowController.show()
-                }
-                .disabled(session.activePath == nil)
-
-                Button("Browse All Annotations…") {
-                    AnnotationsBrowserWindowController.show(session: session)
-                }
-                .keyboardShortcut("a", modifiers: [.command, .shift])
-                .disabled(session.activePath == nil)
-
-                Button("Visibility Rules…") {
-                    VisibilityRulesWindowController.show(session: session)
-                }
                 .disabled(session.activePath == nil)
 
                 Divider()
@@ -170,16 +154,55 @@ struct AmbrosiaApp: App {
                     Button("Restore Annotations from Backup…") {
                         Task { @MainActor in
                             guard let rootPath = session.activePath, let metaDB = session.metaDB else { return }
-                            let count = (try? await AnnotationBackupManager.shared.restoreAllSnapshots(
-                                libraryURL: URL(fileURLWithPath: rootPath),
-                                metaDB: metaDB
-                            )) ?? 0
-                            let alert = NSAlert()
-                            alert.messageText = count > 0 ? "Annotations Restored" : "No Backups Found"
-                            alert.informativeText = count > 0
-                                ? "Restored \(count) annotation(s) from automatic snapshots."
-                                : "No annotation snapshot backups were found for this library."
-                            alert.runModal()
+                            let libraryURL = URL(fileURLWithPath: rootPath)
+                            let backupDir = AnnotationBackupManager.backupDirectory(
+                                libraryID: AnnotationBackupManager.libraryIdentifier(for: libraryURL)
+                            )
+
+                            let confirm = NSAlert()
+                            confirm.messageText = "Restore Annotations from Backup?"
+                            confirm.informativeText = "This will merge automatic annotation snapshots back into the active library."
+                            confirm.alertStyle = .warning
+                            confirm.addButton(withTitle: "Restore")
+                            confirm.addButton(withTitle: "Cancel")
+                            guard await WindowSheetPresenter.presentAlert(confirm) == .alertFirstButtonReturn else { return }
+
+                            do {
+                                let count = try await AnnotationBackupManager.shared.restoreAllSnapshots(
+                                    libraryURL: libraryURL,
+                                    metaDB: metaDB
+                                )
+                                let alert = NSAlert()
+                                alert.messageText = count > 0 ? "Annotations Restored" : "No Backups Found"
+                                alert.informativeText = count > 0
+                                    ? "Restored \(count) annotation(s) from automatic snapshots."
+                                    : "No annotation snapshot backups were found for this library."
+                                alert.addButton(withTitle: "OK")
+                                if count == 0 {
+                                    alert.addButton(withTitle: "Reveal Backups Folder")
+                                }
+                                let response = await WindowSheetPresenter.presentAlert(alert)
+                                if count == 0 && response == .alertSecondButtonReturn {
+                                    let target = FileManager.default.fileExists(atPath: backupDir.path)
+                                        ? backupDir
+                                        : backupDir.deletingLastPathComponent()
+                                    NSWorkspace.shared.open(target)
+                                }
+                            } catch {
+                                let alert = NSAlert()
+                                alert.messageText = "Restore Failed"
+                                alert.informativeText = error.localizedDescription
+                                alert.alertStyle = .warning
+                                alert.addButton(withTitle: "OK")
+                                alert.addButton(withTitle: "Reveal Backups Folder")
+                                let response = await WindowSheetPresenter.presentAlert(alert)
+                                if response == .alertSecondButtonReturn {
+                                    let target = FileManager.default.fileExists(atPath: backupDir.path)
+                                        ? backupDir
+                                        : backupDir.deletingLastPathComponent()
+                                    NSWorkspace.shared.open(target)
+                                }
+                            }
                         }
                     }
                     Divider()
@@ -187,6 +210,7 @@ struct AmbrosiaApp: App {
                         AppDelegate.shared?.libraryWindowController?.showRSSPanel()
                     }
                 }
+                .disabled(session.activePath == nil)
             }
 
             CommandGroup(after: .toolbar) {
@@ -206,9 +230,9 @@ struct AmbrosiaApp: App {
                         AppDelegate.shared?.libraryWindowController?.toolbarStateForCommands?.viewMode = .email
                     } label: {
                         if readerMenuState.libraryViewMode == .email {
-                            Label("Reading / Email View", systemImage: "checkmark")
+                            Label("Split Reading View", systemImage: "checkmark")
                         } else {
-                            Text("Reading / Email View")
+                            Text("Split Reading View")
                         }
                     }
                     .keyboardShortcut("2", modifiers: [.command])
@@ -252,6 +276,7 @@ struct AmbrosiaApp: App {
                     AppDelegate.shared?.reloadCurrentLibrary()
                 }
                 .keyboardShortcut("r", modifiers: [.command])
+                .disabled(session.activePath == nil)
 
                 Button("Clear All Filters") {
                     AppDelegate.shared?.libraryWindowController?.clearAllFilters()
@@ -277,6 +302,7 @@ struct AmbrosiaApp: App {
                     AppDelegate.shared?.libraryWindowController?.performSidebarToggleFromMenu()
                 }
                 .keyboardShortcut("s", modifiers: [.command, .option])
+                .disabled(session.activePath == nil || readerMenuState.libraryViewMode != .email)
 
                 Button("Toggle AO3 Style Filter") {
                     AppDelegate.shared?.libraryWindowController?.toggleAO3FilterWindow()
@@ -290,6 +316,7 @@ struct AmbrosiaApp: App {
                     toolbarState.showFilterDrawer.toggle()
                 }
                 .keyboardShortcut("d", modifiers: [.command, .option])
+                .disabled(session.activePath == nil)
 
                 Toggle("Show Filter Ribbon", isOn: Binding(
                     get: { ReaderPreferences.shared.showFilterRibbon },
@@ -464,8 +491,10 @@ struct AmbrosiaApp: App {
                                     Text(palette.displayName)
                                 }
                             }
+                            .disabled(!readerMenuState.isReaderFocused)
                         }
                     }
+                    .disabled(!readerMenuState.isReaderFocused)
 
                     Menu("Text Alignment") {
                         ForEach(ThemeTextAlignment.allCases) { align in
@@ -632,8 +661,32 @@ struct AmbrosiaApp: App {
                 Button("Show Series Works") {
                     AppDelegate.shared?.libraryWindowController?.toolbarStateForCommands?.listCommandHandler?(.showSeriesWorks)
                 }
-                .keyboardShortcut("w", modifiers: [.command, .option])
+                .keyboardShortcut("s", modifiers: [.command, .shift])
                 .disabled(!readerMenuState.hasSelectedSeries)
+
+                Divider()
+
+                Button("Manage Duplicate AO3 Works…") {
+                    LibraryHealthWindowController.show(tab: .duplicates)
+                }
+                .keyboardShortcut("d", modifiers: [.command, .shift])
+                .disabled(session.activePath == nil)
+
+                Button("Library Health & File Management…") {
+                    LibraryHealthWindowController.show()
+                }
+                .disabled(session.activePath == nil)
+
+                Button("Browse All Annotations…") {
+                    AnnotationsBrowserWindowController.show(session: session)
+                }
+                .keyboardShortcut("a", modifiers: [.command, .shift])
+                .disabled(session.activePath == nil)
+
+                Button("Visibility Rules…") {
+                    VisibilityRulesWindowController.show(session: session)
+                }
+                .disabled(session.activePath == nil)
             }
         }
     }
@@ -642,16 +695,18 @@ struct AmbrosiaApp: App {
 /// Recent libraries submenu — reads LibraryRegistry at render time.
 struct RecentLibrariesMenuContent: View {
     let session: LibrarySession
-    @State private var paths: [String] = LibraryRegistry.shared.knownPaths
+    @State private var clearRevision: Int = 0
 
     var body: some View {
+        let activePath = session.activePath
+        let paths = clearRevision >= 0 ? LibraryRegistry.shared.knownPaths : []
         if paths.isEmpty {
             Text("No recent libraries")
                 .foregroundStyle(.secondary)
         } else {
             ForEach(paths, id: \.self) { path in
                 let name    = LibraryRegistry.shared.displayName(for: path)
-                let isActive = path == session.activePath
+                let isActive = path == activePath
                 let valid   = LibraryRegistry.shared.isValid(path)
                 Button {
                     guard !isActive else { return }
@@ -669,8 +724,8 @@ struct RecentLibrariesMenuContent: View {
             Divider()
 
             Button("Clear Recent Libraries") {
-                LibraryRegistry.shared.knownPaths = []
-                paths = []
+                LibraryRegistry.shared.knownPaths = activePath.map { [$0] } ?? []
+                clearRevision &+= 1
             }
         }
     }

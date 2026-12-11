@@ -48,11 +48,13 @@ final class ReaderInputMonitor {
             let localPoint = view.convert(event.locationInWindow, from: nil)
             guard view.bounds.contains(localPoint) else { return event }
 
+            let isHorizontal = abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY)
             switch event.phase {
             case .began:
                 self.swipeAccumulatedDeltaX = 0
-                return nil
+                return isHorizontal ? nil : event
             case .changed:
+                guard isHorizontal || abs(self.swipeAccumulatedDeltaX) > 0 else { return event }
                 self.swipeAccumulatedDeltaX += event.scrollingDeltaX
                 return nil
             case .ended:
@@ -64,10 +66,14 @@ final class ReaderInputMonitor {
                     } else {
                         onPreviousPage()
                     }
+                    return nil
                 }
-                return nil
+                return isHorizontal ? nil : event
             default:
-                return event.momentumPhase.isEmpty ? event : nil
+                if !event.momentumPhase.isEmpty && isHorizontal {
+                    return nil
+                }
+                return event
             }
         }
     }

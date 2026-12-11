@@ -158,7 +158,7 @@ enum AO3EPUB3Builder {
         }
 
         for item in options.additionalManifestItems {
-            let propAttr = item.properties.map { " properties=\"\($0)\"" } ?? ""
+            let propAttr = item.properties.map { " properties=\"\(xmlEscapeIncludingApostrophe($0))\"" } ?? ""
             let itemID = xmlEscapeIncludingApostrophe(item.id)
             let itemHref = xmlEscapeIncludingApostrophe(item.href)
             let itemType = xmlEscapeIncludingApostrophe(item.mediaType)
@@ -190,7 +190,7 @@ enum AO3EPUB3Builder {
                 <dc:language>\(bcp47)</dc:language>
                 <dc:publisher id="pub">Archive of Our Own</dc:publisher>
                 <link refines="#pub" rel="record" href="https://archiveofourown.org/"/>
-                <dc:date>\(publishedDate)</dc:date>
+                <dc:date>\(xmlEscapeIncludingApostrophe(publishedDate))</dc:date>
                 <meta property="dcterms:modified">\(modifiedTimestamp)</meta>
         \(creatorTags.joined(separator: "\n"))
         \(subjectTags.map { "        \($0)" }.joined(separator: "\n"))

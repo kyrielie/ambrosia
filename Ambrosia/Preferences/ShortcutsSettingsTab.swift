@@ -8,6 +8,7 @@ import UniformTypeIdentifiers
 struct ShortcutsTab: View {
     @Bindable private var prefs = ReaderPreferences.shared
     @State private var rejectionMessages: [RebindableAction: String] = [:]
+    @State private var showRestoreShortcutsConfirmation: Bool = false
 
     var body: some View {
         Form {
@@ -28,9 +29,8 @@ struct ShortcutsTab: View {
             Section {
                 HStack {
                     Spacer()
-                    Button("Restore Defaults", role: .destructive) {
-                        prefs.resetReaderShortcutsToDefaults()
-                        rejectionMessages = [:]
+                    Button("Restore Defaults…", role: .destructive) {
+                        showRestoreShortcutsConfirmation = true
                     }
                     .disabled(prefs.keyBindings == ReaderPreferences.defaultKeyBindingsForReset)
                 }
@@ -38,6 +38,19 @@ struct ShortcutsTab: View {
         }
         .formStyle(.grouped)
         .padding(.bottom, 8)
+        .confirmationDialog(
+            "Restore Default Reader Shortcuts?",
+            isPresented: $showRestoreShortcutsConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Restore Defaults", role: .destructive) {
+                prefs.resetReaderShortcutsToDefaults()
+                rejectionMessages = [:]
+            }
+            Button("Cancel", role: .cancel) { }
+        } message: {
+            Text("All custom reader keyboard shortcuts will be reset to their defaults.")
+        }
     }
 
     @ViewBuilder

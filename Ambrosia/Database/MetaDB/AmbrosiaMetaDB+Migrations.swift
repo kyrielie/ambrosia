@@ -151,15 +151,20 @@ extension AmbrosiaMetaDB {
             ("replacement_text", "TEXT"),
             ("updated_at", "TEXT NOT NULL DEFAULT ''")
         ]
-        var addedUpdatedAt = false
-        for (column, definition) in newColumns where try !columnExists("annotations", column, db: db) {
-            try db.execute("ALTER TABLE annotations ADD COLUMN \(column) \(definition)")
-            if column == "updated_at" {
-                addedUpdatedAt = true
+        let missingColumns = try newColumns.filter { try !columnExists("annotations", $0.0, db: db) }
+        if !missingColumns.isEmpty {
+            try db.transaction {
+                var addedUpdatedAt = false
+                for (column, definition) in missingColumns {
+                    try db.execute("ALTER TABLE annotations ADD COLUMN \(column) \(definition)")
+                    if column == "updated_at" {
+                        addedUpdatedAt = true
+                    }
+                }
+                if addedUpdatedAt {
+                    try db.execute("UPDATE annotations SET updated_at = created_at WHERE updated_at = ''")
+                }
             }
-        }
-        if addedUpdatedAt {
-            try db.execute("UPDATE annotations SET updated_at = created_at WHERE updated_at = ''")
         }
 
         let ftsExists = try db.scalar(

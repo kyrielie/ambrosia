@@ -73,21 +73,17 @@ struct LibraryHealthView: View {
             }
 
             if let msg = viewModel.statusMessage {
+                let isFailure = msg.localizedCaseInsensitiveContains("failed")
+                    || msg.localizedCaseInsensitiveContains("could not")
                 Divider()
-                HStack {
-                    Text(msg)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Button("Dismiss") {
-                        viewModel.statusMessage = nil
-                    }
-                    .buttonStyle(.borderless)
-                    .font(.caption)
-                }
+                NoticeStripView(
+                    tone: isFailure ? .error : .success,
+                    message: msg,
+                    actionTitle: "Dismiss",
+                    action: { viewModel.statusMessage = nil }
+                )
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
-                .surfaceBackground(.window, fallback: Color(nsColor: .windowBackgroundColor))
             }
         }
         .surfaceBackground(.window, fallback: Color(nsColor: .windowBackgroundColor))
@@ -99,7 +95,7 @@ struct LibraryHealthView: View {
             await viewModel.loadIfNeeded(session: session)
         }
         .alert("Trash Identical Duplicates (Reversible)", isPresented: $showRemoveExactSheet) {
-            Button("Move to \(viewModel.predictedTrashDestination(session: session).displayName)") {
+            Button("Move to \(viewModel.predictedTrashDestination(session: session).displayName)", role: .destructive) {
                 Task {
                     await viewModel.trashExactDuplicates(
                         includeContentMatches: includeContentMatchesInRemoval,
@@ -118,7 +114,7 @@ struct LibraryHealthView: View {
                         session: session
                     )
                     copyToClipboard(cmd)
-                    viewModel.statusMessage = "Migrated state for \(count) duplicate(s) and copied `calibredb remove` command."
+                    viewModel.statusMessage = "Migrated state for \(count) duplicate(s) and copied the calibredb remove command."
                 }
             }
             Button("Cancel", role: .cancel) {}
@@ -342,7 +338,7 @@ struct LibraryHealthView: View {
                                     libraryPath: session.activePath
                                 )
                                 copyToClipboard(cmd)
-                                viewModel.statusMessage = "Copied `calibredb remove` command."
+                                viewModel.statusMessage = "Copied the calibredb remove command."
                             }
                             .buttonStyle(.bordered)
                             .controlSize(.small)
@@ -723,123 +719,132 @@ struct LibraryHealthView: View {
             .padding(.vertical, 8)
             Divider()
 
-            List {
-                if !viewModel.filteredUnlinkedSeries.isEmpty {
-                    Section("Unlinked Local Works (AO3 Series in Metadata, Missing in Calibre)") {
-                        ForEach(viewModel.filteredUnlinkedSeries) { item in
-                            HStack(spacing: 10) {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(item.title).font(.subheadline.weight(.medium))
-                                    if !item.authors.isEmpty {
-                                        Text("by \(item.authors.joined(separator: ", "))")
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                            .lineLimit(1)
-                                    }
-                                    HStack(spacing: 6) {
-                                        Text("AO3 Series:")
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                        ForEach(Array(item.seriesEntries.enumerated()), id: \.offset) { idx, entry in
-                                            if idx > 0 {
-                                                Text("·").font(.caption).foregroundStyle(.tertiary)
-                                            }
-                                            if let ao3ID = entry.ao3ID,
-                                               !ao3ID.isEmpty,
-                                               let url = URL(string: "https://archiveofourown.org/series/\(ao3ID)") {
-                                                Link("\(entry.name) #\(entry.index)", destination: url)
-                                                    .font(.caption)
-                                                    .lineLimit(1)
-                                            } else {
-                                                Text("\(entry.name) #\(entry.index)")
-                                                    .font(.caption)
-                                                    .foregroundStyle(.secondary)
-                                                    .lineLimit(1)
+            if viewModel.filteredUnlinkedSeries.isEmpty && viewModel.filteredSequelChecks.isEmpty {
+                ContentUnavailableView(
+                    "No Unlinked Series or Sequels",
+                    systemImage: "books.vertical",
+                    description: Text("All detected AO3 series entries are linked and up to date.")
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                List {
+                    if !viewModel.filteredUnlinkedSeries.isEmpty {
+                        Section("Unlinked Local Works (AO3 Series in Metadata, Missing in Calibre)") {
+                            ForEach(viewModel.filteredUnlinkedSeries) { item in
+                                HStack(spacing: 10) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(item.title).font(.subheadline.weight(.medium))
+                                        if !item.authors.isEmpty {
+                                            Text("by \(item.authors.joined(separator: ", "))")
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                                .lineLimit(1)
+                                        }
+                                        HStack(spacing: 6) {
+                                            Text("AO3 Series:")
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                            ForEach(Array(item.seriesEntries.enumerated()), id: \.offset) { idx, entry in
+                                                if idx > 0 {
+                                                    Text("·").font(.caption).foregroundStyle(.tertiary)
+                                                }
+                                                if let ao3ID = entry.ao3ID,
+                                                   !ao3ID.isEmpty,
+                                                   let url = URL(string: "https://archiveofourown.org/series/\(ao3ID)") {
+                                                    Link("\(entry.name) #\(entry.index)", destination: url)
+                                                        .font(.caption)
+                                                        .lineLimit(1)
+                                                } else {
+                                                    Text("\(entry.name) #\(entry.index)")
+                                                        .font(.caption)
+                                                        .foregroundStyle(.secondary)
+                                                        .lineLimit(1)
+                                                }
                                             }
                                         }
                                     }
+                                    Spacer()
+                                    if let wid = item.workID,
+                                       !wid.isEmpty,
+                                       let url = URL(string: "https://archiveofourown.org/works/\(wid)") {
+                                        Link("AO3 Work", destination: url)
+                                            .font(.caption)
+                                            .fixedSize()
+                                    }
+                                    Button { openInReader(calibreID: item.calibreID) } label: { Image(systemName: "book") }
+                                        .buttonStyle(.borderless)
+                                        .help("Open in Reader")
+                                    Button { revealInFinder(calibreID: item.calibreID) } label: { Image(systemName: "folder") }
+                                        .buttonStyle(.borderless)
+                                        .help("Reveal in Finder")
                                 }
-                                Spacer()
-                                if let wid = item.workID,
-                                   !wid.isEmpty,
-                                   let url = URL(string: "https://archiveofourown.org/works/\(wid)") {
-                                    Link("AO3 Work", destination: url)
-                                        .font(.caption)
-                                        .fixedSize()
-                                }
-                                Button { openInReader(calibreID: item.calibreID) } label: { Image(systemName: "book") }
-                                    .buttonStyle(.borderless)
-                                    .help("Open in Reader")
-                                Button { revealInFinder(calibreID: item.calibreID) } label: { Image(systemName: "folder") }
-                                    .buttonStyle(.borderless)
-                                    .help("Reveal in Finder")
                             }
                         }
                     }
-                }
 
-                if !viewModel.filteredSequelChecks.isEmpty {
-                    Section("Completed / Finished Series (Check AO3 for Sequels)") {
-                        ForEach(viewModel.filteredSequelChecks, id: \.seriesKey) { (item: SequelCheckSeriesItem) in
-                            HStack(spacing: 10) {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    HStack(spacing: 6) {
-                                        Text(item.seriesName).font(.subheadline.weight(.medium))
-                                        if item.isFinishedReading {
-                                            Text("Finished")
-                                                .font(.caption2.weight(.semibold))
-                                                .foregroundStyle(Color.green)
-                                                .padding(.horizontal, 6)
-                                                .padding(.vertical, 2)
-                                                .background(Color.green.opacity(0.14))
-                                                .clipShape(Capsule())
-                                                .fixedSize()
+                    if !viewModel.filteredSequelChecks.isEmpty {
+                        Section("Completed / Finished Series (Check AO3 for Sequels)") {
+                            ForEach(viewModel.filteredSequelChecks, id: \.seriesKey) { (item: SequelCheckSeriesItem) in
+                                HStack(spacing: 10) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        HStack(spacing: 6) {
+                                            Text(item.seriesName).font(.subheadline.weight(.medium))
+                                            if item.isFinishedReading {
+                                                Text("Finished")
+                                                    .font(.caption2.weight(.semibold))
+                                                    .foregroundStyle(Color.green)
+                                                    .padding(.horizontal, 6)
+                                                    .padding(.vertical, 2)
+                                                    .background(Color.green.opacity(0.14))
+                                                    .clipShape(Capsule())
+                                                    .fixedSize()
+                                            }
+                                            if item.isLatestComplete {
+                                                Text("Latest Complete")
+                                                    .font(.caption2.weight(.medium))
+                                                    .foregroundStyle(Color.blue)
+                                                    .padding(.horizontal, 6)
+                                                    .padding(.vertical, 2)
+                                                    .background(Color.blue.opacity(0.12))
+                                                    .clipShape(Capsule())
+                                                    .fixedSize()
+                                            }
                                         }
-                                        if item.isLatestComplete {
-                                            Text("Latest Complete")
-                                                .font(.caption2.weight(.medium))
-                                                .foregroundStyle(Color.blue)
-                                                .padding(.horizontal, 6)
-                                                .padding(.vertical, 2)
-                                                .background(Color.blue.opacity(0.12))
-                                                .clipShape(Capsule())
-                                                .fixedSize()
+                                        if !item.authors.isEmpty {
+                                            Text("by \(item.authors.joined(separator: ", "))")
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                                .lineLimit(1)
                                         }
-                                    }
-                                    if !item.authors.isEmpty {
-                                        Text("by \(item.authors.joined(separator: ", "))")
+                                        Text("\(item.presentCount) local part(s) · Latest: \(item.latestTitle)")
                                             .font(.caption)
                                             .foregroundStyle(.secondary)
-                                            .lineLimit(1)
                                     }
-                                    Text("\(item.presentCount) local part(s) · Latest: \(item.latestTitle)")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
+                                    Spacer()
+                                    if let url = URL(string: "https://archiveofourown.org/series/\(item.ao3SeriesID)") {
+                                        Link("AO3 Series", destination: url)
+                                            .font(.caption)
+                                            .fixedSize()
+                                    }
+                                    Button { openInReader(calibreID: item.latestCalibreID) } label: { Image(systemName: "book") }
+                                        .buttonStyle(.borderless)
+                                        .help("Open Latest Part in Reader")
+                                    Button { revealInFinder(calibreID: item.latestCalibreID) } label: { Image(systemName: "folder") }
+                                        .buttonStyle(.borderless)
+                                        .help("Reveal Latest Part in Finder")
+                                    Button(item.isDismissed ? "Restore" : "Dismiss") {
+                                        viewModel.toggleDismissSequel(item, session: session)
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.mini)
+                                    .fixedSize()
                                 }
-                                Spacer()
-                                if let url = URL(string: "https://archiveofourown.org/series/\(item.ao3SeriesID)") {
-                                    Link("AO3 Series", destination: url)
-                                        .font(.caption)
-                                        .fixedSize()
-                                }
-                                Button { openInReader(calibreID: item.latestCalibreID) } label: { Image(systemName: "book") }
-                                    .buttonStyle(.borderless)
-                                    .help("Open Latest Part in Reader")
-                                Button { revealInFinder(calibreID: item.latestCalibreID) } label: { Image(systemName: "folder") }
-                                    .buttonStyle(.borderless)
-                                    .help("Reveal Latest Part in Finder")
-                                Button(item.isDismissed ? "Restore" : "Dismiss") {
-                                    viewModel.toggleDismissSequel(item, session: session)
-                                }
-                                .buttonStyle(.bordered)
-                                .controlSize(.mini)
-                                .fixedSize()
                             }
                         }
                     }
                 }
+                .listStyle(.inset(alternatesRowBackgrounds: true))
             }
-            .listStyle(.inset(alternatesRowBackgrounds: true))
         }
     }
 

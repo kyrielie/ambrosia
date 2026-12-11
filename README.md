@@ -84,13 +84,13 @@ xattr -dr com.apple.quarantine /Applications/Ambrosia.app
 ## Features
 
 **Library & Browsing**
-- Three display modes: AO3-style list cards, split-view email mode with live reader, and activity/ranking dashboard (`⌘1`, `⌘2`, `⌘3`).
+- Three display modes: AO3-style list cards, Split Reading View with live reader, and activity/ranking dashboard (`⌘1`, `⌘2`, `⌘3`).
 - Automatic series grouping clusters multi-work series in reading sequence.
 - Faceted filter drawer: filter by fandom, relationship, character, rating, status, language, or custom rule with live match counts.
 - Search prefixes: filter directly using `tag:`, `author:`, `series:`, `title:`, or `fandom:`.
 
 **AO3-First Metadata & Extraction**
-- Calibre's `metadata.db` remains **strictly read-only**.
+- Calibre's `metadata.db` is opened **read-only** during browsing and querying (explicit user-initiated import and trash actions mutate it cleanly).
 - Automatically parses EPUB preface metadata into a local `ambrosia_meta.db`, extracting fandoms, pairings, characters, freeform tags, categories, warnings, word counts, and chapter counts.
 - **Extraction Diagnostics & Failed Works Inspector**: View exact counts of extracted vs. failed works with a dedicated viewer in Settings to inspect and debug books that failed preface extraction.
 - **External Tag Seed Database**: Directly queries canonical AO3 tag seed databases in read-only mode for intelligent tag autocomplete and synonym expansion without duplicating 1.7M+ rows into each library.
@@ -134,7 +134,9 @@ xattr -dr com.apple.quarantine /Applications/Ambrosia.app
 | `⇧⌘F` | Search Library Body Text (Full-Text Search) |
 | `⌘R` | Reload Library |
 | `^⌘T` | Toggle Dark / Light Appearance |
-| `⌘1` / `⌘2` / `⌘3` | List View / Email View / Activity View |
+| `⌘1` / `⌘2` / `⌘3` | List View / Split Reading View / Activity View |
+| `Return` / `Space` | Open Selected Work in Reader / Quick Work Info |
+| `⇧⌘S` | Show Series Works (preserves macOS `⌥⌘W` Close All Windows) |
 | `⌥⌘0` | Show Main Library Window |
 | `⌘[` / `⌘]` | Previous / Next Chapter |
 | `⌥⌘[` / `⌥⌘]` | Beginning / End of Work |
@@ -153,7 +155,7 @@ On first launch, Ambrosia registers the library and creates its own isolated sup
 ~/Library/Application Support/Ambrosia/libraries/<library-hash>/ambrosia_meta.db
 ```
 
-Ambrosia never writes to Calibre's `metadata.db` or alters your EPUB files.
+Ambrosia opens Calibre's `metadata.db` read-only during browsing and only modifies it during explicit user-initiated import or trash actions; your EPUB files are never altered in place.
 
 ### Storage Footprint & Database Maintenance
 

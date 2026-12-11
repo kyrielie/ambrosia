@@ -83,7 +83,7 @@ class LibraryViewController: NSViewController {
                 Image(systemName: "arrow.down.doc.fill")
                     .font(.system(size: 36))
                     .foregroundStyle(Color.accentColor)
-                Text("Drop EPUBs to Import & Pre-Triage")
+                Text("Drop EPUBs to Review & Import")
                     .font(.headline)
                 Text("Ambrosia will check for duplicates and chapter updates before changing your library.")
                     .font(.caption)

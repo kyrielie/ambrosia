@@ -64,7 +64,7 @@ enum HTMLStripper {
             .replacingOccurrences(of: "\n{3,}", with: "\n\n", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
 
-        cache.setObject(result as NSString, forKey: key)
+        cache.setObject(result as NSString, forKey: key, cost: result.utf8.count)
         return result
     }
 

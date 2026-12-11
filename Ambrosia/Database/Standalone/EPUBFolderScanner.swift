@@ -18,7 +18,10 @@ public enum EPUBFolderScanner {
 
     /// Recursively discovers all `.epub` files under `rootURL`.
     /// Skips hidden files/directories (starting with `.`) and system folders.
-    public static func scan(rootURL: URL) -> [DiscoveredEPUB] {
+    public static func scan(
+        rootURL: URL,
+        isCancelled: (@Sendable () -> Bool)? = nil
+    ) -> [DiscoveredEPUB] {
         let keys: [URLResourceKey] = [.isRegularFileKey, .isDirectoryKey, .fileSizeKey]
         guard let enumerator = FileManager.default.enumerator(
             at: rootURL,
@@ -30,6 +33,7 @@ public enum EPUBFolderScanner {
         let standardRootPath = rootURL.standardizedFileURL.path
 
         for case let fileURL as URL in enumerator {
+            if isCancelled?() == true { return [] }
             let lastComponent = fileURL.lastPathComponent
             // Skip hidden items and common metadata directories
             if lastComponent.hasPrefix(".") || lastComponent == "$RECYCLE.BIN" {

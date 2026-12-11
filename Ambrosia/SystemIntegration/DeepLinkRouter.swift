@@ -172,10 +172,12 @@ enum DeepLinkRouter {
         timeoutNanoseconds: UInt64 = 3_000_000_000
     ) async {
         guard !session.snapshotsReady else { return }
+        let stream = NotificationCenter.default.notifications(named: .librarySnapshotsDidBecomeReady)
+        // Re-check after subscribing so a notification posted in the gap is never missed.
+        guard !session.snapshotsReady else { return }
         await withTaskGroup(of: Void.self) { group in
             group.addTask { @MainActor in
-                for await _ in NotificationCenter.default.notifications(named: .librarySnapshotsDidBecomeReady)
-                where session.snapshotsReady {
+                for await _ in stream where session.snapshotsReady {
                     break
                 }
             }
@@ -192,15 +194,28 @@ enum DeepLinkRouter {
         await waitForSnapshotsReadyIfNeeded(session: session)
         guard let calibre = session.library else { return }
 
-        let excludedIDs = session.cachedBlockedIDs
-            .union(session.cachedSkippedIDs)
-            .union(session.cachedDuplicateLoserIDs)
-            .union(session.cachedAnthologyIDs)
-        let filteredIDs = await WidgetSnapshotWriter.shared.evaluateFilterIDs(
+        let prefs = ReaderPreferences.shared
+        var excludedIDs = Set<Int>()
+        if prefs.hideBlockedBooks {
+            excludedIDs.formUnion(session.cachedBlockedIDs)
+        }
+        if !prefs.showSkippedCollection {
+            excludedIDs.formUnion(session.cachedSkippedIDs)
+        }
+        if prefs.hideDuplicateBooks {
+            excludedIDs.formUnion(session.cachedDuplicateLoserIDs)
+        }
+        if prefs.hideAnthologyBooks {
+            excludedIDs.formUnion(session.cachedAnthologyIDs)
+        }
+        var filteredIDs = await WidgetSnapshotWriter.shared.evaluateFilterIDs(
             expression: WidgetPreferences.bookFilter,
             session: session,
             excludedIDs: excludedIDs
         )
+        if prefs.hideNonAO3PublisherBooks, !session.cachedAO3PublisherIDs.isEmpty {
+            filteredIDs = filteredIDs.filter { session.cachedAO3PublisherIDs.contains($0) }
+        }
         let candidateIDs = filteredIDs.shuffled()
         guard !candidateIDs.isEmpty else {
             appDelegate.libraryWindowController?.showWindow(nil)

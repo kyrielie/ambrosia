@@ -6,19 +6,23 @@ import AppKit
 @MainActor
 final class AnnotationPersistence {
     typealias InsertHandler = (Annotation, Int) async throws -> Void
+    typealias UpdateHandler = (UUID, AmbrosiaMetaDB.AnnotationDetailsUpdate, Int) async throws -> Void
     typealias DeleteHandler = (UUID, Int) async throws -> Void
 
     private let insertHandler: InsertHandler
+    private let updateHandler: UpdateHandler
     private let deleteHandler: DeleteHandler
     private weak var metaDB: AmbrosiaMetaDB?
 
     init(
         metaDB: AmbrosiaMetaDB?,
         insertHandler: @escaping InsertHandler,
+        updateHandler: @escaping UpdateHandler = { _, _, _ in },
         deleteHandler: @escaping DeleteHandler
     ) {
         self.metaDB = metaDB
         self.insertHandler = insertHandler
+        self.updateHandler = updateHandler
         self.deleteHandler = deleteHandler
     }
 
@@ -28,21 +32,27 @@ final class AnnotationPersistence {
             insertHandler: { annotation, calibreID in
                 try await metaDB?.insertAnnotation(annotation, calibreID: calibreID)
             },
+            updateHandler: { id, update, _ in
+                try await metaDB?.updateAnnotationDetails(id: id, update: update)
+            },
             deleteHandler: { id, calibreID in
                 try await metaDB?.deleteAnnotation(id: id, calibreID: calibreID)
             }
         )
     }
 
-    /// Persists an inserted annotation asynchronously, executing `onRollback` if persistence fails.
+    /// Persists an inserted annotation asynchronously, executing `onCommitted` on success
+    /// or `onRollback` if persistence fails.
     func saveAnnotation(
         _ annotation: Annotation,
         calibreID: Int,
+        onCommitted: (() -> Void)? = nil,
         onRollback: @escaping () -> Void
     ) {
         Task {
             do {
                 try await insertHandler(annotation, calibreID)
+                onCommitted?()
                 if let path = AppDelegate.shared?.session.activePath, let metaDB {
                     await AnnotationBackupManager.shared.scheduleDirtyBackup(
                         calibreID: calibreID,
@@ -59,6 +69,39 @@ final class AnnotationPersistence {
                 )
                 onRollback()
                 presentErrorAlert(message: "Failed to save annotation: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    /// Persists an updated annotation asynchronously, executing `onCommitted` on success
+    /// or `onRollback` if persistence fails.
+    func updateAnnotation(
+        id: UUID,
+        update: AmbrosiaMetaDB.AnnotationDetailsUpdate,
+        calibreID: Int,
+        onCommitted: (() -> Void)? = nil,
+        onRollback: @escaping () -> Void
+    ) {
+        Task {
+            do {
+                try await updateHandler(id, update, calibreID)
+                onCommitted?()
+                if let path = AppDelegate.shared?.session.activePath, let metaDB {
+                    await AnnotationBackupManager.shared.scheduleDirtyBackup(
+                        calibreID: calibreID,
+                        libraryURL: URL(fileURLWithPath: path),
+                        metaDB: metaDB
+                    )
+                }
+            } catch {
+                _ = try? await metaDB?.logError(
+                    subsystem: "Reader",
+                    operation: "updateAnnotationDetails",
+                    message: "Failed to update annotation: \(error.localizedDescription)",
+                    calibreID: calibreID
+                )
+                onRollback()
+                presentErrorAlert(message: "Failed to update annotation: \(error.localizedDescription)")
             }
         }
     }
@@ -93,11 +136,10 @@ final class AnnotationPersistence {
     }
 
     private func presentErrorAlert(message: String) {
-        guard !AppEnvironment.isRunningTests else { return }
         let alert = NSAlert()
         alert.messageText = "Annotation Error"
         alert.informativeText = message
         alert.alertStyle = .warning
-        alert.runModal()
+        WindowSheetPresenter.presentAlert(alert)
     }
 }

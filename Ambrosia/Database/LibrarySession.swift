@@ -137,6 +137,7 @@ final class LibrarySession {
         let snapshotSignpost = LaunchSignposts.begin("refreshCollectionSnapshots")
         defer { LaunchSignposts.end("refreshCollectionSnapshots", snapshotSignpost) }
         let snapshotRevisionAtStart = collectionSnapshotRevision
+        let expectedLibrary = library
         guard let collectionStore else { return }
         let collections = (try? await collectionStore.collections()) ?? []
         let membershipByID = (try? await collectionStore.membershipByCollectionID()) ?? [:]
@@ -151,7 +152,9 @@ final class LibrarySession {
         let currentAO3PublisherIDs = await library?.ao3PublisherBookIDs() ?? []
         let currentAnthologyIDs = await library?.anthologyBookIDs() ?? []
         let currentDuplicateLoserIDs = await library?.duplicateLoserBookIDs() ?? []
-        let currentVisibilityRules = (try? await metaDB?.allVisibilityRules()) ?? []
+        let currentVisibilityRules = (await metaDB?.allVisibilityRules()) ?? []
+
+        guard self.library === expectedLibrary else { return }
 
         let collectionSnapshotIsCurrent = snapshotRevisionAtStart == collectionSnapshotRevision
         var resolvedLiked = collectionSnapshotIsCurrent ? currentLiked : effectiveLikedIDs
@@ -243,6 +246,8 @@ final class LibrarySession {
             explicitProtectedIDs: resolvedExplicitLiked.union(resolvedExplicitReadLater)
         )
 
+        guard self.library === expectedLibrary else { return }
+
         if visibilityChanged || blocklistChanged { bumpVisibilityVersion() }
         if collectionChanged { bumpCollectionVersion() }
     }
@@ -269,12 +274,15 @@ final class LibrarySession {
         let startTime = CFAbsoluteTimeGetCurrent()
         #endif
 
+        let expectedLibrary = library
         let protectedIDs = explicitProtectedIDs ?? explicitLikedIDs.union(explicitReadLaterIDs)
         let keepInteracted = ReaderPreferences.shared.keepInteractedWorksVisible
         let rules = cachedVisibilityRules
         let enabledRules = rules.filter(\.enabled)
         let enabledBlockRules = enabledRules.filter { $0.ruleType == .block }
         let metaRevision = await metaDB?.visibilityInputsRevision ?? 0
+
+        guard self.library === expectedLibrary else { return false }
 
         let signature = VisibilityRecomputeSignature(
             enabledRules: enabledRules,
@@ -377,7 +385,7 @@ final class LibrarySession {
     /// Reloads visibility rules from `AmbrosiaMetaDB`, recomputes `cachedBlockedIDs`,
     /// and bumps `visibilityVersion` if the hidden set changed.
     func refreshVisibilityRules() async {
-        cachedVisibilityRules = (try? await metaDB?.allVisibilityRules()) ?? []
+        cachedVisibilityRules = (await metaDB?.allVisibilityRules()) ?? []
         if await recomputeBlockedIDs() {
             bumpVisibilityVersion()
         }
@@ -646,8 +654,8 @@ final class LibrarySession {
     /// Changes that affect which works are visible in the current result set.
     var visibilityVersion: Int = 0
     /// Library-scoped whole-library facet caches for AO3FilterFacetController (F-08).
-    var wholeLibraryFacetCache: [AO3FacetField: (version: Int, seedIdentity: String, entries: [(name: String, count: Int)])] = [:]
-    var wholeLibraryRatingCache: (version: Int, seedIdentity: String, entries: [(name: String, count: Int)])?
+    var wholeLibraryFacetCache: [AO3FacetField: (version: Int, seedIdentity: String, bookTagsRevision: Int, entries: [(name: String, count: Int)])] = [:]
+    var wholeLibraryRatingCache: (version: Int, seedIdentity: String, bookTagsRevision: Int, entries: [(name: String, count: Int)])?
     /// Live collection membership state. Display controllers pin this version
     /// when a query is applied.
     var collectionVersion: Int = 0
@@ -810,6 +818,8 @@ final class LibrarySession {
             activePath = url.path
             totalCount = await newLibrary.bookCount()
             cancelBackgroundTasks()
+            await detachFTSLibrary()
+            await detachPassageDB()
             ftsLibrary = CalibreFTSLibrary(libraryURL: url)
             passageDB = nil
             semanticEngine = nil
@@ -840,6 +850,7 @@ final class LibrarySession {
             cachedBlockedIDs = []
             cachedBlockedProtectedCount = 0
             cachedVisibilityRules = []
+            collectionMembershipByName = [:]
             LibraryRegistry.shared.register(url)
             LibraryIndexManager.shared.record(url: url)
             // Background scans (tag seed import, extraction, series seed) start
@@ -1026,9 +1037,18 @@ final class LibrarySession {
         disconnectedVolumeName = nil
         isLibraryMissing = false
         missingLibraryName = nil
+        let oldFTS = ftsLibrary
+        let oldPassage = passageDB
+        oldFTS?.control.swap(handle: nil)
         library    = nil
         ftsLibrary = nil
         passageDB  = nil
+        if oldFTS != nil || oldPassage != nil {
+            Task {
+                await oldFTS?.close()
+                await oldPassage?.close()
+            }
+        }
         semanticEngine = nil
         metaDB = nil
         collectionStore = nil
@@ -1067,6 +1087,7 @@ final class LibrarySession {
         cachedBlockedIDs = []
         cachedBlockedProtectedCount = 0
         cachedVisibilityRules = []
+        collectionMembershipByName = [:]
         stopFeedServer()                                     // §4
         NotificationCenter.default.post(name: .libraryDidClose, object: nil)
     }
@@ -1251,7 +1272,11 @@ final class LibrarySession {
     /// flush. Called from the background extraction task, hence a main-actor method
     /// rather than a direct write to the `private(set)` property.
     func adoptBookTagsRevision(_ revision: Int) {
-        bookTagsRevision = revision
+        if revision != bookTagsRevision {
+            bookTagsRevision = revision
+            wholeLibraryFacetCache.removeAll()
+            wholeLibraryRatingCache = nil
+        }
     }
 
     /// Increment the visibility version, invalidating cached results that depend
@@ -1302,9 +1327,16 @@ final class LibrarySession {
         "feedServer.port.\(libraryHash(for: URL(fileURLWithPath: path)))"
     }
 
+    private var feedServerDefaults: UserDefaults {
+        if AppEnvironment.isRunningTests {
+            return UserDefaults(suiteName: "com.kyrielie.ambrosia.tests.feedServer") ?? .standard
+        }
+        return .standard
+    }
+
     private func persistFeedServerRunning(_ running: Bool, port: UInt16) {
         guard let path = activePath else { return }
-        let ud = UserDefaults.standard
+        let ud = feedServerDefaults
         ud.set(running, forKey: feedServerEnabledKey(for: path))
         if running { ud.set(Int(port), forKey: feedServerPortKey(for: path)) }
     }
@@ -1358,7 +1390,7 @@ final class LibrarySession {
     /// `open(url:)` after the library/collectionStore are ready.
     private func autoRestartFeedServerIfNeeded(path: String) {
         guard ReaderPreferences.shared.feedServerAutoRestart else { return }
-        let ud = UserDefaults.standard
+        let ud = feedServerDefaults
         guard ud.object(forKey: feedServerEnabledKey(for: path)) != nil,
               ud.bool(forKey: feedServerEnabledKey(for: path)) else { return }
         let savedPort = ud.object(forKey: feedServerPortKey(for: path)).flatMap { _ in ud.integer(forKey: feedServerPortKey(for: path)) }
@@ -1918,6 +1950,7 @@ final class LibrarySession {
             let maxID = fingerprint?.maxBookID ?? Int.max
             var lower = 0
             while lower < maxID {
+                guard !Task.isCancelled else { return }
                 let upper = fingerprint == nil ? nil : lower + windowSize
                 let scanSignpost = LaunchSignposts.begin("seed.calibreSeriesEntries")
                 let entries = await library.calibreSeriesEntries(bookIDsAfter: lower, through: upper)
@@ -1938,6 +1971,7 @@ final class LibrarySession {
             }
             // Record completion only for a clean pass over a known fingerprint,
             // and only if no extraction write rewrote series rows meanwhile.
+            guard !Task.isCancelled else { return }
             if succeeded, let fingerprint {
                 _ = try? await metaDB.markSeriesSeeded(fingerprint, ifRewriteCountIs: rewriteCount)
             }

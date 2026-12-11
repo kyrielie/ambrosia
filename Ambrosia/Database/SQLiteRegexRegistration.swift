@@ -19,7 +19,12 @@ public final class RegexCache: @unchecked Sendable {
         self.capacity = capacity
     }
 
+    public static let maxPatternLength = 512
+
     public func regex(for pattern: String, options: NSRegularExpression.Options = [.caseInsensitive]) -> NSRegularExpression? {
+        guard pattern.utf16.count <= Self.maxPatternLength else {
+            return nil
+        }
         let key = "\(options.rawValue):\(pattern)"
         lock.lock()
         defer { lock.unlock() }

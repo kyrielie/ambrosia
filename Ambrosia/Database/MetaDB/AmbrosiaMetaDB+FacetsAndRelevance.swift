@@ -506,16 +506,20 @@ extension AmbrosiaMetaDB {
             """
         guard let stmt = try? readDB.prepare(sql) else { return [:] }
         var result: [String: (primaryRole: AO3TagRole, roleMask: UInt8)] = [:]
-        for row in stmt {
-            guard let name = row[0] as? String, let rawType = row[1] as? String else { continue }
-            let role = AO3TagRole.from(rawType: rawType)
-            guard role != .unknown else { continue }
-            if var existing = result[name] {
-                existing.roleMask |= role.bitMask
-                result[name] = existing
-            } else {
-                result[name] = (primaryRole: role, roleMask: role.bitMask)
+        do {
+            while let row = try stmt.failableNext() {
+                guard let name = row[0] as? String, let rawType = row[1] as? String else { continue }
+                let role = AO3TagRole.from(rawType: rawType)
+                guard role != .unknown else { continue }
+                if var existing = result[name] {
+                    existing.roleMask |= role.bitMask
+                    result[name] = existing
+                } else {
+                    result[name] = (primaryRole: role, roleMask: role.bitMask)
+                }
             }
+        } catch {
+            return [:]
         }
         return result
     }

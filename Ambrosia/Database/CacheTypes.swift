@@ -48,6 +48,46 @@ enum QueryDigestBuilder {
             hasher.update(data: Data("series:\(mode):\(term)\n".utf8))
         }
 
+        for status in query.statusTerms {
+            hasher.update(data: Data("status:\(status)\n".utf8))
+        }
+
+        for (index, term) in query.excludedTagTerms.enumerated() {
+            let mode = query.scopedExcludedTagTerms.indices.contains(index) ? query.scopedExcludedTagTerms[index].mode.rawValue : "contains"
+            hasher.update(data: Data("exTag:\(mode):\(term)\n".utf8))
+        }
+
+        for (index, term) in query.excludedAuthorTerms.enumerated() {
+            let mode = query.scopedExcludedAuthorTerms.indices.contains(index) ? query.scopedExcludedAuthorTerms[index].mode.rawValue : "contains"
+            hasher.update(data: Data("exAuthor:\(mode):\(term)\n".utf8))
+        }
+
+        for (index, term) in query.excludedTitleTerms.enumerated() {
+            let mode = query.scopedExcludedTitleTerms.indices.contains(index) ? query.scopedExcludedTitleTerms[index].mode.rawValue : "contains"
+            hasher.update(data: Data("exTitle:\(mode):\(term)\n".utf8))
+        }
+
+        for (index, term) in query.excludedSeriesTerms.enumerated() {
+            let mode = query.scopedExcludedSeriesTerms.indices.contains(index) ? query.scopedExcludedSeriesTerms[index].mode.rawValue : "contains"
+            hasher.update(data: Data("exSeries:\(mode):\(term)\n".utf8))
+        }
+
+        if let gt = query.wordCountGT {
+            hasher.update(data: Data("wordGT:\(gt)\n".utf8))
+        }
+
+        if let lt = query.wordCountLT {
+            hasher.update(data: Data("wordLT:\(lt)\n".utf8))
+        }
+
+        if let fulltext = query.fulltextPhrase, !fulltext.isEmpty {
+            hasher.update(data: Data("fulltextPhrase:\(fulltext)\n".utf8))
+        }
+
+        if let semantic = query.semanticPhrase, !semantic.isEmpty {
+            hasher.update(data: Data("semanticPhrase:\(semantic)\n".utf8))
+        }
+
         if let ftsIDs = query.ftsMatchedIDs {
             hasher.update(data: Data("fts:\(ftsIDs.map(String.init).joined(separator: ","))\n".utf8))
         }

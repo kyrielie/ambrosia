@@ -887,10 +887,12 @@ final class EmailBookCellView: NSTableCellView {
 
     private func updateLikeButtonVisuals(state: SeriesLikeState) {
         let liked = state == .full
-        let symbol = state == .full ? "star.fill" : (state == .partial ? "star.leadinghalf.filled" : "star")
+        let symbol = state == .none ? "heart" : "heart.fill"
         likeButton.image = NSImage(systemSymbolName: symbol, accessibilityDescription: liked ? "Unlike" : "Like")?
             .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 16, weight: .regular))
-        likeButton.contentTintColor = state == .full ? .systemYellow : (state == .partial ? .systemOrange : .secondaryLabelColor)
+        likeButton.contentTintColor = state == .full
+            ? .systemPink
+            : (state == .partial ? NSColor.systemPink.withAlphaComponent(0.55) : .secondaryLabelColor)
     }
 
     private func updateReadLaterButtonVisuals(state: SeriesLikeState) {
@@ -1192,6 +1194,40 @@ final class EmailBookCellView: NSTableCellView {
 // NSTableView subclass that forwards right-clicks to the sidebar VC so it can
 // build a context menu from the clicked row — matching the list-view context menu.
 
+extension EmailSidebarViewController {
+    func openSelectedItemInReader() {
+        let row = tableView.selectedRow
+        guard row >= 0, row < items.count else { return }
+        switch items[row] {
+        case .book(let book):
+            AppDelegate.shared?.openReaderWindow(book: book)
+        case .series(let series):
+            AppDelegate.shared?.openReaderWindow(target: .series(series))
+        case .orphanedSeriesEntry(let book, _):
+            AppDelegate.shared?.openReaderWindow(book: book)
+        }
+    }
+
+    func quickLookSelectedItem() {
+        guard let window = view.window else { return }
+        let row = tableView.selectedRow
+        guard row >= 0, row < items.count else { return }
+        let book: CalibreBook?
+        switch items[row] {
+        case .book(let selectedBook):                book = selectedBook
+        case .series(let selectedSeries):            book = selectedSeries.works.first
+        case .orphanedSeriesEntry(let selectedBook, _): book = selectedBook
+        }
+        guard let book else { return }
+        BookInfoPresenter.present(
+            book: book,
+            ao3Record: nil,
+            session: AppDelegate.shared?.session,
+            in: window
+        )
+    }
+}
+
 final class SidebarTableView: NSTableView {
     weak var sidebarVC: EmailSidebarViewController?
 
@@ -1200,5 +1236,17 @@ final class SidebarTableView: NSTableView {
         let row   = self.row(at: point)
         sidebarVC?.updateSelectionForContextClick(row: row, event: event)
         return sidebarVC?.contextMenu(for: row) ?? super.menu(for: event)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        switch event.keyCode {
+        case 36 where modifiers.isEmpty, 76 where modifiers.isEmpty: // Return / Enter -> Open in Reader
+            sidebarVC?.openSelectedItemInReader()
+        case 49 where modifiers.isEmpty: // Spacebar -> Quick Info
+            sidebarVC?.quickLookSelectedItem()
+        default:
+            super.keyDown(with: event)
+        }
     }
 }

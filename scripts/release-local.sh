@@ -84,23 +84,38 @@ echo " Ambrosia Local Release Pipeline: ${TAG}"
 echo "======================================================================"
 
 # ------------------------------------------------------------------------------
-# 1. Identity & Auth Checks
+# 1. Identity, Branch & Clean-Tree Guards
 # ------------------------------------------------------------------------------
-log_info "Verifying GitHub CLI authentication and Git attribution..."
-
-CURRENT_GH_USER=$(gh api user --jq '.login' 2>/dev/null || echo "")
-if [ "$CURRENT_GH_USER" != "$EXPECTED_USER" ]; then
-  log_warn "Active gh account is '$CURRENT_GH_USER' (expected '$EXPECTED_USER'). Switching..."
-  gh auth switch --user "$EXPECTED_USER"
-  gh auth setup-git
-  log_ok "Switched gh active account to '$EXPECTED_USER'."
+if [ "$DRY_RUN" -eq 1 ]; then
+  log_info "Dry run mode: skipping gh auth, git config, and branch/tree mutations."
 else
-  log_ok "gh CLI authenticated as '$EXPECTED_USER'."
-fi
+  log_info "Verifying Git branch, clean working tree, and GitHub CLI auth..."
 
-git config user.name "$EXPECTED_USER"
-git config user.email "$EXPECTED_EMAIL"
-log_ok "Git author config aligned to $EXPECTED_USER <$EXPECTED_EMAIL>."
+  CURRENT_BRANCH=$(git rev-parse --abbrev-ref HEAD)
+  if [ "$CURRENT_BRANCH" != "main" ]; then
+    log_err "Releases must be cut from 'main' (currently on '$CURRENT_BRANCH')."
+    exit 1
+  fi
+  if ! git diff --quiet || ! git diff --cached --quiet; then
+    log_err "Working tree has uncommitted or staged changes. Commit or stash before releasing."
+    exit 1
+  fi
+  log_ok "On clean 'main' branch."
+
+  CURRENT_GH_USER=$(gh api user --jq '.login' 2>/dev/null || echo "")
+  if [ "$CURRENT_GH_USER" != "$EXPECTED_USER" ]; then
+    log_warn "Active gh account is '$CURRENT_GH_USER' (expected '$EXPECTED_USER'). Switching..."
+    gh auth switch --user "$EXPECTED_USER"
+    gh auth setup-git
+    log_ok "Switched gh active account to '$EXPECTED_USER'."
+  else
+    log_ok "gh CLI authenticated as '$EXPECTED_USER'."
+  fi
+
+  git config user.name "$EXPECTED_USER"
+  git config user.email "$EXPECTED_EMAIL"
+  log_ok "Git author config aligned to $EXPECTED_USER <$EXPECTED_EMAIL>."
+fi
 
 # ------------------------------------------------------------------------------
 # 2. Pre-flight Tests & Linting
@@ -118,19 +133,22 @@ else
 fi
 
 # ------------------------------------------------------------------------------
-# 3. Version Bump & Git Synchronization
+# 3. Version Bump & Project Generation
 # ------------------------------------------------------------------------------
-log_info "Updating MARKETING_VERSION to ${VERSION}..."
+if [ "$DRY_RUN" -eq 1 ]; then
+  log_info "Dry run mode: leaving project.yml untouched (passing MARKETING_VERSION=${VERSION} to xcodebuild)."
+  xcodegen generate >/dev/null
+else
+  log_info "Updating MARKETING_VERSION to ${VERSION} and incrementing CURRENT_PROJECT_VERSION..."
+  CURRENT_BUILD_NUM=$(grep -m1 -E 'CURRENT_PROJECT_VERSION:' project.yml | awk '{print $2}')
+  NEXT_BUILD_NUM=$(( ${CURRENT_BUILD_NUM:-0} + 1 ))
+  sed -i.bak -E "s/MARKETING_VERSION:.*/MARKETING_VERSION: ${VERSION}/" project.yml
+  sed -i.bak -E "s/CURRENT_PROJECT_VERSION:.*/CURRENT_PROJECT_VERSION: ${NEXT_BUILD_NUM}/" project.yml
+  rm -f project.yml.bak
 
-sed -i.bak -E "s/MARKETING_VERSION:.*/MARKETING_VERSION: ${VERSION}/" project.yml
-rm -f project.yml.bak
-
-if [ -f "Ambrosia/Resources/Info.plist" ]; then
-  plutil -replace CFBundleShortVersionString -string "${VERSION}" Ambrosia/Resources/Info.plist
+  xcodegen generate >/dev/null
+  log_ok "project.yml updated to ${VERSION} (build ${NEXT_BUILD_NUM}) and Ambrosia.xcodeproj regenerated."
 fi
-
-xcodegen generate >/dev/null
-log_ok "project.yml, Info.plist, and Ambrosia.xcodeproj updated to ${VERSION}."
 
 # The version-bump commit is created and pushed in section 7, only after the build
 # and packaging have succeeded, so a failed build never leaves a release commit on main.
@@ -174,8 +192,16 @@ fi
 log_ok "Built application: $APP_PATH"
 
 log_info "Verifying Universal binary architectures (lipo)..."
-BINARY_ARCHS=$(lipo -archs "$APP_PATH/Contents/MacOS/Ambrosia")
-log_ok "Architectures: $BINARY_ARCHS"
+for bin in "$APP_PATH/Contents/MacOS/Ambrosia" "$APP_PATH/Contents/PlugIns/AmbrosiaWidgets.appex/Contents/MacOS/AmbrosiaWidgets"; do
+  if [ -f "$bin" ]; then
+    BINARY_ARCHS=$(lipo -archs "$bin")
+    log_ok "$(basename "$bin") architectures: $BINARY_ARCHS"
+    if [[ "$BINARY_ARCHS" != *"arm64"* || "$BINARY_ARCHS" != *"x86_64"* ]]; then
+      log_err "Expected universal (arm64 + x86_64) binary for $bin, got: $BINARY_ARCHS"
+      exit 1
+    fi
+  fi
+done
 
 # ------------------------------------------------------------------------------
 # 5. Ad-Hoc Code Signing
@@ -185,8 +211,6 @@ ADHOC_APP_ENTITLEMENTS="$(mktemp "${TMPDIR:-/tmp}/ambrosia-app-adhoc.XXXXXX.enti
 ADHOC_WIDGET_ENTITLEMENTS="$(mktemp "${TMPDIR:-/tmp}/ambrosia-widget-adhoc.XXXXXX.entitlements")"
 cp Ambrosia/Ambrosia.entitlements "$ADHOC_APP_ENTITLEMENTS"
 cp AmbrosiaWidgets/AmbrosiaWidgets.entitlements "$ADHOC_WIDGET_ENTITLEMENTS"
-/usr/libexec/PlistBuddy -c "Delete :com.apple.security.application-groups" "$ADHOC_APP_ENTITLEMENTS" 2>/dev/null || true
-/usr/libexec/PlistBuddy -c "Delete :com.apple.security.application-groups" "$ADHOC_WIDGET_ENTITLEMENTS" 2>/dev/null || true
 
 WIDGET_APPEX="$APP_PATH/Contents/PlugIns/AmbrosiaWidgets.appex"
 if [ -d "$WIDGET_APPEX" ]; then
@@ -245,10 +269,10 @@ if [ "$DRY_RUN" -eq 1 ]; then
 fi
 
 # Commit and push the version bump before publishing, so the release tag points at it.
-if [ -n "$(git status --porcelain project.yml Ambrosia/Resources/Info.plist Ambrosia.xcodeproj)" ]; then
+# Ambrosia.xcodeproj is gitignored and generated from project.yml via xcodegen.
+if [ -n "$(git status --porcelain project.yml)" ]; then
   log_info "Committing version bump to ${VERSION}..."
-  git add project.yml Ambrosia/Resources/Info.plist
-  git add -f Ambrosia.xcodeproj/project.pbxproj
+  git add project.yml
   git commit -m "chore(release): bump version to ${VERSION}"
   git push origin main
   log_ok "Pushed release commit to origin/main."
@@ -270,15 +294,16 @@ else
 fi
 
 log_info "Dispatching cask update event to ${TAP_REPO}..."
-if gh api "repos/${TAP_REPO}/dispatches" \
+DISPATCH_ERR=$(gh api "repos/${TAP_REPO}/dispatches" \
   --field event_type="app-release" \
   --field client_payload[app]="ambrosia" \
   --field client_payload[version]="${VERSION}" \
   --field client_payload[asset_name]="${APP_NAME}.dmg" \
-  --field client_payload[asset_url]="https://github.com/kyrielie/ambrosia/releases/download/${TAG}/${APP_NAME}.dmg" >/dev/null 2>&1; then
+  --field client_payload[asset_url]="https://github.com/kyrielie/ambrosia/releases/download/${TAG}/${APP_NAME}.dmg" 2>&1 >/dev/null) && DISPATCH_OK=1 || DISPATCH_OK=0
+if [ "$DISPATCH_OK" -eq 1 ]; then
   log_ok "Successfully dispatched app-release to ${TAP_REPO}."
 else
-  log_warn "Failed to dispatch repository event to ${TAP_REPO}. You can trigger it manually if needed."
+  log_warn "Failed to dispatch repository event to ${TAP_REPO}: ${DISPATCH_ERR}"
 fi
 
 echo "======================================================================"

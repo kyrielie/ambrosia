@@ -118,7 +118,7 @@ extension ReaderViewController {
                 }
 
                 self.webView.evaluateJavaScript(
-                    "window.ambrosiaHighlight(\(offset));",
+                    "if (window.ambrosiaHighlight) { window.ambrosiaHighlight(\(offset)); }",
                     completionHandler: nil
                 )
                 self.flushPosition()
@@ -197,7 +197,14 @@ extension ReaderViewController {
                 self.annotations = existing
                 self.annotationCalibreID[final.id] = calibreID
                 self.onAnnotationsChanged?(existing)
-                self.annotationPersistence.saveAnnotation(final, calibreID: calibreID) { [weak self] in
+                let shouldReloadForTextEdit = !final.isPointAnnotation && final.replacementText != nil
+                self.annotationPersistence.saveAnnotation(
+                    final,
+                    calibreID: calibreID,
+                    onCommitted: shouldReloadForTextEdit ? { [weak self] in
+                        self?.reloadAfterTextEditMutation()
+                    } : nil
+                ) { [weak self] in
                     guard let self else { return }
                     self.annotations = previousAnnotations
                     self.annotationCalibreID = previousCalibreIDs
@@ -208,14 +215,10 @@ extension ReaderViewController {
                 self.flushPosition()
                 self.refreshSidebarIfVisible()
 
-                if !final.isPointAnnotation {
-                    if final.replacementText != nil {
-                        self.reloadAfterTextEditMutation()
-                    } else {
-                        HighlightBridge.clearHighlights(from: self.webView) { [weak self] in
-                            guard let self else { return }
-                            self.restoreVisibleHighlights(from: existing)
-                        }
+                if !final.isPointAnnotation && !shouldReloadForTextEdit {
+                    HighlightBridge.clearHighlights(from: self.webView) { [weak self] in
+                        guard let self else { return }
+                        self.restoreVisibleHighlights(from: existing)
                     }
                 }
                 self.showHUD("Annotation saved")
@@ -273,6 +276,7 @@ extension ReaderViewController {
                     return
                 }
 
+                let previousAnnotations = self.annotations
                 let didChangeText = (annotation.replacementText != payload.replacementText)
                 self.annotations[idx].note = payload.note
                 self.annotations[idx].colorKey = payload.colorKey
@@ -284,35 +288,36 @@ extension ReaderViewController {
 
                 self.onAnnotationsChanged?(self.annotations)
                 self.refreshSidebarIfVisible()
-                if didChangeText {
-                    self.reloadAfterTextEditMutation()
-                } else {
+                if !didChangeText {
                     HighlightBridge.clearHighlights(from: self.webView) { [weak self] in
                         guard let self else { return }
                         self.restoreVisibleHighlights(from: self.annotations)
                     }
                 }
 
-                Task {
-                    guard let metaDB = AppDelegate.shared?.session.metaDB else { return }
-                    do {
-                        try await metaDB.updateAnnotationDetails(
-                            id: annotation.id,
-                            update: .init(
-                                note: payload.note,
-                                colorKey: payload.colorKey,
-                                colorHex: payload.colorHex,
-                                hasHighlight: payload.hasHighlight,
-                                originalText: payload.replacementText != nil ? annotation.selectedText : nil,
-                                replacementText: payload.replacementText
-                            )
-                        )
-                    } catch {
-                        try? await metaDB.logError(
-                            subsystem: "Reader",
-                            operation: "updateAnnotationDetails",
-                            message: error.localizedDescription
-                        )
+                let detailsUpdate = AmbrosiaMetaDB.AnnotationDetailsUpdate(
+                    note: payload.note,
+                    colorKey: payload.colorKey,
+                    colorHex: payload.colorHex,
+                    hasHighlight: payload.hasHighlight,
+                    originalText: payload.replacementText != nil ? annotation.selectedText : nil,
+                    replacementText: payload.replacementText
+                )
+                self.annotationPersistence.updateAnnotation(
+                    id: annotation.id,
+                    update: detailsUpdate,
+                    calibreID: activeWorkID,
+                    onCommitted: didChangeText ? { [weak self] in
+                        self?.reloadAfterTextEditMutation()
+                    } : nil
+                ) { [weak self] in
+                    guard let self else { return }
+                    self.annotations = previousAnnotations
+                    self.onAnnotationsChanged?(previousAnnotations)
+                    self.refreshSidebarIfVisible()
+                    HighlightBridge.clearHighlights(from: self.webView) { [weak self] in
+                        guard let self else { return }
+                        self.restoreVisibleHighlights(from: previousAnnotations)
                     }
                 }
                 self.showHUD("Annotation updated")
@@ -320,6 +325,12 @@ extension ReaderViewController {
             onCancel: { [weak self] in
                 self?.annotationPopover?.close()
                 self?.annotationPopover = nil
+            },
+            onDelete: { [weak self] in
+                guard let self else { return }
+                self.annotationPopover?.close()
+                self.annotationPopover = nil
+                self.deleteAnnotation(id: annotation.id)
             }
         )
         let popover = NSPopover()

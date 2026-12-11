@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import os
 
 /// Automatic lossless per-book JSON snapshot backups (`annotations-snapshot.json`
 /// per `calibreID`) stored outside the Calibre library folder under
@@ -7,7 +8,27 @@ import Foundation
 actor AnnotationBackupManager {
     static let shared = AnnotationBackupManager()
 
-    private var debounceTasks: [String: (id: UUID, task: Task<Void, Never>)] = [:]
+    private struct PendingBackup {
+        let id: UUID
+        let calibreID: Int
+        let libraryURL: URL
+        let metaDB: AmbrosiaMetaDB
+        let baseDirectory: URL?
+        let task: Task<Void, Never>
+    }
+
+    private var pendingBackups: [String: PendingBackup] = [:]
+    private let pendingCountLock = OSAllocatedUnfairLock(initialState: 0)
+
+    /// Synchronous check for AppDelegate termination handling.
+    nonisolated var hasPendingBackupsSync: Bool {
+        pendingCountLock.withLock { $0 > 0 }
+    }
+
+    private func updatePendingCountMirror() {
+        let count = pendingBackups.count
+        pendingCountLock.withLock { $0 = count }
+    }
 
     static func libraryIdentifier(for libraryURL: URL) -> String {
         Ambrosia.libraryHash(for: libraryURL)
@@ -38,7 +59,7 @@ actor AnnotationBackupManager {
     ) {
         let libID = Self.libraryIdentifier(for: libraryURL)
         let key = "\(libID)-\(calibreID)"
-        debounceTasks[key]?.task.cancel()
+        pendingBackups[key]?.task.cancel()
         let taskID = UUID()
         let task = Task {
             try? await Task.sleep(for: .seconds(5))
@@ -49,11 +70,20 @@ actor AnnotationBackupManager {
                 metaDB: metaDB,
                 baseDirectory: baseDirectory
             )
-            if debounceTasks[key]?.id == taskID {
-                debounceTasks.removeValue(forKey: key)
+            if pendingBackups[key]?.id == taskID {
+                pendingBackups.removeValue(forKey: key)
+                updatePendingCountMirror()
             }
         }
-        debounceTasks[key] = (id: taskID, task: task)
+        pendingBackups[key] = PendingBackup(
+            id: taskID,
+            calibreID: calibreID,
+            libraryURL: libraryURL,
+            metaDB: metaDB,
+            baseDirectory: baseDirectory,
+            task: task
+        )
+        updatePendingCountMirror()
     }
 
     func flushNow(
@@ -98,10 +128,34 @@ actor AnnotationBackupManager {
             guard let data = try? Data(contentsOf: fileURL),
                   let snapshot = try? decoder.decode(BookSnapshot.self, from: data) else { continue }
             for annotation in snapshot.annotations {
-                try await metaDB.insertAnnotation(annotation, calibreID: snapshot.calibreID)
-                restoredCount += 1
+                do {
+                    try await metaDB.insertAnnotation(annotation, calibreID: snapshot.calibreID)
+                    restoredCount += 1
+                } catch {
+                    #if DEBUG
+                    print("[AnnotationBackupManager] Skipping annotation \(annotation.id) in \(fileURL.lastPathComponent): \(error)")
+                    #endif
+                }
             }
         }
         return restoredCount
+    }
+
+    /// Cancels all debounced timers and flushes pending annotation backups immediately.
+    func flushAllPending() async {
+        let items = Array(pendingBackups.values)
+        pendingBackups.removeAll()
+        updatePendingCountMirror()
+        for item in items {
+            item.task.cancel()
+        }
+        for item in items {
+            try? await flushNow(
+                calibreID: item.calibreID,
+                libraryURL: item.libraryURL,
+                metaDB: item.metaDB,
+                baseDirectory: item.baseDirectory
+            )
+        }
     }
 }
