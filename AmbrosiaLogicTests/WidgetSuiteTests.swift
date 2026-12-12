@@ -527,4 +527,31 @@ final class WidgetSuiteTests: XCTestCase {
         XCTAssertFalse(decoded.isLiked)
         XCTAssertFalse(decoded.isInReadLater)
     }
+
+    func testDeterministicSampleIsStableWithinDayAndRotatesAcrossDays() {
+        let ids = Array(1...500)
+        let first = WidgetSelectionMath.deterministicSample(ids: ids, limit: 240, seed: 740_123)
+        let second = WidgetSelectionMath.deterministicSample(ids: ids.reversed(), limit: 240, seed: 740_123)
+        let nextDay = WidgetSelectionMath.deterministicSample(ids: ids, limit: 240, seed: 740_124)
+
+        XCTAssertEqual(first.count, 240)
+        XCTAssertEqual(first, second)
+        XCTAssertNotEqual(first, nextDay)
+    }
+
+    func testSelectStableItemResistsUnrelatedPoolMutation() {
+        let pool = (1...50).map { "item-\($0)" }
+        let seed = WidgetSelectionMath.saltedSeed(baseSeed: 740_123, salt: "widget.randomBookCursor.medium.slot1")
+        let picked = WidgetSelectionMath.selectStableItem(from: pool, seed: seed, cursor: 0, key: { $0 })
+        XCTAssertNotNil(picked)
+
+        let unrelated = pool.first { $0 != picked }
+        let mutated = pool.filter { $0 != unrelated }
+        XCTAssertEqual(mutated.count, pool.count - 1)
+        let repicked = WidgetSelectionMath.selectStableItem(from: mutated, seed: seed, cursor: 0, key: { $0 })
+        XCTAssertEqual(picked, repicked)
+
+        let nextPicked = WidgetSelectionMath.selectStableItem(from: pool, seed: seed, cursor: 1, key: { $0 })
+        XCTAssertNotEqual(picked, nextPicked)
+    }
 }

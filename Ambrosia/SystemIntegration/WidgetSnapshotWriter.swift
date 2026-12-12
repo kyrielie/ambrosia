@@ -618,7 +618,14 @@ final class WidgetSnapshotWriter {
         )
         guard !Task.isCancelled else { return nil }
 
-        let sampledIDs = matchedBookIDs.count > 240 ? Array(matchedBookIDs.shuffled().prefix(240)) : matchedBookIDs
+        let poolSeed = WidgetPreferences.rotationCadence == .manualOnly
+            ? 0
+            : WidgetSelectionMath.dailySeed(for: now, calendar: cal)
+        let sampledIDs = WidgetSelectionMath.deterministicSample(
+            ids: matchedBookIDs,
+            limit: 240,
+            seed: poolSeed
+        )
         let discoveryBooks = sampledIDs.isEmpty
             ? []
             : await calibre.books(
@@ -1072,7 +1079,14 @@ final class WidgetSnapshotWriter {
                 session: session,
                 excludedIDs: excludedIDs
             )
-            let sampledIDs = eligibleIDs.count > 120 ? Array(eligibleIDs.shuffled().prefix(120)) : eligibleIDs
+            let poolSeed = WidgetPreferences.rotationCadence == .manualOnly
+                ? 0
+                : WidgetSelectionMath.dailySeed(for: Date(), calendar: .current)
+            let sampledIDs = WidgetSelectionMath.deterministicSample(
+                ids: eligibleIDs,
+                limit: 120,
+                seed: poolSeed
+            )
             let books = sampledIDs.isEmpty
                 ? []
                 : await calibre.books(
@@ -1115,7 +1129,10 @@ final class WidgetSnapshotWriter {
                 excludedIDs: excludedIDs
             )
             guard !eligibleIDs.isEmpty else { return [] }
-            let samples = await passageDB.randomPassages(bookIDs: eligibleIDs, limit: 120)
+            let poolSeed = WidgetPreferences.rotationCadence == .manualOnly
+                ? 0
+                : WidgetSelectionMath.dailySeed(for: Date(), calendar: .current)
+            let samples = await passageDB.randomPassages(bookIDs: eligibleIDs, limit: 120, seed: poolSeed)
             let sampleBookIDs = Array(Set(samples.map(\.bookID)))
             let books = sampleBookIDs.isEmpty
                 ? []
@@ -1392,8 +1409,8 @@ final class WidgetSnapshotWriter {
         let wordCount = meta?.wordCount ?? book.wordCount ?? 0
 
         var styledTags: [WidgetStyledTag] = []
-        for f in (meta?.fandoms ?? []).prefix(2) where !f.isEmpty {
-            styledTags.append(WidgetStyledTag(label: f, role: .fandom))
+        for fandomName in (meta?.fandoms ?? []).prefix(2) where !fandomName.isEmpty {
+            styledTags.append(WidgetStyledTag(label: fandomName, role: .fandom))
         }
         for rel in (meta?.relationships ?? []).prefix(3) where !rel.isEmpty {
             styledTags.append(WidgetStyledTag(label: rel, role: .relationship))
@@ -1401,7 +1418,7 @@ final class WidgetSnapshotWriter {
         for char in (meta?.characters ?? []).prefix(3) where !char.isEmpty {
             styledTags.append(WidgetStyledTag(label: char, role: .character))
         }
-        for tag in allAdditionalTags where styledTags.count < 24 {
+        for tag in allAdditionalTags where styledTags.count < 36 {
             if !tag.isEmpty {
                 styledTags.append(WidgetStyledTag(label: tag, role: .freeform))
             }

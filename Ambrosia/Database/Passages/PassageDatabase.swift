@@ -313,9 +313,16 @@ public actor PassageDatabase {
 
     /// Samples random indexed passages from `passage_chunks` for the given book IDs
     /// without opening or decompressing EPUB files.
-    public func randomPassages(bookIDs: [Int], limit: Int = 80) -> [WidgetPassageSample] {
+    public func randomPassages(bookIDs: [Int], limit: Int = 80, seed: Int? = nil) -> [WidgetPassageSample] {
         guard let dbHandle, isLoaded, !bookIDs.isEmpty, limit > 0 else {
             return []
+        }
+
+        let orderClause: String
+        if seed != nil {
+            orderClause = "ORDER BY (((c.book_id * 1103515245 + c.start_offset * 12345 + ?) & 2147483647) * 2654435761) & 2147483647, c.book_id, c.start_offset"
+        } else {
+            orderClause = "ORDER BY RANDOM()"
         }
 
         let sql = """
@@ -323,7 +330,7 @@ public actor PassageDatabase {
         FROM passage_chunks c
         WHERE \(SQLIDList.clause(column: "c.book_id"))
           AND length(c.anchor_phrase) >= 40
-        ORDER BY RANDOM()
+        \(orderClause)
         LIMIT ?
         """
 
@@ -339,7 +346,12 @@ public actor PassageDatabase {
                 _ = sqlite3_bind_text(stmt, 1, cStr, -1, sqliteTransient)
             }
         }
-        sqlite3_bind_int(stmt, 2, Int32(limit))
+        if let seed {
+            sqlite3_bind_int64(stmt, 2, Int64(seed))
+            sqlite3_bind_int(stmt, 3, Int32(limit))
+        } else {
+            sqlite3_bind_int(stmt, 2, Int32(limit))
+        }
 
         var samples: [WidgetPassageSample] = []
         while sqlite3_step(stmt) == SQLITE_ROW {

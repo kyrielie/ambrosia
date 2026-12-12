@@ -66,44 +66,113 @@ struct WidgetTagFlowLayout: Layout {
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let maxWidth = proposal.width ?? .infinity
+        let maxHeight = proposal.height ?? .infinity
+        if maxHeight <= 0 {
+            return CGSize(width: proposal.width ?? 0, height: 0)
+        }
+
         var currentX: CGFloat = 0
         var currentY: CGFloat = 0
         var rowHeight: CGFloat = 0
         var usedWidth: CGFloat = 0
+        var fittingHeight: CGFloat = 0
 
         for subview in subviews {
             let size = subview.sizeThatFits(ProposedViewSize(width: maxWidth, height: nil))
-            if currentX > 0 && currentX + size.width > maxWidth {
-                currentX = 0
-                currentY += rowHeight + verticalSpacing
-                rowHeight = 0
+            var nextX = currentX
+            var nextY = currentY
+            var nextRowHeight = rowHeight
+
+            if nextX > 0 && nextX + size.width > maxWidth {
+                nextX = 0
+                nextY += rowHeight + verticalSpacing
+                nextRowHeight = 0
             }
+
+            let candidateRowHeight = max(nextRowHeight, size.height)
+            if nextY + candidateRowHeight > maxHeight {
+                break
+            }
+
+            currentX = nextX
+            currentY = nextY
+            rowHeight = candidateRowHeight
             usedWidth = max(usedWidth, min(maxWidth, currentX + size.width))
+            fittingHeight = max(fittingHeight, currentY + rowHeight)
             currentX += size.width + horizontalSpacing
-            rowHeight = max(rowHeight, size.height)
         }
-        return CGSize(width: usedWidth, height: currentY + rowHeight)
+
+        return CGSize(width: proposal.width ?? usedWidth, height: fittingHeight)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         var currentX = bounds.minX
         var currentY = bounds.minY
         var rowHeight: CGFloat = 0
+        var overflowed = false
 
         for subview in subviews {
-            let size = subview.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
-            if currentX > bounds.minX && currentX + size.width > bounds.maxX {
-                currentX = bounds.minX
-                currentY += rowHeight + verticalSpacing
-                rowHeight = 0
+            if overflowed {
+                subview.place(
+                    at: CGPoint(x: bounds.minX, y: bounds.maxY + 1000),
+                    proposal: ProposedViewSize(width: 0, height: 0)
+                )
+                continue
             }
+
+            let size = subview.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+            var nextX = currentX
+            var nextY = currentY
+            var nextRowHeight = rowHeight
+
+            if nextX > bounds.minX && nextX + size.width > bounds.maxX {
+                nextX = bounds.minX
+                nextY += rowHeight + verticalSpacing
+                nextRowHeight = 0
+            }
+
+            let candidateRowHeight = max(nextRowHeight, size.height)
+            if nextY + candidateRowHeight > bounds.maxY {
+                overflowed = true
+                subview.place(
+                    at: CGPoint(x: bounds.minX, y: bounds.maxY + 1000),
+                    proposal: ProposedViewSize(width: 0, height: 0)
+                )
+                continue
+            }
+
             subview.place(
-                at: CGPoint(x: currentX, y: currentY),
+                at: CGPoint(x: nextX, y: nextY),
                 proposal: ProposedViewSize(width: min(size.width, bounds.width), height: size.height)
             )
-            currentX += size.width + horizontalSpacing
-            rowHeight = max(rowHeight, size.height)
+            currentX = nextX + size.width + horizontalSpacing
+            currentY = nextY
+            rowHeight = candidateRowHeight
         }
+    }
+}
+
+struct WidgetMaxHeightLayout: Layout {
+    let maxHeight: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let child = subviews.first else {
+            return .zero
+        }
+        let clampedHeight = max(0, min(proposal.height ?? maxHeight, maxHeight))
+        let childSize = child.sizeThatFits(ProposedViewSize(width: proposal.width, height: clampedHeight))
+        return CGSize(
+            width: proposal.width ?? childSize.width,
+            height: min(childSize.height, clampedHeight)
+        )
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let child = subviews.first else { return }
+        child.place(
+            at: CGPoint(x: bounds.minX, y: bounds.minY),
+            proposal: ProposedViewSize(width: bounds.width, height: bounds.height)
+        )
     }
 }
 

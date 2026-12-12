@@ -85,10 +85,12 @@ private struct RandomTagWidgetView: View {
             cadence: entry.snapshot.theme.rotationCadence
         )
         let seed = WidgetSelectionMath.saltedSeed(baseSeed: baseSeed, salt: entry.cursorKey)
-        guard let idx = WidgetSelectionMath.indexedPosition(count: pool.count, seed: seed, cursor: entry.cursor) else {
-            return nil
-        }
-        return pool[idx]
+        return WidgetSelectionMath.selectStableItem(
+            from: pool,
+            seed: seed,
+            cursor: entry.cursor,
+            key: { "\($0.libraryHash):\($0.tag)" }
+        )
     }
 
     var body: some View {

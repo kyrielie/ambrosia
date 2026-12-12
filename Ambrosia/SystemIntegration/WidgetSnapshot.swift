@@ -1058,6 +1058,51 @@ public enum WidgetSelectionMath {
         let raw = (seed + cursor) % count
         return raw >= 0 ? raw : (raw + count)
     }
+
+    /// Computes a deterministic 64-bit FNV-1a rank for a `(seed, key)` pair.
+    public static func stableRank(seed: Int, key: String) -> UInt64 {
+        var hash: UInt64 = 14_695_981_039_346_656_037
+        for byte in "\(seed):\(key)".utf8 {
+            hash ^= UInt64(byte)
+            hash = hash &* 1_099_511_628_211
+        }
+        return hash
+    }
+
+    /// Deterministically selects up to `limit` IDs using a seeded rank so repeated snapshot
+    /// flushes within the same rotation window always produce the same subset.
+    public static func deterministicSample(ids: [Int], limit: Int, seed: Int) -> [Int] {
+        guard limit > 0, ids.count > limit else { return ids }
+        let ranked = ids.sorted { lhs, rhs in
+            let lhsRank = stableRank(seed: seed, key: "\(lhs)")
+            let rhsRank = stableRank(seed: seed, key: "\(rhs)")
+            if lhsRank == rhsRank { return lhs < rhs }
+            return lhsRank < rhsRank
+        }
+        return Array(ranked.prefix(limit))
+    }
+
+    /// Selects an item by deterministic seeded rank instead of `(seed + cursor) % count`
+    /// so adding or removing unrelated items from the pool does not shift today's pick.
+    public static func selectStableItem<T>(
+        from items: [T],
+        seed: Int,
+        cursor: Int,
+        key: (T) -> String
+    ) -> T? {
+        guard !items.isEmpty else { return nil }
+        let ranked = items.sorted { lhs, rhs in
+            let lhsKey = key(lhs)
+            let rhsKey = key(rhs)
+            let lhsRank = stableRank(seed: seed, key: lhsKey)
+            let rhsRank = stableRank(seed: seed, key: rhsKey)
+            if lhsRank == rhsRank { return lhsKey < rhsKey }
+            return lhsRank < rhsRank
+        }
+        let normalized = cursor % ranked.count
+        let index = normalized >= 0 ? normalized : (normalized + ranked.count)
+        return ranked[index]
+    }
 }
 
 public struct WidgetHeatmapMonthTick: Equatable, Sendable {

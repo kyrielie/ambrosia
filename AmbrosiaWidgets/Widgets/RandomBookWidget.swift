@@ -147,10 +147,12 @@ private struct RandomBookWidgetView: View {
             cadence: entry.snapshot.theme.rotationCadence
         )
         let seed = WidgetSelectionMath.saltedSeed(baseSeed: baseSeed, salt: entry.cursorKey)
-        guard let idx = WidgetSelectionMath.indexedPosition(count: filtered.count, seed: seed, cursor: entry.cursor) else {
-            return nil
-        }
-        return filtered[idx]
+        return WidgetSelectionMath.selectStableItem(
+            from: filtered,
+            seed: seed,
+            cursor: entry.cursor,
+            key: { "\($0.libraryHash):\($0.calibreID)" }
+        )
     }
 
     var body: some View {
@@ -258,7 +260,7 @@ private struct RandomBookWidgetView: View {
                 WidgetTagList(
                     styledTags: pillTags,
                     palette: palette,
-                    maxCount: 10,
+                    maxCount: pillTags.count,
                     wrapping: true
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -272,7 +274,7 @@ private struct RandomBookWidgetView: View {
 
             footerRow(item: item)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .widgetURL(item.deepLinkURL ?? URL(string: "ambrosia://random-tbr"))
     }
 
@@ -311,7 +313,7 @@ private struct RandomBookWidgetView: View {
                         WidgetTagList(
                             styledTags: pillTags,
                             palette: palette,
-                            maxCount: 20,
+                            maxCount: pillTags.count,
                             wrapping: true
                         )
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -328,15 +330,16 @@ private struct RandomBookWidgetView: View {
                     if let summary = item.summary, !summary.isEmpty {
                         Divider()
                             .opacity(0.24)
-                        Text(summary)
-                            .font(.system(size: 12.5))
-                            .lineSpacing(2)
-                            .foregroundStyle(Color(widgetHex: palette.primaryTextHex).opacity(0.88))
-                            .multilineTextAlignment(.leading)
-                            .lineLimit(8)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, maxHeight: geo.size.height * 0.50, alignment: .topLeading)
-                            .clipped()
+                        WidgetMaxHeightLayout(maxHeight: geo.size.height * 0.50) {
+                            Text(summary)
+                                .font(.system(size: 12.5))
+                                .lineSpacing(2)
+                                .foregroundStyle(Color(widgetHex: palette.primaryTextHex).opacity(0.88))
+                                .multilineTextAlignment(.leading)
+                                .lineLimit(8)
+                                .truncationMode(.tail)
+                                .frame(maxWidth: .infinity, alignment: .topLeading)
+                        }
                     }
 
                     Divider()
@@ -346,7 +349,7 @@ private struct RandomBookWidgetView: View {
                 }
                 .layoutPriority(1)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
         }
         .widgetURL(item.deepLinkURL ?? URL(string: "ambrosia://random-tbr"))
     }
