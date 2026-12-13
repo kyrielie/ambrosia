@@ -47,6 +47,9 @@ struct DataTab: View {
     @State private var showClearPassageConfirmation: Bool = false
     @State private var showClearFTSConfirmation: Bool = false
     @State private var showClearSemanticConfirmation: Bool = false
+    @State private var showClearActivityHistoryConfirmation: Bool = false
+    @State private var showClearReadingHistoryConfirmation: Bool = false
+    @State private var historyActionMessage: String?
     @State private var libraryFootprints: [String: LibraryStorageBreakdown] = [:]
     @State private var footprintTask: Task<Void, Never>?
     @State private var showDiagnosticsSheet: Bool = false
@@ -560,6 +563,38 @@ struct DataTab: View {
                 .font(.caption).foregroundStyle(.secondary)
             }
 
+            Section {
+                if session.metaDB != nil {
+                    HStack {
+                        Button("Clear Activity & Search History…", role: .destructive) {
+                            showClearActivityHistoryConfirmation = true
+                        }
+                        Spacer()
+                        Button("Clear Reading History…", role: .destructive) {
+                            showClearReadingHistoryConfirmation = true
+                        }
+                    }
+
+                    if let historyActionMessage {
+                        Text(historyActionMessage)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                } else {
+                    Text("Open a library to manage activity and reading history.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+            } header: {
+                Label("History & Activity", systemImage: "clock.arrow.circlepath").font(.headline)
+            } footer: {
+                Text(
+                    "Clearing Activity & Search History keeps reading stats, positions, collections, and annotations intact. " +
+                    "Clearing Reading History resets Daily Reading and Reading Insights charts while keeping reading positions and Finished collections."
+                )
+                .font(.caption).foregroundStyle(.secondary)
+            }
+
         }
         .formStyle(.grouped)
         .padding(.bottom, 8)
@@ -653,6 +688,30 @@ struct DataTab: View {
             Button("Cancel", role: .cancel) { }
         } message: {
             Text("This will delete all semantic search embeddings for the active library. You can rebuild them later.")
+        }
+        .confirmationDialog(
+            "Clear Activity & Search History?",
+            isPresented: $showClearActivityHistoryConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Clear Activity & Search History", role: .destructive) {
+                clearActivityAndSearchHistory()
+            }
+            Button("Cancel", role: .cancel) { }
+        } message: {
+            Text("Clears the Activity feed and saved searches. Reading positions, stats, collections, and annotations are kept.")
+        }
+        .confirmationDialog(
+            "Clear Reading History?",
+            isPresented: $showClearReadingHistoryConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Clear Reading History", role: .destructive) {
+                clearReadingHistory()
+            }
+            Button("Cancel", role: .cancel) { }
+        } message: {
+            Text("Clears recorded reading sessions and resets Daily Reading and Reading Insights charts. Reading positions and Finished collections are kept.")
         }
     }
 
@@ -1526,6 +1585,33 @@ struct DataTab: View {
 
     static func shellQuotedPath(_ path: String) -> String {
         "'" + path.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+
+    private func clearActivityAndSearchHistory() {
+        guard let metaDB = session.metaDB else { return }
+        Task {
+            do {
+                try await metaDB.clearActivityAndSearchHistory()
+                SearchActivityLog.shared.resetDeduplicationState()
+                historyActionMessage = "Activity and search history cleared."
+            } catch {
+                historyActionMessage = "Failed to clear activity history: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    private func clearReadingHistory() {
+        guard let metaDB = session.metaDB else { return }
+        Task {
+            do {
+                try await metaDB.clearReadingHistory()
+                NotificationCenter.default.post(name: .bookStateDidChange, object: nil)
+                await WidgetSnapshotWriter.shared.flushNow(session: session, force: true)
+                historyActionMessage = "Reading history cleared."
+            } catch {
+                historyActionMessage = "Failed to clear reading history: \(error.localizedDescription)"
+            }
+        }
     }
 
     private func copyIngestionCLICommand() {

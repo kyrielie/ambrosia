@@ -1,3 +1,10 @@
+Ambrosia test run: 2026-12-13T01:37:01Z
+Command: ./test.sh 
+
+=== SwiftLint ===
+SwiftLint passed
+
+=== Xcode Tests (AmbrosiaLogicTests) ===
 {
   "devicesAndConfigurations" : [
     {
@@ -11,8 +18,52 @@
         "platform" : "macOS"
       },
       "expectedFailures" : 0,
-      "failedTests" : 1,
-      "passedTests" : 1203,
+      "failedTests" : 0,
+      "passedTests" : 40,
+      "skippedTests" : 0,
+      "testPlanConfiguration" : {
+        "configurationId" : "1",
+        "configurationName" : "Test Scheme Action"
+      }
+    }
+  ],
+  "environmentDescription" : "AmbrosiaLogicTests · Built with macOS 15.8.3",
+  "expectedFailures" : 0,
+  "failedTests" : 0,
+  "finishTime" : 1797125827.294,
+  "passedTests" : 40,
+  "result" : "Passed",
+  "skippedTests" : 0,
+  "startTime" : 1797125824.989,
+  "statistics" : [
+
+  ],
+  "testFailures" : [
+
+  ],
+  "title" : "Test - AmbrosiaLogicTests",
+  "topInsights" : [
+
+  ],
+  "totalTestCount" : 40
+}
+
+=== Xcode Tests (Ambrosia) ===
+{
+  "devicesAndConfigurations" : [
+    {
+      "device" : {
+        "architecture" : "arm64",
+        "deviceId" : "00006000-0014084634E2801E",
+        "deviceName" : "My Mac",
+        "modelName" : "MacBook Pro",
+        "osBuildNumber" : "24H241",
+        "osVersion" : "15.8.3",
+        "platform" : "macOS"
+      },
+      "expectedFailures" : 0,
+      "failedTests" : 0,
+      "passedTests" : 1211,
       "skippedTests" : 5,
       "testPlanConfiguration" : {
         "configurationId" : "1",
@@ -22,32 +73,26 @@
   ],
   "environmentDescription" : "Ambrosia · Built with macOS 15.8.3",
   "expectedFailures" : 0,
-  "failedTests" : 1,
-  "finishTime" : 1797017797.544,
-  "passedTests" : 1203,
-  "result" : "Failed",
+  "failedTests" : 0,
+  "finishTime" : 1797125945.722,
+  "passedTests" : 1211,
+  "result" : "Passed",
   "skippedTests" : 5,
-  "startTime" : 1797017637.586,
+  "startTime" : 1797125828.647,
   "statistics" : [
 
   ],
   "testFailures" : [
-    {
-      "failureText" : "XCTAssertEqual failed: (\"2\") is not equal to (\"3\") - Clearing snapshot on library close must trigger reload",
-      "targetName" : "AmbrosiaTests",
-      "testIdentifier" : 1193,
-      "testIdentifierString" : "WidgetTransportAndWriterTests/testWriteSnapshotSkipsUnchangedUnlessForced()",
-      "testIdentifierURL" : "test://com.apple.xcode/Ambrosia/AmbrosiaTests/WidgetTransportAndWriterTests/testWriteSnapshotSkipsUnchangedUnlessForced",
-      "testName" : "testWriteSnapshotSkipsUnchangedUnlessForced()"
-    }
+
   ],
   "title" : "Test - Ambrosia",
   "topInsights" : [
     {
       "category" : "Longest Test Runs",
-      "impact" : "89% of duration",
-      "text" : "52 longest test runs with outlier durations exceeding 1.36s (three standard deviations)"
+      "impact" : "87% of duration",
+      "text" : "51 longest test runs with outlier durations exceeding 1.24s (three standard deviations)"
     }
   ],
-  "totalTestCount" : 1209
+  "totalTestCount" : 1216
 }
+

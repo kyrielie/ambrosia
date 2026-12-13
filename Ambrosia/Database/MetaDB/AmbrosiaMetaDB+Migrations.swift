@@ -19,6 +19,8 @@ extension AmbrosiaMetaDB {
         try createSchemaMigrations(db: db)
         try createLibraryState(db: db)
         try createMaintenanceDismissals(db: db)
+        try createActivityEvents(db: db)
+        try migrateUnifiedActivityAndSessions(db: db)
         try bootstrapSystemCollections(db: db)
         pruneStaleDiagnostics(db: db)
     }
@@ -207,13 +209,14 @@ extension AmbrosiaMetaDB {
     static func createReadingHistory(db: Connection) throws {
         try db.execute("""
         CREATE TABLE IF NOT EXISTS reading_history (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            calibre_id INTEGER NOT NULL,
-            session_start TEXT NOT NULL,
-            session_end TEXT NOT NULL,
-            words_read INTEGER,
-            percent_start REAL,
-            percent_end REAL
+            id             INTEGER PRIMARY KEY AUTOINCREMENT,
+            calibre_id     INTEGER NOT NULL,
+            session_start  REAL    NOT NULL,
+            session_end    REAL    NOT NULL,
+            last_active_at REAL    NOT NULL,
+            words_read     INTEGER NOT NULL DEFAULT 0,
+            percent_start  REAL,
+            percent_end    REAL
         );
 
         CREATE INDEX IF NOT EXISTS idx_reading_history_calibre
@@ -221,19 +224,95 @@ extension AmbrosiaMetaDB {
 
         CREATE INDEX IF NOT EXISTS idx_reading_history_start
             ON reading_history(session_start);
+        """)
+    }
 
-        CREATE TABLE IF NOT EXISTS book_opens (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            calibre_id INTEGER NOT NULL,
-            opened_at TEXT NOT NULL
+    static func createActivityEvents(db: Connection) throws {
+        try db.execute("""
+        CREATE TABLE IF NOT EXISTS activity_events (
+            id           INTEGER PRIMARY KEY AUTOINCREMENT,
+            kind         TEXT    NOT NULL,
+            occurred_at  REAL    NOT NULL,
+            calibre_id   INTEGER,
+            entity_id    TEXT,
+            payload_json TEXT    NOT NULL
         );
 
-        CREATE INDEX IF NOT EXISTS idx_book_opens_calibre
-            ON book_opens(calibre_id);
+        CREATE INDEX IF NOT EXISTS idx_activity_events_time
+            ON activity_events(occurred_at DESC, id DESC);
 
-        CREATE INDEX IF NOT EXISTS idx_book_opens_time
-            ON book_opens(opened_at);
+        CREATE INDEX IF NOT EXISTS idx_activity_events_kind_time
+            ON activity_events(kind, occurred_at DESC, id DESC);
+
+        CREATE INDEX IF NOT EXISTS idx_activity_events_calibre
+            ON activity_events(calibre_id);
         """)
+    }
+
+    static func migrateUnifiedActivityAndSessions(db: Connection) throws {
+        let migrationName = "v2_unified_activity_and_sessions"
+        guard !hasAppliedMigration(migrationName, db: db) else { return }
+
+        let fractionalISO = ISO8601DateFormatter()
+        fractionalISO.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let standardISO = ISO8601DateFormatter()
+        standardISO.formatOptions = [.withInternetDateTime]
+
+        func parseEpoch(_ value: Binding?) -> Double? {
+            if let num = value as? Double { return num }
+            if let num = value as? Int64 { return Double(num) }
+            if let str = value as? String {
+                if let parsed = fractionalISO.date(from: str) ?? standardISO.date(from: str) {
+                    return parsed.timeIntervalSince1970
+                }
+            }
+            return nil
+        }
+
+        try db.transaction {
+            try db.execute("DROP TABLE IF EXISTS book_opens")
+
+            let hasLastActive = try columnExists("reading_history", "last_active_at", db: db)
+            if !hasLastActive {
+                var legacyRows: [(calibreID: Int64, start: Double, end: Double, words: Int64, pStart: Double?, pEnd: Double?)] = []
+                let stmt = try db.prepare(
+                    "SELECT calibre_id, session_start, session_end, words_read, percent_start, percent_end FROM reading_history"
+                )
+                for row in stmt {
+                    guard let calibreID = row[0] as? Int64,
+                          let startEpoch = parseEpoch(row[1]),
+                          let endEpoch = parseEpoch(row[2]) else {
+                        continue
+                    }
+                    let words = max(0, (row[3] as? Int64) ?? 0)
+                    let pStart = row[4] as? Double
+                    let pEnd = row[5] as? Double
+                    legacyRows.append((calibreID, startEpoch, max(startEpoch, endEpoch), words, pStart, pEnd))
+                }
+
+                try db.execute("DROP TABLE reading_history")
+                try createReadingHistory(db: db)
+
+                for item in legacyRows {
+                    try db.run(
+                        """
+                        INSERT INTO reading_history
+                        (calibre_id, session_start, session_end, last_active_at, words_read, percent_start, percent_end)
+                        VALUES (?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        item.calibreID,
+                        item.start,
+                        item.end,
+                        item.end,
+                        item.words,
+                        item.pStart,
+                        item.pEnd
+                    )
+                }
+            }
+
+            try markMigrationApplied(migrationName, db: db)
+        }
     }
 
     static func bootstrapSystemCollections(db: Connection) throws {

@@ -789,7 +789,7 @@ final class LibrarySession {
             ReaderWindowController.closeAllWindows()
             AppDelegate.shared?.libraryWindowController?.libraryViewController?.activeEmailVC?.clearSelectionForLibrarySwitch()
             await CollectionAssignment.flushAndResetAndWait(for: self)
-            SearchActivityLog.shared.clear(libraryHash: Ambrosia.libraryHash(for: URL(fileURLWithPath: prevPath)))
+            SearchActivityLog.shared.resetDeduplicationState()
             cancelBackgroundTasks()
             await detachFTSLibrary()
             await detachPassageDB()
@@ -856,8 +856,11 @@ final class LibrarySession {
             // Background scans (tag seed import, extraction, series seed) start
             // after hydration below so they cannot queue ahead of the work the
             // first page is waiting for on the `AmbrosiaMetaDB` / `CalibreLibrary` actors.
-            // Load persisted search history for this library.
-            SearchActivityLog.shared.load(libraryHash: Ambrosia.libraryHash(for: url))
+            // Reset search deduplication state and remove any retired search_activity.json sidecar.
+            SearchActivityLog.shared.resetDeduplicationState()
+            if let dir = try? AmbrosiaMetaDB.databaseDirectory(for: Ambrosia.libraryHash(for: url)) {
+                try? FileManager.default.removeItem(at: dir.appendingPathComponent("search_activity.json"))
+            }
             // Re-point the per-library feed prefs (excluded collections, daily
             // story toggle) at this library before anything reads them.
             ReaderPreferences.shared.reloadFeedPrefs(forLibraryHash: Ambrosia.libraryHash(for: url))
@@ -1054,11 +1057,7 @@ final class LibrarySession {
         collectionStore = nil
         totalCount = 0
         hasKudosData = false
-        if let path = activePath {
-            SearchActivityLog.shared.clear(libraryHash: Ambrosia.libraryHash(for: URL(fileURLWithPath: path)))
-        } else {
-            SearchActivityLog.shared.discardWithoutPersisting()
-        }
+        SearchActivityLog.shared.resetDeduplicationState()
         activePath = nil
         ReaderPreferences.shared.reloadFeedPrefs(forLibraryHash: nil)
         resolvedFulltextCache.removeAll()

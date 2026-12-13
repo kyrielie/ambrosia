@@ -53,13 +53,15 @@ final class AmbrosiaMetaDBMigrationTests: XCTestCase {
     }
 
     func testSchemaMigrationsBridgeIsIdempotent() throws {
-        // Fresh databases have schema_migrations initialized with zero legacy migrations applied.
         let db = try Connection(.inMemory)
         try AmbrosiaMetaDB.runMigrations(db: db)
-        try AmbrosiaMetaDB.runMigrations(db: db)
+        let countAfterFirst = (try? db.scalar("SELECT COUNT(*) FROM schema_migrations")) as? Int64 ?? -1
 
-        let count = (try? db.scalar("SELECT COUNT(*) FROM schema_migrations")) as? Int64 ?? -1
-        XCTAssertEqual(count, 0, "Expected empty schema_migrations on fresh database")
+        try AmbrosiaMetaDB.runMigrations(db: db)
+        let countAfterSecond = (try? db.scalar("SELECT COUNT(*) FROM schema_migrations")) as? Int64 ?? -1
+
+        XCTAssertGreaterThanOrEqual(countAfterFirst, 0)
+        XCTAssertEqual(countAfterSecond, countAfterFirst, "Expected schema_migrations count to remain unchanged on second run")
     }
 
     func testSeriesSchemaIsCreatedAndForeignKeysAreValid() throws {

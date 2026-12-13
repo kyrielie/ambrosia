@@ -29,6 +29,28 @@ extension AmbrosiaMetaDB {
         return try prepare(sql, args).compactMap { Self.decodeAnnotationRow($0, iso: iso)?.annotation }
     }
 
+    func annotations(byIDs ids: [String]) throws -> [String: Annotation] {
+        guard !ids.isEmpty else { return [:] }
+        let iso = isoFormatter
+        var result: [String: Annotation] = [:]
+        for start in stride(from: 0, to: ids.count, by: 500) {
+            let chunk = Array(ids[start..<min(start + 500, ids.count)])
+            let placeholders = Array(repeating: "?", count: chunk.count).joined(separator: ",")
+            let sql = """
+            SELECT \(Self.annotationSelectColumns)
+            FROM annotations
+            WHERE id IN (\(placeholders))
+            """
+            let args: [Binding?] = chunk.map { $0 as Binding? }
+            for row in try prepare(sql, args) {
+                if let decoded = Self.decodeAnnotationRow(row, iso: iso) {
+                    result[decoded.annotation.id.uuidString] = decoded.annotation
+                }
+            }
+        }
+        return result
+    }
+
     /// Returns annotation counts keyed by `calibre_id` in batched queries.
     func annotationCounts(for calibreIDs: [Int]) -> [Int: Int] {
         guard !calibreIDs.isEmpty else { return [:] }
@@ -95,6 +117,29 @@ extension AmbrosiaMetaDB {
                 "INSERT OR IGNORE INTO collection_members VALUES (?, ?, ?)",
                 [SystemCollectionID.hasAnnotations, calibreID, iso.string(from: Date())]
             )
+            let annPayload: [String: Any] = [
+                "selected_text": String(annotation.selectedText.prefix(200)),
+                "note": String((annotation.note ?? "").prefix(120)),
+                "color_key": annotation.colorKey.rawValue,
+                "spine_index": annotation.spineIndex,
+                "is_point": annotation.isPointAnnotation
+            ]
+            if let data = try? JSONSerialization.data(withJSONObject: annPayload, options: [.sortedKeys]),
+               let json = String(data: data, encoding: .utf8) {
+                try db.run(
+                    """
+                    INSERT INTO activity_events (kind, occurred_at, calibre_id, entity_id, payload_json)
+                    VALUES (?, ?, ?, ?, ?)
+                    """,
+                    [
+                        ActivityEventKind.annotation.rawValue,
+                        annotation.createdDate.timeIntervalSince1970,
+                        calibreID,
+                        annotation.id.uuidString,
+                        json
+                    ]
+                )
+            }
         }
         NotificationCenter.default.post(name: .annotationsDidChange, object: nil)
     }

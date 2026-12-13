@@ -17,6 +17,35 @@ actor CollectionStore {
         self.db = db
     }
 
+    private static func recordCollectionEvent(
+        db: isolated AmbrosiaMetaDB,
+        kind: ActivityEventKind,
+        collectionID: String,
+        calibreID: Int
+    ) throws {
+        let row = try db.prepare(
+            "SELECT name, is_system FROM collections WHERE id = ? LIMIT 1",
+            [collectionID]
+        ).first
+        let name = (row?[metaSafe: 0] as? String) ?? collectionID
+        let isSystem = (row?.int(at: 1) ?? 0) != 0
+        let payload: [String: Any] = [
+            "collection_id": collectionID,
+            "collection_name": name,
+            "is_system": isSystem
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]),
+              let json = String(data: data, encoding: .utf8) else {
+            return
+        }
+        _ = try db.recordActivityEvent(
+            kind: kind,
+            calibreID: calibreID,
+            entityID: collectionID,
+            payloadJSON: json
+        )
+    }
+
     func skip(calibreIDs: [Int]) async throws {
         guard !calibreIDs.isEmpty else { return }
         let now = ISO8601DateFormatter().string(from: Date())
@@ -48,6 +77,9 @@ actor CollectionStore {
                     "INSERT OR IGNORE INTO collection_members VALUES (?, ?, ?)",
                     [id, calibreID, now]
                 )
+                if db.db.changes > 0 {
+                    try Self.recordCollectionEvent(db: db, kind: .collectionAdd, collectionID: id, calibreID: calibreID)
+                }
             }
         }
         return CollectionRow(id: id, name: name, kind: "manual", isSystem: false, createdAt: now, sortOrder: order)
@@ -73,10 +105,20 @@ actor CollectionStore {
     }
 
     func remove(calibreID: Int, from collectionID: String) async throws {
-        try await db.run(
-            "DELETE FROM collection_members WHERE collection_id = ? AND calibre_id = ?",
-            [collectionID, calibreID]
-        )
+        try await db.transaction { db in
+            try db.run(
+                "DELETE FROM collection_members WHERE collection_id = ? AND calibre_id = ?",
+                [collectionID, calibreID]
+            )
+            if db.db.changes > 0 {
+                try Self.recordCollectionEvent(
+                    db: db,
+                    kind: .collectionRemove,
+                    collectionID: collectionID,
+                    calibreID: calibreID
+                )
+            }
+        }
     }
 
     func bulkRemove(calibreIDs: [Int], from collectionID: String) async throws {
@@ -87,6 +129,14 @@ actor CollectionStore {
                     "DELETE FROM collection_members WHERE collection_id = ? AND calibre_id = ?",
                     [collectionID, id]
                 )
+                if db.db.changes > 0 {
+                    try Self.recordCollectionEvent(
+                        db: db,
+                        kind: .collectionRemove,
+                        collectionID: collectionID,
+                        calibreID: id
+                    )
+                }
             }
         }
     }
@@ -148,8 +198,22 @@ actor CollectionStore {
                         )
                         try db.run("INSERT OR IGNORE INTO collection_members VALUES (?, ?, ?)",
                                    [collectionID, calibreID, ISO8601DateFormatter().string(from: Date())])
+                        if db.db.changes > 0 {
+                            try Self.recordCollectionEvent(
+                                db: db,
+                                kind: .collectionAdd,
+                                collectionID: collectionID,
+                                calibreID: calibreID
+                            )
+                        }
                     } else {
                         try Self.removeWorkFromFlaggedCollection(db: db, collectionID: collectionID, calibreID: calibreID)
+                        try Self.recordCollectionEvent(
+                            db: db,
+                            kind: .collectionRemove,
+                            collectionID: collectionID,
+                            calibreID: calibreID
+                        )
                     }
                 }
             }
@@ -247,12 +311,28 @@ actor CollectionStore {
                     "DELETE FROM collection_members WHERE collection_id = ? AND calibre_id = ?",
                     [collectionID, calibreID]
                 )
+                if db.db.changes > 0 {
+                    try Self.recordCollectionEvent(
+                        db: db,
+                        kind: .collectionRemove,
+                        collectionID: collectionID,
+                        calibreID: calibreID
+                    )
+                }
             }
             for calibreID in adding {
                 try db.run(
                     "INSERT OR IGNORE INTO collection_members VALUES (?, ?, ?)",
                     [collectionID, calibreID, addedAt]
                 )
+                if db.db.changes > 0 {
+                    try Self.recordCollectionEvent(
+                        db: db,
+                        kind: .collectionAdd,
+                        collectionID: collectionID,
+                        calibreID: calibreID
+                    )
+                }
             }
         }
     }
@@ -266,6 +346,14 @@ actor CollectionStore {
                     "INSERT OR IGNORE INTO collection_members VALUES (?, ?, ?)",
                     [collectionID, id, now]
                 )
+                if db.db.changes > 0 {
+                    try Self.recordCollectionEvent(
+                        db: db,
+                        kind: .collectionAdd,
+                        collectionID: collectionID,
+                        calibreID: id
+                    )
+                }
             }
         }
     }
@@ -318,16 +406,34 @@ actor CollectionStore {
             [collectionID, calibreID]
         ) as? Int64) != nil
         guard wasMember != shouldBeMember else { return false }
-        if shouldBeMember {
-            try await db.run(
-                "INSERT OR IGNORE INTO collection_members VALUES (?, ?, ?)",
-                [collectionID, calibreID, Date.ISO8601FormatStyle().format(Date())]
-            )
-        } else {
-            try await db.run(
-                "DELETE FROM collection_members WHERE collection_id = ? AND calibre_id = ?",
-                [collectionID, calibreID]
-            )
+        try await db.transaction { db in
+            if shouldBeMember {
+                try db.run(
+                    "INSERT OR IGNORE INTO collection_members VALUES (?, ?, ?)",
+                    [collectionID, calibreID, Date.ISO8601FormatStyle().format(Date())]
+                )
+                if db.db.changes > 0 {
+                    try Self.recordCollectionEvent(
+                        db: db,
+                        kind: .collectionAdd,
+                        collectionID: collectionID,
+                        calibreID: calibreID
+                    )
+                }
+            } else {
+                try db.run(
+                    "DELETE FROM collection_members WHERE collection_id = ? AND calibre_id = ?",
+                    [collectionID, calibreID]
+                )
+                if db.db.changes > 0 {
+                    try Self.recordCollectionEvent(
+                        db: db,
+                        kind: .collectionRemove,
+                        collectionID: collectionID,
+                        calibreID: calibreID
+                    )
+                }
+            }
         }
         return true
     }

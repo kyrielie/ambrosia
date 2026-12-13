@@ -5,15 +5,33 @@ import SQLite
 extension AmbrosiaMetaDB {
     // MARK: - Reading session write path
     //
-    // Manages `reading_history` and `book_opens` row lifecycle.
+    // Manages `reading_history` row lifecycle.
     // Called from `ReaderViewController+Progress.swift`.
+
+    public static func incrementalWordsDelta(
+        previousPercent: Double,
+        currentPercent: Double,
+        bookWordCount: Int,
+        maxSingleJumpFraction: Double? = nil
+    ) -> Int {
+        guard bookWordCount > 0 else { return 0 }
+        let delta = currentPercent - previousPercent
+        guard delta > 0 else { return 0 }
+        if let maxJump = maxSingleJumpFraction, delta > maxJump {
+            return 0
+        }
+        return Int((delta * Double(bookWordCount)).rounded(.down))
+    }
 
     func closeZombieReadingSessions(calibreID: Int, endedAt: Date = Date()) throws {
         _ = endedAt
         try run(
             """
             UPDATE reading_history
-            SET session_end = strftime('%Y-%m-%dT%H:%M:%SZ', session_start, '+1 second')
+            SET session_end = CASE
+                WHEN last_active_at > session_start THEN last_active_at
+                ELSE session_start + 1.0
+            END
             WHERE calibre_id = ? AND session_end = session_start
             """,
             [calibreID]
@@ -21,49 +39,100 @@ extension AmbrosiaMetaDB {
     }
 
     func startReadingSession(calibreID: Int, percentStart: Double?, startedAt: Date = Date()) throws -> Int64 {
-        let now = isoFormatter.string(from: startedAt)
-        try transaction {
-            try run("INSERT INTO book_opens (calibre_id, opened_at) VALUES (?, ?)", [calibreID, now])
-            try run(
-                """
-                INSERT INTO reading_history
-                (calibre_id, session_start, session_end, words_read, percent_start, percent_end)
-                VALUES (?, ?, ?, NULL, ?, ?)
-                """,
-                [calibreID, now, now, percentStart, percentStart]
-            )
-        }
+        let nowEpoch = startedAt.timeIntervalSince1970
+        try run(
+            """
+            INSERT INTO reading_history
+            (calibre_id, session_start, session_end, last_active_at, words_read, percent_start, percent_end)
+            VALUES (?, ?, ?, ?, 0, ?, ?)
+            """,
+            [calibreID, nowEpoch, nowEpoch, nowEpoch, percentStart, percentStart]
+        )
         return db.lastInsertRowid
     }
 
-    func updateReadingSession(id: Int64, calibreID: Int, percentEnd: Double?, endedAt: Date = Date()) throws {
-        let end = isoFormatter.string(from: endedAt)
-        var wordsRead: Int?
-        if let percentEnd {
-            let row = try db.prepare(
-                """
-                SELECT rh.percent_start, COALESCE(am.word_count, bi.word_count)
-                FROM reading_history rh
-                LEFT JOIN ao3_metadata am ON am.calibre_id = rh.calibre_id
-                LEFT JOIN book_index bi ON bi.calibre_id = rh.calibre_id
-                WHERE rh.id = ? AND rh.calibre_id = ?
-                """,
-                [id, calibreID]
-            ).map({ $0 }).first
-            let percentStart = row?.double(at: 0) ?? percentEnd
-            if let wordCount = row?.int(at: 1), wordCount > 0 {
-                wordsRead = max(0, Int((percentEnd - percentStart) * Double(wordCount)))
+    struct ReadingSessionUpdateOptions: Sendable {
+        var maxSingleJumpFraction: Double?
+        var finalize: Bool
+
+        init(maxSingleJumpFraction: Double? = nil, finalize: Bool = false) {
+            self.maxSingleJumpFraction = maxSingleJumpFraction
+            self.finalize = finalize
+        }
+    }
+
+    func updateReadingSession(
+        id: Int64,
+        calibreID: Int,
+        percentEnd: Double?,
+        endedAt: Date = Date(),
+        options: ReadingSessionUpdateOptions = ReadingSessionUpdateOptions()
+    ) throws {
+        let endEpoch = endedAt.timeIntervalSince1970
+        var wordsDelta = 0
+        var sessionStartEpoch = endEpoch
+        var existingWords = 0
+        var percentStartValue: Double?
+
+        let row = try prepare(
+            """
+            SELECT rh.percent_end, COALESCE(am.word_count, bi.word_count),
+                   rh.session_start, rh.words_read, rh.percent_start
+            FROM reading_history rh
+            LEFT JOIN ao3_metadata am ON am.calibre_id = rh.calibre_id
+            LEFT JOIN book_index bi ON bi.calibre_id = rh.calibre_id
+            WHERE rh.id = ? AND rh.calibre_id = ?
+            """,
+            [id, calibreID]
+        ).first
+
+        if let row {
+            sessionStartEpoch = row.double(at: 2) ?? endEpoch
+            existingWords = row.int(at: 3) ?? 0
+            percentStartValue = row.double(at: 4)
+            if let percentEnd {
+                let previousPercent = row.double(at: 0) ?? percentStartValue ?? percentEnd
+                if let wordCount = row.int(at: 1), wordCount > 0 {
+                    wordsDelta = Self.incrementalWordsDelta(
+                        previousPercent: previousPercent,
+                        currentPercent: percentEnd,
+                        bookWordCount: wordCount,
+                        maxSingleJumpFraction: options.maxSingleJumpFraction
+                    )
+                }
             }
         }
 
         try run(
             """
             UPDATE reading_history
-            SET session_end = ?, percent_end = ?, words_read = ?
+            SET session_end = ?,
+                last_active_at = ?,
+                percent_end = COALESCE(?, percent_end),
+                words_read = words_read + ?
             WHERE id = ? AND calibre_id = ?
             """,
-            [end, percentEnd, wordsRead, id, calibreID]
+            [endEpoch, endEpoch, percentEnd, wordsDelta, id, calibreID]
         )
+
+        if options.finalize || wordsDelta > 0 {
+            let payload: [String: Any] = [
+                "session_start": sessionStartEpoch,
+                "session_end": endEpoch,
+                "words_read": existingWords + wordsDelta,
+                "percent_start": percentStartValue ?? 0.0,
+                "percent_end": percentEnd ?? percentStartValue ?? 0.0
+            ]
+            if let data = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]),
+               let json = String(data: data, encoding: .utf8) {
+                try upsertSessionActivityEvent(
+                    sessionID: id,
+                    occurredAt: Date(timeIntervalSince1970: sessionStartEpoch),
+                    calibreID: calibreID,
+                    payloadJSON: json
+                )
+            }
+        }
     }
 
     public func completedBooksCount(start: Date, end: Date, threshold: Double = 0.98) throws -> Int {
@@ -95,7 +164,7 @@ extension AmbrosiaMetaDB {
                   AND updated_at <= ?
             )
             """,
-            [startString, endString, threshold, finishedID, startString, endString, threshold, startEpoch, endEpoch]
+            [startEpoch, endEpoch, threshold, finishedID, startString, endString, threshold, startEpoch, endEpoch]
         )
         if let value = count as? Int64 { return Int(value) }
         if let value = count as? Int { return value }
@@ -103,7 +172,6 @@ extension AmbrosiaMetaDB {
     }
 
     public func readingStatsInsights(start: Date?, end: Date?) throws -> ReadingStatsInsights {
-        let iso = isoFormatter
         let decoder = JSONDecoder()
 
         func decodeStrings(_ string: String?) -> [String] {
@@ -120,14 +188,14 @@ extension AmbrosiaMetaDB {
         var bindings: [Binding?] = []
         if let start, let end {
             sql += " WHERE rh.session_start >= ? AND rh.session_end <= ?"
-            bindings.append(iso.string(from: start))
-            bindings.append(iso.string(from: end))
+            bindings.append(start.timeIntervalSince1970)
+            bindings.append(end.timeIntervalSince1970)
         } else if let start {
             sql += " WHERE rh.session_start >= ?"
-            bindings.append(iso.string(from: start))
+            bindings.append(start.timeIntervalSince1970)
         } else if let end {
             sql += " WHERE rh.session_end <= ?"
-            bindings.append(iso.string(from: end))
+            bindings.append(end.timeIntervalSince1970)
         }
 
         let rows = try prepare(sql, bindings)
@@ -152,11 +220,9 @@ extension AmbrosiaMetaDB {
             let words = row.int(at: 1) ?? 0
             totalWords += words
 
-            if let sStr = row[metaSafe: 2] as? String,
-               let eStr = row[metaSafe: 3] as? String,
-               let sDate = iso.date(from: sStr),
-               let eDate = iso.date(from: eStr) {
-                let duration = max(0, eDate.timeIntervalSince(sDate))
+            if let startEpoch = row.double(at: 2),
+               let endEpoch = row.double(at: 3) {
+                let duration = max(0, endEpoch - startEpoch)
                 totalActiveSeconds += min(duration, ReadingSpeedMath.maxSessionSeconds)
                 speedSamples.append((words: words, durationSeconds: duration))
             }
@@ -225,7 +291,6 @@ extension AmbrosiaMetaDB {
             """,
             [limit]
         )
-        let iso = isoFormatter
         let decoder = JSONDecoder()
         func decodeStrings(_ value: Binding?) -> [String] {
             guard let string = value as? String,
@@ -235,10 +300,10 @@ extension AmbrosiaMetaDB {
         return rows.compactMap { row in
             guard let id = row.int64(at: 0),
                   let calibreID = row.int(at: 1),
-                  let startString = row[metaSafe: 2] as? String,
-                  let endString = row[metaSafe: 3] as? String,
-                  let start = iso.date(from: startString),
-                  let end = iso.date(from: endString) else { return nil }
+                  let startEpoch = row.double(at: 2),
+                  let endEpoch = row.double(at: 3) else { return nil }
+            let start = Date(timeIntervalSince1970: startEpoch)
+            let end = Date(timeIntervalSince1970: endEpoch)
             return ReadingHistoryEntry(
                 id: id,
                 calibreID: calibreID,
@@ -505,8 +570,8 @@ extension AmbrosiaMetaDB {
             // Migrate reading history
             try db.run("UPDATE reading_history SET calibre_id = ? WHERE calibre_id = ?", winnerID, loserID)
 
-            // Migrate book opens
-            try db.run("UPDATE book_opens SET calibre_id = ? WHERE calibre_id = ?", winnerID, loserID)
+            // Migrate activity events
+            try db.run("UPDATE activity_events SET calibre_id = ? WHERE calibre_id = ?", winnerID, loserID)
 
             // Migrate user, liked, and readLater collection memberships; exclude automated/system collections
             let copyMemberships = """

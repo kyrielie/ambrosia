@@ -1753,7 +1753,8 @@ final class LibraryDisplayController {
         SearchActivityLog.shared.append(
             searchText: text,
             filterExpression: expr,
-            resultCount: resultCount
+            resultCount: resultCount,
+            metaDB: session.metaDB
         )
     }
 }

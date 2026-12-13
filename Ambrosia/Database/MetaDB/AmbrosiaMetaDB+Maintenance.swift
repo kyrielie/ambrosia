@@ -249,7 +249,7 @@ extension AmbrosiaMetaDB {
                 "book_state",
                 "annotations",
                 "reading_history",
-                "book_opens",
+                "activity_events",
                 "collection_members"
             ] {
                 try db.run("DELETE FROM \(table) WHERE \(idClause)", [idBinding])

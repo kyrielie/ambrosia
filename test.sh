@@ -72,14 +72,28 @@ while [[ $# -gt 0 ]]; do
 done
 
 status=0
+results_file="$(pwd)/testresults.txt"
+{
+  echo "Ambrosia test run: $(date -u +"%Y-%m-%dT%H:%M:%SZ")"
+  echo "Command: $0 $*"
+  echo ""
+} > "$results_file"
 
 if [[ "$RUN_LINT" -eq 1 ]]; then
   if command -v swiftlint >/dev/null 2>&1; then
     echo "==> Running SwiftLint"
-    if ! swiftlint lint --strict; then
+    echo "=== SwiftLint ===" >> "$results_file"
+    set +e
+    swiftlint lint --strict >> "$results_file"
+    lint_status=$?
+    set -e
+    if [[ "$lint_status" -ne 0 ]]; then
       echo "==> SwiftLint failed" >&2
       status=1
+    else
+      echo "SwiftLint passed" >> "$results_file"
     fi
+    echo "" >> "$results_file"
   else
     echo "==> SwiftLint not installed, skipping (install with: brew install swiftlint)" >&2
     echo "    or re-run with --no-lint to silence this notice." >&2
@@ -152,8 +166,12 @@ PYEOF
 run_xcodebuild_scheme() {
   local target_scheme="$1"
   local test_dir="$2"
-  local result_bundle="/tmp/${target_scheme}-test-${TIMESTAMP}.xcresult"
+  local derived_data_dir="$(pwd)/DerivedData/Tests"
+  local result_bundle="${derived_data_dir}/${target_scheme}-latest.xcresult"
   local log_file="/tmp/${target_scheme}-test-output.log"
+
+  mkdir -p "$derived_data_dir"
+  rm -rf "$result_bundle"
 
   echo "==> Running tests (xcodebuild test -scheme $target_scheme)"
 
@@ -200,8 +218,18 @@ run_xcodebuild_scheme() {
         status=1
       fi
     fi
-    rm -rf "$result_bundle"
   fi
+
+  {
+    echo "=== Xcode Tests ($target_scheme) ==="
+    if [[ "$test_status" -ne 0 ]]; then
+      grep -E "error:|Test Case .* failed" "$log_file" | head -n 80 || true
+    fi
+    if [[ -d "$result_bundle" ]]; then
+      xcrun xcresulttool get test-results summary --path "$result_bundle" 2>&1 || true
+    fi
+    echo ""
+  } >> "$results_file"
 }
 
 if [[ "$RUN_TESTS" -eq 1 ]]; then
@@ -249,10 +277,18 @@ if [[ "$RUN_UNIVERSAL" -eq 1 ]]; then
     if [[ "$QUIET" -eq 1 ]]; then
       echo "    Full output: $univ_log" >&2
     fi
+    {
+      echo "=== Universal Build ==="
+      echo "Universal build failed (exit $univ_status)"
+      grep -E "error:" "$univ_log" | head -n 40 || true
+      echo ""
+    } >> "$results_file"
   else
     echo "==> Universal build passed"
   fi
 fi
+
+echo "==> Results written to $results_file"
 
 if [[ "$status" -eq 0 ]]; then
   echo "==> All checks passed"

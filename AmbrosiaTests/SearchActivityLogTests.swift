@@ -48,4 +48,25 @@ final class SearchActivityLogTests: XCTestCase {
         XCTAssertEqual(SearchActivityLog.shared.entries.first?.searchText, "query-6")
         XCTAssertEqual(SearchActivityLog.shared.entries.last?.searchText, "query-205")
     }
+
+    func testAppendPersistsSearchEventToSQLiteActivityEvents() async throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ambrosia-search-log-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let metaDB = try AmbrosiaMetaDB(libraryURL: tempDir)
+        SearchActivityLog.shared.resetDeduplicationState()
+        SearchActivityLog.shared.append(
+            searchText: "found family",
+            filterExpression: nil,
+            resultCount: 17,
+            metaDB: metaDB
+        )
+
+        try await Task.sleep(nanoseconds: 150_000_000)
+        let events = try await metaDB.fetchActivityEvents(kinds: [.search], limit: 10)
+        XCTAssertEqual(events.count, 1)
+        XCTAssertTrue(events[0].payloadJSON.contains("found family"))
+    }
 }

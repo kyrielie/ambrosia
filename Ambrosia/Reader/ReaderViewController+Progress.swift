@@ -573,7 +573,12 @@ extension ReaderViewController {
             let percentEnd = bookStates[cid].map { min(max($0.totalReadPercent, 0), 1) }
             readingHistorySessionID = nil
             readingHistoryCalibreID = nil
-            try? await metaDB.updateReadingSession(id: sessionID, calibreID: cid, percentEnd: percentEnd)
+            try? await metaDB.updateReadingSession(
+                id: sessionID,
+                calibreID: cid,
+                percentEnd: percentEnd,
+                options: .init(finalize: true)
+            )
         }
     }
 
@@ -623,7 +628,8 @@ extension ReaderViewController {
                 try? await metaDB.updateReadingSession(
                     id: oldSessionID,
                     calibreID: oldCalibreID,
-                    percentEnd: min(max(oldPercent, 0), 1)
+                    percentEnd: min(max(oldPercent, 0), 1),
+                    options: .init(finalize: true)
                 )
             }
             try? await metaDB.closeZombieReadingSessions(calibreID: newCalibreID)
@@ -654,7 +660,12 @@ extension ReaderViewController {
                     )
                 }
                 guard let metaDB = dependencies.metaDB else { return }
-                try await metaDB.updateReadingSession(id: sessionID, calibreID: calibreID, percentEnd: percent)
+                try await metaDB.updateReadingSession(
+                    id: sessionID,
+                    calibreID: calibreID,
+                    percentEnd: percent,
+                    options: .init(maxSingleJumpFraction: final ? nil : 0.35, finalize: final)
+                )
                 var collectionChanged = false
                 if percent >= 1.0 {
                     if try await dependencies.collectionStore?.syncAutomatedCollection(

@@ -8,11 +8,20 @@ struct ActivityFeedView: View {
     // Received from LibraryViewController so toolbar buttons work in this mode.
     @Environment(LibraryToolbarState.self) private var toolbarState
 
-    @State private var allEntries: [ActivityFeedEntry] = []
+    @State private var entries: [ActivityFeedEntry] = []
     @State private var filter: ActivityFeedFilter = .all
     @State private var isLoading = false
+    @State private var isLoadingMore = false
+    @State private var hasMorePages = false
+    @State private var lastCursorDate: Date?
+    @State private var lastCursorID: Int64?
+    @State private var badgeCounts: [ActivityEventKind: Int] = [:]
     @State private var errorMessage: String?
+    @State private var showClearActivityConfirmation = false
+    @State private var showClearReadingConfirmation = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private let pageSize = 100
 
     var body: some View {
         VStack(spacing: 0) {
@@ -35,7 +44,34 @@ struct ActivityFeedView: View {
         .onChange(of: toolbarState.triggerAnnotationExport) { _, triggered in
             if triggered { toolbarState.triggerAnnotationExport = false }
         }
-        .task { await load() }
+        .task { await loadInitialPage() }
+        .onChange(of: filter) { _, _ in
+            Task { await loadInitialPage() }
+        }
+        .confirmationDialog(
+            "Clear Activity & Search History?",
+            isPresented: $showClearActivityConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Clear Activity & Search History", role: .destructive) {
+                Task { await clearActivityAndSearchHistory() }
+            }
+            Button("Cancel", role: .cancel) { }
+        } message: {
+            Text("Clears the Activity feed and saved searches. Reading positions, stats, collections, and annotations are kept.")
+        }
+        .confirmationDialog(
+            "Clear Reading History?",
+            isPresented: $showClearReadingConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Clear Reading History", role: .destructive) {
+                Task { await clearReadingHistory() }
+            }
+            Button("Cancel", role: .cancel) { }
+        } message: {
+            Text("Clears recorded reading sessions and resets Daily Reading and Reading Insights charts. Reading positions and Finished collections are kept.")
+        }
     }
 
     // MARK: Header
@@ -50,12 +86,26 @@ struct ActivityFeedView: View {
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            Button {
-                Task { await load() }
-            } label: {
-                Label("Refresh", systemImage: "arrow.clockwise")
+            HStack(spacing: 8) {
+                Menu {
+                    Button("Clear Activity & Search History…", role: .destructive) {
+                        showClearActivityConfirmation = true
+                    }
+                    Button("Clear Reading History…", role: .destructive) {
+                        showClearReadingConfirmation = true
+                    }
+                } label: {
+                    Label("Clear", systemImage: "trash")
+                }
+                .disabled(isLoading || session.metaDB == nil)
+
+                Button {
+                    Task { await loadInitialPage() }
+                } label: {
+                    Label("Refresh", systemImage: "arrow.clockwise")
+                }
+                .disabled(isLoading)
             }
-            .disabled(isLoading)
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 12)
@@ -92,7 +142,7 @@ struct ActivityFeedView: View {
 
     @ViewBuilder
     private var content: some View {
-        if isLoading && allEntries.isEmpty {
+        if isLoading && entries.isEmpty {
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let msg = errorMessage {
@@ -102,7 +152,7 @@ struct ActivityFeedView: View {
                 description: Text(msg)
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if filtered.isEmpty {
+        } else if entries.isEmpty {
             ContentUnavailableView(
                 filter == .all ? "No Activity" : "No \(filter.rawValue)",
                 systemImage: filter.emptyStateSymbol,
@@ -112,12 +162,30 @@ struct ActivityFeedView: View {
         } else {
             ScrollView {
                 LazyVStack(spacing: 0) {
-                    ForEach(filtered) { entry in
+                    ForEach(entries) { entry in
                         ActivityFeedRow(entry: entry) {
                             handleRowTap(entry)
                         }
                         Divider()
                             .padding(.leading, 50)
+                    }
+                    if hasMorePages {
+                        HStack {
+                            Spacer()
+                            Button {
+                                Task { await loadNextPage() }
+                            } label: {
+                                if isLoadingMore {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                } else {
+                                    Text("Load More")
+                                }
+                            }
+                            .disabled(isLoadingMore)
+                            .padding(.vertical, 12)
+                            Spacer()
+                        }
                     }
                 }
             }
@@ -145,21 +213,35 @@ struct ActivityFeedView: View {
 
     // MARK: Filtering
 
-    private var filtered: [ActivityFeedEntry] {
-        guard filter != .all else { return allEntries }
-        return allEntries.filter { $0.matchesFilter == filter }
+    private func kinds(for tab: ActivityFeedFilter) -> [ActivityEventKind]? {
+        switch tab {
+        case .all:         return nil
+        case .sessions:    return [.session]
+        case .annotations: return [.annotation]
+        case .collections: return [.collectionAdd, .collectionRemove]
+        case .searches:    return [.search]
+        }
     }
 
     private func count(for tab: ActivityFeedFilter) -> Int {
-        guard !allEntries.isEmpty else { return 0 }
-        if tab == .all { return allEntries.count }
-        return allEntries.filter { $0.matchesFilter == tab }.count
+        switch tab {
+        case .all:
+            return badgeCounts.values.reduce(0, +)
+        case .sessions:
+            return badgeCounts[.session] ?? 0
+        case .annotations:
+            return badgeCounts[.annotation] ?? 0
+        case .collections:
+            return (badgeCounts[.collectionAdd] ?? 0) + (badgeCounts[.collectionRemove] ?? 0)
+        case .searches:
+            return badgeCounts[.search] ?? 0
+        }
     }
 
     // MARK: Data loading
 
     @MainActor
-    private func load() async {
+    private func loadInitialPage() async {
         guard let metaDB = session.metaDB, let library = session.library else {
             errorMessage = "Open a Calibre library to see activity."
             isLoading = false
@@ -167,59 +249,167 @@ struct ActivityFeedView: View {
         }
         isLoading = true
         errorMessage = nil
+        lastCursorDate = nil
+        lastCursorID = nil
 
         do {
-            // Fetch DB-backed streams concurrently.
-            async let sessionsTask    = metaDB.recentReadingHistory(limit: 250)
-            async let annotationsTask = metaDB.recentAnnotations(limit: 250)
-            async let collectionsTask = metaDB.recentCollectionActivity(limit: 250)
-
-            let (sessions, annotations, collections) =
-                try await (sessionsTask, annotationsTask, collectionsTask)
-
-            // Resolve all book IDs in one library call.
-            let allIDs: [Int] = Array(
-                Set(sessions.map(\.calibreID))
-                    .union(annotations.map(\.calibreID))
-                    .union(collections.map(\.calibreID))
+            async let countsTask = metaDB.activityEventCounts()
+            async let pageTask = metaDB.fetchActivityEvents(
+                kinds: kinds(for: filter),
+                limit: pageSize + 1
             )
-            let bookMap: [Int: CalibreBook] = LibraryQueryHelpers.indexed(
-                await library.booksForIDs(allIDs).map { ($0.id, $0) }
-            )
-
-            var merged: [ActivityFeedEntry] = []
-            merged.reserveCapacity(
-                sessions.count + annotations.count + collections.count
-                    + SearchActivityLog.shared.entries.count
-            )
-
-            for entry in sessions {
-                if let book = bookMap[entry.calibreID] {
-                    merged.append(.session(entry, book: book))
-                }
-            }
-            for (annotation, calibreID) in annotations {
-                if let book = bookMap[calibreID] {
-                    merged.append(.annotation(annotation, calibreID: calibreID, book: book))
-                }
-            }
-            for event in collections {
-                if let book = bookMap[event.calibreID] {
-                    merged.append(.collectionChange(event, book: book))
-                }
-            }
-            for searchEntry in SearchActivityLog.shared.entries {
-                merged.append(.search(searchEntry))
-            }
-
-            allEntries = merged.sorted { $0.date > $1.date }
-
+            let (counts, rawEvents) = try await (countsTask, pageTask)
+            badgeCounts = counts
+            let slice = Array(rawEvents.prefix(pageSize))
+            hasMorePages = rawEvents.count > pageSize
+            lastCursorDate = slice.last?.occurredAt
+            lastCursorID = slice.last?.id
+            entries = try await resolveFeedEntries(from: slice, metaDB: metaDB, library: library)
         } catch {
             errorMessage = error.localizedDescription
-            allEntries = []
+            entries = []
+            hasMorePages = false
         }
 
         isLoading = false
+    }
+
+    @MainActor
+    private func loadNextPage() async {
+        guard !isLoadingMore,
+              hasMorePages,
+              let metaDB = session.metaDB,
+              let library = session.library,
+              let cursorDate = lastCursorDate,
+              let cursorID = lastCursorID else {
+            return
+        }
+        isLoadingMore = true
+        do {
+            let rawEvents = try await metaDB.fetchActivityEvents(
+                kinds: kinds(for: filter),
+                beforeOccurredAt: cursorDate,
+                beforeID: cursorID,
+                limit: pageSize + 1
+            )
+            let slice = Array(rawEvents.prefix(pageSize))
+            hasMorePages = rawEvents.count > pageSize
+            if let last = slice.last {
+                lastCursorDate = last.occurredAt
+                lastCursorID = last.id
+            }
+            let nextEntries = try await resolveFeedEntries(from: slice, metaDB: metaDB, library: library)
+            entries.append(contentsOf: nextEntries)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        isLoadingMore = false
+    }
+
+    private func resolveFeedEntries(
+        from events: [StoredActivityEvent],
+        metaDB: AmbrosiaMetaDB,
+        library: CalibreLibrary
+    ) async throws -> [ActivityFeedEntry] {
+        let bookIDs = Array(Set(events.compactMap(\.calibreID)))
+        let bookMap: [Int: CalibreBook] = bookIDs.isEmpty
+            ? [:]
+            : LibraryQueryHelpers.indexed(await library.booksForIDs(bookIDs).map { ($0.id, $0) })
+
+        let annIDs = events.compactMap { $0.kind == .annotation ? $0.entityID : nil }
+        let annotationMap = try await metaDB.annotations(byIDs: annIDs)
+
+        let searchDecoder = JSONDecoder()
+        searchDecoder.dateDecodingStrategy = .iso8601
+
+        var resolved: [ActivityFeedEntry] = []
+        resolved.reserveCapacity(events.count)
+
+        for event in events {
+            guard let data = event.payloadJSON.data(using: .utf8) else { continue }
+            switch event.kind {
+            case .search:
+                if let searchEntry = try? searchDecoder.decode(SearchActivityEntry.self, from: data) {
+                    resolved.append(.search(searchEntry))
+                }
+            case .session:
+                guard let calibreID = event.calibreID,
+                      let book = bookMap[calibreID],
+                      let dict = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+                    continue
+                }
+                let startEpoch = (dict["session_start"] as? Double) ?? event.occurredAt.timeIntervalSince1970
+                let endEpoch = (dict["session_end"] as? Double) ?? startEpoch
+                let words = dict["words_read"] as? Int
+                let pStart = dict["percent_start"] as? Double
+                let pEnd = dict["percent_end"] as? Double
+                let sessionEntry = ReadingHistoryEntry(
+                    id: Int64(event.entityID ?? "") ?? event.id,
+                    calibreID: calibreID,
+                    sessionStart: Date(timeIntervalSince1970: startEpoch),
+                    sessionEnd: Date(timeIntervalSince1970: endEpoch),
+                    wordsRead: words,
+                    percentStart: pStart,
+                    percentEnd: pEnd,
+                    fandoms: [],
+                    categories: []
+                )
+                resolved.append(.session(sessionEntry, book: book))
+            case .annotation:
+                guard let calibreID = event.calibreID,
+                      let book = bookMap[calibreID],
+                      let entityID = event.entityID,
+                      let annotation = annotationMap[entityID] else {
+                    continue
+                }
+                resolved.append(.annotation(annotation, calibreID: calibreID, book: book))
+            case .collectionAdd, .collectionRemove:
+                guard let calibreID = event.calibreID,
+                      let book = bookMap[calibreID],
+                      let dict = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+                    continue
+                }
+                let collectionID = (dict["collection_id"] as? String) ?? event.entityID ?? ""
+                let collectionName = (dict["collection_name"] as? String) ?? collectionID
+                let isSystem = (dict["is_system"] as? Bool) ?? false
+                let change = CollectionActivityEntry(
+                    id: "\(event.id)",
+                    collectionID: collectionID,
+                    collectionName: collectionName,
+                    kind: event.kind == .collectionRemove ? "removed" : "added",
+                    calibreID: calibreID,
+                    addedAt: event.occurredAt,
+                    isSystem: isSystem
+                )
+                resolved.append(.collectionChange(change, book: book))
+            }
+        }
+        return resolved
+    }
+
+    @MainActor
+    private func clearActivityAndSearchHistory() async {
+        guard let metaDB = session.metaDB else { return }
+        do {
+            try await metaDB.clearActivityAndSearchHistory()
+            SearchActivityLog.shared.resetDeduplicationState()
+            await loadInitialPage()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func clearReadingHistory() async {
+        guard let metaDB = session.metaDB else { return }
+        do {
+            try await metaDB.clearReadingHistory()
+            NotificationCenter.default.post(name: .bookStateDidChange, object: nil)
+            await WidgetSnapshotWriter.shared.flushNow(session: session, force: true)
+            await loadInitialPage()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 }
 
@@ -463,7 +653,7 @@ struct ActivityFeedRow: View {
         switch entry {
         case .session:                       return "book.fill"
         case .annotation(let annotation, _, _): return annotation.isPointAnnotation ? "bookmark.fill" : "highlighter"
-        case .collectionChange:              return "folder.badge.plus"
+        case .collectionChange(let change, _): return change.kind == "removed" ? "folder.badge.minus" : "folder.badge.plus"
         case .search(let searchEntry):        return searchEntry.hasFilterRules ? "line.3.horizontal.decrease.circle.fill" : "magnifyingglass"
         }
     }
@@ -485,7 +675,7 @@ struct ActivityFeedRow: View {
         switch entry {
         case .session:                       return "Reading session"
         case .annotation(let annotation, _, _): return annotation.isPointAnnotation ? "Bookmark" : "Highlight"
-        case .collectionChange(let change, _):  return "Added to \u{201C}\(change.collectionName)\u{201D}"
+        case .collectionChange(let change, _):  return (change.kind == "removed" ? "Removed from " : "Added to ") + "\u{201C}\(change.collectionName)\u{201D}"
         case .search(let searchEntry):        return searchEntry.hasFilterRules ? "Filter" : "Search"
         }
     }

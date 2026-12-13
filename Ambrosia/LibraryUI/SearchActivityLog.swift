@@ -1,17 +1,12 @@
+// SPDX-License-Identifier: GPL-3.0-only
 import Foundation
 
 // MARK: - SearchActivityLog
 //
-// Lightweight in-memory ring buffer holding the most recent search and filter
-// operations performed in the current library session.
-//
-// Design rationale:
-//   • Searches are transient UI state — logging to ambrosia_meta.db would require
-//     schema additions and async writes on the hot path.
-//   • 200 entries covering the current session is sufficient for the Activity view.
-//   • The log is cleared on library switch (LibrarySession calls clear()).
-//   • Thread-safety: all mutations happen on the main actor via the append() method
-//     which callers invoke from @MainActor contexts (toolbar, content views).
+// Main-actor deduplicating facade for search and filter operations.
+// Persists committed searches directly into `activity_events` in SQLite
+// (`kind = 'search'`) so search history survives crashes and is included
+// in database backups, with no sidecar JSON file.
 
 @MainActor
 final class SearchActivityLog {
@@ -27,30 +22,23 @@ final class SearchActivityLog {
 
     /// Record a committed search/filter operation.
     /// Called after the result count is known (i.e. after loadPage returns).
-    ///
-    /// - Parameters:
-    ///   - searchText:        The raw search field text. Pass "" if none.
-    ///   - filterExpression:  The active FilterExpression. Pass nil or empty if none.
-    ///   - resultCount:       Number of results shown to the user.
     func append(
         searchText: String,
         filterExpression: FilterExpression?,
-        resultCount: Int
+        resultCount: Int,
+        metaDB: AmbrosiaMetaDB? = nil
     ) {
         let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         let hasExpr = filterExpression?.hasCompleteRules == true
 
-        // Don't log a no-op (empty search, no filter).
         guard !trimmed.isEmpty || hasExpr else { return }
 
-        // Deduplicate: skip if identical to most recent entry. Compare the
-        // filter expression itself (not just "has complete rules"), otherwise
-        // any two consecutive filtered searches with the same result count
-        // are wrongly treated as duplicates and dropped.
         if let last = entries.last,
            last.searchText == trimmed,
            last.filterExpression == (hasExpr ? filterExpression : nil),
-           last.resultCount == resultCount { return }
+           last.resultCount == resultCount {
+            return
+        }
 
         let entry = SearchActivityEntry(
             id: UUID(),
@@ -62,49 +50,34 @@ final class SearchActivityLog {
 
         if entries.count >= capacity { entries.removeFirst() }
         entries.append(entry)
-    }
 
-    // MARK: - Persistence
-
-    /// Load persisted entries for the given library hash from Application Support.
-    func load(libraryHash: String) {
-        guard let url = activityFileURL(libraryHash: libraryHash) else { return }
-        guard let data = try? Data(contentsOf: url) else { return }
-        let decoded = (try? JSONDecoder().decode([SearchActivityEntry].self, from: data)) ?? []
-        entries = Array(decoded.suffix(capacity))
-    }
-
-    /// Persist the current entries for the given library hash to Application Support.
-    func save(libraryHash: String) {
-        guard let url = activityFileURL(libraryHash: libraryHash) else { return }
-        guard let data = try? JSONEncoder().encode(entries) else { return }
-        do {
-            try data.write(to: url, options: .atomic)
-        } catch {
-            #if DEBUG
-            print("[SearchActivityLog] Failed to persist activity log: \(error)")
-            #endif
+        guard let metaDB else { return }
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        guard let data = try? encoder.encode(entry),
+              let json = String(data: data, encoding: .utf8) else {
+            return
+        }
+        Task {
+            try? await metaDB.recordActivityEvent(
+                kind: .search,
+                occurredAt: entry.date,
+                calibreID: nil,
+                entityID: entry.id.uuidString,
+                payloadJSON: json
+            )
         }
     }
 
     // MARK: - Lifecycle
 
-    /// Persist then discard entries. Call before switching or closing the library.
-    func clear(libraryHash: String) {
-        save(libraryHash: libraryHash)
+    /// Reset in-memory deduplication state when switching/closing libraries or clearing history.
+    func resetDeduplicationState() {
         entries.removeAll()
     }
 
-    /// Discard entries without persisting. Only for the case where no library
-    /// hash is available (activePath == nil), so there is nowhere to persist to.
+    /// Backwards-compatible alias used by unit tests.
     func discardWithoutPersisting() {
-        entries.removeAll()
-    }
-
-    // MARK: - Private helpers
-
-    private func activityFileURL(libraryHash: String) -> URL? {
-        guard let dir = try? AmbrosiaMetaDB.databaseDirectory(for: libraryHash) else { return nil }
-        return dir.appendingPathComponent("search_activity.json")
+        resetDeduplicationState()
     }
 }
