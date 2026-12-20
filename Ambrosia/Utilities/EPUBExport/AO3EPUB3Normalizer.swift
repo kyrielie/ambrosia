@@ -96,7 +96,7 @@ enum AO3EPUB3Normalizer {
                 }
                 var imgData = Data()
                 var exceededLimit = false
-                _ = try? sourceArchive.extract(entry) { chunk in
+                _ = try sourceArchive.extract(entry) { chunk in
                     if exceededLimit { return }
                     if imgData.count + chunk.count > maxSingleImageBytes
                         || totalImageBytes + imgData.count + chunk.count > maxTotalImageBytes {
@@ -144,10 +144,12 @@ enum AO3EPUB3Normalizer {
         for spineItem in parser.spine {
             guard let entry = sourceArchive[spineItem.href] else { continue }
             var entryData = Data()
-            _ = try? sourceArchive.extract(entry) { chunk in
+            _ = try sourceArchive.extract(entry) { chunk in
                 entryData.append(chunk)
             }
-            guard !entryData.isEmpty else { continue }
+            guard !entryData.isEmpty else {
+                throw EPUBParser.EPUBError.missingSpineItem(spineItem.href)
+            }
 
             let rawHTML = String(data: entryData, encoding: .utf8)
                 ?? String(data: entryData, encoding: .isoLatin1)
@@ -283,9 +285,18 @@ enum AO3EPUB3Normalizer {
             }
 
             if item.isPreface {
-                extractedPrefaceHTML = (try? item.doc.body()?.html()) ?? (try? item.doc.html())
+                if let body = item.doc.body() {
+                    extractedPrefaceHTML = try body.html()
+                } else {
+                    extractedPrefaceHTML = try item.doc.html()
+                }
             } else {
-                let bodyHTML = (try? item.doc.body()?.html()) ?? ""
+                let bodyHTML: String
+                if let body = item.doc.body() {
+                    bodyHTML = try body.html()
+                } else {
+                    bodyHTML = try item.doc.html()
+                }
                 chapters.append(AO3EPUB3Builder.ChapterItem(
                     id: item.chapterID,
                     title: item.chapTitle,
@@ -493,12 +504,5 @@ enum AO3EPUB3Normalizer {
 
         // Safely install the verified archive at the destination path
         try AO3OmnibusBuilder.installStagedEPUB(from: tempDestination, to: destinationEPUB)
-    }
-}
-
-private extension String {
-    var nilIfEmpty: String? {
-        let trimmed = trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? nil : trimmed
     }
 }

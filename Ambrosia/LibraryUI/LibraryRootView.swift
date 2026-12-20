@@ -320,18 +320,15 @@ struct LibraryRootView: View {
 
     private var rowContentVersion: Int {
         var hasher = Hasher()
-        hasher.combine(displayController.ao3Metadata.count)
-        hasher.combine(displayController.bookStates.count)
-        hasher.combine(displayController.singletonSeriesWarnings.count)
-        hasher.combine(displayController.searchMatchBadges.count)
+        hasher.combine(displayController.rowContentEpoch)
         hasher.combine(themeStore.useInsetCards)
         hasher.combine(themeStore.showCardBorder)
         hasher.combine(themeStore.rowDensity)
         hasher.combine(prefs.hideFanworksTagPill)
         hasher.combine(prefs.correctCalibreAmpEntities)
         hasher.combine(activeCollectionID)
-        hasher.combine(session.effectiveLikedIDs.count)
-        hasher.combine(session.effectiveReadLaterIDs.count)
+        hasher.combine(session.collectionVersion)
+        hasher.combine(session.visibilityVersion)
         return hasher.finalize()
     }
 
@@ -1140,14 +1137,11 @@ struct LibraryRootView: View {
                             let ao3Map = LibraryQueryHelpers.indexed(rows.compactMap { row in
                                 row.ao3.map { (row.book.id, $0) }
                             })
-                            var seriesEntriesByBook: [Int: [SeriesCacheEntry]] = [:]
-                            if toolbarState.groupBySeries, let metaDB = session.metaDB {
-                                let ids = rows.map(\.book.id)
-                                let currentAnthologyIDs = await session.library?.anthologyBookIDs() ?? []
-                                if let entries = try? await metaDB.seriesEntries(for: ids) {
-                                    seriesEntriesByBook = Dictionary(grouping: entries.filter { !currentAnthologyIDs.contains($0.calibreID) }, by: \.calibreID)
-                                }
-                            }
+                            let seriesEntriesByBook = await LibraryEPUBExportCoordinator.visibleSeriesEntries(
+                                for: rows.map(\.book.id),
+                                groupBySeries: toolbarState.groupBySeries,
+                                session: session
+                            )
                             guard !Task.isCancelled else { return }
                             let (copied, skipped) = await ExportManager.exportEPUBs(
                                 books: rows.map(\.book),

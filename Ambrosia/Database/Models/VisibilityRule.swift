@@ -117,7 +117,8 @@ enum VisibilityRuleEngine {
         works: [WorkInput],
         rules: [VisibilityRule],
         protectedIDs: Set<Int>,
-        keepInteractedWorksVisible: Bool
+        keepInteractedWorksVisible: Bool,
+        tagExpansions: [String: [String]] = [:]
     ) -> (blockedIDs: Set<Int>, protectedCount: Int) {
         let enabledRules = rules.filter { $0.enabled && !$0.value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         let blockRules = enabledRules.filter { $0.ruleType == .block }
@@ -128,14 +129,14 @@ enum VisibilityRuleEngine {
         var protectedCount = 0
 
         for work in works {
-            let matchesBlock = blockRules.contains { matches($0, work: work) }
+            let matchesBlock = blockRules.contains { matches($0, work: work, tagExpansions: tagExpansions) }
             guard matchesBlock else { continue }
 
             if keepInteractedWorksVisible && protectedIDs.contains(work.calibreID) {
                 protectedCount += 1
                 continue
             }
-            if allowRules.contains(where: { matches($0, work: work) }) {
+            if allowRules.contains(where: { matches($0, work: work, tagExpansions: tagExpansions) }) {
                 continue
             }
             blocked.insert(work.calibreID)
@@ -148,22 +149,25 @@ enum VisibilityRuleEngine {
         works: [WorkInput],
         existingRules: [VisibilityRule],
         protectedIDs: Set<Int>,
-        keepInteractedWorksVisible: Bool
+        keepInteractedWorksVisible: Bool,
+        tagExpansions: [String: [String]] = [:]
     ) -> ImpactPreview {
         let before = evaluateBlockedIDs(
             works: works,
             rules: existingRules,
             protectedIDs: protectedIDs,
-            keepInteractedWorksVisible: keepInteractedWorksVisible
+            keepInteractedWorksVisible: keepInteractedWorksVisible,
+            tagExpansions: tagExpansions
         )
         let after = evaluateBlockedIDs(
             works: works,
             rules: existingRules + [candidate],
             protectedIDs: protectedIDs,
-            keepInteractedWorksVisible: keepInteractedWorksVisible
+            keepInteractedWorksVisible: keepInteractedWorksVisible,
+            tagExpansions: tagExpansions
         )
 
-        let matchingWorks = works.filter { matches(candidate, work: $0) }
+        let matchingWorks = works.filter { matches(candidate, work: $0, tagExpansions: tagExpansions) }
         let newlyHidden = after.blockedIDs.subtracting(before.blockedIDs).count
         let protectedMatches = keepInteractedWorksVisible
             ? matchingWorks.filter { protectedIDs.contains($0.calibreID) }.count
@@ -178,16 +182,21 @@ enum VisibilityRuleEngine {
 
     static func firstMatchingBlockRule(
         for work: WorkInput,
-        rules: [VisibilityRule]
+        rules: [VisibilityRule],
+        tagExpansions: [String: [String]] = [:]
     ) -> VisibilityRule? {
         rules.first { rule in
             rule.enabled
                 && rule.ruleType == .block
-                && matches(rule, work: work)
+                && matches(rule, work: work, tagExpansions: tagExpansions)
         }
     }
 
-    static func matches(_ rule: VisibilityRule, work: WorkInput) -> Bool {
+    static func matches(
+        _ rule: VisibilityRule,
+        work: WorkInput,
+        tagExpansions: [String: [String]] = [:]
+    ) -> Bool {
         let needle = rule.value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !needle.isEmpty else { return false }
 
@@ -211,11 +220,22 @@ enum VisibilityRuleEngine {
             candidates = work.title.isEmpty ? [] : [work.title]
         }
 
+        let needles: [String]
+        if rule.field == .tag, let expanded = tagExpansions[needle], !expanded.isEmpty {
+            needles = expanded
+        } else {
+            needles = [needle]
+        }
+
         switch rule.matchMode {
         case .exact:
-            return candidates.contains { $0.caseInsensitiveCompare(needle) == .orderedSame }
+            return candidates.contains { candidate in
+                needles.contains { candidate.caseInsensitiveCompare($0) == .orderedSame }
+            }
         case .contains:
-            return candidates.contains { $0.localizedCaseInsensitiveContains(needle) }
+            return candidates.contains { candidate in
+                needles.contains { candidate.localizedCaseInsensitiveContains($0) }
+            }
         }
     }
 }

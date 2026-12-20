@@ -56,7 +56,9 @@ class ToolWindowController: NSWindowController, NSWindowDelegate {
                 .appAccentTint()
                 .preventInitialButtonFocus()
         }
-        window?.contentView = NSHostingView(rootView: wrapped)
+        let hosting = NSHostingView(rootView: wrapped)
+        hosting.sizingOptions = []
+        window?.contentView = hosting
         hasRootView = true
     }
 

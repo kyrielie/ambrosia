@@ -34,3 +34,9 @@ Offset contract everywhere: UTF-16 code units, text-node content only, no HTML t
 5. Character offsets are UTF-16 code units in text nodes only. This contract must be consistent across `EPUBParser`, `PaginationJS`, `HighlightBridge`, and any JS that reads or writes offsets.
 
 15. Image temp directory lifetime is the app session; clean up on app termination.
+
+## Rendered Plain-Text & Fallback Parity
+
+- `EPUBParser.plainText(for:options:)` accepts optional `DOMTransformOptions` so callers computing UTF-16 highlight offsets can align with rendered DOM transforms (Invariant 5).
+- Both paginated (`fallbackSanitise`) and scroll (`fallbackExtractBodyContent`) regex fallbacks share `applyFallbackBodyTransforms` using the full ASCII and Unicode indent whitespace set.
+- `BaseStyles.css` has been removed; `ReaderPreferences+CSS.swift` is the single runtime reader stylesheet.

@@ -45,9 +45,9 @@ struct SeriesRowDisplayModel: Equatable, Sendable {
 
     static func makeStats(series: SeriesGroup, formatDate: (Date) -> String) -> LibraryStats {
         LibraryStats(
-            chapterText: series.displayChapterCount.nilIfEmptyForLibraryRow,
+            chapterText: series.displayChapterCount.nilIfEmpty,
             isComplete: series.isComplete,
-            wordText: series.displayWordCount.nilIfEmptyForLibraryRow,
+            wordText: series.displayWordCount.nilIfEmpty,
             publishedText: series.earliestPublished.map(formatDate),
             updatedText: series.latestUpdated.map(formatDate)
         )
@@ -366,13 +366,6 @@ struct SeriesListRow: View, Equatable {
                 }
             }
         }
-    }
-}
-
-private extension String {
-    var nilIfEmptyForLibraryRow: String? {
-        let trimmed = trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? nil : trimmed
     }
 }
 

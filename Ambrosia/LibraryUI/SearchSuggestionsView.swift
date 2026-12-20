@@ -41,15 +41,17 @@ enum SuggestionKind {
         }
     }
 
-    /// The FilterField this suggestion kind maps to when committed.
-    var filterField: FilterField {
+    /// The FilterField this suggestion kind maps to when committed, or nil for
+    /// query-only suggestion kinds (`.semantic`) that commit directly to searchText.
+    var filterField: FilterField? {
         switch self {
-        case .tag:    return .tag      // may be overridden to .rating by asFilterRule
-        case .author: return .authorName
-        case .title:  return .title
-        case .series: return .series
-        case .status: return .status
-        case .fulltext, .semantic: return .fulltext
+        case .tag:      return .tag      // may be overridden to .rating by asFilterRule
+        case .author:   return .authorName
+        case .title:    return .title
+        case .series:   return .series
+        case .status:   return .status
+        case .fulltext: return .fulltext
+        case .semantic: return nil
         }
     }
 
@@ -72,13 +74,23 @@ enum SuggestionKind {
 }
 
 enum FilterRuleFactory {
-    static func rule(for suggestion: SearchSuggestion) -> FilterRule {
+    /// Formats a `.semantic` suggestion as a `semantic:` query string, quoting phrases
+    /// containing whitespace so both `parse` and `parseMultiToken` keep the phrase intact.
+    static func semanticQueryString(for value: String) -> String {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.contains(where: \.isWhitespace) {
+            return "semantic:\"\(trimmed)\""
+        }
+        return "semantic:\(trimmed)"
+    }
+
+    static func rule(for suggestion: SearchSuggestion) -> FilterRule? {
         rule(kind: suggestion.kind, value: suggestion.value)
     }
 
     /// Async variant for tag suggestions: resolves the canonical term via
     /// `AmbrosiaMetaDB` (Invariant 10) before building the rule.
-    static func rule(for suggestion: SearchSuggestion, metaDB: AmbrosiaMetaDB?) async -> FilterRule {
+    static func rule(for suggestion: SearchSuggestion, metaDB: AmbrosiaMetaDB?) async -> FilterRule? {
         if suggestion.kind == .tag, let metaDB {
             let resolved = await metaDB.canonicalTerm(for: suggestion.value)
             return rule(kind: .tag, value: suggestion.value, resolvedTagValue: resolved)
@@ -87,14 +99,15 @@ enum FilterRuleFactory {
     }
 
     static func tagPillRule(label: String, field: FilterField) -> FilterRule {
-        if field == .tag {
-            return rule(kind: .tag, value: label)
+        if field == .tag, let tagRule = rule(kind: .tag, value: label) {
+            return tagRule
         }
         let op: FilterOperator = field == .rating ? .ratingAtMost : .equals
         return FilterRule(field: field, op: op, value: label)
     }
 
-    private static func rule(kind: SuggestionKind, value: String, resolvedTagValue: String? = nil) -> FilterRule {
+    private static func rule(kind: SuggestionKind, value: String, resolvedTagValue: String? = nil) -> FilterRule? {
+        guard kind != .semantic else { return nil }
         let resolvedValue: String
         switch kind {
         case .tag:
@@ -116,10 +129,11 @@ enum FilterRuleFactory {
             field = AO3TagKind.classify(resolvedValue).filterField
         case .status:
             field = .status
-        case .fulltext, .semantic:
+        case .fulltext:
             field = .fulltext
         default:
-            field = kind.filterField
+            guard let mapped = kind.filterField else { return nil }
+            field = mapped
         }
         return FilterRule(field: field, op: op, value: resolvedValue)
     }
@@ -147,7 +161,7 @@ struct SearchSuggestion: Identifiable {
     }
 
     /// The FilterRule this suggestion produces when committed.
-    var asFilterRule: FilterRule {
+    var asFilterRule: FilterRule? {
         FilterRuleFactory.rule(for: self)
     }
 }
@@ -323,34 +337,34 @@ func computeSectionedSuggestions(for searchText: String,
     let text = searchText.trimmingCharacters(in: .whitespaces)
     guard !text.isEmpty else { return [] }
 
-    // author: prefix → author completions only
+    // author: prefix -> author completions only
     if let prefix = text.activePrefixValue(for: "author:") {
         guard !prefix.isEmpty else { return [] }
-        let matches = await library.authorMatches(prefix: prefix)
+        let matches = await LibrarySuggestionProvider.matches(query: prefix, scope: .authors, library: library)
         let suggestions = matches.map { SearchSuggestion(kind: .author, value: $0.value, matchClass: $0.matchClass) }
         return suggestions.isEmpty ? [] : [SuggestionSection(kind: .author, suggestions: suggestions)]
     }
 
-    // series: prefix → series completions only
+    // series: prefix -> series completions only
     if let prefix = text.activePrefixValue(for: "series:") {
         guard !prefix.isEmpty else { return [] }
-        let matches = await library.seriesMatches(prefix: prefix)
+        let matches = await LibrarySuggestionProvider.matches(query: prefix, scope: .series, library: library)
         let suggestions = matches.map { SearchSuggestion(kind: .series, value: $0.value, matchClass: $0.matchClass) }
         return suggestions.isEmpty ? [] : [SuggestionSection(kind: .series, suggestions: suggestions)]
     }
 
-    // title: prefix → title completions only
+    // title: prefix -> title completions only
     if let prefix = text.activePrefixValue(for: "title:") {
         guard !prefix.isEmpty else { return [] }
-        let suggestions = await library.titleSuggestions(prefix: prefix)
-            .map { SearchSuggestion(kind: .title, value: $0) }
+        let matches = await LibrarySuggestionProvider.matches(query: prefix, scope: .titles, library: library)
+        let suggestions = matches.map { SearchSuggestion(kind: .title, value: $0.value, matchClass: $0.matchClass) }
         return suggestions.isEmpty ? [] : [SuggestionSection(kind: .title, suggestions: suggestions)]
     }
 
-    // tag: prefix → tag completions only
+    // tag: prefix -> tag completions only
     if let prefix = text.activePrefixValue(for: "tag:") {
         guard !prefix.isEmpty else { return [] }
-        let matches = await library.tagMatches(prefix: prefix)
+        let matches = await LibrarySuggestionProvider.matches(query: prefix, scope: .tags(), library: library)
         let suggestions = matches.map {
             SearchSuggestion(kind: .tag, value: $0.value, tagType: $0.tagType, matchClass: $0.matchClass)
         }
@@ -371,14 +385,14 @@ func computeSectionedSuggestions(for searchText: String,
     // Plain text (≥ 2 chars) → multi-section: semantic, fulltext, titles, authors, tags, series, status
     guard text.count >= 2 else { return [] }
 
-    async let titlesFuture = library.titleSuggestions(prefix: text, limit: 3)
-    async let authorsFuture = library.authorMatches(prefix: text, limit: 3)
-    async let tagsFuture = library.tagMatches(prefix: text, limit: 4)
-    async let seriesFuture = library.seriesMatches(prefix: text, limit: 3)
+    async let titlesFuture = LibrarySuggestionProvider.matches(query: text, scope: .titles, library: library, limit: 3)
+    async let authorsFuture = LibrarySuggestionProvider.matches(query: text, scope: .authors, library: library, limit: 3)
+    async let tagsFuture = LibrarySuggestionProvider.matches(query: text, scope: .tags(), library: library, limit: 4)
+    async let seriesFuture = LibrarySuggestionProvider.matches(query: text, scope: .series, library: library, limit: 3)
 
-    let (titles, authorMatches, tagMatches, seriesMatches) = await (titlesFuture, authorsFuture, tagsFuture, seriesFuture)
+    let (titleMatches, authorMatches, tagMatches, seriesMatches) = await (titlesFuture, authorsFuture, tagsFuture, seriesFuture)
 
-    let titleSugs = titles.map { SearchSuggestion(kind: .title, value: $0) }
+    let titleSugs = titleMatches.map { SearchSuggestion(kind: .title, value: $0.value, matchClass: $0.matchClass) }
     let authorSugs = authorMatches.map { SearchSuggestion(kind: .author, value: $0.value, matchClass: $0.matchClass) }
     let tagSugs = tagMatches.map {
         SearchSuggestion(kind: .tag, value: $0.value, tagType: $0.tagType, matchClass: $0.matchClass)

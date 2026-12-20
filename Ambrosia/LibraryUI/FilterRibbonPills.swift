@@ -21,7 +21,7 @@ struct FilterRulePillView: View {
     }
 
     private var isNegated: Bool {
-        rule.op == .notContains || rule.op == .notEquals
+        rule.op.isNegated
     }
 
     private var accessibilityLabelText: String {

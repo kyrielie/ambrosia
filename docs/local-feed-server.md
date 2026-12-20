@@ -29,3 +29,8 @@ them.
 ## Key invariant
 
 26. `LocalFeedServer` always binds `.inet(port:)` in `restartServerTask()` — there is no loopback-only mode or config flag for it. All routes are unauthenticated; the per-library shared-secret token that used to gate them (`FeedServerAuthToken`, `isAuthorized(_:)`) has been removed, so anyone on the local network who knows or guesses a feed URL can read it. Do not reintroduce a `bindLoopbackOnly`-style toggle without also adding real authentication; a network-scope toggle with no auth behind it is security theater, not a control. `localNetworkURLSync`'s LAN URL is always accurate under this invariant since there is only one bind mode.
+
+## Pass 7 Remediation Notes (Transfer Memory & Collection URL Encoding)
+
+- `LocalFeedServer.sqliteResponse` wraps reading and LZFSE-compressing the temporary `.sqlite` file in `autoreleasepool` so the uncompressed buffer releases immediately after compression.
+- `LocalFeedServer.handleCollectionFeed` percent-encodes `collectionID` in both `.json` and `.sqlite` `feedURL` strings, matching `handleIndex()`.

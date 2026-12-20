@@ -331,19 +331,14 @@ final class AO3FilterFacetController {
         fandomContext: [String] = [],
         limit: Int = 10
     ) async -> [(name: String, count: Int)] {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return [] }
-
-        if fandomContext.isEmpty {
-            if field == .author, let authorSnapshot = library.suggestionStore.authorSnapshot {
-                return authorSnapshot.search(query: trimmed, limit: limit).map { ($0.value, $0.frequency) }
-            }
-            if field != .author, let tagSnapshot = library.suggestionStore.tagSnapshot {
-                let mask = field.tagRole?.bitMask
-                return tagSnapshot.search(query: trimmed, limit: limit, roleMask: mask).map { ($0.value, $0.frequency) }
-            }
-        }
-        return await metaDB.searchTags(query: query, field: field, fandomContext: fandomContext, limit: limit)
+        await LibrarySuggestionProvider.facetMatches(
+            query: query,
+            field: field,
+            library: library,
+            metaDB: metaDB,
+            fandomContext: fandomContext,
+            limit: limit
+        )
     }
 
     /// Returns a lightweight copy of `state` with rating selections cleared,

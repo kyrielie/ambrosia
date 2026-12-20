@@ -51,3 +51,8 @@ Ambrosia is a native macOS EPUB reader for AO3-heavy Calibre libraries.
 
 ---
 
+## Pass 7 Remediation Notes (Widgets, Networking & Helper Consolidation)
+
+- `WidgetLoopbackServer` validates `POST /widget-action` requests against cross-origin `Origin` headers, non-loopback `Host` headers, non-`application/json` `Content-Type`, and payloads over 4 KB (`maxActionBodyBytes = 4096`), tracks `lastBindError`, and guards `updateCachedPayload(_:generation:)` with a monotonic generation token so stale `clearSnapshot()` calls cannot overwrite newer snapshots.
+- `WidgetRatingCeilingPreference` and `WidgetDefaultStylePreference` live alongside `WidgetPreferences` in `Ambrosia/SystemIntegration/WidgetPreferences.swift`.
+- `String.nilIfEmpty` and `String.firstRegexCapture(in:pattern:)` are consolidated in `Ambrosia/Utilities/String+Utilities.swift`.

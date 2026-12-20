@@ -105,7 +105,9 @@ enum FilterOperator: String, CaseIterable, Identifiable, Codable {
     case notEquals
     case startsWith
     case matchesWord
+    case notMatchesWord
     case matchesRegex
+    case notMatchesRegex
     /// Rating ceiling: matches books whose highest rating is ≤ this value.
     /// Books with "Not Rated" ARE included (they are not higher than anything).
     case ratingAtMost
@@ -122,26 +124,43 @@ enum FilterOperator: String, CaseIterable, Identifiable, Codable {
         case .equals:       return "is"
         case .notEquals:    return "is not"
         case .startsWith:   return "starts with"
-        case .matchesWord:  return "matches whole word"
-        case .matchesRegex: return "matches regex"
-        case .ratingAtMost: return "max rating"
-        case .ratingAtLeast: return "min rating"
+        case .matchesWord:     return "matches whole word"
+        case .notMatchesWord:  return "does not match whole word"
+        case .matchesRegex:    return "matches regex"
+        case .notMatchesRegex: return "does not match regex"
+        case .ratingAtMost:    return "max rating"
+        case .ratingAtLeast:   return "min rating"
         }
     }
 
     static var numericOperators: [FilterOperator] { [.equals, .notEquals] }
-    static var textOperators: [FilterOperator] { [.contains, .notContains, .equals, .startsWith, .matchesWord, .matchesRegex] }
+    static var textOperators: [FilterOperator] {
+        [.contains, .notContains, .equals, .startsWith, .matchesWord, .notMatchesWord, .matchesRegex, .notMatchesRegex]
+    }
     static var exactOperators: [FilterOperator] { [.equals, .notEquals] }
     static var ratingOperators: [FilterOperator] { [.equals, .notEquals, .ratingAtMost, .ratingAtLeast] }
+
+    var isNegated: Bool {
+        switch self {
+        case .notContains, .notEquals, .notMatchesWord, .notMatchesRegex:
+            return true
+        case .contains, .equals, .startsWith, .matchesWord, .matchesRegex, .ratingAtMost, .ratingAtLeast:
+            return false
+        }
+    }
 
     /// The negation counterpart, or nil when the operator has none.
     var negatedCounterpart: FilterOperator? {
         switch self {
-        case .contains:    return .notContains
-        case .notContains: return .contains
-        case .equals:      return .notEquals
-        case .notEquals:   return .equals
-        case .startsWith, .matchesWord, .matchesRegex, .ratingAtMost, .ratingAtLeast:
+        case .contains:        return .notContains
+        case .notContains:     return .contains
+        case .equals:          return .notEquals
+        case .notEquals:       return .equals
+        case .matchesWord:     return .notMatchesWord
+        case .notMatchesWord:  return .matchesWord
+        case .matchesRegex:    return .notMatchesRegex
+        case .notMatchesRegex: return .matchesRegex
+        case .startsWith, .ratingAtMost, .ratingAtLeast:
             return nil
         }
     }
@@ -262,6 +281,14 @@ struct FilterRule: Identifiable, Codable, Equatable {
             text = field.label
         }
         return usesVariants ? "\(text) (variants)" : text
+    }
+
+    /// Non-nil when this rule uses a regex operator with an invalid or overlong pattern.
+    var regexValidationError: String? {
+        guard op == .matchesRegex || op == .notMatchesRegex else { return nil }
+        let trimmed = value.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else { return nil }
+        return RegexCache.validate(pattern: trimmed)
     }
 
     var isComplete: Bool {

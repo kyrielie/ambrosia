@@ -99,3 +99,8 @@ When opening a directory that does not contain a pre-existing Calibre library (`
   - **Tier 2 (Standalone Mode)**: Detected via `.covers/` or direct `.epub` `books.path` entries. Uses `CalibreLibraryWriter` + incremental `CalibreFTSWriter` for additions, atomic file replacement + `metadata.db` updates for updates, and trash-first SQLite cleanup for deletions.
   - **Tier 3 (Guarded SQLite Fallback)**: Used on Calibre-managed libraries when `calibredb` is absent and Calibre is closed. Enforces `PRAGMA foreign_keys = ON;`, `CalibreFunctions.register(on:)`, Trash-first (`FileManager.default.trashItem`) rollback, and `AmbrosiaMetaDB.transferBookState` / `cleanupDeletedBooks` / `invalidateAO3Metadata`.
 - **In-Memory Pre-Triage (`EPUBImportTriageEngine`)**: Classifies dropped or selected `.epub` files (and folders) into `.newBook`, `.exactDuplicate`, `.newerRevision`, `.olderRevision`, `.conflict`, or `.anthology` using AO3 ID / normalized title+author matching, preface-first stats, and `DuplicateVerificationService` hashes before mutating the library.
+
+## Trash FTS Cleanup & Writer Integrity
+
+- `CalibreTrashManager.trashViaDirectSQLite` prunes deleted book IDs from `full-text-search.db` (`books_text`) when present and surfaces restore failures.
+- `CalibreLibraryWriter.importEPUBs` propagates child-table insert errors inside transactions and does not alter `PRAGMA journal_mode` on existing libraries.

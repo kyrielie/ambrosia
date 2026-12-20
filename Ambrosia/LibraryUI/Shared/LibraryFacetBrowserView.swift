@@ -128,7 +128,7 @@ enum FacetBrowseCategory: String, CaseIterable, Identifiable, Sendable {
 
 /// Reusable paginated library facet browser backed by `AmbrosiaMetaDB.browseFacets`.
 /// Shared so Visibility Rules and future filter consolidation use one facet query path
-/// with search, Most Common / A to Z sorting, and explicit "Load More" pagination.
+/// with search, Most Common / Least Common / A to Z / Z to A sorting, and explicit "Load More" pagination.
 struct LibraryFacetBrowserView: View {
     let category: FacetBrowseCategory
     let metaDB: AmbrosiaMetaDB?
@@ -186,7 +186,7 @@ struct LibraryFacetBrowserView: View {
         .task(id: QueryKey(category: category, query: trimmedSearch, sortOrder: sortOrder)) {
             currentLimit = pageSize
             if !trimmedSearch.isEmpty {
-                try? await Task.sleep(nanoseconds: 150_000_000)
+                try? await Task.sleep(nanoseconds: LibrarySuggestionProvider.debounceNanoseconds)
                 guard !Task.isCancelled else { return }
             }
             await fetchPage(limit: pageSize, isLoadMore: false)
@@ -233,7 +233,7 @@ struct LibraryFacetBrowserView: View {
                     }
                 }
                 .labelsHidden()
-                .frame(width: 122)
+                .frame(width: 136)
             }
         }
     }

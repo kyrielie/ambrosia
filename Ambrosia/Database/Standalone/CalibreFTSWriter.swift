@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import Foundation
+import OSLog
 import SQLite
 
 public enum CalibreFTSWriter {
+    private static let logger = Logger(subsystem: "com.kyrielie.ambrosia", category: "CalibreFTSWriter")
 
     public struct FTSProgress: Sendable {
         public let current: Int
@@ -164,23 +166,32 @@ public enum CalibreFTSWriter {
                         let textSize = Int64(fullText.utf8.count)
                         let formatSize = (try? FileManager.default.attributesOfItem(atPath: bookFileURL.path)[.size] as? NSNumber)?.int64Value ?? 0
 
-                        if forceReindexBookIDs.contains(item.id) {
-                            _ = try? ftsConn.run(
-                                "DELETE FROM books_text WHERE book = ? AND format = 'EPUB'",
-                                item.id
+                        let savepoint = "fts_book_\(item.id)"
+                        do {
+                            try ftsConn.execute("SAVEPOINT \(savepoint);")
+                            if forceReindexBookIDs.contains(item.id) {
+                                try ftsConn.run(
+                                    "DELETE FROM books_text WHERE book = ? AND format = 'EPUB'",
+                                    item.id
+                                )
+                            }
+
+                            try ftsConn.run(
+                                """
+                                INSERT OR REPLACE INTO books_text
+                                (book, timestamp, format, format_hash, format_size, searchable_text, text_size, text_hash, err_msg)
+                                VALUES (?, ?, 'EPUB', '', ?, ?, ?, '', '')
+                                """,
+                                item.id, now, formatSize, fullText, textSize
                             )
+                            try ftsConn.execute("RELEASE SAVEPOINT \(savepoint);")
+                            indexedCount += 1
+                        } catch {
+                            _ = try? ftsConn.execute("ROLLBACK TO SAVEPOINT \(savepoint);")
+                            _ = try? ftsConn.execute("RELEASE SAVEPOINT \(savepoint);")
+                            Self.logger.error("Failed to index book \(item.id): \(error.localizedDescription, privacy: .public)")
+                            return
                         }
-
-                        _ = try? ftsConn.run(
-                            """
-                            INSERT OR REPLACE INTO books_text
-                            (book, timestamp, format, format_hash, format_size, searchable_text, text_size, text_hash, err_msg)
-                            VALUES (?, ?, 'EPUB', '', ?, ?, ?, '', '')
-                            """,
-                            item.id, now, formatSize, fullText, textSize
-                        )
-
-                        indexedCount += 1
                         progress?(FTSProgress(
                             current: indexedCount,
                             total: total,
@@ -194,9 +205,13 @@ public enum CalibreFTSWriter {
         }
 
         if indexedCount > 0 {
-            _ = try? ftsConn.run("INSERT INTO books_fts(books_fts) VALUES('optimize');")
-            _ = try? ftsConn.run("INSERT INTO books_fts_stemmed(books_fts_stemmed) VALUES('optimize');")
-            _ = try? ftsConn.run("PRAGMA wal_checkpoint(TRUNCATE);")
+            do {
+                try ftsConn.run("INSERT INTO books_fts(books_fts) VALUES('optimize');")
+                try ftsConn.run("INSERT INTO books_fts_stemmed(books_fts_stemmed) VALUES('optimize');")
+                try ftsConn.run("PRAGMA wal_checkpoint(TRUNCATE);")
+            } catch {
+                Self.logger.warning("FTS optimize/checkpoint warning: \(error.localizedDescription, privacy: .public)")
+            }
         }
 
         return indexedCount
@@ -215,8 +230,12 @@ public enum CalibreFTSWriter {
         ftsConn.busyTimeout = 5.0
         try CalibreTokenizerRegistration.register(on: ftsConn)
 
-        _ = try? ftsConn.run("INSERT INTO books_fts(books_fts) VALUES('optimize');")
-        _ = try? ftsConn.run("INSERT INTO books_fts_stemmed(books_fts_stemmed) VALUES('optimize');")
+        do {
+            try ftsConn.run("INSERT INTO books_fts(books_fts) VALUES('optimize');")
+            try ftsConn.run("INSERT INTO books_fts_stemmed(books_fts_stemmed) VALUES('optimize');")
+        } catch {
+            Self.logger.warning("FTS compact optimize warning: \(error.localizedDescription, privacy: .public)")
+        }
         SQLiteFileMaintenance.checkpointAndVacuum(ftsConn)
 
         let ftsAfter = SQLiteFileMaintenance.totalFileSize(baseFileURL: ftsURL)

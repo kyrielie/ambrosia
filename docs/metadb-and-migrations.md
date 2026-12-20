@@ -101,3 +101,8 @@ Safe to delete: a missing marker only means the next launch rescans. Failed extr
 ### Word Count Merging (`allAO3WordCounts()`)
 
 `AmbrosiaMetaDB.allAO3WordCounts()` (`AmbrosiaMetaDB+AO3Metadata.swift`) loads `SELECT calibre_id, word_count FROM book_index WHERE word_count IS NOT NULL AND word_count > 0` as the base dictionary and overlays `SELECT calibre_id, word_count FROM ao3_metadata WHERE word_count IS NOT NULL` so AO3 stated word counts take precedence while non-AO3 EPUBs retain their `EPUBWordCounter` counts. (Note: the extraction scan skips books already present in `book_index`, so existing libraries only get non-AO3 word counts for rows that already have a non-NULL `word_count` unless re-extracted.)
+
+## Atomic Additive Migrations
+
+- `hasAppliedMigration(_:db:)` throws on SQLite errors rather than returning `false`.
+- Both the `annotations.color_key` backfill and `annotations_fts` virtual table/trigger/rebuild migrations execute inside explicit `db.transaction` blocks (Invariant 11).

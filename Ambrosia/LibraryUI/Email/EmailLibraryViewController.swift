@@ -829,47 +829,32 @@ struct EmailToolbarActionCarrier: View {
                 }
             }
             .onChange(of: toolbarState.triggerEPUBExport) {
-                if toolbarState.triggerEPUBExport {
-                    guard let libraryRoot = session.library?.root else { return }
-                    Task {
-                        let rows = await ExportManager.buildExportRows(
-                            currentPageBooks: displayController.books,
-                            session: session,
-                            filterResult: toolbarState.activeFilterResult,
-                            toolbarState: toolbarState
-                        )
-                        let ao3Map = LibraryQueryHelpers.indexed(rows.compactMap { row in
-                            row.ao3.map { (row.book.id, $0) }
-                        })
-                        var seriesEntriesByBook: [Int: [SeriesCacheEntry]] = [:]
-                        if toolbarState.groupBySeries, let metaDB = session.metaDB {
-                            let ids = rows.map(\.book.id)
-                            let currentAnthologyIDs = await session.library?.anthologyBookIDs() ?? []
-                            let currentDuplicateLoserIDs = ReaderPreferences.shared.hideDuplicateBooks
-                                ? (await session.library?.duplicateLoserBookIDs() ?? [])
-                                : []
-                            let currentBlockedIDs = ReaderPreferences.shared.hideBlockedBooks
-                                ? session.cachedBlockedIDs
-                                : []
-                            if let entries = try? await metaDB.seriesEntries(for: ids) {
-                                let excluded = currentAnthologyIDs
-                                    .union(currentDuplicateLoserIDs)
-                                    .union(currentBlockedIDs)
-                                seriesEntriesByBook = Dictionary(
-                                    grouping: entries.filter { !excluded.contains($0.calibreID) },
-                                    by: \.calibreID
-                                )
-                            }
-                        }
-                        ExportManager.presentEPUBExportPanel(
-                            books: rows.map(\.book),
-                            libraryRoot: libraryRoot,
-                            ao3Map: ao3Map,
-                            groupBySeries: toolbarState.groupBySeries,
-                            seriesEntries: seriesEntriesByBook
-                        )
-                    }
-                    toolbarState.triggerEPUBExport = false
+                guard let libraryRoot = LibraryEPUBExportCoordinator.consumeExportTrigger(
+                    toolbarState: toolbarState,
+                    session: session
+                ) else { return }
+                Task {
+                    let rows = await ExportManager.buildExportRows(
+                        currentPageBooks: displayController.books,
+                        session: session,
+                        filterResult: toolbarState.activeFilterResult,
+                        toolbarState: toolbarState
+                    )
+                    let ao3Map = LibraryQueryHelpers.indexed(rows.compactMap { row in
+                        row.ao3.map { (row.book.id, $0) }
+                    })
+                    let seriesEntriesByBook = await LibraryEPUBExportCoordinator.visibleSeriesEntries(
+                        for: rows.map(\.book.id),
+                        groupBySeries: toolbarState.groupBySeries,
+                        session: session
+                    )
+                    ExportManager.presentEPUBExportPanel(
+                        books: rows.map(\.book),
+                        libraryRoot: libraryRoot,
+                        ao3Map: ao3Map,
+                        groupBySeries: toolbarState.groupBySeries,
+                        seriesEntries: seriesEntriesByBook
+                    )
                 }
             }
     }

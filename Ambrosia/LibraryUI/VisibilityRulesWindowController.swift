@@ -170,6 +170,8 @@ struct VisibilityRulesView: View {
     @State private var hiddenRuleByBookID: [Int: VisibilityRule] = [:]
 
     @State private var pendingImpact: PendingImpactConfirmation?
+    @State private var impactPreviewTask: Task<Void, Never>?
+    @State private var isComputingImpact = false
     @State private var showingFilterSheet = false
     @State private var draftFilterExpression = FilterExpression()
     @State private var statusBannerMessage: String?
@@ -545,6 +547,17 @@ struct VisibilityRulesView: View {
 
             if let pendingImpact, pendingImpact.category == category {
                 impactPreviewBar(pendingImpact)
+            } else if isComputingImpact {
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text("Calculating impact…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                }
+                .padding(10)
+                .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
             }
 
             activeCategoryRulesCard(category: category, categoryRules: categoryRules)
@@ -883,14 +896,25 @@ struct VisibilityRulesView: View {
             return
         }
 
-        Task { @MainActor in
+        impactPreviewTask?.cancel()
+        pendingImpact = nil
+        isComputingImpact = true
+
+        impactPreviewTask = Task { @MainActor in
+            defer {
+                if !Task.isCancelled {
+                    isComputingImpact = false
+                }
+            }
             let resolved = await resolveValue(trimmed, for: category)
+            guard !Task.isCancelled else { return }
             if let existing = existingRule(for: resolved, in: category, ruleType: .block) {
                 deleteRule(existing)
                 return
             }
             if workInputs.isEmpty {
                 workInputs = await session.visibilityWorkInputs()
+                guard !Task.isCancelled else { return }
             }
             let candidate = VisibilityRule(
                 id: -1,
@@ -901,14 +925,26 @@ struct VisibilityRulesView: View {
                 createdAt: Date(),
                 enabled: true
             )
+            let snapshotWorks = workInputs
+            let snapshotRules = rules
             let protectedIDs = session.explicitLikedIDs.union(session.explicitReadLaterIDs)
-            let impact = VisibilityRuleEngine.previewImpact(
-                adding: candidate,
-                works: workInputs,
-                existingRules: rules,
-                protectedIDs: protectedIDs,
-                keepInteractedWorksVisible: prefs.keepInteractedWorksVisible
+            let keepInteracted = prefs.keepInteractedWorksVisible
+            let tagExpansions = await TagExpansionResolver.visibilityTagExpansions(
+                for: snapshotRules + [candidate],
+                metaDB: session.metaDB
             )
+            guard !Task.isCancelled else { return }
+            let impact = await Task.detached(priority: .userInitiated) {
+                VisibilityRuleEngine.previewImpact(
+                    adding: candidate,
+                    works: snapshotWorks,
+                    existingRules: snapshotRules,
+                    protectedIDs: protectedIDs,
+                    keepInteractedWorksVisible: keepInteracted,
+                    tagExpansions: tagExpansions
+                )
+            }.value
+            guard !Task.isCancelled else { return }
             pendingImpact = PendingImpactConfirmation(
                 category: category,
                 value: trimmed,
@@ -1081,14 +1117,26 @@ struct VisibilityRulesView: View {
             hiddenRuleByBookID = [:]
         } else {
             hiddenBooks = await session.library?.booksForIDs(hiddenIDs) ?? []
-            let inputByID = Dictionary(uniqueKeysWithValues: workInputs.map { ($0.calibreID, $0) })
-            var matched: [Int: VisibilityRule] = [:]
-            for bookID in hiddenIDs {
-                if let input = inputByID[bookID],
-                   let rule = VisibilityRuleEngine.firstMatchingBlockRule(for: input, rules: loadedRules) {
-                    matched[bookID] = rule
+            let snapshotWorks = workInputs
+            let tagExpansions = await TagExpansionResolver.visibilityTagExpansions(
+                for: loadedRules,
+                metaDB: session.metaDB
+            )
+            let matched = await Task.detached(priority: .userInitiated) {
+                let inputByID = Dictionary(uniqueKeysWithValues: snapshotWorks.map { ($0.calibreID, $0) })
+                var result: [Int: VisibilityRule] = [:]
+                for bookID in hiddenIDs {
+                    if let input = inputByID[bookID],
+                       let rule = VisibilityRuleEngine.firstMatchingBlockRule(
+                           for: input,
+                           rules: loadedRules,
+                           tagExpansions: tagExpansions
+                       ) {
+                        result[bookID] = rule
+                    }
                 }
-            }
+                return result
+            }.value
             hiddenRuleByBookID = matched
         }
     }

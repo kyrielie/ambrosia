@@ -557,7 +557,7 @@ struct DirectionalTagFacetSection: View {
             return
         }
         searchTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 200_000_000)
+            try? await Task.sleep(nanoseconds: LibrarySuggestionProvider.debounceNanoseconds)
             guard !Task.isCancelled else { return }
             let fandoms = Array(state.includedFandoms)
             let results = await facetController.searchTags(

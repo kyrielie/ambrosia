@@ -139,14 +139,30 @@ final class LibrarySession {
         let snapshotRevisionAtStart = collectionSnapshotRevision
         let expectedLibrary = library
         guard let collectionStore else { return }
-        let collections = (try? await collectionStore.collections()) ?? []
-        let membershipByID = (try? await collectionStore.membershipByCollectionID()) ?? [:]
-        let currentLiked = (try? await collectionStore.likedIDs()) ?? []
-        let currentReadLater = Set((try? await collectionStore.members(of: SystemCollectionID.readLater)) ?? [])
-        let currentExplicitLiked = Set((try? await collectionStore.explicitMembers(of: SystemCollectionID.liked)) ?? [])
-        let currentExplicitReadLater = Set((try? await collectionStore.explicitMembers(of: SystemCollectionID.readLater)) ?? [])
-        var resolvedLikedSeriesFlags = (try? await collectionStore.seriesFlagSnapshot(collectionID: SystemCollectionID.liked)) ?? [:]
-        var resolvedReadLaterSeriesFlags = (try? await collectionStore.seriesFlagSnapshot(collectionID: SystemCollectionID.readLater)) ?? [:]
+        let collections: [CollectionRow]
+        let membershipByID: [String: Set<Int>]
+        let currentLiked: Set<Int>
+        let currentReadLater: Set<Int>
+        let currentExplicitLiked: Set<Int>
+        let currentExplicitReadLater: Set<Int>
+        var resolvedLikedSeriesFlags: [Int: SeriesCollectionFlag]
+        var resolvedReadLaterSeriesFlags: [Int: SeriesCollectionFlag]
+        do {
+            collections = try await collectionStore.collections()
+            membershipByID = try await collectionStore.membershipByCollectionID()
+            currentLiked = try await collectionStore.likedIDs()
+            currentReadLater = Set(try await collectionStore.members(of: SystemCollectionID.readLater))
+            currentExplicitLiked = Set(try await collectionStore.explicitMembers(of: SystemCollectionID.liked))
+            currentExplicitReadLater = Set(try await collectionStore.explicitMembers(of: SystemCollectionID.readLater))
+            resolvedLikedSeriesFlags = try await collectionStore.seriesFlagSnapshot(collectionID: SystemCollectionID.liked)
+            resolvedReadLaterSeriesFlags = try await collectionStore.seriesFlagSnapshot(collectionID: SystemCollectionID.readLater)
+        } catch {
+            // Preserve last known good snapshots on transient SQLite errors instead of blanking UI state.
+            #if DEBUG
+            print("[LibrarySession] refreshCollectionSnapshots aborted due to DB error: \(error)")
+            #endif
+            return
+        }
         let currentSkipped = membershipByID[SystemCollectionID.skipped] ?? []
         let currentSeriesOrMerged = membershipByID[SystemCollectionID.seriesOrMerged] ?? []
         let currentAO3PublisherIDs = await library?.ao3PublisherBookIDs() ?? []
@@ -307,12 +323,14 @@ final class LibrarySession {
             newResult = ([], 0)
         } else {
             let inputs = await visibilityWorkInputs()
+            let tagExpansions = await TagExpansionResolver.visibilityTagExpansions(for: rules, metaDB: metaDB)
             newResult = await Task.detached(priority: .userInitiated) {
                 VisibilityRuleEngine.evaluateBlockedIDs(
                     works: inputs,
                     rules: rules,
                     protectedIDs: protectedIDs,
-                    keepInteractedWorksVisible: keepInteracted
+                    keepInteractedWorksVisible: keepInteracted,
+                    tagExpansions: tagExpansions
                 )
             }.value
 
@@ -639,10 +657,9 @@ final class LibrarySession {
         guard let url = activeURL else { return nil }
         let engine = SemanticSearchEngine(storageURL: url)
         _ = await engine.load(from: url)
-        if activeURL == url {
-            semanticEngine = engine
-        }
-        return semanticEngine
+        guard activeURL == url else { return nil }
+        semanticEngine = engine
+        return engine
     }
 
     // §7: True LRU cache for FilterResult (limit 8).
@@ -767,6 +784,10 @@ final class LibrarySession {
 
         filterResultCache.removeAll()
         ruleMatchCache.removeAll()
+        wholeLibraryFacetCache.removeAll()
+        wholeLibraryRatingCache = nil
+        resolvedFulltextCache.removeAll()
+        failedFulltextKeys.removeAll()
         await library.clearQueryCaches()
         library.suggestionStore.invalidate()
         warmSuggestionSnapshots()
@@ -1112,14 +1133,14 @@ final class LibrarySession {
 
     func cachedFulltextIDs(for phrase: String) -> [Int]? {
         guard let key = FTSQuery.make(phrase)?.cacheKey else { return nil }
-        return resolvedFulltextCache[key]
+        return resolvedFulltextCache.get(key)
     }
 
     /// Three-state view of a phrase. A phrase `FTSQuery` cannot build is reported as
     /// resolved-empty: it can never match, and `.unknown` would make callers search forever.
     func fulltextState(for phrase: String) -> FulltextState {
         guard let key = FTSQuery.make(phrase)?.cacheKey else { return .resolved([]) }
-        if let ids = resolvedFulltextCache[key] { return .resolved(ids) }
+        if let ids = resolvedFulltextCache.get(key) { return .resolved(ids) }
         if let message = failedFulltextKeys[key] { return .failed(message) }
         return .unknown
     }
@@ -1137,7 +1158,7 @@ final class LibrarySession {
     /// `lastFulltextError` unless it was a cancellation, and caches nothing (D13).
     func resolveFulltextIDs(for phrase: String) async -> [Int] {
         guard let query = FTSQuery.make(phrase) else { return [] }
-        if let hit = resolvedFulltextCache[query.cacheKey] { return hit }
+        if let hit = resolvedFulltextCache.get(query.cacheKey) { return hit }
         if failedFulltextKeys[query.cacheKey] != nil { return [] }
         guard ReaderPreferences.shared.enableFullTextSearch else {
             let disabledMessage = "Full-text search is disabled in Preferences."
@@ -1187,8 +1208,12 @@ final class LibrarySession {
     /// Searches the local semantic index for works matching the given natural language query.
     func semanticSearch(query: String, minSimilarity: Double = 0.2, topK: Int = 100) async -> [(id: Int, score: Double)] {
         let isEnabled = ReaderPreferences.shared.enableSemanticSearch
+        let expectedLibrary = library
         guard isEnabled, let engine = await ensureSemanticEngineLoaded() else { return [] }
-        return await engine.search(query: query, isEnabled: isEnabled, minSimilarity: minSimilarity, topK: topK)
+        guard !Task.isCancelled, self.library === expectedLibrary else { return [] }
+        let results = await engine.search(query: query, isEnabled: isEnabled, minSimilarity: minSimilarity, topK: topK)
+        guard !Task.isCancelled, self.library === expectedLibrary else { return [] }
+        return results
     }
 
     @ObservationIgnored nonisolated(unsafe) private var cacheRegistryToken: UUID?
@@ -1213,6 +1238,8 @@ final class LibrarySession {
             wholeLibraryRatingCache = nil
             resolvedFulltextCache.removeAll()
             await semanticEngine?.unloadInMemoryState()
+        } else {
+            ruleMatchCache.trim(toFraction: 0.5)
         }
     }
 
@@ -1232,7 +1259,7 @@ final class LibrarySession {
                                        pinnedCollectionVersion: pinnedCollectionVersion ?? collectionVersion,
                                        visibilitySignature: visibilitySignature,
                                        bookTagsRevision: bookTagsRevision)
-        return filterResultCache[key]
+        return filterResultCache.get(key)
     }
 
     /// Store a FilterResult in the LRU cache.
@@ -1266,7 +1293,7 @@ final class LibrarySession {
                                            pinnedCollectionVersion: pinnedCollectionVersion ?? collectionVersion,
                                            visibilitySignature: visibilitySignature,
                                            bookTagsRevision: bookTagsRevision)
-            guard let hit = filterResultCache[key], !hit.isSQLBacked else { continue }
+            guard let hit = filterResultCache.get(key), !hit.isSQLBacked else { continue }
             if let current = best, current.base.calibreIDs.count <= hit.calibreIDs.count { continue }
             best = (hit, split.delta)
         }
@@ -1456,14 +1483,51 @@ final class LibrarySession {
         let server = feedServer
         feedServer = nil
         Task { await server?.stop() }
+        let oldFTS = ftsLibrary
+        let oldPassage = passageDB
+        oldFTS?.control.swap(handle: nil)
         library = nil
         ftsLibrary = nil
         passageDB = nil
+        if oldFTS != nil || oldPassage != nil {
+            Task {
+                await oldFTS?.close()
+                await oldPassage?.close()
+            }
+        }
         semanticEngine = nil
         collectionStore = nil
         metaDB = nil
         snapshotsReady = false
+        clearInMemoryCachesForTeardown()
         NotificationCenter.default.post(name: .libraryVolumeDidDisconnect, object: nil)
+    }
+
+    private func clearInMemoryCachesForTeardown() {
+        resolvedFulltextCache.removeAll()
+        fulltextIndexStamp = nil
+        lastFulltextError = nil
+        failedFulltextKeys.removeAll()
+        lastSearchError = nil
+        filterResultCache.removeAll()
+        ruleMatchCache.removeAll()
+        wholeLibraryFacetCache.removeAll()
+        wholeLibraryRatingCache = nil
+        explicitLikedIDs = []
+        effectiveLikedIDs = []
+        likedSeriesFlags = [:]
+        cachedSkippedIDs = []
+        cachedSeriesOrMergedIDs = []
+        explicitReadLaterIDs = []
+        effectiveReadLaterIDs = []
+        readLaterSeriesFlags = [:]
+        cachedAO3PublisherIDs = []
+        cachedAnthologyIDs = []
+        cachedDuplicateLoserIDs = []
+        cachedBlockedIDs = []
+        cachedBlockedProtectedCount = 0
+        cachedVisibilityRules = []
+        collectionMembershipByName = [:]
     }
 
     func handleVolumeReconnected(libraryURL: URL) async {
@@ -1476,14 +1540,15 @@ final class LibrarySession {
     }
 
     func reextractAO3Metadata() {
-        guard metaDB != nil else { return }
+        guard let metaDB, let expectedLibrary = library else { return }
         extractionTask?.cancel()
         let task = Task {
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, self.library === expectedLibrary else { return }
             do {
-                try await metaDB?.clearAO3Metadata()
-                guard !Task.isCancelled else { return }
+                try await metaDB.clearAO3Metadata()
+                guard !Task.isCancelled, self.library === expectedLibrary else { return }
                 await MainActor.run {
+                    guard self.library === expectedLibrary else { return }
                     let gen = self.beginCoordinatedSeriesSync(awaiting: 2)
                     self.seedCalibreSeriesCache(seriesSyncGeneration: gen)
                     // The person is watching the progress bar, so run at user-initiated priority.

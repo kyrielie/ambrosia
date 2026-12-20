@@ -192,3 +192,49 @@ enum WidgetPreferences {
         FilterExpression()
     }
 }
+
+// MARK: - Widget Rating Ceiling & Style Preferences
+
+enum WidgetRatingCeilingPreference {
+    private static let defaultsKey = WidgetAppGroup.ratingCeilingKey
+
+    static var userDefaults: UserDefaults {
+        WidgetPreferences.userDefaults
+    }
+
+    static func current() -> WidgetRatingCeiling {
+        if let raw = userDefaults.string(forKey: defaultsKey),
+           let value = WidgetRatingCeiling(rawValue: raw) {
+            return value
+        }
+        return .explicit
+    }
+
+    static func set(_ ceiling: WidgetRatingCeiling) {
+        userDefaults.set(ceiling.rawValue, forKey: defaultsKey)
+    }
+
+    static func currentLevel() -> Int {
+        current().level
+    }
+}
+
+enum WidgetDefaultStylePreference {
+    private static let defaultsKey = WidgetAppGroup.defaultStyleKey
+
+    static var userDefaults: UserDefaults {
+        WidgetPreferences.userDefaults
+    }
+
+    static func current() -> WidgetStyle {
+        if let raw = userDefaults.string(forKey: defaultsKey),
+           let value = WidgetStyle(rawValue: raw) {
+            return value
+        }
+        return .modern
+    }
+
+    static func set(_ style: WidgetStyle) {
+        userDefaults.set(style.rawValue, forKey: defaultsKey)
+    }
+}

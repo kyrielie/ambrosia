@@ -409,6 +409,7 @@ final class WidgetTransportAndWriterTests: XCTestCase {
 
         var badReq = URLRequest(url: actionURL)
         badReq.httpMethod = "POST"
+        badReq.setValue("application/json", forHTTPHeaderField: "Content-Type")
         badReq.httpBody = Data("not-json".utf8)
         let (_, badResp) = try await URLSession.shared.data(for: badReq)
         let badHTTP = try XCTUnwrap(badResp as? HTTPURLResponse)

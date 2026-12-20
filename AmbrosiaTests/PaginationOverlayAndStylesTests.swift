@@ -77,12 +77,8 @@ final class PaginationOverlayAndStylesTests: XCTestCase {
         XCTAssertEqual(highlightRemoved, true)
     }
 
-    func testBaseStylesSuppressesEpubTypeNavAndLandmarks() async throws {
-        guard let cssURL = Bundle.main.url(forResource: "BaseStyles", withExtension: "css") else {
-            XCTFail("BaseStyles.css missing from main bundle")
-            return
-        }
-        let baseCSS = try String(contentsOf: cssURL, encoding: .utf8)
+    func testReaderCSSSuppressesEpubTypeNavAndLandmarks() async throws {
+        let baseCSS = ReaderPreferences.shared.css(paginated: false)
 
         let webView = WKWebView(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
         let waiter = NavigationWaiter()
@@ -173,5 +169,28 @@ final class PaginationOverlayAndStylesTests: XCTestCase {
         XCTAssertEqual(currentCol, total - 1)
         XCTAssertEqual(scrollX, Double(total - 1) * pitch, accuracy: 1.0)
         XCTAssertEqual(htmlTransform, "")
+    }
+
+    func testPlainTextWithDOMTransformOptionsStripsPrefaceHeading() {
+        let html = "<html><body><h2>Preface</h2><p>Opening summary text.</p></body></html>"
+        let rawText = EPUBParser.plainText(fromXHTML: html)
+        let transformedText = EPUBParser.plainText(
+            fromXHTML: html,
+            options: EPUBParser.DOMTransformOptions(isFirstSpineItem: true)
+        )
+        XCTAssertTrue(rawText.contains("Preface"))
+        XCTAssertFalse(transformedText.contains("Preface"))
+        XCTAssertTrue(transformedText.contains("Opening summary text."))
+    }
+
+    func testFallbackBodyTransformsStripNonASCIIIndentsAndPrefaceHeading() {
+        let html = "<html><body><h2>Preface</h2><p>\u{00A0}\u{2003}\u{3000}Indented line</p></body></html>"
+        let transformed = EPUBParser.applyFallbackBodyTransforms(
+            html,
+            isFirstSpineItem: true,
+            removeParagraphIndents: true
+        )
+        XCTAssertFalse(transformed.contains("Preface"))
+        XCTAssertTrue(transformed.contains("<p>Indented line</p>"))
     }
 }

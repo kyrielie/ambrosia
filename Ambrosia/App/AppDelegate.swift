@@ -68,8 +68,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         startObservingKeyBindings()
         if let app = NSApp {
             appearanceObservation = app.observe(\.effectiveAppearance, options: []) { _, _ in
-                if ReaderPreferences.shared.appearanceMode == .system {
-                    ReaderPreferences.shared.updateEffectiveColors()
+                Task { @MainActor in
+                    if ReaderPreferences.shared.appearanceMode == .system {
+                        ReaderPreferences.shared.updateEffectiveColors()
+                    }
                 }
             }
         }
@@ -207,8 +209,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             let isLibraryKey = libraryWindowController?.window?.isKeyWindow == true
             let selected = lvc.displayController.selectedItems
             ReaderMenuState.shared.hasSelectedLibraryBook = isLibraryKey && (libraryWindowController?.currentSelectedBook != nil)
-            ReaderMenuState.shared.hasLibrarySelection = isLibraryKey && lvc.toolbarState.viewMode == .list && !selected.isEmpty
-            if isLibraryKey, lvc.toolbarState.viewMode == .list, selected.count == 1, case .series = selected.first {
+            ReaderMenuState.shared.hasLibrarySelection = isLibraryKey && !selected.isEmpty
+            if isLibraryKey, selected.count == 1, case .series = selected.first {
                 ReaderMenuState.shared.hasSelectedSeries = true
             } else {
                 ReaderMenuState.shared.hasSelectedSeries = false

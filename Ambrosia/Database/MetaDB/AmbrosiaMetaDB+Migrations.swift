@@ -63,8 +63,8 @@ extension AmbrosiaMetaDB {
         """)
     }
 
-    static func hasAppliedMigration(_ name: String, db: Connection) -> Bool {
-        let count = (try? db.scalar("SELECT COUNT(*) FROM schema_migrations WHERE name = ?", name)) as? Int64 ?? 0
+    static func hasAppliedMigration(_ name: String, db: Connection) throws -> Bool {
+        let count = try db.scalar("SELECT COUNT(*) FROM schema_migrations WHERE name = ?", name) as? Int64 ?? 0
         return count > 0
     }
 
@@ -121,23 +121,25 @@ extension AmbrosiaMetaDB {
         """)
 
         if try !columnExists("annotations", "color_key", db: db) {
-            try db.execute("ALTER TABLE annotations ADD COLUMN color_key TEXT NOT NULL DEFAULT 'yellow'")
-            try db.execute("""
-            UPDATE annotations
-            SET color_key = CASE UPPER(COALESCE(color_hex, ''))
-                WHEN '#FFD60A' THEN 'yellow'
-                WHEN '#FFCC00' THEN 'yellow'
-                WHEN '#FF453A' THEN 'red'
-                WHEN '#FF3B30' THEN 'red'
-                WHEN '#30D158' THEN 'green'
-                WHEN '#34C759' THEN 'green'
-                WHEN '#0A84FF' THEN 'blue'
-                WHEN '#007AFF' THEN 'blue'
-                WHEN '#BF5AF2' THEN 'purple'
-                WHEN '#AF52DE' THEN 'purple'
-                ELSE 'yellow'
-            END
-            """)
+            try db.transaction {
+                try db.execute("ALTER TABLE annotations ADD COLUMN color_key TEXT NOT NULL DEFAULT 'yellow'")
+                try db.execute("""
+                UPDATE annotations
+                SET color_key = CASE UPPER(COALESCE(color_hex, ''))
+                    WHEN '#FFD60A' THEN 'yellow'
+                    WHEN '#FFCC00' THEN 'yellow'
+                    WHEN '#FF453A' THEN 'red'
+                    WHEN '#FF3B30' THEN 'red'
+                    WHEN '#30D158' THEN 'green'
+                    WHEN '#34C759' THEN 'green'
+                    WHEN '#0A84FF' THEN 'blue'
+                    WHEN '#007AFF' THEN 'blue'
+                    WHEN '#BF5AF2' THEN 'purple'
+                    WHEN '#AF52DE' THEN 'purple'
+                    ELSE 'yellow'
+                END
+                """)
+            }
         }
 
         let newColumns: [(String, String)] = [
@@ -173,36 +175,38 @@ extension AmbrosiaMetaDB {
             "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'annotations_fts'"
         ) as? Int64 ?? 0
         if ftsExists == 0 {
-            try db.execute("""
-            CREATE VIRTUAL TABLE IF NOT EXISTS annotations_fts USING fts5(
-                selected_text,
-                note,
-                original_text,
-                replacement_text,
-                content='annotations',
-                content_rowid='rowid',
-                tokenize='unicode61 remove_diacritics 2'
-            );
+            try db.transaction {
+                try db.execute("""
+                CREATE VIRTUAL TABLE IF NOT EXISTS annotations_fts USING fts5(
+                    selected_text,
+                    note,
+                    original_text,
+                    replacement_text,
+                    content='annotations',
+                    content_rowid='rowid',
+                    tokenize='unicode61 remove_diacritics 2'
+                );
 
-            CREATE TRIGGER IF NOT EXISTS annotations_ai AFTER INSERT ON annotations BEGIN
-                INSERT INTO annotations_fts(rowid, selected_text, note, original_text, replacement_text)
-                VALUES (new.rowid, new.selected_text, new.note, new.original_text, new.replacement_text);
-            END;
+                CREATE TRIGGER IF NOT EXISTS annotations_ai AFTER INSERT ON annotations BEGIN
+                    INSERT INTO annotations_fts(rowid, selected_text, note, original_text, replacement_text)
+                    VALUES (new.rowid, new.selected_text, new.note, new.original_text, new.replacement_text);
+                END;
 
-            CREATE TRIGGER IF NOT EXISTS annotations_ad AFTER DELETE ON annotations BEGIN
-                INSERT INTO annotations_fts(annotations_fts, rowid, selected_text, note, original_text, replacement_text)
-                VALUES ('delete', old.rowid, old.selected_text, old.note, old.original_text, old.replacement_text);
-            END;
+                CREATE TRIGGER IF NOT EXISTS annotations_ad AFTER DELETE ON annotations BEGIN
+                    INSERT INTO annotations_fts(annotations_fts, rowid, selected_text, note, original_text, replacement_text)
+                    VALUES ('delete', old.rowid, old.selected_text, old.note, old.original_text, old.replacement_text);
+                END;
 
-            CREATE TRIGGER IF NOT EXISTS annotations_au AFTER UPDATE ON annotations BEGIN
-                INSERT INTO annotations_fts(annotations_fts, rowid, selected_text, note, original_text, replacement_text)
-                VALUES ('delete', old.rowid, old.selected_text, old.note, old.original_text, old.replacement_text);
-                INSERT INTO annotations_fts(rowid, selected_text, note, original_text, replacement_text)
-                VALUES (new.rowid, new.selected_text, new.note, new.original_text, new.replacement_text);
-            END;
+                CREATE TRIGGER IF NOT EXISTS annotations_au AFTER UPDATE ON annotations BEGIN
+                    INSERT INTO annotations_fts(annotations_fts, rowid, selected_text, note, original_text, replacement_text)
+                    VALUES ('delete', old.rowid, old.selected_text, old.note, old.original_text, old.replacement_text);
+                    INSERT INTO annotations_fts(rowid, selected_text, note, original_text, replacement_text)
+                    VALUES (new.rowid, new.selected_text, new.note, new.original_text, new.replacement_text);
+                END;
 
-            INSERT INTO annotations_fts(annotations_fts) VALUES('rebuild');
-            """)
+                INSERT INTO annotations_fts(annotations_fts) VALUES('rebuild');
+                """)
+            }
         }
     }
 
@@ -251,7 +255,7 @@ extension AmbrosiaMetaDB {
 
     static func migrateUnifiedActivityAndSessions(db: Connection) throws {
         let migrationName = "v2_unified_activity_and_sessions"
-        guard !hasAppliedMigration(migrationName, db: db) else { return }
+        guard try !hasAppliedMigration(migrationName, db: db) else { return }
 
         let fractionalISO = ISO8601DateFormatter()
         fractionalISO.formatOptions = [.withInternetDateTime, .withFractionalSeconds]

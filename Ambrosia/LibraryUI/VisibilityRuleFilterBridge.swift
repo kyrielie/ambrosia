@@ -93,7 +93,7 @@ enum VisibilityRuleFilterBridge {
             return .exact
         case .contains, .startsWith, .matchesWord:
             return .contains
-        case .notContains, .notEquals, .matchesRegex, .ratingAtMost, .ratingAtLeast:
+        case .notContains, .notEquals, .notMatchesWord, .matchesRegex, .notMatchesRegex, .ratingAtMost, .ratingAtLeast:
             return nil
         }
     }

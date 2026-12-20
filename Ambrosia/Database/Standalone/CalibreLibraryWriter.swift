@@ -13,11 +13,10 @@ public enum CalibreLibraryWriter {
 
     private static func loadNameLookupCache(table: String, conn: Connection) throws -> [String: Int64] {
         var cache: [String: Int64] = [:]
-        if let rows = try? conn.prepare("SELECT id, name FROM \(table)") {
-            while let row = try rows.failableNext() {
-                if let id = row[0] as? Int64, let name = row[1] as? String {
-                    cache[name.lowercased()] = id
-                }
+        let rows = try conn.prepare("SELECT id, name FROM \(table)")
+        while let row = try rows.failableNext() {
+            if let id = row[0] as? Int64, let name = row[1] as? String {
+                cache[name.lowercased()] = id
             }
         }
         return cache
@@ -39,16 +38,14 @@ public enum CalibreLibraryWriter {
         CalibreFunctions.register(on: conn)
 
         try conn.execute("PRAGMA foreign_keys = ON;")
-        try conn.execute("PRAGMA journal_mode = WAL;")
         try conn.execute("PRAGMA synchronous = NORMAL;")
 
         // Fetch already imported paths to support incremental diffing / rescanning
         var existingPaths = Set<String>()
-        if let rows = try? conn.prepare("SELECT path FROM books") {
-            while let row = try rows.failableNext() {
-                if let pathStr = row[0] as? String {
-                    existingPaths.insert(pathStr)
-                }
+        let existingRows = try conn.prepare("SELECT path FROM books")
+        while let row = try existingRows.failableNext() {
+            if let pathStr = row[0] as? String {
+                existingPaths.insert(pathStr)
             }
         }
 
@@ -88,7 +85,7 @@ public enum CalibreLibraryWriter {
                 for epub in chunk {
                     if isCancelled?() == true { break }
 
-                    autoreleasepool {
+                    try autoreleasepool {
                         let parsed = parseEPUBMetadata(
                             epub: epub,
                             isoFormatter: parseISOFormatter,
@@ -128,51 +125,51 @@ public enum CalibreLibraryWriter {
 
                         // 3. Insert data row
                         let fileStem = epub.fileURL.deletingPathExtension().lastPathComponent
-                        _ = try? conn.run(
+                        try conn.run(
                             "INSERT INTO data (book, format, uncompressed_size, name) VALUES (?, 'EPUB', ?, ?)",
                             bookID, epub.fileSize, fileStem
                         )
 
                         // 4. Link authors
                         for author in parsed.authors where !author.isEmpty {
-                            let aID = getOrCreateAuthor(name: author, conn: conn, cache: &authorCache)
+                            let aID = try getOrCreateAuthor(name: author, conn: conn, cache: &authorCache)
                             if aID > 0 {
-                                _ = try? conn.run("INSERT OR IGNORE INTO books_authors_link (book, author) VALUES (?, ?)", bookID, aID)
+                                try conn.run("INSERT OR IGNORE INTO books_authors_link (book, author) VALUES (?, ?)", bookID, aID)
                             }
                         }
 
                         // 5. Link series
                         if let sName = parsed.seriesName, !sName.isEmpty {
-                            let sID = getOrCreateSeries(name: sName, conn: conn, cache: &seriesCache)
+                            let sID = try getOrCreateSeries(name: sName, conn: conn, cache: &seriesCache)
                             if sID > 0 {
-                                _ = try? conn.run("INSERT OR IGNORE INTO books_series_link (book, series) VALUES (?, ?)", bookID, sID)
+                                try conn.run("INSERT OR IGNORE INTO books_series_link (book, series) VALUES (?, ?)", bookID, sID)
                             }
                         }
 
                         // 6. Link publisher
                         if let pub = parsed.publisher, !pub.isEmpty {
-                            let pID = getOrCreatePublisher(name: pub, conn: conn, cache: &publisherCache)
+                            let pID = try getOrCreatePublisher(name: pub, conn: conn, cache: &publisherCache)
                             if pID > 0 {
-                                _ = try? conn.run("INSERT OR IGNORE INTO books_publishers_link (book, publisher) VALUES (?, ?)", bookID, pID)
+                                try conn.run("INSERT OR IGNORE INTO books_publishers_link (book, publisher) VALUES (?, ?)", bookID, pID)
                             }
                         }
 
                         // 7. Link tags
                         for tag in parsed.tags where !tag.isEmpty {
-                            let tID = getOrCreateTag(name: tag, conn: conn, cache: &tagCache)
+                            let tID = try getOrCreateTag(name: tag, conn: conn, cache: &tagCache)
                             if tID > 0 {
-                                _ = try? conn.run("INSERT OR IGNORE INTO books_tags_link (book, tag) VALUES (?, ?)", bookID, tID)
+                                try conn.run("INSERT OR IGNORE INTO books_tags_link (book, tag) VALUES (?, ?)", bookID, tID)
                             }
                         }
 
                         // 8. Comments
                         if let comments = parsed.comments, !comments.isEmpty {
-                            _ = try? conn.run("INSERT INTO comments (book, text) VALUES (?, ?)", bookID, comments)
+                            try conn.run("INSERT INTO comments (book, text) VALUES (?, ?)", bookID, comments)
                         }
 
                         // 9. Identifiers
                         for (type, val) in parsed.identifiers where !val.isEmpty {
-                            _ = try? conn.run(
+                            try conn.run(
                                 "INSERT OR IGNORE INTO identifiers (book, type, val) VALUES (?, ?, ?)",
                                 bookID, type, val
                             )
@@ -197,9 +194,9 @@ public enum CalibreLibraryWriter {
                 }
             }
             if !savedCoverIDs.isEmpty {
-                try? conn.transaction {
+                try conn.transaction {
                     for bookID in savedCoverIDs {
-                        _ = try? conn.run("UPDATE books SET has_cover = 1 WHERE id = ?", bookID)
+                        try conn.run("UPDATE books SET has_cover = 1 WHERE id = ?", bookID)
                     }
                 }
             }
@@ -380,46 +377,46 @@ public enum CalibreLibraryWriter {
 
     // MARK: - ID Lookup Helpers
 
-    private static func getOrCreateAuthor(name: String, conn: Connection, cache: inout [String: Int64]) -> Int64 {
+    private static func getOrCreateAuthor(name: String, conn: Connection, cache: inout [String: Int64]) throws -> Int64 {
         let key = name.lowercased()
         if let id = cache[key] { return id }
         let sort = CalibreFunctions.authorSort(name)
-        _ = try? conn.run("INSERT OR IGNORE INTO authors (name, sort) VALUES (?, ?)", name, sort)
-        if let id = (try? conn.scalar("SELECT id FROM authors WHERE name = ? COLLATE NOCASE", name)) as? Int64 {
+        try conn.run("INSERT OR IGNORE INTO authors (name, sort) VALUES (?, ?)", name, sort)
+        if let id = try conn.scalar("SELECT id FROM authors WHERE name = ? COLLATE NOCASE", name) as? Int64 {
             cache[key] = id
             return id
         }
         return 0
     }
 
-    private static func getOrCreateSeries(name: String, conn: Connection, cache: inout [String: Int64]) -> Int64 {
+    private static func getOrCreateSeries(name: String, conn: Connection, cache: inout [String: Int64]) throws -> Int64 {
         let key = name.lowercased()
         if let id = cache[key] { return id }
-        _ = try? conn.run("INSERT OR IGNORE INTO series (name) VALUES (?)", name)
-        if let id = (try? conn.scalar("SELECT id FROM series WHERE name = ? COLLATE NOCASE", name)) as? Int64 {
+        try conn.run("INSERT OR IGNORE INTO series (name) VALUES (?)", name)
+        if let id = try conn.scalar("SELECT id FROM series WHERE name = ? COLLATE NOCASE", name) as? Int64 {
             cache[key] = id
             return id
         }
         return 0
     }
 
-    private static func getOrCreatePublisher(name: String, conn: Connection, cache: inout [String: Int64]) -> Int64 {
+    private static func getOrCreatePublisher(name: String, conn: Connection, cache: inout [String: Int64]) throws -> Int64 {
         let key = name.lowercased()
         if let id = cache[key] { return id }
         let sort = CalibreFunctions.titleSort(name)
-        _ = try? conn.run("INSERT OR IGNORE INTO publishers (name, sort) VALUES (?, ?)", name, sort)
-        if let id = (try? conn.scalar("SELECT id FROM publishers WHERE name = ? COLLATE NOCASE", name)) as? Int64 {
+        try conn.run("INSERT OR IGNORE INTO publishers (name, sort) VALUES (?, ?)", name, sort)
+        if let id = try conn.scalar("SELECT id FROM publishers WHERE name = ? COLLATE NOCASE", name) as? Int64 {
             cache[key] = id
             return id
         }
         return 0
     }
 
-    private static func getOrCreateTag(name: String, conn: Connection, cache: inout [String: Int64]) -> Int64 {
+    private static func getOrCreateTag(name: String, conn: Connection, cache: inout [String: Int64]) throws -> Int64 {
         let key = name.lowercased()
         if let id = cache[key] { return id }
-        _ = try? conn.run("INSERT OR IGNORE INTO tags (name) VALUES (?)", name)
-        if let id = (try? conn.scalar("SELECT id FROM tags WHERE name = ? COLLATE NOCASE", name)) as? Int64 {
+        try conn.run("INSERT OR IGNORE INTO tags (name) VALUES (?)", name)
+        if let id = try conn.scalar("SELECT id FROM tags WHERE name = ? COLLATE NOCASE", name) as? Int64 {
             cache[key] = id
             return id
         }

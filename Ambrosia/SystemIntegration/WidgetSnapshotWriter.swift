@@ -5,56 +5,6 @@ import Combine
 import Foundation
 import WidgetKit
 
-// MARK: - Widget Preferences Helpers
-
-enum WidgetRatingCeilingPreference {
-    private static let defaultsKey = WidgetAppGroup.ratingCeilingKey
-
-    static var userDefaults: UserDefaults {
-        AppEnvironment.isRunningTests
-            ? (UserDefaults(suiteName: "com.ambrosia.test-widget-preferences") ?? .standard)
-            : .standard
-    }
-
-    static func current() -> WidgetRatingCeiling {
-        if let raw = userDefaults.string(forKey: defaultsKey),
-           let value = WidgetRatingCeiling(rawValue: raw) {
-            return value
-        }
-        return .explicit
-    }
-
-    static func set(_ ceiling: WidgetRatingCeiling) {
-        userDefaults.set(ceiling.rawValue, forKey: defaultsKey)
-    }
-
-    static func currentLevel() -> Int {
-        current().level
-    }
-}
-
-enum WidgetDefaultStylePreference {
-    private static let defaultsKey = WidgetAppGroup.defaultStyleKey
-
-    static var userDefaults: UserDefaults {
-        AppEnvironment.isRunningTests
-            ? (UserDefaults(suiteName: "com.ambrosia.test-widget-preferences") ?? .standard)
-            : .standard
-    }
-
-    static func current() -> WidgetStyle {
-        if let raw = userDefaults.string(forKey: defaultsKey),
-           let value = WidgetStyle(rawValue: raw) {
-            return value
-        }
-        return .modern
-    }
-
-    static func set(_ style: WidgetStyle) {
-        userDefaults.set(style.rawValue, forKey: defaultsKey)
-    }
-}
-
 // MARK: - Widget Kind Identifiers
 
 public enum WidgetKindID {
@@ -310,7 +260,7 @@ final class WidgetSnapshotWriter {
             if let url = WidgetAppGroup.appSupportSnapshotURL {
                 try? FileManager.default.removeItem(at: url)
             }
-            Task { await WidgetLoopbackServer.shared.updateCachedPayload(nil) }
+            Task { await WidgetLoopbackServer.shared.updateCachedPayload(nil, generation: generation) }
         }
         onReloadTimelines(nil)
     }
@@ -501,7 +451,7 @@ final class WidgetSnapshotWriter {
             lastWrittenSnapshot = snapshot
 
             if !AppEnvironment.isRunningTests {
-                await WidgetLoopbackServer.shared.updateCachedPayload(payload)
+                await WidgetLoopbackServer.shared.updateCachedPayload(payload, generation: expectedGeneration)
                 _ = await WidgetLoopbackServer.shared.waitUntilListening(timeout: 2.0)
             }
             onReloadTimelines(resolvedKinds)

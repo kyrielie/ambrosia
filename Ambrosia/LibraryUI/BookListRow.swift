@@ -229,6 +229,10 @@ struct BookListRow: View, Equatable {
             statsRow
             descriptionRow
         }
+        .onChange(of: book.id) { _, _ in
+            optimisticLiked = nil
+            optimisticReadLater = nil
+        }
         .onChange(of: isLiked) { _, newLiked in
             optimisticLiked = newLiked
         }

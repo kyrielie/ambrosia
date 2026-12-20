@@ -477,8 +477,8 @@ extension ReaderPreferences {
     //
     // Column layout CSS injected into the HTML string BEFORE loadHTMLString is
     // called (see ReaderViewController.loadSpineItem), never via evaluateJavaScript
-    // after load. This is what eliminates the scroll-mode flash and the race with
-    // BaseStyles.css. See build plan invariant 2.
+    // after load. This is what eliminates the scroll-mode flash and style races
+    // with the injected reader stylesheet. See build plan invariant 2.
     //
     // Columns are placed on :root (`html`), not `body`: `html` is simultaneously
     // the column container and the scroll container, so window.scrollX maps

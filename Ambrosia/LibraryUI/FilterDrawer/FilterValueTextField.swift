@@ -10,6 +10,7 @@ struct FilterValueTextField: View {
     let field: FilterField
     let library: CalibreLibrary?
     var metaDB: AmbrosiaMetaDB?
+    var onWarmup: (@MainActor () -> Void)?
     let onSelect: (String) -> Void
 
     @State private var suggestions: [SuggestionMatch] = []
@@ -166,40 +167,20 @@ struct FilterValueTextField: View {
             return
         }
 
-        AppDelegate.shared?.session.ensureSuggestionSnapshotsLoaded()
+        onWarmup?()
 
         let capturedField = field
         let capturedLimit = Self.suggestionLimit
 
         fetchTask = Task.detached(priority: .userInitiated) {
-            try? await Task.sleep(for: .milliseconds(100))
+            try? await Task.sleep(for: LibrarySuggestionProvider.debounceDuration)
             guard !Task.isCancelled else { return }
-            let results: [SuggestionMatch]
-            switch capturedField {
-            case .tag:
-                results = await library.tagMatches(prefix: trimmed, limit: capturedLimit)
-            case .firstRelationship:
-                results = await library.tagMatches(
-                    prefix: trimmed,
-                    limit: capturedLimit,
-                    roleMask: AO3TagRole.relationship.bitMask
-                )
-            case .firstCharacter:
-                results = await library.tagMatches(
-                    prefix: trimmed,
-                    limit: capturedLimit,
-                    roleMask: AO3TagRole.character.bitMask
-                )
-            case .authorName:
-                results = await library.authorMatches(prefix: trimmed, limit: capturedLimit)
-            case .series:
-                results = await library.seriesMatches(prefix: trimmed, limit: capturedLimit)
-            case .title:
-                let titles = await library.titleSuggestions(prefix: trimmed, limit: capturedLimit)
-                results = titles.map { SuggestionMatch(value: $0, matchClass: .substring) }
-            default:
-                results = []
-            }
+            let results = await LibrarySuggestionProvider.matches(
+                query: trimmed,
+                filterField: capturedField,
+                library: library,
+                limit: capturedLimit
+            )
             guard !Task.isCancelled else { return }
             await MainActor.run {
                 suggestions     = results

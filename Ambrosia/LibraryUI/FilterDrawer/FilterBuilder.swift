@@ -40,8 +40,13 @@ enum MatchingSubqueryBuilder {
         case .matchesWord:
             let escaped = NSRegularExpression.escapedPattern(for: value)
             matcher = "a2.name REGEXP ?"; args = ["(?i)\\b\(escaped)\\b"]; negated = false
+        case .notMatchesWord:
+            let escaped = NSRegularExpression.escapedPattern(for: value)
+            matcher = "a2.name REGEXP ?"; args = ["(?i)\\b\(escaped)\\b"]; negated = true
         case .matchesRegex:
             matcher = "a2.name REGEXP ?"; args = [value]; negated = false
+        case .notMatchesRegex:
+            matcher = "a2.name REGEXP ?"; args = [value]; negated = true
         case .ratingAtMost, .ratingAtLeast:
             // Not offered for authorName (see FilterRule.availableOperators); no valid SQL shape.
             return nil
@@ -79,8 +84,13 @@ enum MatchingSubqueryBuilder {
         case .matchesWord:
             let escaped = NSRegularExpression.escapedPattern(for: value)
             matcher = "s2.name REGEXP ?"; args = ["(?i)\\b\(escaped)\\b"]; negated = false
+        case .notMatchesWord:
+            let escaped = NSRegularExpression.escapedPattern(for: value)
+            matcher = "s2.name REGEXP ?"; args = ["(?i)\\b\(escaped)\\b"]; negated = true
         case .matchesRegex:
             matcher = "s2.name REGEXP ?"; args = [value]; negated = false
+        case .notMatchesRegex:
+            matcher = "s2.name REGEXP ?"; args = [value]; negated = true
         case .ratingAtMost, .ratingAtLeast:
             // Not offered for series (see FilterRule.availableOperators); no valid SQL shape.
             return nil
@@ -314,9 +324,11 @@ extension FilterOperator {
     /// over the same value share one match set.
     var positiveForm: FilterOperator {
         switch self {
-        case .notContains: return .contains
-        case .notEquals:   return .equals
-        default:           return self
+        case .notContains:     return .contains
+        case .notEquals:       return .equals
+        case .notMatchesWord:  return .matchesWord
+        case .notMatchesRegex: return .matchesRegex
+        default:               return self
         }
     }
 }
@@ -385,7 +397,7 @@ enum TagRuleStrategy: Equatable {
     static func choose(op: FilterOperator, candidates: Set<Int>?, coveredCount: Int) -> TagRuleStrategy {
         guard let candidates else { return .unrestricted }
         switch op {
-        case .contains, .startsWith, .notContains, .matchesWord, .matchesRegex:
+        case .contains, .startsWith, .notContains, .matchesWord, .notMatchesWord, .matchesRegex, .notMatchesRegex:
             // `notContains` is evaluated as `contains` then subtracted.
             guard coveredCount > 0,
                   candidates.count * restrictionDivisor <= coveredCount else { return .unrestricted }
@@ -409,7 +421,7 @@ enum AndGroupOrdering {
         case .equals:                                                    return 1
         case .ratingAtMost, .ratingAtLeast:                              return 2
         case .contains, .startsWith, .matchesWord, .matchesRegex:        return 3
-        case .notContains, .notEquals:                                   return 4
+        case .notContains, .notEquals, .notMatchesWord, .notMatchesRegex: return 4
         }
     }
 
@@ -792,7 +804,8 @@ struct FilterBuilder {
                     )
                     switch rule.op {
                     case .contains, .equals, .startsWith, .matchesWord, .matchesRegex: idSet = idSet.intersection(memberIDs)
-                    case .notContains, .notEquals:        idSet = idSet.subtracting(memberIDs)
+                    case .notContains, .notEquals, .notMatchesWord, .notMatchesRegex:
+                        idSet = idSet.subtracting(memberIDs)
                     case .ratingAtMost, .ratingAtLeast:    break
                     }
                 }
@@ -805,7 +818,8 @@ struct FilterBuilder {
                     )
                     switch rule.op {
                     case .contains, .equals, .startsWith, .matchesWord, .matchesRegex: unionIDs.formUnion(idSet.intersection(memberIDs))
-                    case .notContains, .notEquals:        unionIDs.formUnion(idSet.subtracting(memberIDs))
+                    case .notContains, .notEquals, .notMatchesWord, .notMatchesRegex:
+                        unionIDs.formUnion(idSet.subtracting(memberIDs))
                     case .ratingAtMost, .ratingAtLeast:    break
                     }
                 }
@@ -837,7 +851,7 @@ struct FilterBuilder {
                     switch rule.op {
                     case .contains, .equals, .startsWith, .ratingAtMost, .ratingAtLeast, .matchesWord, .matchesRegex:
                         idSet = idSet.intersection(memberIDs)
-                    case .notContains, .notEquals:
+                    case .notContains, .notEquals, .notMatchesWord, .notMatchesRegex:
                         idSet = idSet.subtracting(memberIDs)
                     }
                 }
@@ -849,7 +863,7 @@ struct FilterBuilder {
                     switch rule.op {
                     case .contains, .equals, .startsWith, .ratingAtMost, .ratingAtLeast, .matchesWord, .matchesRegex:
                         unionIDs.formUnion(idSet.intersection(memberIDs))
-                    case .notContains, .notEquals:
+                    case .notContains, .notEquals, .notMatchesWord, .notMatchesRegex:
                         unionIDs.formUnion(idSet.subtracting(memberIDs))
                     }
                 }
@@ -987,7 +1001,7 @@ struct FilterBuilder {
             switch rule.op {
             case .contains, .equals, .startsWith, .matchesWord, .matchesRegex:
                 unionIDs.formUnion(baseSet.intersection(memberIDs))
-            case .notContains, .notEquals:
+            case .notContains, .notEquals, .notMatchesWord, .notMatchesRegex:
                 unionIDs.formUnion(baseSet.subtracting(memberIDs))
             case .ratingAtMost, .ratingAtLeast:
                 break
@@ -999,7 +1013,7 @@ struct FilterBuilder {
             switch rule.op {
             case .contains, .equals, .startsWith, .ratingAtMost, .ratingAtLeast, .matchesWord, .matchesRegex:
                 unionIDs.formUnion(baseSet.intersection(memberIDs))
-            case .notContains, .notEquals:
+            case .notContains, .notEquals, .notMatchesWord, .notMatchesRegex:
                 unionIDs.formUnion(baseSet.subtracting(memberIDs))
             }
         }
@@ -1237,8 +1251,12 @@ struct FilterBuilder {
             return lowerNames.contains { $0.hasPrefix(value) }
         case .matchesWord:
             return lowerNames.contains { RegexCache.shared.matchesWord(word: value, in: $0) }
+        case .notMatchesWord:
+            return !lowerNames.contains { RegexCache.shared.matchesWord(word: value, in: $0) }
         case .matchesRegex:
             return lowerNames.contains { RegexCache.shared.matchesRegex(pattern: value, in: $0) }
+        case .notMatchesRegex:
+            return !lowerNames.contains { RegexCache.shared.matchesRegex(pattern: value, in: $0) }
         case .ratingAtMost, .ratingAtLeast:
             // Not offered for series (see FilterRule.availableOperators), matching
             // MatchingSubqueryBuilder.seriesFragment's own "no valid SQL shape" nil.
@@ -1432,12 +1450,7 @@ extension CalibreLibrary {
     /// falls through to the live Calibre query, never both) -- see the plan's
     /// §4.3 for why that partition is a named precondition, not incidental.
     func authorMatchIDs(nameFragment: String, op: FilterOperator, metaDB: AmbrosiaMetaDB?) async -> Set<Int> {
-        let positiveOp: FilterOperator
-        switch op {
-        case .notContains: positiveOp = .contains
-        case .notEquals:   positiveOp = .equals
-        default:           positiveOp = op
-        }
+        let positiveOp = op.positiveForm
 
         func calibreMatches(excluding coverage: Set<Int>) -> Set<Int> {
             guard let (fragment, args) = MatchingSubqueryBuilder.authorFragment(op: positiveOp, value: nameFragment) else {
@@ -1485,12 +1498,7 @@ extension CalibreLibrary {
                            tagExpansions: [String: [String]], metaDB: AmbrosiaMetaDB?,
                            coverage: TagCoverage? = nil,
                            candidates: Set<Int>? = nil) async -> Set<Int> {
-        let positiveOp: FilterOperator
-        switch op {
-        case .notContains: positiveOp = .contains
-        case .notEquals:   positiveOp = .equals
-        default:           positiveOp = op
-        }
+        let positiveOp = op.positiveForm
         let tagType: String?
         switch field {
         case .rating:   tagType = "rating"
@@ -1731,8 +1739,13 @@ extension CalibreLibrary {
         case .matchesWord:
             let escaped = NSRegularExpression.escapedPattern(for: value)
             return ("\(column) REGEXP ?", ["(?i)\\b\(escaped)\\b"])
+        case .notMatchesWord:
+            let escaped = NSRegularExpression.escapedPattern(for: value)
+            return ("\(null)NOT (\(column) REGEXP ?)\(end)", ["(?i)\\b\(escaped)\\b"])
         case .matchesRegex:
             return ("\(column) REGEXP ?", [value])
+        case .notMatchesRegex:
+            return ("\(null)NOT (\(column) REGEXP ?)\(end)", [value])
         case .ratingAtMost, .ratingAtLeast:
             return ("\(column) = ?", [value])
         }
@@ -1754,12 +1767,12 @@ extension CalibreLibrary {
             args = terms.map { "%\(LibraryQueryHelpers.escapeLikePattern($0))%" as Binding? }
             return tagMembershipFragment(matcher: matcher, args: args, negated: true)
         case .equals, .ratingAtMost, .ratingAtLeast:
-            matcher = terms.map { _ in "t2.name = ?" }.joined(separator: " OR ")
-            args = terms.map { $0 as Binding? }
+            matcher = terms.map { _ in "LOWER(t2.name) = ?" }.joined(separator: " OR ")
+            args = terms.map { $0.lowercased() as Binding? }
             return tagMembershipFragment(matcher: matcher, args: args, negated: false)
         case .notEquals:
-            matcher = terms.map { _ in "t2.name = ?" }.joined(separator: " OR ")
-            args = terms.map { $0 as Binding? }
+            matcher = terms.map { _ in "LOWER(t2.name) = ?" }.joined(separator: " OR ")
+            args = terms.map { $0.lowercased() as Binding? }
             return tagMembershipFragment(matcher: matcher, args: args, negated: true)
         case .startsWith:
             matcher = terms.map { _ in "t2.name LIKE ? ESCAPE '\\'" }.joined(separator: " OR ")
@@ -1770,10 +1783,19 @@ extension CalibreLibrary {
             matcher = escaped.map { _ in "t2.name REGEXP ?" }.joined(separator: " OR ")
             args = escaped.map { "(?i)\\b\($0)\\b" as Binding? }
             return tagMembershipFragment(matcher: matcher, args: args, negated: false)
+        case .notMatchesWord:
+            let escaped = terms.map { NSRegularExpression.escapedPattern(for: $0) }
+            matcher = escaped.map { _ in "t2.name REGEXP ?" }.joined(separator: " OR ")
+            args = escaped.map { "(?i)\\b\($0)\\b" as Binding? }
+            return tagMembershipFragment(matcher: matcher, args: args, negated: true)
         case .matchesRegex:
             matcher = terms.map { _ in "t2.name REGEXP ?" }.joined(separator: " OR ")
             args = terms.map { $0 as Binding? }
             return tagMembershipFragment(matcher: matcher, args: args, negated: false)
+        case .notMatchesRegex:
+            matcher = terms.map { _ in "t2.name REGEXP ?" }.joined(separator: " OR ")
+            args = terms.map { $0 as Binding? }
+            return tagMembershipFragment(matcher: matcher, args: args, negated: true)
         }
     }
 
@@ -1802,9 +1824,9 @@ extension CalibreLibrary {
     private func ao3TagFragment(op: FilterOperator, value: String) -> (String, [Binding?])? {
         switch op {
         case .equals:
-            return MatchingSubqueryBuilder.tagFragment(matcher: "t2.name = ?", args: [value], negated: false)
+            return MatchingSubqueryBuilder.tagFragment(matcher: "LOWER(t2.name) = ?", args: [value.lowercased()], negated: false)
         case .notEquals:
-            return MatchingSubqueryBuilder.tagFragment(matcher: "t2.name = ?", args: [value], negated: true)
+            return MatchingSubqueryBuilder.tagFragment(matcher: "LOWER(t2.name) = ?", args: [value.lowercased()], negated: true)
         case .contains:
             let escaped = LibraryQueryHelpers.escapeLikePattern(value)
             return MatchingSubqueryBuilder.tagFragment(matcher: "t2.name LIKE ? ESCAPE '\\'", args: ["%\(escaped)%"], negated: false)
@@ -1817,8 +1839,13 @@ extension CalibreLibrary {
         case .matchesWord:
             let escaped = NSRegularExpression.escapedPattern(for: value)
             return MatchingSubqueryBuilder.tagFragment(matcher: "t2.name REGEXP ?", args: ["(?i)\\b\(escaped)\\b"], negated: false)
+        case .notMatchesWord:
+            let escaped = NSRegularExpression.escapedPattern(for: value)
+            return MatchingSubqueryBuilder.tagFragment(matcher: "t2.name REGEXP ?", args: ["(?i)\\b\(escaped)\\b"], negated: true)
         case .matchesRegex:
             return MatchingSubqueryBuilder.tagFragment(matcher: "t2.name REGEXP ?", args: [value], negated: false)
+        case .notMatchesRegex:
+            return MatchingSubqueryBuilder.tagFragment(matcher: "t2.name REGEXP ?", args: [value], negated: true)
 
         case .ratingAtMost:
             guard let rating = AO3Rating(rawValue: value) else {

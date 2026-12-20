@@ -556,24 +556,26 @@ actor LocalFeedServer {
             // buildJSONFeed for why (a client-supplied item count no longer
             // bounds per-request EPUB-parse work once grouping can multiply the
             // cost of a single item).
+            let encodedID = collectionID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? collectionID
             let perPage: Int? = request.query["per_page"].flatMap { Int($0) }
             let result = try await buildJSONFeed(
                 title: "\(collection.name)",
                 feedDescription: "Books in the \(collection.name) collection",
                 calibreIDs: memberIDs,
-                feedURL: "\(baseURL)/feed/collection/\(collectionID).json",
+                feedURL: "\(baseURL)/feed/collection/\(encodedID).json",
                 page: page,
                 perPage: perPage,
                 ifNoneMatch: ifNoneMatchHeader(request)
             )
             return await httpResponse(for: result, request: request, contentType: "application/feed+json; charset=utf-8") { $0 }
         case .sqlite:
+            let encodedID = collectionID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? collectionID
             let baseURL = localNetworkURLSync ?? "http://localhost:\(port)"
             let page = request.query["page"].flatMap { Int($0) } ?? 1
             let wireVersion = request.query["wire_version"].flatMap { Int32($0) }
             return try await buildSQLiteTransferResponse(
                 calibreIDs: memberIDs,
-                feedURL: "\(baseURL)/feed/collection/\(collectionID).sqlite",
+                feedURL: "\(baseURL)/feed/collection/\(encodedID).sqlite",
                 page: page,
                 wireVersion: wireVersion
             )
@@ -2005,9 +2007,11 @@ actor LocalFeedServer {
                     wireVersion: wireVersion,
                     at: tempURL
                 )
-                let fileData = try Data(contentsOf: tempURL)
-                let nsData = fileData as NSData
-                return try nsData.compressed(using: .lzfse) as Data
+                return try autoreleasepool {
+                    let fileData = try Data(contentsOf: tempURL)
+                    let nsData = fileData as NSData
+                    return try nsData.compressed(using: .lzfse) as Data
+                }
             } catch {
                 #if DEBUG
                 print("[LocalFeedServer] sqlite transfer build/compress failed: \(error)")

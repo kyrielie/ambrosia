@@ -38,7 +38,7 @@ final class RuleMatchCache: @unchecked Sendable {
     func members(for key: RuleMatchKey, revision: Int) -> Set<Int>? {
         lock.lock()
         defer { lock.unlock() }
-        guard let ids = cache[RuleMatchCacheKey(rule: key, bookTagsRevision: revision)] else { return nil }
+        guard let ids = cache.get(RuleMatchCacheKey(rule: key, bookTagsRevision: revision)) else { return nil }
         return Set(ids)
     }
 
@@ -51,6 +51,12 @@ final class RuleMatchCache: @unchecked Sendable {
         defer { lock.unlock() }
         cache.set(sorted, for: RuleMatchCacheKey(rule: key, bookTagsRevision: revision))
         return true
+    }
+
+    func trim(toFraction fraction: Double) {
+        lock.lock()
+        defer { lock.unlock() }
+        cache.trim(toFraction: fraction)
     }
 
     func removeAll() {

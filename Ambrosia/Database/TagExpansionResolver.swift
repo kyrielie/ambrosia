@@ -31,4 +31,22 @@ enum TagExpansionResolver {
         guard let metaDB, !terms.isEmpty else { return [:] }
         return await metaDB.expandedTermsBatch(for: terms)
     }
+
+    /// Resolves synonym expansions for every enabled `.tag` visibility rule
+    /// via a single batched `AmbrosiaMetaDB` call so canonicalized blacklist
+    /// and allowlist rules match synonym-tagged works.
+    static func visibilityTagExpansions(
+        for rules: [VisibilityRule],
+        metaDB: AmbrosiaMetaDB?
+    ) async -> [String: [String]] {
+        guard let metaDB else { return [:] }
+        let tagValues = Set(
+            rules
+                .filter { $0.enabled && $0.field == .tag }
+                .map { $0.value.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+        )
+        guard !tagValues.isEmpty else { return [:] }
+        return await metaDB.expandedTermsBatch(for: Array(tagValues))
+    }
 }

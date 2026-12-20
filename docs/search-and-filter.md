@@ -205,3 +205,23 @@ never stored in `ruleMatchCache`, which holds global sets only.
 ### Known Limitations
 
 - **Non-ASCII Folding in SQLite**: SQLite's built-in `lower()` folds ASCII characters only unless an ICU extension is registered. In `firstListedPositions`, a non-ASCII target like `éowyn/faramir` will not match a stored title-cased `Éowyn/Faramir` because SQLite leaves `É` unchanged in uppercase. Ambrosia's Swift-side tag indexing and the new first-listed position engine resolve case folding in Swift via `lowercased()` / `TagVariantKey` to guarantee Unicode-safe matching across all languages and scripts.
+
+## Pass 5 Remediation Notes (Search, Filter & Visibility Consistency)
+
+- `.semantic` suggestions never construct `.fulltext` `FilterRule`s (`SuggestionKind.filterField` and `FilterRuleFactory.rule(for:)` return `nil` for `.semantic`); `LibraryWindowController` commits them via `FilterRuleFactory.semanticQueryString(for:)`.
+- `FilterOperator` supports `.notMatchesWord` and `.notMatchesRegex` end-to-end across `SearchQueryParser.asFilterRules`, `FilterBuilder`, `AmbrosiaMetaDB+AO3Metadata`, `FilterRibbonPills`, and `AO3FilterPopupState`.
+- Exact tag matching (`=`) is case-insensitive (`LOWER(...)`) across `CalibreLibrarySearch`, `FilterBuilder` (`expandedTagFragment` and `ao3TagFragment`), and `AmbrosiaMetaDB.bookTagMatchIDsBatch`.
+- `VisibilityRuleEngine` accepts `tagExpansions` resolved via `TagExpansionResolver.visibilityTagExpansions(for:metaDB:)` so canonicalized `.tag` blacklist/allowlist rules match synonym-tagged works consistently in both `LibrarySession` and `VisibilityRulesWindowController`.
+- `RegexCache.validate(pattern:)` surfaces invalid or overlong regex patterns via `FilterRule.regexValidationError` (rendered inline in `FilterRuleRow`) and `SearchQuery.regexValidationErrors`.
+
+## Pass 6 Remediation Notes (Unified Autocomplete on `SuggestionStore`)
+
+- `Ambrosia/Database/Suggestions/LibrarySuggestionProvider.swift` is the single autocomplete coordinator backed by `SuggestionStore` (`SuggestionSnapshot` + `SuggestionScorer`) with a canonical 100 ms debounce (`debounceDuration` / `debounceNanoseconds`).
+- Search Bar (`SearchSuggestionsView.swift`), Filter Drawer (`FilterValueTextField.swift` + `FilterDrawerView.swift`), AO3 Filter Popup (`AO3FilterFacetController.swift` + `AO3FilterPopupView.swift`), and Visibility Rules / facet browser (`LibraryFacetBrowserView.swift`) all share `LibrarySuggestionProvider`.
+- `FilterValueTextField` receives an injected `onWarmup` closure from `FilterDrawerView` instead of calling `AppDelegate.shared`.
+- `AmbrosiaMetaDB.searchTags` is used only when `fandomContext` is non-empty or when a snapshot has not yet warmed.
+
+## Pass 8 Remediation Notes (Blacklist Responsiveness & 4-Way Facet Sort)
+
+- `VisibilityRulesView` offloads `VisibilityRuleEngine.previewImpact` (in `handleFacetSelection`) and `VisibilityRuleEngine.firstMatchingBlockRule` (in `reload`) into cancellable `Task.detached(priority: .userInitiated)` work instead of blocking `@MainActor`, displaying an inline progress indicator while impact is computed.
+- `FacetSortOrder` supports all four sort modes: `.mostCommon` ("Most Common"), `.leastCommon` ("Least Common"), `.alphabetical` ("A to Z"), and `.reverseAlphabetical` ("Z to A") across `browseFacets`, `browseSeriesFacets`, `browseRatingFacets`, and `LibraryFacetBrowserView`.

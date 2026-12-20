@@ -21,6 +21,19 @@ public final class RegexCache: @unchecked Sendable {
 
     public static let maxPatternLength = 512
 
+    /// Validates regex syntax and length limit, returning a user-facing error message or nil if valid.
+    public static func validate(pattern: String, options: NSRegularExpression.Options = [.caseInsensitive]) -> String? {
+        if pattern.utf16.count > maxPatternLength {
+            return "Regex pattern exceeds maximum length of \(maxPatternLength) characters."
+        }
+        do {
+            _ = try NSRegularExpression(pattern: pattern, options: options)
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
     public func regex(for pattern: String, options: NSRegularExpression.Options = [.caseInsensitive]) -> NSRegularExpression? {
         guard pattern.utf16.count <= Self.maxPatternLength else {
             return nil
@@ -30,6 +43,10 @@ public final class RegexCache: @unchecked Sendable {
         defer { lock.unlock() }
 
         if let existing = cache[key] {
+            if order.last != key {
+                order.removeAll { $0 == key }
+                order.append(key)
+            }
             return existing
         }
         guard let compiled = try? NSRegularExpression(pattern: pattern, options: options) else {

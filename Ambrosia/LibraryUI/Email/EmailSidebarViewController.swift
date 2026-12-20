@@ -432,33 +432,57 @@ final class EmailSidebarViewController: NSViewController,
 
         menu.addItem(.separator())
 
-        // Like / Unlike
-        if isBulk {
-            let likeItem = NSMenuItem(title: "Like Selected", action: #selector(contextLike(_:)), keyEquivalent: "")
-            likeItem.target = self
-            likeItem.representedObject = ["books": selectedBooks, "liked": true] as [String: Any]
-            menu.addItem(likeItem)
-            let unlikeItem = NSMenuItem(title: "Unlike Selected", action: #selector(contextLike(_:)), keyEquivalent: "")
-            unlikeItem.target = self
-            unlikeItem.representedObject = ["books": selectedBooks, "liked": false] as [String: Any]
-            menu.addItem(unlikeItem)
-        } else {
-            let likeTitle = likedIDs.contains(book.id) ? "Unlike" : "Like"
-            let likeItem  = NSMenuItem(title: likeTitle, action: #selector(contextLike(_:)), keyEquivalent: "")
-            likeItem.target = self
-            likeItem.representedObject = ["books": selectedBooks, "liked": !likedIDs.contains(book.id)] as [String: Any]
-            menu.addItem(likeItem)
-        }
+        // Like / Unlike & Read Later (series-aware when right-clicking a single grouped series)
+        if !isBulk, case .series(let series) = items[row] {
+            if series.isFlaggable {
+                let seriesLiked = series.seriesID.map { likedSeriesFlags[$0] != nil } ?? false
+                let likeItem = NSMenuItem(
+                    title: seriesLiked ? "Unlike Series" : "Like Series",
+                    action: #selector(contextToggleSeriesLiked(_:)),
+                    keyEquivalent: ""
+                )
+                likeItem.target = self
+                likeItem.representedObject = series
+                menu.addItem(likeItem)
 
-        let singleReadLaterTitle = readLaterIDs.contains(book.id) ? "Remove from Read Later" : "Add to Read Later"
-        let readLaterItem = NSMenuItem(
-            title: isBulk ? "Add Selected to Read Later" : singleReadLaterTitle,
-            action: #selector(contextReadLater(_:)),
-            keyEquivalent: ""
-        )
-        readLaterItem.target = self
-        readLaterItem.representedObject = selectedBooks
-        menu.addItem(readLaterItem)
+                let seriesReadLater = series.seriesID.map { readLaterSeriesFlags[$0] != nil } ?? false
+                let readLaterItem = NSMenuItem(
+                    title: seriesReadLater ? "Remove Series from Read Later" : "Add Series to Read Later",
+                    action: #selector(contextToggleSeriesReadLater(_:)),
+                    keyEquivalent: ""
+                )
+                readLaterItem.target = self
+                readLaterItem.representedObject = series
+                menu.addItem(readLaterItem)
+            }
+        } else {
+            if isBulk {
+                let likeItem = NSMenuItem(title: "Like Selected", action: #selector(contextLike(_:)), keyEquivalent: "")
+                likeItem.target = self
+                likeItem.representedObject = ["books": selectedBooks, "liked": true] as [String: Any]
+                menu.addItem(likeItem)
+                let unlikeItem = NSMenuItem(title: "Unlike Selected", action: #selector(contextLike(_:)), keyEquivalent: "")
+                unlikeItem.target = self
+                unlikeItem.representedObject = ["books": selectedBooks, "liked": false] as [String: Any]
+                menu.addItem(unlikeItem)
+            } else {
+                let likeTitle = likedIDs.contains(book.id) ? "Unlike" : "Like"
+                let likeItem  = NSMenuItem(title: likeTitle, action: #selector(contextLike(_:)), keyEquivalent: "")
+                likeItem.target = self
+                likeItem.representedObject = ["books": selectedBooks, "liked": !likedIDs.contains(book.id)] as [String: Any]
+                menu.addItem(likeItem)
+            }
+
+            let singleReadLaterTitle = readLaterIDs.contains(book.id) ? "Remove from Read Later" : "Add to Read Later"
+            let readLaterItem = NSMenuItem(
+                title: isBulk ? "Add Selected to Read Later" : singleReadLaterTitle,
+                action: #selector(contextReadLater(_:)),
+                keyEquivalent: ""
+            )
+            readLaterItem.target = self
+            readLaterItem.representedObject = selectedBooks
+            menu.addItem(readLaterItem)
+        }
 
         let markReadItem = NSMenuItem(title: isBulk ? "Mark Selected as Read" : "Mark as Read", action: #selector(contextMarkRead(_:)), keyEquivalent: "")
         markReadItem.target = self
@@ -537,6 +561,16 @@ final class EmailSidebarViewController: NSViewController,
     @objc private func contextReadLater(_ sender: NSMenuItem) {
         guard let books = sender.representedObject as? [CalibreBook] else { return }
         onContextMenuReadLater?(books)
+    }
+
+    @objc private func contextToggleSeriesLiked(_ sender: NSMenuItem) {
+        guard let series = sender.representedObject as? SeriesGroup else { return }
+        onToggleSeriesLiked?(series)
+    }
+
+    @objc private func contextToggleSeriesReadLater(_ sender: NSMenuItem) {
+        guard let series = sender.representedObject as? SeriesGroup else { return }
+        onToggleSeriesReadLater?(series)
     }
 
     @objc private func contextShowCollectionPicker(_ sender: NSMenuItem) {
@@ -1239,15 +1273,17 @@ final class EmailBookCellView: NSTableCellView {
 
 extension EmailSidebarViewController {
     func openSelectedItemInReader() {
-        let row = tableView.selectedRow
-        guard row >= 0, row < items.count else { return }
-        switch items[row] {
-        case .book(let book):
-            AppDelegate.shared?.openReaderWindow(book: book)
-        case .series(let series):
-            AppDelegate.shared?.openReaderWindow(target: .series(series))
-        case .orphanedSeriesEntry(let book, _):
-            AppDelegate.shared?.openReaderWindow(book: book)
+        let rows = tableView.selectedRowIndexes
+        guard !rows.isEmpty else { return }
+        for row in rows where row >= 0 && row < items.count {
+            switch items[row] {
+            case .book(let book):
+                AppDelegate.shared?.openReaderWindow(book: book)
+            case .series(let series):
+                AppDelegate.shared?.openReaderWindow(target: .series(series))
+            case .orphanedSeriesEntry(let book, _):
+                AppDelegate.shared?.openReaderWindow(book: book)
+            }
         }
     }
 

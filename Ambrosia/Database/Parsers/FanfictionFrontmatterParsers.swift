@@ -558,9 +558,5 @@ private func parseList(_ raw: String) -> [String] {
 }
 
 private func firstMatch(in string: String, pattern: String) -> String? {
-    guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
-    let ns = string as NSString
-    guard let match = regex.firstMatch(in: string, range: NSRange(location: 0, length: ns.length)),
-          match.numberOfRanges > 1 else { return nil }
-    return ns.substring(with: match.range(at: 1))
+    String.firstRegexCapture(in: string, pattern: pattern)
 }

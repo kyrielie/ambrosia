@@ -485,7 +485,7 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
         guard menu === sortMenuToolbarItem?.menu else { return }
         let current = toolbarState?.sortField
         let isRandom = current == .random
-        let hasKudos = AppDelegate.shared?.session.hasKudosData ?? false
+        let hasKudos = session?.hasKudosData ?? false
         let hasSearch = !(searchToolbarItem?.searchField.stringValue.trimmingCharacters(in: .whitespaces).isEmpty ?? true)
             || !(toolbarState?.searchText.trimmingCharacters(in: .whitespaces).isEmpty ?? true)
             || (toolbarState?.hasActiveFilter ?? false)
@@ -815,7 +815,7 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
         let text = field.stringValue.trimmingCharacters(in: .whitespaces)
         guard !text.isEmpty else { closeSuggestionPanel(); return }
 
-        let metaDB = AppDelegate.shared?.session.metaDB
+        let metaDB = session?.metaDB
 
         // Multi-token scoped search check (e.g. "author:Alice tag:Romance")
         let multiQuery = SearchQueryParser.parseMultiToken(text)
@@ -834,7 +834,7 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
                     return tag
                 }
                 guard !Task.isCancelled,
-                      AppDelegate.shared?.session.metaDB === metaDB,
+                      session?.metaDB === metaDB,
                       self.searchToolbarItem?.searchField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) == committedText else {
                     return
                 }
@@ -862,7 +862,7 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
                 guard let self else { return }
                 let resolved = await metaDB.canonicalTerm(for: query.tagTerms[0])
                 guard !Task.isCancelled,
-                      AppDelegate.shared?.session.metaDB === metaDB,
+                      session?.metaDB === metaDB,
                       self.searchToolbarItem?.searchField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) == committedText else {
                     return
                 }
@@ -904,7 +904,7 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
     /// Commits a suggestion row tap: always produces a filter rule and clears the field.
     private func commitSuggestion(_ suggestion: SearchSuggestion) {
         if suggestion.kind == .semantic {
-            let semanticQuery = "semantic:\(suggestion.value)"
+            let semanticQuery = FilterRuleFactory.semanticQueryString(for: suggestion.value)
             searchToolbarItem?.searchField.stringValue = semanticQuery
             toolbarState?.searchText = semanticQuery
             focusLibraryList(selectFirstIfEmpty: false)
@@ -913,11 +913,11 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
         }
 
         searchCommitTask?.cancel()
-        let metaDB = AppDelegate.shared?.session.metaDB
+        let metaDB = session?.metaDB
         searchCommitTask = Task { @MainActor [weak self] in
             guard let self else { return }
-            let rule = await FilterRuleFactory.rule(for: suggestion, metaDB: metaDB)
-            guard !Task.isCancelled, AppDelegate.shared?.session.metaDB === metaDB else { return }
+            guard let rule = await FilterRuleFactory.rule(for: suggestion, metaDB: metaDB) else { return }
+            guard !Task.isCancelled, session?.metaDB === metaDB else { return }
             LibraryFilterDebug.log("commit.suggestion", [
                 "kind": "\(suggestion.kind)",
                 "value": suggestion.value,

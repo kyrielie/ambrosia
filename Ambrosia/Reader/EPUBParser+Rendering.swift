@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 import SwiftSoup
 import ZIPFoundation
 
@@ -8,6 +9,7 @@ import ZIPFoundation
 // See EPUBParser.swift for the core type and its shared archive helpers
 // (openArchive(), extract(_:from:)) that the methods below call into.
 extension EPUBParser {
+    private static let renderLogger = Logger(subsystem: "com.kyrielie.ambrosia", category: "EPUBRendering")
 
     // MARK: - html(for:userCSS:)
 
@@ -127,7 +129,10 @@ extension EPUBParser {
         for item in spine {
             guard let entry = archive[item.href],
                   let data  = Self.extract(entry, from: archive)
-            else { continue }
+            else {
+                Self.renderLogger.warning("Skipping unreadable or missing spine item \(item.href, privacy: .public)")
+                continue
+            }
 
             let raw = String(data: data, encoding: .utf8)
                 ?? String(data: data, encoding: .isoLatin1)
@@ -238,9 +243,11 @@ extension EPUBParser {
     }
 
     /// Returns the plain text (no HTML tags) of a spine item.
-    /// Character lengths are UTF-16 code units — matches the JS TreeWalker
+    /// Character lengths are UTF-16 code units, matching the JS TreeWalker
     /// counting convention in PaginationJS and HighlightBridge.
-    func plainText(for item: SpineItem) throws -> String {
+    /// Pass `options` to apply the same rendered DOM transforms used by
+    /// `sanitise` / `extractBodyContent` so UTF-16 offsets stay aligned (Invariant 5).
+    func plainText(for item: SpineItem, options: DOMTransformOptions? = nil) throws -> String {
         let archive = try openArchive()
         guard let entry = archive[item.href],
               let data  = Self.extract(entry, from: archive)
@@ -249,10 +256,19 @@ extension EPUBParser {
         let raw = String(data: data, encoding: .utf8)
             ?? String(data: data, encoding: .isoLatin1)
             ?? ""
+        return Self.plainText(fromXHTML: raw, options: options)
+    }
+
+    /// Extracts UTF-16-aligned plain text from raw XHTML using optional rendered DOM transforms.
+    static func plainText(fromXHTML raw: String, options: DOMTransformOptions? = nil) -> String {
         guard let doc = Self.parseDocument(raw) else {
             return Self.stripAllTags(from: raw)
         }
-        Self.cleanDOM(doc, removeParagraphIndents: false, collapseSpacerParagraphs: false)
+        if let options {
+            Self.applyDOMTransforms(to: doc, options: options)
+        } else {
+            Self.cleanDOM(doc, removeParagraphIndents: false, collapseSpacerParagraphs: false)
+        }
         guard let body = doc.body() else { return "" }
         var parts: [String] = []
         func collectTextNodes(_ node: Node) {
@@ -283,8 +299,15 @@ extension EPUBParser {
         hideStandardAO3Afterword: Bool = false,
         ao3Record: AO3MetadataRecord? = nil
     ) -> String {
+        let effectiveFirstSpine = isFirstSpineItem ?? (spineIndex == 0)
         guard let doc = parseDocument(xhtml) else {
-            return fallbackSanitise(xhtml, userCSS: userCSS, spineIndex: spineIndex)
+            return fallbackSanitise(
+                xhtml,
+                userCSS: userCSS,
+                spineIndex: spineIndex,
+                isFirstSpineItem: effectiveFirstSpine,
+                removeParagraphIndents: removeParagraphIndents
+            )
         }
 
         applyDOMTransforms(
@@ -318,7 +341,13 @@ extension EPUBParser {
         if let html = try? doc.outerHtml() {
             return html
         }
-        return fallbackSanitise(xhtml, userCSS: userCSS, spineIndex: spineIndex)
+        return fallbackSanitise(
+            xhtml,
+            userCSS: userCSS,
+            spineIndex: spineIndex,
+            isFirstSpineItem: effectiveFirstSpine,
+            removeParagraphIndents: removeParagraphIndents
+        )
     }
 
     /// Extracts the content between <body> and </body> tags, or the whole string if not found,
@@ -358,13 +387,29 @@ extension EPUBParser {
         return (try? doc.html()) ?? ""
     }
 
-    private struct DOMTransformOptions {
+    struct DOMTransformOptions: Sendable {
         let isFirstSpineItem: Bool
         let removeParagraphIndents: Bool
         let collapseSpacerParagraphs: Bool
         let ao3Order: AO3WorkLayoutOrder
         let hideStandardAO3Afterword: Bool
         let ao3Record: AO3MetadataRecord?
+
+        init(
+            isFirstSpineItem: Bool = false,
+            removeParagraphIndents: Bool = false,
+            collapseSpacerParagraphs: Bool = false,
+            ao3Order: AO3WorkLayoutOrder = .ao3Web,
+            hideStandardAO3Afterword: Bool = false,
+            ao3Record: AO3MetadataRecord? = nil
+        ) {
+            self.isFirstSpineItem = isFirstSpineItem
+            self.removeParagraphIndents = removeParagraphIndents
+            self.collapseSpacerParagraphs = collapseSpacerParagraphs
+            self.ao3Order = ao3Order
+            self.hideStandardAO3Afterword = hideStandardAO3Afterword
+            self.ao3Record = ao3Record
+        }
     }
 
     /// Shared DOM cleanup and AO3 preface/afterword formatting used by both paginated and scroll rendering.
@@ -651,7 +696,7 @@ extension EPUBParser {
     /// and .wide to multiline/long tag categories (Fandoms, Relationships, Characters, Tags).
     private static func formatAO3PrefaceCardDOM(
         in doc: Document,
-        order: AO3WorkLayoutOrder = ReaderPreferences.shared.ao3WorkLayoutOrder
+        order: AO3WorkLayoutOrder
     ) {
         guard let preface = try? doc.select("#preface").first() else { return }
         _ = try? preface.addClass("ao3-preface-card")
@@ -734,7 +779,7 @@ extension EPUBParser {
     @discardableResult
     private static func replaceAO3TitlePageDOM(
         in doc: Document,
-        order: AO3WorkLayoutOrder = ReaderPreferences.shared.ao3WorkLayoutOrder
+        order: AO3WorkLayoutOrder
     ) -> Bool {
         guard let preface = try? doc.select("#preface").first(),
               let byline = try? preface.select("div.byline").first() else { return false }
@@ -830,11 +875,33 @@ extension EPUBParser {
         return true
     }
 
+    /// Shared regex-based cleanup applied by both paginated and scroll fallback paths.
+    static func applyFallbackBodyTransforms(
+        _ html: String,
+        isFirstSpineItem: Bool,
+        removeParagraphIndents: Bool
+    ) -> String {
+        var result = html
+        if removeParagraphIndents {
+            result = result.replacingOccurrences(
+                of: "(?i)(<(?:p|div|li|h[1-6]|blockquote|td|th)[^>]*>)[ \\t\u{00A0}\u{2002}\u{2003}\u{3000}]+",
+                with: "$1",
+                options: .regularExpression
+            )
+        }
+        if isFirstSpineItem {
+            result = stripPrefaceHeading(result)
+        }
+        return result
+    }
+
     /// Fallback sanitisation using regular expressions if SwiftSoup parsing fails on severely malformed markup.
     private static func fallbackSanitise(
         _ xhtml: String,
         userCSS: String,
-        spineIndex: Int
+        spineIndex: Int,
+        isFirstSpineItem: Bool,
+        removeParagraphIndents: Bool
     ) -> String {
         var html = xhtml
         let regexes = [
@@ -854,6 +921,12 @@ extension EPUBParser {
         for pattern in regexes {
             html = html.replacingOccurrences(of: pattern, with: "", options: .regularExpression)
         }
+
+        html = applyFallbackBodyTransforms(
+            html,
+            isFirstSpineItem: isFirstSpineItem,
+            removeParagraphIndents: removeParagraphIndents
+        )
 
         let injection = """
         <style>
@@ -877,24 +950,19 @@ extension EPUBParser {
         isFirstSpineItem: Bool,
         removeParagraphIndents: Bool
     ) -> String {
-        var html = fallbackSanitise(xhtml, userCSS: "", spineIndex: 0)
-        if removeParagraphIndents {
-            html = html.replacingOccurrences(
-                of: #"(?i)(<(?:p|div|li|h[1-6]|blockquote|td|th)[^>]*>)[ \t]+"#,
-                with: "$1", options: .regularExpression)
-        }
-        var body: String
+        let html = fallbackSanitise(
+            xhtml,
+            userCSS: "",
+            spineIndex: 0,
+            isFirstSpineItem: isFirstSpineItem,
+            removeParagraphIndents: removeParagraphIndents
+        )
         if let bodyStart = html.range(of: "<body", options: .caseInsensitive),
            let bodyTagEnd = html[bodyStart.lowerBound...].range(of: ">"),
            let bodyClose  = html.range(of: "</body>", options: .caseInsensitive) {
-            body = String(html[bodyTagEnd.upperBound..<bodyClose.lowerBound])
-        } else {
-            body = html
+            return String(html[bodyTagEnd.upperBound..<bodyClose.lowerBound])
         }
-        if isFirstSpineItem {
-            body = stripPrefaceHeading(body)
-        }
-        return body
+        return html
     }
 
     /// Strips a redundant "Preface" heading (AO3 uses <h2 class="toc-heading">

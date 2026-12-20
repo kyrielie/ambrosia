@@ -635,9 +635,7 @@ extension AmbrosiaMetaDB {
         let clampedLimit = max(1, limit)
         let fetchLimit = clampedLimit + 1
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let orderClause = sortOrder == .alphabetical
-            ? "name COLLATE NOCASE ASC, cnt DESC"
-            : "cnt DESC, name COLLATE NOCASE ASC"
+        let orderClause = sortOrder.sqlOrderClause
 
         let rawRows: [(name: String, count: Int)]
         if field == .author {
@@ -676,9 +674,7 @@ extension AmbrosiaMetaDB {
         let clampedLimit = max(1, limit)
         let fetchLimit = clampedLimit + 1
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let orderClause = sortOrder == .alphabetical
-            ? "name COLLATE NOCASE ASC, cnt DESC"
-            : "cnt DESC, name COLLATE NOCASE ASC"
+        let orderClause = sortOrder.sqlOrderClause
 
         var whereClause = ""
         var bindings: [Binding?] = []
@@ -725,11 +721,18 @@ extension AmbrosiaMetaDB {
             items = items.filter { $0.name.localizedCaseInsensitiveContains(trimmed) }
         }
         items.sort { lhs, rhs in
-            if sortOrder == .alphabetical {
+            switch sortOrder {
+            case .mostCommon:
+                if lhs.count != rhs.count { return lhs.count > rhs.count }
                 return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+            case .leastCommon:
+                if lhs.count != rhs.count { return lhs.count < rhs.count }
+                return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+            case .alphabetical:
+                return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+            case .reverseAlphabetical:
+                return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedDescending
             }
-            if lhs.count != rhs.count { return lhs.count > rhs.count }
-            return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
         }
         return FacetPage(items: items, hasMore: false)
     }

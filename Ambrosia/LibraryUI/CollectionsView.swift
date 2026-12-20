@@ -673,8 +673,18 @@ struct CollectionsView: View {
     }
 
     private func reload() async {
-        collections = (try? await session.collectionStore?.collections()) ?? []
-        membership = (try? await session.collectionStore?.membershipByCollectionID()) ?? [:]
+        if let store = session.collectionStore {
+            do {
+                collections = try await store.collections()
+                membership = try await store.membershipByCollectionID()
+            } catch {
+                _ = try? await session.metaDB?.logError(
+                    subsystem: "collections",
+                    operation: "reload",
+                    message: "Failed to reload collections: \(error.localizedDescription)"
+                )
+            }
+        }
         if selectedCollectionID == nil {
             selectedCollectionID = lastSelectedCollectionID
         }
@@ -847,32 +857,59 @@ struct CollectionSearchPickerView: View {
     }
 
     private func reload() async {
-        collections = (try? await session.collectionStore?.collections()) ?? []
-        membership = (try? await session.collectionStore?.membershipByCollectionID()) ?? [:]
+        guard let store = session.collectionStore else { return }
+        do {
+            collections = try await store.collections()
+            membership = try await store.membershipByCollectionID()
+        } catch {
+            _ = try? await session.metaDB?.logError(
+                subsystem: "collections",
+                operation: "reloadPicker",
+                message: "Failed to reload collection picker: \(error.localizedDescription)"
+            )
+        }
     }
 
     private func toggleMembership(_ collection: CollectionRow) {
         Task {
+            guard let store = session.collectionStore else { return }
             let selected = Set(calibreIDs)
             let members = membership[collection.id] ?? []
-            if selected.isSubset(of: members) {
-                try? await session.collectionStore?.bulkRemove(calibreIDs: calibreIDs, from: collection.id)
-            } else {
-                try? await session.collectionStore?.bulkAdd(calibreIDs: calibreIDs, to: collection.id)
+            do {
+                if selected.isSubset(of: members) {
+                    try await store.bulkRemove(calibreIDs: calibreIDs, from: collection.id)
+                } else {
+                    try await store.bulkAdd(calibreIDs: calibreIDs, to: collection.id)
+                }
+                session.bumpCollectionVersion()
+                await reload()
+                await onChange?()
+            } catch {
+                _ = try? await session.metaDB?.logError(
+                    subsystem: "collections",
+                    operation: "toggleMembership",
+                    message: "Failed to update collection membership: \(error.localizedDescription)"
+                )
             }
-            session.bumpCollectionVersion()
-            await reload()
-            await onChange?()
         }
     }
 
     private func createCollection(named name: String) {
         Task {
-            _ = try? await session.collectionStore?.createCollection(name: name, calibreIDs: calibreIDs)
-            session.bumpCollectionVersion()
-            searchText = ""
-            await reload()
-            await onChange?()
+            guard let store = session.collectionStore else { return }
+            do {
+                _ = try await store.createCollection(name: name, calibreIDs: calibreIDs)
+                session.bumpCollectionVersion()
+                searchText = ""
+                await reload()
+                await onChange?()
+            } catch {
+                _ = try? await session.metaDB?.logError(
+                    subsystem: "collections",
+                    operation: "createCollection",
+                    message: "Failed to create collection: \(error.localizedDescription)"
+                )
+            }
         }
     }
 }

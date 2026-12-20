@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import Foundation
+import OSLog
 import SQLite
 
 enum TrashDestination: Equatable, Sendable {
@@ -53,6 +54,7 @@ enum CalibreTrashError: Error, LocalizedError {
 /// Safely removes superseded or duplicate books from Calibre/Standalone libraries
 /// using Tier 1 (`calibredb remove`), Tier 2 (Standalone trash-first SQLite), or Tier 3 (guarded SQLite fallback).
 enum CalibreTrashManager {
+    private static let logger = Logger(subsystem: "com.kyrielie.ambrosia", category: "CalibreTrashManager")
 
     /// Predicts the destination that will be used for trashing in `rootURL`.
     static func predictedDestination(for rootURL: URL) -> TrashDestination {
@@ -234,9 +236,18 @@ enum CalibreTrashManager {
                     throw error
                 }
             } catch {
-                restoreTrashedItems(trashedPairs)
-                throw CalibreTrashError.sqliteFailed(error.localizedDescription)
+                let unRestored = restoreTrashedItems(trashedPairs)
+                if unRestored.isEmpty {
+                    throw CalibreTrashError.sqliteFailed(error.localizedDescription)
+                }
+                let joined = unRestored.joined(separator: ", ")
+                throw CalibreTrashError.sqliteFailed(
+                    "\(error.localizedDescription) (could not restore from Trash: \(joined))"
+                )
             }
+
+            // Step C: Remove deleted books from full-text-search.db if present so FTS stays in sync
+            removeBooksFromFTSIfPresent(rootURL: rootURL, bookIDs: bookIDs)
 
             return CalibreTrashResult(trashedIDs: bookIDs, destination: .macOSTrash, reclaimedBytes: reclaimed)
         }.value
@@ -270,13 +281,39 @@ enum CalibreTrashManager {
         return urls
     }
 
-    private static func restoreTrashedItems(_ pairs: [(original: URL, trashed: URL)]) {
+    static func removeBooksFromFTSIfPresent(rootURL: URL, bookIDs: [Int]) {
+        guard !bookIDs.isEmpty else { return }
+        let ftsURL = rootURL.appendingPathComponent("full-text-search.db")
+        guard FileManager.default.fileExists(atPath: ftsURL.path) else { return }
+        do {
+            let ftsConn = try Connection(ftsURL.path)
+            ftsConn.busyTimeout = 5.0
+            try CalibreTokenizerRegistration.register(on: ftsConn)
+            try ftsConn.transaction {
+                for bookID in bookIDs {
+                    try ftsConn.run("DELETE FROM books_text WHERE book = ?", bookID)
+                }
+            }
+        } catch {
+            Self.logger.warning("Failed to prune trashed books from FTS: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    @discardableResult
+    private static func restoreTrashedItems(_ pairs: [(original: URL, trashed: URL)]) -> [String] {
         let fm = FileManager.default
+        var failedPaths: [String] = []
         for pair in pairs.reversed() {
             let parent = pair.original.deletingLastPathComponent()
-            try? fm.createDirectory(at: parent, withIntermediateDirectories: true)
-            try? fm.moveItem(at: pair.trashed, to: pair.original)
+            do {
+                try fm.createDirectory(at: parent, withIntermediateDirectories: true)
+                try fm.moveItem(at: pair.trashed, to: pair.original)
+            } catch {
+                Self.logger.error("Failed to restore \(pair.original.path, privacy: .public): \(error.localizedDescription, privacy: .public)")
+                failedPaths.append(pair.original.lastPathComponent)
+            }
         }
+        return failedPaths
     }
 
     private static func totalDiskSize(rootURL: URL, bookIDs: [Int]) -> Int64 {

@@ -62,11 +62,11 @@ extension AmbrosiaMetaDB {
             matcher = "LOWER(name) LIKE ? ESCAPE '\\'"
             let escaped = LibraryQueryHelpers.escapeLikePattern(value.lowercased())
             arg = "\(escaped)%"
-        case .matchesWord:
+        case .matchesWord, .notMatchesWord:
             let escaped = NSRegularExpression.escapedPattern(for: value)
             matcher = "name REGEXP ?"
             arg = "(?i)\\b\(escaped)\\b"
-        case .matchesRegex:
+        case .matchesRegex, .notMatchesRegex:
             matcher = "name REGEXP ?"
             arg = value
         case .ratingAtMost, .ratingAtLeast:
@@ -169,20 +169,21 @@ extension AmbrosiaMetaDB {
             matcher = terms.map { _ in "tag_name LIKE ? ESCAPE '\\'" }.joined(separator: " OR ")
             args = terms.map { "\(LibraryQueryHelpers.escapeLikePattern($0))%" as Binding? }
         case .equals, .notEquals:
-            if terms.count > 1,
-               let jsonData = try? JSONSerialization.data(withJSONObject: terms),
+            let lowerTerms = terms.map { $0.lowercased() }
+            if lowerTerms.count > 1,
+               let jsonData = try? JSONSerialization.data(withJSONObject: lowerTerms),
                let json = String(data: jsonData, encoding: .utf8) {
-                matcher = "tag_name IN (SELECT value FROM json_each(?))"
+                matcher = "LOWER(tag_name) IN (SELECT value FROM json_each(?))"
                 args = [json as Binding?]
             } else {
-                matcher = terms.map { _ in "tag_name = ?" }.joined(separator: " OR ")
-                args = terms.map { $0 as Binding? }
+                matcher = lowerTerms.map { _ in "LOWER(tag_name) = ?" }.joined(separator: " OR ")
+                args = lowerTerms.map { $0 as Binding? }
             }
-        case .matchesWord:
+        case .matchesWord, .notMatchesWord:
             let escaped = terms.map { NSRegularExpression.escapedPattern(for: $0) }
             matcher = escaped.map { _ in "tag_name REGEXP ?" }.joined(separator: " OR ")
             args = escaped.map { "(?i)\\b\($0)\\b" as Binding? }
-        case .matchesRegex:
+        case .matchesRegex, .notMatchesRegex:
             matcher = terms.map { _ in "tag_name REGEXP ?" }.joined(separator: " OR ")
             args = terms.map { $0 as Binding? }
         case .ratingAtMost, .ratingAtLeast:

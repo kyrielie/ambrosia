@@ -157,4 +157,8 @@ All production cache digests (`RuleMatchKey`, `FilterResultCacheKey`, and `Libra
 
 In `AmbrosiaMetaDB`, name indices (Level 0 and Level 1 tag mappings) and role coverage sets are cached in-memory and invalidated whenever `bookTagsRevision` changes.
 
+## True LRU Reads & Memory Pressure Trimming
 
+- `LibrarySession` (`resolvedFulltextCache`, `filterResultCache`), `RuleMatchCache`, and `RegexCache` promote entries on cache hits (`get(_:)` / key promotion) so eviction is true LRU rather than FIFO.
+- `RuleMatchCache.trim(toFraction: 0.5)` runs on `.warning` memory pressure.
+- `handleActiveVolumeDisconnected` and `checkForLibraryChanges` clear in-memory caches consistently.

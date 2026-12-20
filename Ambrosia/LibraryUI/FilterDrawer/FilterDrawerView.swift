@@ -307,6 +307,17 @@ struct FilterRuleRow: View {
             }
             .buttonStyle(.borderless)
         }
+        .overlay(alignment: .bottomLeading) {
+            if let regexError = rule.regexValidationError {
+                Text(regexError)
+                    .font(.caption2)
+                    .foregroundStyle(.red)
+                    .lineLimit(1)
+                    .help(regexError)
+                    .offset(y: 12)
+            }
+        }
+        .padding(.bottom, rule.regexValidationError == nil ? 0 : 12)
         .padding(.vertical, 3).padding(.horizontal, 6)
         .background(Color(NSColor.windowBackgroundColor).opacity(0.6))
         .clipShape(RoundedRectangle(cornerRadius: 5))
@@ -393,10 +404,12 @@ struct FilterRuleRow: View {
                     text: $rule.value,
                     field: rule.field,
                     library: session.library,
-                    metaDB: session.metaDB
-                ) { selected in
-                    rule.value = selected
-                }
+                    metaDB: session.metaDB,
+                    onWarmup: { session.ensureSuggestionSnapshotsLoaded() },
+                    onSelect: { selected in
+                        rule.value = selected
+                    }
+                )
                 HStack(spacing: 8) {
                     Picker("", selection: limitBinding) {
                         Text("First").tag(1)
@@ -439,10 +452,12 @@ struct FilterRuleRow: View {
                 text: $rule.value,
                 field: rule.field,
                 library: session.library,
-                metaDB: session.metaDB
-            ) { selected in
-                rule.value = selected
-            }
+                metaDB: session.metaDB,
+                onWarmup: { session.ensureSuggestionSnapshotsLoaded() },
+                onSelect: { selected in
+                    rule.value = selected
+                }
+            )
         }
     }
 

@@ -78,14 +78,27 @@ enum AO3FacetField: String, CaseIterable {
 /// Shared sort ordering for paginated library facet browsing.
 enum FacetSortOrder: String, CaseIterable, Identifiable, Sendable {
     case mostCommon
+    case leastCommon
     case alphabetical
+    case reverseAlphabetical
 
     var id: String { rawValue }
 
     var displayName: String {
         switch self {
-        case .mostCommon:   return "Most Common"
-        case .alphabetical: return "A to Z"
+        case .mostCommon:          return "Most Common"
+        case .leastCommon:         return "Least Common"
+        case .alphabetical:        return "A to Z"
+        case .reverseAlphabetical: return "Z to A"
+        }
+    }
+
+    var sqlOrderClause: String {
+        switch self {
+        case .mostCommon:          return "cnt DESC, name COLLATE NOCASE ASC"
+        case .leastCommon:         return "cnt ASC, name COLLATE NOCASE ASC"
+        case .alphabetical:        return "name COLLATE NOCASE ASC, cnt DESC"
+        case .reverseAlphabetical: return "name COLLATE NOCASE DESC, cnt DESC"
         }
     }
 }

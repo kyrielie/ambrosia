@@ -27,7 +27,10 @@ final class LibraryDisplayController {
 
     private(set) var items: [LibraryItem] = []
     private(set) var books: [CalibreBook] = []
-    private(set) var bookStates: [Int: BookState] = [:]
+    private(set) var bookStates: [Int: BookState] = [:] {
+        didSet { rowContentEpoch &+= 1 }
+    }
+    private(set) var rowContentEpoch: Int = 0
     private(set) var ao3Metadata: [Int: AO3MetadataRecord] = [:]
     private(set) var ao3ExtractionDiagnostics: [Int: AO3ExtractionDiagnostic] = [:]
     private(set) var singletonSeriesWarnings: [Int: [SingletonSeriesWarning]] = [:]
@@ -451,8 +454,6 @@ final class LibraryDisplayController {
                 let persisted = self.toolbarState.userDefaults.bool(forKey: "groupBySeries")
                 if self.toolbarState.groupBySeries != persisted {
                     self.toolbarState.groupBySeries = persisted
-                    self.offsetState.resetForNewFilter()
-                    self.scheduleLoadPage()
                 }
             }
             .store(in: &cancellables)
@@ -499,7 +500,9 @@ final class LibraryDisplayController {
                 self.lastHandledVisibilityVersion = self.session.visibilityVersion
 
                 if isNewLibrary {
+                    self.loadGeneration &+= 1
                     self.loadPageTask?.cancel()
+                    self.searchCountTask?.cancel()
                     self.filterComputeTask?.cancel()
                     self.filterCountTask?.cancel()
                     self.fullTextTask?.cancel()
@@ -1044,6 +1047,7 @@ final class LibraryDisplayController {
                 toolbarState.clearRelevanceSortIfNeeded()
             }
             let resolved = await resolveRelevanceRankedIDs(query: query)
+            guard generation == loadGeneration, !Task.isCancelled, session.library === library else { return }
             let ranking = resolved.ranking
             pendingSearchMatchBadges = resolved.badges
             let mergedExpansions = TagRelevanceTargets.mergedExpansions(
@@ -1158,7 +1162,7 @@ final class LibraryDisplayController {
             pageHasMore = hasMore
             shouldTriggerDeferredSQLCount = true
         } else if let result = toolbarState.activeFilterResult, result.isSQLBacked {
-            let (page, hasMore) = await executeGroupAwareSQLDrain(library: library, query: query, filter: toolbarState.filterExpression)
+            let (page, hasMore) = await executeGroupAwareSQLDrain(library: library, query: query, generation: generation, filter: toolbarState.filterExpression)
             loadedPageBooks = page
             pageHasMore = hasMore
             shouldTriggerDeferredSQLCount = true
@@ -1178,7 +1182,7 @@ final class LibraryDisplayController {
         } else {
             // Unfiltered
             if shouldGroupSeriesRows {
-                let (page, hasMore) = await executeGroupAwareSQLDrain(library: library, query: query, filter: nil)
+                let (page, hasMore) = await executeGroupAwareSQLDrain(library: library, query: query, generation: generation, filter: nil)
                 loadedPageBooks = page
                 pageHasMore = hasMore
             } else {
@@ -1220,7 +1224,6 @@ final class LibraryDisplayController {
 
         rebuildItems()
         assignPrecisionBadgesForLoadedBooks(query: query, books: loadedPageBooks)
-        loadBookStatesForCurrentPage()
         scheduleGroupAwareCountIfNeeded()
     }
 
@@ -1236,6 +1239,7 @@ final class LibraryDisplayController {
     private func executeGroupAwareSQLDrain(
         library: CalibreLibrary,
         query: SearchQuery,
+        generation: Int,
         filter: FilterExpression?
     ) async -> ([CalibreBook], Bool) {
         guard shouldGroupSeriesRows else {
@@ -1285,13 +1289,13 @@ final class LibraryDisplayController {
                 visibilityVersion: session.visibilityVersion,
                 pinnedCollectionVersion: pinnedCollectionVersion,
             )
-            guard !Task.isCancelled else { break }
+            guard !Task.isCancelled, generation == loadGeneration, session.library === library else { break }
             offset += raw.count
             visible.append(contentsOf: currentVisibilityPolicy.filter(raw))
             if raw.count < pageFetchLimit { exhausted = true; break }
         }
 
-        guard !Task.isCancelled else { return ([], false) }
+        guard !Task.isCancelled, generation == loadGeneration, session.library === library else { return ([], false) }
 
         let overflow = Array(visible.dropFirst(pageSize))
         if isNewPage {
@@ -1317,6 +1321,10 @@ final class LibraryDisplayController {
         }
 
         let pageBooks = books
+        let shouldGroup = shouldGroupSeriesRows
+        let anthologySnapshot = session.cachedAnthologyIDs
+        let duplicateLoserSnapshot = session.cachedDuplicateLoserIDs
+        let blockedSnapshot = ReaderPreferences.shared.hideBlockedBooks ? session.cachedBlockedIDs : []
         rebuildTask?.cancel()
         rebuildTask = Task {
             var degraded = false
@@ -1346,9 +1354,9 @@ final class LibraryDisplayController {
             }
             let rawWarnings = (try? await singletonWarningsTask) ?? [:]
 
-            if shouldGroupSeriesRows {
+            if shouldGroup {
                 let groupedEntries = Dictionary(
-                    grouping: entries.filter { !session.cachedAnthologyIDs.contains($0.calibreID) },
+                    grouping: entries.filter { !anthologySnapshot.contains($0.calibreID) },
                     by: \.seriesKey
                 )
                 let seriesKeys = groupedEntries.keys.sorted()
@@ -1387,9 +1395,9 @@ final class LibraryDisplayController {
                     byID: byID,
                     seriesMetadata: seriesMetadata,
                     seriesDiagnostics: seriesDiagnostics,
-                    anthologyIDs: session.cachedAnthologyIDs,
-                    duplicateLoserIDs: session.cachedDuplicateLoserIDs,
-                    blockedIDs: ReaderPreferences.shared.hideBlockedBooks ? session.cachedBlockedIDs : [],
+                    anthologyIDs: anthologySnapshot,
+                    duplicateLoserIDs: duplicateLoserSnapshot,
+                    blockedIDs: blockedSnapshot,
                     fallbackWordCounts: fallbackWordCounts
                 )
 
@@ -1404,10 +1412,10 @@ final class LibraryDisplayController {
                     seriesByKey: seriesByKey,
                     collapsedIDs: collapsedIDs,
                     singletonWarningsByCalibreID: warnings,
-                    anthologyIDs: session.cachedAnthologyIDs
+                    anthologyIDs: anthologySnapshot
                 )
 
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, session.library === library else { return }
                 self.items = nextItems
                 self.ao3Metadata = pageMetadata
                 self.ao3ExtractionDiagnostics = pageDiagnostics
@@ -1416,13 +1424,14 @@ final class LibraryDisplayController {
                 self.rebuildDisplayModels()
                 self.loadBookStatesForCurrentPage()
             } else {
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, session.library === library else { return }
                 self.items = pageBooks.map { .book($0) }
                 self.ao3Metadata = pageMetadata
                 self.ao3ExtractionDiagnostics = pageDiagnostics
                 self.singletonSeriesWarnings = self.enrichWarnings(rawWarnings, books: pageBooks)
                 self.rebuildDegraded = degraded
                 self.rebuildDisplayModels()
+                self.loadBookStatesForCurrentPage()
             }
         }
     }
@@ -1450,6 +1459,7 @@ final class LibraryDisplayController {
     /// Precomputes row display models once per page/metadata update so SwiftUI
     /// list rows do not rebuild tag pills or strip HTML during scroll.
     private func rebuildDisplayModels() {
+        rowContentEpoch &+= 1
         let hideFanworks = ReaderPreferences.shared.hideFanworksTagPill
         displayModelsHideFanworks = hideFanworks
         var nextBooks: [Int: BookRowDisplayModel] = [:]
@@ -1521,15 +1531,20 @@ final class LibraryDisplayController {
     private func triggerDeferredSQLCountIfNeeded(query: SearchQuery) {
         guard let result = toolbarState.activeFilterResult, result.isSQLBacked, result.totalCount == nil else { return }
         filterCountTask?.cancel()
+        let expectedFilter = toolbarState.filterExpression
+        let expectedPinnedVersion = pinnedCollectionVersion
         filterCountTask = Task {
             guard let library = session.library else { return }
             let count = await library.bookCount(
                 query: query,
-                filter: toolbarState.filterExpression,
+                filter: expectedFilter,
                 filterTagExpansions: cachedFilterTagExpansions,
-                pinnedCollectionVersion: pinnedCollectionVersion
+                pinnedCollectionVersion: expectedPinnedVersion
             )
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled,
+                  session.library === library,
+                  toolbarState.filterExpression == expectedFilter,
+                  pinnedCollectionVersion == expectedPinnedVersion else { return }
             if let current = toolbarState.activeFilterResult, current.isSQLBacked {
                 let filterSignature = LibraryFilterDebug.summary(expression: toolbarState.filterExpression)
                 let updated = FilterResult(
@@ -1570,7 +1585,7 @@ final class LibraryDisplayController {
                 visibilityVersion: version,
                 pinnedCollectionVersion: pinnedCollectionVersion
             ))
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, session.library === library else { return }
             self.visibleTotalCount = count
         }
     }
@@ -1583,9 +1598,10 @@ final class LibraryDisplayController {
             resolvedTagExpansions = [:]
             return
         }
+        let expectedLibrary = session.library
         let expansions = await TagExpansionResolver.resolvedTagExpansions(for: tagTerms, metaDB: metaDB)
         let currentTagTerms = SearchQueryParser.parse(toolbarState.searchText).tagTerms
-        guard currentTagTerms == tagTerms else { return }
+        guard !Task.isCancelled, session.library === expectedLibrary, currentTagTerms == tagTerms else { return }
         self.resolvedTagExpansions = expansions
     }
 
@@ -1601,9 +1617,12 @@ final class LibraryDisplayController {
         let phrase = SearchQueryParser.parse(toolbarState.searchText).fulltextPhrase
         guard let phraseString = phrase, !phraseString.isEmpty else { return false }
         fullTextTask?.cancel()
+        let expectedLibrary = session.library
         fullTextTask = Task {
             _ = await session.resolveFulltextIDs(for: phraseString)
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled,
+                  session.library === expectedLibrary,
+                  SearchQueryParser.parse(toolbarState.searchText).fulltextPhrase == phraseString else { return }
             scheduleLoadPage()
         }
         return true

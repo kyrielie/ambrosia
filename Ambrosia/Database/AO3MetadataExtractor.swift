@@ -354,11 +354,7 @@ enum AO3MetadataExtractor {
     }
 
     private static func firstMatch(in string: String, pattern: String) -> String? {
-        guard let regex = try? NSRegularExpression(pattern: pattern),
-              let match = regex.firstMatch(in: string, range: NSRange(string.startIndex..., in: string)),
-              match.numberOfRanges > 1,
-              let range = Range(match.range(at: 1), in: string) else { return nil }
-        return String(string[range])
+        String.firstRegexCapture(in: string, pattern: pattern)
     }
 
     static func applyOPFFallbacks(to record: inout AO3MetadataRecord, parser: EPUBParser) {
@@ -409,12 +405,5 @@ enum AO3MetadataExtractor {
         updated=\(record.updatedDate ?? "nil") extractedAt=\(record.extractedAt)
         """)
         #endif
-    }
-}
-
-private extension String {
-    var nilIfEmpty: String? {
-        let trimmed = trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? nil : trimmed
     }
 }

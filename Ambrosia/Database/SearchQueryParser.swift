@@ -239,33 +239,7 @@ struct SearchQuery {
             rules.append(FilterRule(field: .fulltext, op: .contains, value: fulltext))
         }
 
-        for tag in excludedTagTerms {
-            let resolved: String
-            if let resolver = canonicalTagResolver {
-                resolved = await resolver(tag)
-            } else {
-                resolved = tag
-            }
-            let kind = AO3TagKind.classify(resolved)
-            let field = kind.filterField
-            rules.append(FilterRule(field: field, op: .notEquals, value: resolved))
-        }
-
-        for author in excludedAuthorTerms {
-            rules.append(FilterRule(field: .authorName, op: .notEquals, value: author))
-        }
-
-        for (index, title) in excludedTitleTerms.enumerated() {
-            let mode = scopedExcludedTitleTerms.indices.contains(index) ? scopedExcludedTitleTerms[index].mode : .contains
-            let op: FilterOperator = (mode == .exact) ? .notEquals : .notContains
-            rules.append(FilterRule(field: .title, op: op, value: title))
-        }
-
-        for (index, series) in excludedSeriesTerms.enumerated() {
-            let mode = scopedExcludedSeriesTerms.indices.contains(index) ? scopedExcludedSeriesTerms[index].mode : .contains
-            let op: FilterOperator = (mode == .exact) ? .notEquals : .notContains
-            rules.append(FilterRule(field: .series, op: op, value: series))
-        }
+        rules.append(contentsOf: await excludedFilterRules(canonicalTagResolver: canonicalTagResolver))
 
         if let gt = wordCountGT {
             rules.append(FilterRule(field: .wordCountGT, op: .equals, value: "\(gt)"))
@@ -276,6 +250,86 @@ struct SearchQuery {
         }
 
         return rules
+    }
+
+    private func excludedFilterRules(canonicalTagResolver: ((String) async -> String)?) async -> [FilterRule] {
+        var rules: [FilterRule] = []
+        for (index, tag) in excludedTagTerms.enumerated() {
+            let term = scopedExcludedTagTerms.indices.contains(index)
+                ? scopedExcludedTagTerms[index]
+                : SearchTerm.parse(prefixValue: tag)
+            let resolved: String
+            if term.mode == .regex {
+                resolved = term.value
+            } else if let resolver = canonicalTagResolver {
+                resolved = await resolver(term.value)
+            } else {
+                resolved = term.value
+            }
+            let kind = AO3TagKind.classify(resolved)
+            let field = kind.filterField
+            let op: FilterOperator
+            switch term.mode {
+            case .exact:    op = .notEquals
+            case .regex:    op = .notMatchesRegex
+            case .word:     op = .notMatchesWord
+            case .contains: op = .notEquals
+            }
+            rules.append(FilterRule(field: field, op: op, value: resolved))
+        }
+
+        for (index, author) in excludedAuthorTerms.enumerated() {
+            let term = scopedExcludedAuthorTerms.indices.contains(index)
+                ? scopedExcludedAuthorTerms[index]
+                : SearchTerm.parse(prefixValue: author)
+            let op: FilterOperator
+            switch term.mode {
+            case .exact:    op = .notEquals
+            case .regex:    op = .notMatchesRegex
+            case .word:     op = .notMatchesWord
+            case .contains: op = .notEquals
+            }
+            rules.append(FilterRule(field: .authorName, op: op, value: term.value))
+        }
+
+        for (index, title) in excludedTitleTerms.enumerated() {
+            let term = scopedExcludedTitleTerms.indices.contains(index)
+                ? scopedExcludedTitleTerms[index]
+                : SearchTerm.parse(prefixValue: title)
+            let op: FilterOperator
+            switch term.mode {
+            case .exact:    op = .notEquals
+            case .regex:    op = .notMatchesRegex
+            case .word:     op = .notMatchesWord
+            case .contains: op = .notContains
+            }
+            rules.append(FilterRule(field: .title, op: op, value: term.value))
+        }
+
+        for (index, series) in excludedSeriesTerms.enumerated() {
+            let term = scopedExcludedSeriesTerms.indices.contains(index)
+                ? scopedExcludedSeriesTerms[index]
+                : SearchTerm.parse(prefixValue: series)
+            let op: FilterOperator
+            switch term.mode {
+            case .exact:    op = .notEquals
+            case .regex:    op = .notMatchesRegex
+            case .word:     op = .notMatchesWord
+            case .contains: op = .notContains
+            }
+            rules.append(FilterRule(field: .series, op: op, value: term.value))
+        }
+        return rules
+    }
+
+    /// Returns validation error messages for any invalid or overlong `.regex` terms in this query.
+    var regexValidationErrors: [String] {
+        let allTerms = scopedTagTerms + scopedAuthorTerms + scopedTitleTerms + scopedSeriesTerms
+            + scopedExcludedTagTerms + scopedExcludedAuthorTerms + scopedExcludedTitleTerms + scopedExcludedSeriesTerms
+        return allTerms.compactMap { term in
+            guard term.mode == .regex else { return nil }
+            return RegexCache.validate(pattern: term.value)
+        }
     }
 
     // Convenience init without seriesTerms
@@ -408,13 +462,13 @@ struct SearchQueryParser {
             ("fulltext:", { value in
                 SearchQuery(
                     tagTerms: [], authorTerms: [], titleTerms: [], seriesTerms: [],
-                    statusTerms: [], fulltextPhrase: value, plainTerms: []
+                    statusTerms: [], fulltextPhrase: unquoted(value), plainTerms: []
                 )
             }),
             ("semantic:", { value in
                 SearchQuery(
                     tagTerms: [], authorTerms: [], titleTerms: [], seriesTerms: [],
-                    statusTerms: [], plainTerms: [], semanticPhrase: value
+                    statusTerms: [], plainTerms: [], semanticPhrase: unquoted(value)
                 )
             }),
             ("title:=", { value in
@@ -447,6 +501,40 @@ struct SearchQueryParser {
                                    plainTerms: [], scopedTagTerms: [term])
             }),
             ("tag:", { value in
+                let term = SearchTerm.parse(prefixValue: value)
+                return SearchQuery(tagTerms: [term.value], authorTerms: [], titleTerms: [], seriesTerms: [],
+                                   plainTerms: [], scopedTagTerms: [term])
+            }),
+            ("warning:=", { value in
+                let clean = unquoted(value)
+                let term = SearchTerm(mode: .exact, value: clean)
+                return SearchQuery(tagTerms: [clean], authorTerms: [], titleTerms: [], seriesTerms: [],
+                                   plainTerms: [], scopedTagTerms: [term])
+            }),
+            ("warning:~", { value in
+                let clean = unquoted(value)
+                let term = SearchTerm(mode: .regex, value: clean)
+                return SearchQuery(tagTerms: [clean], authorTerms: [], titleTerms: [], seriesTerms: [],
+                                   plainTerms: [], scopedTagTerms: [term])
+            }),
+            ("warning:", { value in
+                let term = SearchTerm.parse(prefixValue: value)
+                return SearchQuery(tagTerms: [term.value], authorTerms: [], titleTerms: [], seriesTerms: [],
+                                   plainTerms: [], scopedTagTerms: [term])
+            }),
+            ("category:=", { value in
+                let clean = unquoted(value)
+                let term = SearchTerm(mode: .exact, value: clean)
+                return SearchQuery(tagTerms: [clean], authorTerms: [], titleTerms: [], seriesTerms: [],
+                                   plainTerms: [], scopedTagTerms: [term])
+            }),
+            ("category:~", { value in
+                let clean = unquoted(value)
+                let term = SearchTerm(mode: .regex, value: clean)
+                return SearchQuery(tagTerms: [clean], authorTerms: [], titleTerms: [], seriesTerms: [],
+                                   plainTerms: [], scopedTagTerms: [term])
+            }),
+            ("category:", { value in
                 let term = SearchTerm.parse(prefixValue: value)
                 return SearchQuery(tagTerms: [term.value], authorTerms: [], titleTerms: [], seriesTerms: [],
                                    plainTerms: [], scopedTagTerms: [term])
@@ -567,10 +655,30 @@ struct SearchQueryParser {
                 excludedTags.append(term.value)
                 scopedExcludedTags.append(term)
             }),
+            ("-warning:=", { val in
+                let clean = unquoted(val)
+                excludedTags.append(clean)
+                scopedExcludedTags.append(SearchTerm(mode: .exact, value: clean))
+            }),
+            ("-warning:~", { val in
+                let clean = unquoted(val)
+                excludedTags.append(clean)
+                scopedExcludedTags.append(SearchTerm(mode: .regex, value: clean))
+            }),
             ("-warning:", { val in
                 let term = SearchTerm.parse(prefixValue: val)
                 excludedTags.append(term.value)
                 scopedExcludedTags.append(term)
+            }),
+            ("-category:=", { val in
+                let clean = unquoted(val)
+                excludedTags.append(clean)
+                scopedExcludedTags.append(SearchTerm(mode: .exact, value: clean))
+            }),
+            ("-category:~", { val in
+                let clean = unquoted(val)
+                excludedTags.append(clean)
+                scopedExcludedTags.append(SearchTerm(mode: .regex, value: clean))
             }),
             ("-category:", { val in
                 let term = SearchTerm.parse(prefixValue: val)
@@ -672,42 +780,7 @@ struct SearchQueryParser {
             })
         ]
 
-        for token in tokens {
-            let lower = token.lowercased()
-
-            // Check word count range syntax e.g. words:>50k, words:<20k, words:10k-50k
-            if lower.hasPrefix("words:") {
-                let rangeStr = String(token.dropFirst("words:".count)).trimmingCharacters(in: .whitespaces)
-                if rangeStr.hasPrefix(">") {
-                    wordGT = parseWordCount(String(rangeStr.dropFirst()))
-                } else if rangeStr.hasPrefix("<") {
-                    wordLT = parseWordCount(String(rangeStr.dropFirst()))
-                } else if rangeStr.contains("-") {
-                    let parts = rangeStr.split(separator: "-", maxSplits: 1).map(String.init)
-                    if parts.count == 2 {
-                        wordGT = parseWordCount(parts[0])
-                        wordLT = parseWordCount(parts[1])
-                    }
-                } else if let exact = parseWordCount(rangeStr) {
-                    wordGT = exact
-                }
-                continue
-            }
-
-            var matched = false
-            for (prefix, assign) in prefixMap where lower.hasPrefix(prefix) {
-                let rawVal = String(token.dropFirst(prefix.count))
-                let val = rawVal.hasPrefix("\"") ? rawVal : rawVal.trimmingCharacters(in: .whitespaces)
-                if !val.isEmpty {
-                    assign(val)
-                    matched = true
-                    break
-                }
-            }
-            if !matched && !token.isEmpty {
-                plain.append(unquoted(token))
-            }
-        }
+        applyMultiTokens(tokens, prefixMap: prefixMap, wordGT: &wordGT, wordLT: &wordLT, plain: &plain)
 
         var query = SearchQuery(
             tagTerms: tags,
@@ -734,6 +807,54 @@ struct SearchQueryParser {
         query.wordCountGT = wordGT
         query.wordCountLT = wordLT
         return query
+    }
+
+    private static func applyMultiTokens(
+        _ tokens: [String],
+        prefixMap: [(String, (String) -> Void)],
+        wordGT: inout Int?,
+        wordLT: inout Int?,
+        plain: inout [String]
+    ) {
+        for token in tokens {
+            let lower = token.lowercased()
+            if lower.hasPrefix("words:") {
+                applyWordCountRange(String(token.dropFirst("words:".count)), wordGT: &wordGT, wordLT: &wordLT)
+                continue
+            }
+
+            var matched = false
+            for (prefix, assign) in prefixMap where lower.hasPrefix(prefix) {
+                let rawVal = String(token.dropFirst(prefix.count))
+                let val = rawVal.hasPrefix("\"") ? rawVal : rawVal.trimmingCharacters(in: .whitespaces)
+                if !val.isEmpty {
+                    assign(val)
+                    matched = true
+                    break
+                }
+            }
+            if !matched && !token.isEmpty {
+                plain.append(unquoted(token))
+            }
+        }
+    }
+
+    private static func applyWordCountRange(_ raw: String, wordGT: inout Int?, wordLT: inout Int?) {
+        let rangeStr = raw.trimmingCharacters(in: .whitespaces)
+        if rangeStr.hasPrefix(">") {
+            wordGT = parseWordCount(String(rangeStr.dropFirst()))
+        } else if rangeStr.hasPrefix("<") {
+            wordLT = parseWordCount(String(rangeStr.dropFirst()))
+        } else if rangeStr.contains("-") {
+            let parts = rangeStr.split(separator: "-", maxSplits: 1).map(String.init)
+            if parts.count == 2 {
+                wordGT = parseWordCount(parts[0])
+                wordLT = parseWordCount(parts[1])
+            }
+        } else if let exact = parseWordCount(rangeStr) {
+            // Bare `words:<n>` intentionally acts as a minimum word-count lower bound (pinned by SearchQueryParserTests).
+            wordGT = exact
+        }
     }
 
     private static func parseWordCount(_ str: String) -> Int? {

@@ -239,7 +239,7 @@ extension AO3FilterPopupState {
     }
 
     private func hydrateRule(_ rule: FilterRule, tagRoles: (String) -> Set<AO3TagRole>) {
-        let isExclude = rule.op == .notEquals || rule.op == .notContains
+        let isExclude = rule.op.isNegated
         switch rule.field {
         case .tag:
             let primary = tagRoles(rule.value).first ?? .freeform

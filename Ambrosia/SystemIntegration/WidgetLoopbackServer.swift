@@ -9,6 +9,7 @@ import os
 actor WidgetLoopbackServer {
     static let shared = WidgetLoopbackServer()
     static let port: UInt16 = 41927
+    static let maxActionBodyBytes = 4096
 
     typealias ActionHandler = @Sendable (WidgetLoopbackActionRequest) async -> Data?
 
@@ -17,11 +18,52 @@ actor WidgetLoopbackServer {
     private let snapshotDataProvider: @Sendable () -> Data?
     private var actionHandler: ActionHandler?
     private var cachedPayload: Data?
+    private var payloadGeneration: UInt64 = 0
     private var httpServer: HTTPServer?
     private var serverTask: Task<Void, Never>?
+    private(set) var lastBindError: String?
 
     var isRunning: Bool {
         serverTask != nil && httpServer != nil
+    }
+
+    /// Validates `POST /widget-action` headers and payload size against cross-origin
+    /// browser requests, non-loopback `Host` headers, non-JSON content types, and oversized bodies.
+    /// Returns `nil` when valid, or the HTTP error status code to return.
+    static func validateActionRequest(
+        origin: String?,
+        host: String?,
+        contentType: String?,
+        bodyCount: Int,
+        listenPort: UInt16 = WidgetLoopbackServer.port
+    ) -> HTTPStatusCode? {
+        if let origin, !origin.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return .forbidden
+        }
+        if let host {
+            let normalizedHost = host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let allowedHosts: Set<String> = [
+                "127.0.0.1:\(listenPort)",
+                "localhost:\(listenPort)",
+                "127.0.0.1",
+                "localhost"
+            ]
+            if !allowedHosts.contains(normalizedHost) {
+                return .forbidden
+            }
+        }
+        let normalizedContentType = contentType?
+            .split(separator: ";", maxSplits: 1)
+            .first?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        if normalizedContentType != "application/json" {
+            return HTTPStatusCode(415, phrase: "Unsupported Media Type")
+        }
+        if bodyCount > maxActionBodyBytes {
+            return HTTPStatusCode(413, phrase: "Payload Too Large")
+        }
+        return nil
     }
 
     init(
@@ -77,6 +119,18 @@ actor WidgetLoopbackServer {
                     )
                 }
                 let body = (try? await request.bodyData) ?? Data()
+                if let rejectedStatus = Self.validateActionRequest(
+                    origin: request.headers[HTTPHeader("Origin")],
+                    host: request.headers[HTTPHeader("Host")],
+                    contentType: request.headers[.contentType],
+                    bodyCount: body.count,
+                    listenPort: port
+                ) {
+                    return HTTPResponse(
+                        statusCode: rejectedStatus,
+                        headers: [HTTPHeader("Cache-Control"): "no-store"]
+                    )
+                }
                 guard let actionRequest = try? JSONDecoder().decode(WidgetLoopbackActionRequest.self, from: body) else {
                     return HTTPResponse(
                         statusCode: .badRequest,
@@ -104,7 +158,9 @@ actor WidgetLoopbackServer {
             } catch is CancellationError {
                 self?.logger.info("WidgetLoopbackServer stopped on 127.0.0.1:\(port, privacy: .public)")
             } catch {
-                self?.logger.error("WidgetLoopbackServer failed on port \(port, privacy: .public): \(String(describing: error), privacy: .public)")
+                let errorDesc = String(describing: error)
+                self?.logger.error("WidgetLoopbackServer failed on port \(port, privacy: .public): \(errorDesc, privacy: .public)")
+                await self?.recordBindError(errorDesc)
             }
             await self?.clearServerIfCurrent(server)
         }
@@ -118,17 +174,30 @@ actor WidgetLoopbackServer {
         guard let server = httpServer else { return false }
         do {
             try await server.waitUntilListening(timeout: timeout)
+            lastBindError = nil
             logger.info("WidgetLoopbackServer listening on 127.0.0.1:\(self.listenPort, privacy: .public)")
             return true
         } catch {
-            logger.warning("WidgetLoopbackServer waitUntilListening timed out/failed: \(String(describing: error), privacy: .public)")
+            let errorDesc = String(describing: error)
+            lastBindError = errorDesc
+            logger.warning("WidgetLoopbackServer waitUntilListening timed out/failed: \(errorDesc, privacy: .public)")
             stop()
             return false
         }
     }
 
-    func updateCachedPayload(_ data: Data?) {
+    func updateCachedPayload(_ data: Data?, generation: UInt64? = nil) {
+        if let generation {
+            guard generation >= payloadGeneration else { return }
+            payloadGeneration = generation
+        } else {
+            payloadGeneration += 1
+        }
         cachedPayload = data
+    }
+
+    private func recordBindError(_ description: String) {
+        lastBindError = description
     }
 
     func latestPayload() -> Data? {
