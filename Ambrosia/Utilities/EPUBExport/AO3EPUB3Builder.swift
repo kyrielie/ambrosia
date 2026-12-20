@@ -355,23 +355,33 @@ enum AO3EPUB3Builder {
 
         var metaRows: [String] = []
 
+        func linkedTags(_ items: [String]) -> String {
+            items.map { item in
+                let escaped = xmlEscapeIncludingApostrophe(item)
+                if let url = AO3LinkParser.tagURL(for: item) {
+                    return "<a href=\"\(xmlEscapeIncludingApostrophe(url.absoluteString))\">\(escaped)</a>"
+                }
+                return escaped
+            }.joined(separator: ", ")
+        }
+
         if let rating = metadata?.rating, !rating.isEmpty {
-            metaRows.append("<dt>Rating:</dt><dd>\(xmlEscapeIncludingApostrophe(rating))</dd>")
+            metaRows.append("<dt>Rating:</dt><dd>\(linkedTags([rating]))</dd>")
         }
         if let warnings = metadata?.warnings, !warnings.isEmpty {
-            metaRows.append("<dt>Archive Warning:</dt><dd>\(xmlEscapeIncludingApostrophe(warnings.joined(separator: ", ")))</dd>")
+            metaRows.append("<dt class=\"wide\">Archive Warning:</dt><dd class=\"wide\">\(linkedTags(warnings))</dd>")
         }
         if let fandoms = metadata?.fandoms, !fandoms.isEmpty {
-            metaRows.append("<dt>Fandom:</dt><dd>\(xmlEscapeIncludingApostrophe(fandoms.joined(separator: ", ")))</dd>")
+            metaRows.append("<dt class=\"wide\">Fandom:</dt><dd class=\"wide\">\(linkedTags(fandoms))</dd>")
         }
         if let rels = metadata?.relationships, !rels.isEmpty {
-            metaRows.append("<dt>Relationship:</dt><dd>\(xmlEscapeIncludingApostrophe(rels.joined(separator: ", ")))</dd>")
+            metaRows.append("<dt class=\"wide\">Relationship:</dt><dd class=\"wide\">\(linkedTags(rels))</dd>")
         }
         if let chars = metadata?.characters, !chars.isEmpty {
-            metaRows.append("<dt>Characters:</dt><dd>\(xmlEscapeIncludingApostrophe(chars.joined(separator: ", ")))</dd>")
+            metaRows.append("<dt class=\"wide\">Characters:</dt><dd class=\"wide\">\(linkedTags(chars))</dd>")
         }
         if let tags = metadata?.additionalTags, !tags.isEmpty {
-            metaRows.append("<dt>Additional Tags:</dt><dd>\(xmlEscapeIncludingApostrophe(tags.joined(separator: ", ")))</dd>")
+            metaRows.append("<dt class=\"wide\">Additional Tags:</dt><dd class=\"wide\">\(linkedTags(tags))</dd>")
         }
         if let series = metadata?.series, !series.isEmpty {
             let seriesStr = series.map { "Part \($0.index) of \($0.name)" }.joined(separator: "; ")
@@ -407,7 +417,7 @@ enum AO3EPUB3Builder {
             <link rel="stylesheet" type="text/css" href="../css/page_styles.css"/>
         </head>
         <body epub:type="frontmatter">
-            <section class="imprint" id="imprint" epub:type="imprint">
+            <section class="preface ao3-preface-card" id="preface" epub:type="preface">
                 <header>
                     <h1 class="title">\(xmlEscapeIncludingApostrophe(title))</h1>
                     <div class="byline">by \(xmlEscapeIncludingApostrophe(authorNames))</div>
@@ -430,6 +440,9 @@ enum AO3EPUB3Builder {
         let bcp47 = AO3LanguageMap.bcp47Tag(for: language)
         let hasHeading = content.localizedCaseInsensitiveContains("<h1") || content.localizedCaseInsensitiveContains("<h2")
         let headingHTML = hasHeading ? "" : "<h2>Preface</h2>\n"
+        let hasPrefaceID = content.localizedCaseInsensitiveContains("id=\"preface\"")
+            || content.localizedCaseInsensitiveContains("id='preface'")
+        let prefaceIDAttr = hasPrefaceID ? "" : " id=\"preface\""
         return """
         <?xml version="1.0" encoding="utf-8"?>
         <!DOCTYPE html>
@@ -441,7 +454,7 @@ enum AO3EPUB3Builder {
             <link rel="stylesheet" type="text/css" href="../css/page_styles.css"/>
         </head>
         <body epub:type="frontmatter">
-            <section class="preface" epub:type="preface">
+            <section class="preface"\(prefaceIDAttr) epub:type="preface">
                 <div id="workskin" class="userstuff">
                     \(headingHTML)\(content)
                 </div>

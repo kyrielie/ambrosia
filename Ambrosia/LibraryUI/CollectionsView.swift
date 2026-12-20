@@ -191,18 +191,18 @@ struct CollectionsView: View {
             List(selection: $selectedCollectionID) {
                 Section("Smart Collections") {
                     smartRow(
-                        id: SystemCollectionID.readLater,
-                        name: "Read Later",
-                        icon: "bookmark.fill",
-                        color: .accentColor,
-                        count: session.effectiveReadLaterIDs.count
-                    )
-                    smartRow(
                         id: SystemCollectionID.liked,
                         name: "Liked Works",
                         icon: "heart.fill",
-                        color: .pink,
+                        color: ThemePaletteStore.shared.likedColor,
                         count: session.effectiveLikedIDs.count
+                    )
+                    smartRow(
+                        id: SystemCollectionID.readLater,
+                        name: "Read Later",
+                        icon: "bookmark.fill",
+                        color: ThemePaletteStore.shared.readLaterColor,
+                        count: session.effectiveReadLaterIDs.count
                     )
                 }
 

@@ -406,14 +406,14 @@ private struct RandomBookWidgetView: View {
                     intent: ToggleWorkLikeIntent(libraryHash: item.libraryHash, calibreID: item.calibreID),
                     systemImage: item.isLiked ? "heart.fill" : "heart",
                     palette: palette,
-                    tintHex: item.isLiked ? "#E11D48" : palette.secondaryTextHex,
+                    tintHex: item.isLiked ? palette.likedHex : palette.secondaryTextHex,
                     accessibilityLabel: item.isLiked ? "Unlike Work" : "Like Work"
                 )
                 WidgetActionIconButton(
                     intent: ToggleWorkReadLaterIntent(libraryHash: item.libraryHash, calibreID: item.calibreID),
                     systemImage: item.isInReadLater ? "bookmark.fill" : "bookmark",
                     palette: palette,
-                    tintHex: item.isInReadLater ? palette.accentHex : palette.secondaryTextHex,
+                    tintHex: item.isInReadLater ? palette.readLaterHex : palette.secondaryTextHex,
                     accessibilityLabel: item.isInReadLater ? "Remove from Read Later" : "Mark for Later"
                 )
             }

@@ -377,6 +377,14 @@ extension AmbrosiaMetaDB {
         return Set(rows.compactMap { $0.int(at: 0) })
     }
 
+    func fetchSeriesName(forAO3SeriesID ao3SeriesID: String) throws -> String? {
+        let rows = try prepare(
+            "SELECT name FROM series WHERE ao3_series_id = ? LIMIT 1",
+            [ao3SeriesID]
+        )
+        return rows.first?[metaSafe: 0] as? String
+    }
+
     /// Shared leadership computation for `neverLeadsSeriesIDs()` and
     /// `leadsAtLeastOneSeriesIDs()`. `ordered` ranks every series_cache row
     /// within its series_key partition (excluding anthology-flagged series and

@@ -33,6 +33,7 @@ final class ThemePaletteStore {
         static let tintLibraryTitlebar = "theme.tintLibraryTitlebar"
         static let showCardBorder = "theme.showCardBorder"
         static let rowDensity = "theme.rowDensity"
+        static let useThemeActionIconColors = "theme.useThemeActionIconColors"
     }
 
     var appAccentPalette: AppAccentPalette {
@@ -104,6 +105,14 @@ final class ThemePaletteStore {
         }
     }
 
+    var useThemeActionIconColors: Bool {
+        didSet {
+            guard oldValue != useThemeActionIconColors else { return }
+            userDefaults.set(useThemeActionIconColors, forKey: Keys.useThemeActionIconColors)
+            NotificationCenter.default.post(name: .appAccentDidChange, object: self)
+        }
+    }
+
     init(userDefaults: UserDefaults = .standard) {
         self.userDefaults = userDefaults
 
@@ -161,6 +170,39 @@ final class ThemePaletteStore {
         } else {
             self.rowDensity = .comfortable
         }
+        self.useThemeActionIconColors = userDefaults.bool(forKey: Keys.useThemeActionIconColors)
+    }
+
+    // MARK: - Resolved Action Button Colors (Heart = Red, Save for Later = Yellow)
+
+    var likedHex: String {
+        if useThemeActionIconColors, let overrideHex = appAccentPalette.actionIconHexSet?.liked {
+            return overrideHex
+        }
+        return AppAccentPalette.defaultLikedHex
+    }
+
+    var readLaterHex: String {
+        if useThemeActionIconColors, let overrideHex = appAccentPalette.actionIconHexSet?.readLater {
+            return overrideHex
+        }
+        return AppAccentPalette.defaultReadLaterHex
+    }
+
+    var likedColor: Color {
+        Color(hex: likedHex) ?? .red
+    }
+
+    var readLaterColor: Color {
+        Color(hex: readLaterHex) ?? .yellow
+    }
+
+    var nsLikedColor: NSColor {
+        NSColor(cssHex: likedHex) ?? .systemRed
+    }
+
+    var nsReadLaterColor: NSColor {
+        NSColor(cssHex: readLaterHex) ?? .systemYellow
     }
 
     // MARK: - Resolved Surface Colors
@@ -227,6 +269,7 @@ final class ThemePaletteStore {
 
     func resetToDefaults() {
         appAccentPalette = .default
+        useThemeActionIconColors = false
         surfacePalette = .default
         badgeColorPalette = .default
         useInsetCards = false

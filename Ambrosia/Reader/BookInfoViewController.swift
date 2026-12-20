@@ -379,12 +379,14 @@ final class BookInfoViewController: NSViewController {
 
         let attrString = NSMutableAttributedString()
         for (idx, tag) in tags.enumerated() {
-            let encodedTag = ao3TagURL(tag, isCollection: isCollection)
-            let tagAttr = NSAttributedString(string: tag, attributes: [
+            var attrs: [NSAttributedString.Key: Any] = [
                 .font: NSFont.systemFont(ofSize: 12),
-                .link: encodedTag,
                 .foregroundColor: ThemePaletteStore.shared.appAccentPalette.nsPrimaryColor
-            ])
+            ]
+            if let encodedTag = ao3TagURL(tag, isCollection: isCollection) {
+                attrs[.link] = encodedTag
+            }
+            let tagAttr = NSAttributedString(string: tag, attributes: attrs)
             attrString.append(tagAttr)
             if idx < tags.count - 1 {
                 attrString.append(NSAttributedString(string: ", ", attributes: [
@@ -484,16 +486,11 @@ final class BookInfoViewController: NSViewController {
         num.formatted(.number)
     }
 
-    private func ao3TagURL(_ tag: String, isCollection: Bool) -> URL {
+    private func ao3TagURL(_ tag: String, isCollection: Bool) -> URL? {
         if isCollection {
-            let encoded = tag.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? tag
-            return URL(string: "https://archiveofourown.org/collections/\(encoded)") ?? URL(string: "https://archiveofourown.org")!
+            return AO3LinkParser.collectionURL(for: tag)
         }
-        var encoded = tag.replacingOccurrences(of: "/", with: "*s*")
-        encoded = encoded.replacingOccurrences(of: "&", with: "*a*")
-        encoded = encoded.replacingOccurrences(of: ".", with: "*d*")
-        let urlEncoded = encoded.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? encoded
-        return URL(string: "https://archiveofourown.org/tags/\(urlEncoded)") ?? URL(string: "https://archiveofourown.org")!
+        return AO3LinkParser.tagURL(for: tag)
     }
 
     override func viewDidAppear() {

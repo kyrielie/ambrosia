@@ -691,7 +691,8 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
 
         guard let session = AppDelegate.shared?.session else { return }
         let calibreID = readerVC.activeCalibreID
-        let accentColor = ThemePaletteStore.shared.appAccentPalette.primaryHex.flatMap { NSColor(cssHex: $0) } ?? .controlAccentColor
+        let likedColor = ThemePaletteStore.shared.nsLikedColor
+        let readLaterColor = ThemePaletteStore.shared.nsReadLaterColor
 
         if case .series(let series) = target {
             window?.subtitle = series.works.first(where: { $0.id == calibreID })?.displayTitle ?? series.seriesName
@@ -702,8 +703,8 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
                 likeButton.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Like Series")?
                     .withSymbolConfiguration(Self.toolbarSymbolConfig)
                 likeButton.contentTintColor = likeState == .full
-                    ? .systemPink
-                    : (likeState == .partial ? NSColor.systemPink.withAlphaComponent(0.55) : nil)
+                    ? likedColor
+                    : (likeState == .partial ? likedColor.withAlphaComponent(0.55) : nil)
                 likeButton.toolTip = likeState == .full ? "Unlike Series" : "Like Series"
             }
 
@@ -713,8 +714,8 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
                 readLaterButton.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Read Later Series")?
                     .withSymbolConfiguration(Self.toolbarSymbolConfig)
                 readLaterButton.contentTintColor = readLaterState == .full
-                    ? accentColor
-                    : (readLaterState == .partial ? accentColor.withAlphaComponent(0.55) : nil)
+                    ? readLaterColor
+                    : (readLaterState == .partial ? readLaterColor.withAlphaComponent(0.55) : nil)
                 readLaterButton.toolTip = readLaterState == .full ? "Remove Series from Read Later" : "Add Series to Read Later"
             }
         } else {
@@ -725,7 +726,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
                 let symbol = isLiked ? "heart.fill" : "heart"
                 likeButton.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Like")?
                     .withSymbolConfiguration(Self.toolbarSymbolConfig)
-                likeButton.contentTintColor = isLiked ? .systemPink : nil
+                likeButton.contentTintColor = isLiked ? likedColor : nil
                 likeButton.toolTip = isLiked ? "Liked (Click to unlike)" : "Like this work"
             }
 
@@ -734,7 +735,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
                 let symbol = isReadLater ? "bookmark.fill" : "bookmark"
                 readLaterButton.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Read Later")?
                     .withSymbolConfiguration(Self.toolbarSymbolConfig)
-                readLaterButton.contentTintColor = isReadLater ? accentColor : nil
+                readLaterButton.contentTintColor = isReadLater ? readLaterColor : nil
                 readLaterButton.toolTip = isReadLater ? "In Read Later (Click to remove)" : "Add to Read Later"
             }
         }

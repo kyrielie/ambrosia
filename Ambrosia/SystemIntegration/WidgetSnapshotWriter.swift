@@ -874,7 +874,9 @@ final class WidgetSnapshotWriter {
             sentencePaperStyle: WidgetPreferences.sentencePaperStyle,
             sentenceFontStyle: WidgetPreferences.sentenceFontStyle,
             sentenceAlignment: WidgetPreferences.sentenceAlignment,
-            sentenceTextSize: WidgetPreferences.sentenceTextSize
+            sentenceTextSize: WidgetPreferences.sentenceTextSize,
+            likedHex: store.likedHex,
+            readLaterHex: store.readLaterHex
         )
     }
 

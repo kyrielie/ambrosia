@@ -310,37 +310,33 @@ struct BookListRow: View, Equatable {
             Spacer()
             singletonSeriesWarningButton
             Button(action: {
-                let next = !effectiveReadLater
-                optimisticReadLater = next
-                onReadLaterToggle()
-            }, label: {
-                Image(systemName: effectiveReadLater ? "bookmark.fill" : "bookmark")
-                    .font(.system(size: 14))
-                    .foregroundStyle(
-                        effectiveReadLater
-                            ? ThemePaletteStore.shared.appAccentPalette.primaryColor
-                            : Color.secondary
-                    )
-                    .frame(width: 24, height: 24)
-                    .contentShape(Rectangle())
-            })
-            .buttonStyle(.borderless)
-            .help(effectiveReadLater ? "Remove from Read Later" : "Add to Read Later")
-            .accessibilityLabel(effectiveReadLater ? "Remove from Read Later" : "Add to Read Later")
-            Button(action: {
                 let next = !effectiveLiked
                 optimisticLiked = next
                 onLikeToggle()
             }, label: {
                 Image(systemName: effectiveLiked ? "heart.fill" : "heart")
                     .font(.system(size: 14))
-                    .foregroundStyle(effectiveLiked ? Color.pink : Color.secondary)
+                    .foregroundStyle(effectiveLiked ? ThemePaletteStore.shared.likedColor : Color.secondary)
                     .frame(width: 24, height: 24)
                     .contentShape(Rectangle())
             })
             .buttonStyle(.borderless)
             .help(effectiveLiked ? "Unlike" : "Like")
             .accessibilityLabel(effectiveLiked ? "Unlike" : "Like")
+            Button(action: {
+                let next = !effectiveReadLater
+                optimisticReadLater = next
+                onReadLaterToggle()
+            }, label: {
+                Image(systemName: effectiveReadLater ? "bookmark.fill" : "bookmark")
+                    .font(.system(size: 14))
+                    .foregroundStyle(effectiveReadLater ? ThemePaletteStore.shared.readLaterColor : Color.secondary)
+                    .frame(width: 24, height: 24)
+                    .contentShape(Rectangle())
+            })
+            .buttonStyle(.borderless)
+            .help(effectiveReadLater ? "Remove from Read Later" : "Add to Read Later")
+            .accessibilityLabel(effectiveReadLater ? "Remove from Read Later" : "Add to Read Later")
         }
     }
 

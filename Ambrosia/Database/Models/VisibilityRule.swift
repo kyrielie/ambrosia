@@ -23,18 +23,20 @@ enum VisibilityRuleField: String, CaseIterable, Codable, Sendable, Identifiable 
     case calibreID = "calibre_id"
     case rating
     case warning
+    case title
 
     var id: String { rawValue }
 
     var displayName: String {
         switch self {
-        case .tag:     return "Tag"
-        case .author:  return "Author"
+        case .tag:       return "Tag"
+        case .author:    return "Author"
         case .series:    return "Series"
         case .workID:    return "Work ID"
         case .calibreID: return "Calibre ID"
         case .rating:    return "Rating"
-        case .warning: return "Warning"
+        case .warning:   return "Warning"
+        case .title:     return "Title"
         }
     }
 }
@@ -82,6 +84,33 @@ enum VisibilityRuleEngine {
         let workID: String?
         let rating: String?
         let warnings: [String]
+        let title: String
+
+        init(
+            calibreID: Int,
+            tags: [String],
+            authors: [String],
+            seriesNames: [String],
+            workID: String?,
+            rating: String?,
+            warnings: [String],
+            title: String = ""
+        ) {
+            self.calibreID = calibreID
+            self.tags = tags
+            self.authors = authors
+            self.seriesNames = seriesNames
+            self.workID = workID
+            self.rating = rating
+            self.warnings = warnings
+            self.title = title
+        }
+    }
+
+    struct ImpactPreview: Equatable, Sendable {
+        let matchingCount: Int
+        let newlyHiddenCount: Int
+        let protectedByInteractionCount: Int
     }
 
     static func evaluateBlockedIDs(
@@ -114,6 +143,50 @@ enum VisibilityRuleEngine {
         return (blocked, protectedCount)
     }
 
+    static func previewImpact(
+        adding candidate: VisibilityRule,
+        works: [WorkInput],
+        existingRules: [VisibilityRule],
+        protectedIDs: Set<Int>,
+        keepInteractedWorksVisible: Bool
+    ) -> ImpactPreview {
+        let before = evaluateBlockedIDs(
+            works: works,
+            rules: existingRules,
+            protectedIDs: protectedIDs,
+            keepInteractedWorksVisible: keepInteractedWorksVisible
+        )
+        let after = evaluateBlockedIDs(
+            works: works,
+            rules: existingRules + [candidate],
+            protectedIDs: protectedIDs,
+            keepInteractedWorksVisible: keepInteractedWorksVisible
+        )
+
+        let matchingWorks = works.filter { matches(candidate, work: $0) }
+        let newlyHidden = after.blockedIDs.subtracting(before.blockedIDs).count
+        let protectedMatches = keepInteractedWorksVisible
+            ? matchingWorks.filter { protectedIDs.contains($0.calibreID) }.count
+            : 0
+
+        return ImpactPreview(
+            matchingCount: matchingWorks.count,
+            newlyHiddenCount: newlyHidden,
+            protectedByInteractionCount: protectedMatches
+        )
+    }
+
+    static func firstMatchingBlockRule(
+        for work: WorkInput,
+        rules: [VisibilityRule]
+    ) -> VisibilityRule? {
+        rules.first { rule in
+            rule.enabled
+                && rule.ruleType == .block
+                && matches(rule, work: work)
+        }
+    }
+
     static func matches(_ rule: VisibilityRule, work: WorkInput) -> Bool {
         let needle = rule.value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !needle.isEmpty else { return false }
@@ -134,6 +207,8 @@ enum VisibilityRuleEngine {
             candidates = work.rating.map { [$0] } ?? []
         case .warning:
             candidates = work.warnings
+        case .title:
+            candidates = work.title.isEmpty ? [] : [work.title]
         }
 
         switch rule.matchMode {

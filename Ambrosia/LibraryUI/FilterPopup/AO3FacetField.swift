@@ -1,7 +1,7 @@
 import Foundation
 
 /// The seven AO3 tag types reproduced by the filter popup, minus rating
-/// (handled separately — it's a single TEXT column, not a JSON array).
+/// (handled separately - it's a single TEXT column, not a JSON array).
 /// Order matches AO3's own `_filters.html.erb`:
 /// rating, archive_warning, category, fandom, character, relationship, freeform.
 enum AO3FacetField: String, CaseIterable {
@@ -39,6 +39,19 @@ enum AO3FacetField: String, CaseIterable {
         }
     }
 
+    /// The `AO3TagRole` corresponding to this facet field, or nil for non-tag facets like `.author`.
+    var tagRole: AO3TagRole? {
+        switch self {
+        case .fandom:       return .fandom
+        case .relationship: return .relationship
+        case .character:    return .character
+        case .freeform:     return .freeform
+        case .warning:      return .warning
+        case .category:     return .category
+        case .author:       return nil
+        }
+    }
+
     /// The `FilterRule.field` this facet's checkboxes translate to on Apply.
     var filterField: FilterField {
         switch self {
@@ -60,4 +73,34 @@ enum AO3FacetField: String, CaseIterable {
         case .author:       return "Authors"
         }
     }
+}
+
+/// Shared sort ordering for paginated library facet browsing.
+enum FacetSortOrder: String, CaseIterable, Identifiable, Sendable {
+    case mostCommon
+    case alphabetical
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .mostCommon:   return "Most Common"
+        case .alphabetical: return "A to Z"
+        }
+    }
+}
+
+/// Single value + work count returned by `AmbrosiaMetaDB.browseFacets`.
+struct FacetItem: Identifiable, Equatable, Sendable {
+    var id: String { name }
+    let name: String
+    let count: Int
+}
+
+/// Paginated facet slice with exact `hasMore` lookahead for Load More UIs.
+struct FacetPage: Equatable, Sendable {
+    let items: [FacetItem]
+    let hasMore: Bool
+
+    static let empty = FacetPage(items: [], hasMore: false)
 }

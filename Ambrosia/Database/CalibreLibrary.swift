@@ -2078,6 +2078,7 @@ extension CalibreLibrary {
 
     struct VisibilityBookInput: Sendable {
         let id: Int
+        let title: String
         let authors: [String]
         let tags: [String]
         let series: [String]
@@ -2086,11 +2087,16 @@ extension CalibreLibrary {
     /// Cache-free, bulk projection for `LibrarySession.recomputeBlockedIDs()`.
     /// Skips HTML `comments`, `publishers`, `SQLIDList` chunking, and `ORDER BY`.
     func allVisibilityBookInputs() -> [VisibilityBookInput] {
-        guard let bookRows = try? db.prepare("SELECT id FROM books", []) else { return [] }
+        guard let bookRows = try? db.prepare("SELECT id, title FROM books", []) else { return [] }
         var ids: [Int] = []
+        var titlesByID: [Int: String] = [:]
         for row in bookRows {
             if let id64 = row[0] as? Int64 {
-                ids.append(Int(id64))
+                let bookID = Int(id64)
+                ids.append(bookID)
+                if let title = row[1] as? String {
+                    titlesByID[bookID] = title
+                }
             }
         }
         guard !ids.isEmpty else { return [] }
@@ -2140,6 +2146,7 @@ extension CalibreLibrary {
         return ids.map { id in
             VisibilityBookInput(
                 id: id,
+                title: titlesByID[id] ?? "",
                 authors: authorsByID[id] ?? [],
                 tags: tagsByID[id] ?? [],
                 series: seriesByID[id] ?? []

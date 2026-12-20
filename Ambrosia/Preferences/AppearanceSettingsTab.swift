@@ -176,12 +176,19 @@ struct AppearanceSettingsTab: View {
                     }
                 }
                 .padding(.vertical, 4)
+
+                Toggle("Match Heart & Read Later buttons to accent palette", isOn: $themeStore.useThemeActionIconColors)
+                    .disabled(themeStore.appAccentPalette == .default)
+                    .help("When off, Heart uses semantic red and Save for Later uses semantic yellow.")
             } header: {
                 Label("Accent Color", systemImage: "eyedropper").font(.headline)
             } footer: {
-                Text("Sets the app-wide accent tint for progress bars, controls, and Accent-mode tag pills.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Text(
+                    "Sets the app-wide accent tint for progress bars, controls, and Accent-mode tag pills. " +
+                    "Heart (red) and Save for Later (yellow) stay semantic by default."
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
             }
 
             // 5. Tag Pill / Badge Colors

@@ -305,56 +305,10 @@ final class LibrarySession {
         let newResult: (blockedIDs: Set<Int>, protectedCount: Int)
         if enabledBlockRules.isEmpty || library == nil {
             newResult = ([], 0)
-        } else if let expectedLibrary = library {
-            let bookInputs = await expectedLibrary.allVisibilityBookInputs()
-            let metaProjection = await metaDB?.allVisibilityMetadata()
-            let ao3ByID = metaProjection?.ao3ByID ?? [:]
-            let seriesByID = metaProjection?.seriesByID ?? [:]
-
+        } else {
+            let inputs = await visibilityWorkInputs()
             newResult = await Task.detached(priority: .userInitiated) {
-                let inputs = bookInputs.map { book -> VisibilityRuleEngine.WorkInput in
-                    let ao3 = ao3ByID[book.id]
-                    var seriesNames = seriesByID[book.id] ?? []
-                    seriesNames.append(contentsOf: book.series)
-
-                    var warnings = ao3?.warnings ?? []
-                    for tag in book.tags {
-                        if case .warning = AO3TagKind.classify(tag) {
-                            warnings.append(tag)
-                        }
-                    }
-
-                    var allTags = book.tags
-                    if let ao3 {
-                        allTags.append(contentsOf: ao3.fandoms)
-                        allTags.append(contentsOf: ao3.relationships)
-                        allTags.append(contentsOf: ao3.characters)
-                        allTags.append(contentsOf: ao3.additionalTags)
-                        allTags.append(contentsOf: ao3.categories)
-                    }
-
-                    var allAuthors = book.authors
-                    if let ao3Authors = ao3?.authors {
-                        for entry in ao3Authors {
-                            allAuthors.append(entry.username)
-                            if let pseud = entry.pseud {
-                                allAuthors.append(pseud)
-                            }
-                        }
-                    }
-
-                    let rating = ao3?.rating ?? AO3Rating.highest(among: book.tags)?.rawValue
-                    return VisibilityRuleEngine.WorkInput(
-                        calibreID: book.id,
-                        tags: Array(Set(allTags)),
-                        authors: Array(Set(allAuthors)),
-                        seriesNames: Array(Set(seriesNames)),
-                        workID: ao3?.workID,
-                        rating: rating,
-                        warnings: Array(Set(warnings))
-                    )
-                }
-                return VisibilityRuleEngine.evaluateBlockedIDs(
+                VisibilityRuleEngine.evaluateBlockedIDs(
                     works: inputs,
                     rules: rules,
                     protectedIDs: protectedIDs,
@@ -367,8 +321,6 @@ final class LibrarySession {
                   ReaderPreferences.shared.keepInteractedWorksVisible == keepInteracted else {
                 return false
             }
-        } else {
-            newResult = ([], 0)
         }
 
         let changed = cachedBlockedIDs != newResult.blockedIDs
@@ -384,6 +336,60 @@ final class LibrarySession {
 
     /// Reloads visibility rules from `AmbrosiaMetaDB`, recomputes `cachedBlockedIDs`,
     /// and bumps `visibilityVersion` if the hidden set changed.
+    func visibilityWorkInputs() async -> [VisibilityRuleEngine.WorkInput] {
+        guard let expectedLibrary = library else { return [] }
+        let bookInputs = await expectedLibrary.allVisibilityBookInputs()
+        let metaProjection = await metaDB?.allVisibilityMetadata()
+        let ao3ByID = metaProjection?.ao3ByID ?? [:]
+        let seriesByID = metaProjection?.seriesByID ?? [:]
+
+        return await Task.detached(priority: .userInitiated) {
+            bookInputs.map { book -> VisibilityRuleEngine.WorkInput in
+                let ao3 = ao3ByID[book.id]
+                var seriesNames = seriesByID[book.id] ?? []
+                seriesNames.append(contentsOf: book.series)
+
+                var warnings = ao3?.warnings ?? []
+                for tag in book.tags {
+                    if case .warning = AO3TagKind.classify(tag) {
+                        warnings.append(tag)
+                    }
+                }
+
+                var allTags = book.tags
+                if let ao3 {
+                    allTags.append(contentsOf: ao3.fandoms)
+                    allTags.append(contentsOf: ao3.relationships)
+                    allTags.append(contentsOf: ao3.characters)
+                    allTags.append(contentsOf: ao3.additionalTags)
+                    allTags.append(contentsOf: ao3.categories)
+                }
+
+                var allAuthors = book.authors
+                if let ao3Authors = ao3?.authors {
+                    for entry in ao3Authors {
+                        allAuthors.append(entry.username)
+                        if let pseud = entry.pseud {
+                            allAuthors.append(pseud)
+                        }
+                    }
+                }
+
+                let rating = ao3?.rating ?? AO3Rating.highest(among: book.tags)?.rawValue
+                return VisibilityRuleEngine.WorkInput(
+                    calibreID: book.id,
+                    tags: Array(Set(allTags)),
+                    authors: Array(Set(allAuthors)),
+                    seriesNames: Array(Set(seriesNames)),
+                    workID: ao3?.workID,
+                    rating: rating,
+                    warnings: Array(Set(warnings)),
+                    title: book.title
+                )
+            }
+        }.value
+    }
+
     func refreshVisibilityRules() async {
         cachedVisibilityRules = (await metaDB?.allVisibilityRules()) ?? []
         if await recomputeBlockedIDs() {

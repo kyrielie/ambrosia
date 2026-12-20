@@ -139,6 +139,35 @@ public enum AppAccentPalette: Int, CaseIterable, Codable, Identifiable, Sendable
     public var nsPrimaryColor: NSColor {
         primaryHex.flatMap { NSColor(cssHex: $0) } ?? .controlAccentColor
     }
+
+    public struct ActionIconHexSet: Equatable, Sendable {
+        public let liked: String
+        public let readLater: String
+    }
+
+    /// Canonical semantic red for Heart (Liked) when not overridden by a theme palette.
+    public static let defaultLikedHex = "#E11D48"
+    /// Canonical semantic yellow for Save for Later (Read Later) when not overridden by a theme palette.
+    public static let defaultReadLaterHex = "#EAB308"
+
+    /// Coordinated per-palette icon tints used when `ThemePaletteStore.useThemeActionIconColors` is enabled.
+    public var actionIconHexSet: ActionIconHexSet? {
+        switch self {
+        case .default:  return nil
+        case .rosePine: return ActionIconHexSet(liked: "#EB6F92", readLater: "#F6C177")
+        case .sepia:    return ActionIconHexSet(liked: "#A8503A", readLater: "#D4A574")
+        case .forest:   return ActionIconHexSet(liked: "#C85A5A", readLater: "#D9B44A")
+        case .slate:    return ActionIconHexSet(liked: "#D45D79", readLater: "#D9A94E")
+        case .berry:    return ActionIconHexSet(liked: "#C0483F", readLater: "#E5A93C")
+        case .ocean:    return ActionIconHexSet(liked: "#D94B64", readLater: "#E5B54C")
+        case .sunset:   return ActionIconHexSet(liked: "#C9404A", readLater: "#F2B84B")
+        case .lavender: return ActionIconHexSet(liked: "#D95D82", readLater: "#E5C158")
+        case .graphite: return ActionIconHexSet(liked: "#C94A5A", readLater: "#D6A844")
+        case .crimson:  return ActionIconHexSet(liked: "#B23A3A", readLater: "#D9A63A")
+        case .amber:    return ActionIconHexSet(liked: "#C94A4A", readLater: "#C2821A")
+        case .teal:     return ActionIconHexSet(liked: "#D14D66", readLater: "#E0B446")
+        }
+    }
 }
 
 // MARK: - SurfacePalette

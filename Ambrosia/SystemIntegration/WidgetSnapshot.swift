@@ -501,6 +501,11 @@ public struct WidgetThemeSnapshot: Codable, Equatable, Sendable {
     public let sentenceFontStyle: WidgetSentenceFontStyle
     public let sentenceAlignment: WidgetSentenceAlignment
     public let sentenceTextSize: WidgetSentenceTextSize
+    public let likedHex: String
+    public let readLaterHex: String
+
+    public static let defaultLikedHex = "#E11D48"
+    public static let defaultReadLaterHex = "#EAB308"
 
     public static let defaultBadgeRoleHexes: [String: String] = [
         "fandom": "#AF52DE",
@@ -532,7 +537,9 @@ public struct WidgetThemeSnapshot: Codable, Equatable, Sendable {
         sentencePaperStyle: WidgetSentencePaperStyle = .matchReader,
         sentenceFontStyle: WidgetSentenceFontStyle = .matchReader,
         sentenceAlignment: WidgetSentenceAlignment = .matchReader,
-        sentenceTextSize: WidgetSentenceTextSize = .standard
+        sentenceTextSize: WidgetSentenceTextSize = .standard,
+        likedHex: String = WidgetThemeSnapshot.defaultLikedHex,
+        readLaterHex: String = WidgetThemeSnapshot.defaultReadLaterHex
     ) {
         self.surfaceLightHex = surfaceLightHex
         self.surfaceDarkHex = surfaceDarkHex
@@ -557,6 +564,8 @@ public struct WidgetThemeSnapshot: Codable, Equatable, Sendable {
         self.sentenceFontStyle = sentenceFontStyle
         self.sentenceAlignment = sentenceAlignment
         self.sentenceTextSize = sentenceTextSize
+        self.likedHex = likedHex
+        self.readLaterHex = readLaterHex
     }
 
     enum CodingKeys: String, CodingKey {
@@ -566,6 +575,7 @@ public struct WidgetThemeSnapshot: Codable, Equatable, Sendable {
         case readerFontFamily, readerTextAlignment, highlightColors, highlightColorsDark
         case defaultWidgetStyle, vibrantPaletteKey, badgeRoleHexes, badgeStyleIsTinted
         case rotationCadence, sentencePaperStyle, sentenceFontStyle, sentenceAlignment, sentenceTextSize
+        case likedHex, readLaterHex
     }
 
     public init(from decoder: Decoder) throws {
@@ -593,6 +603,8 @@ public struct WidgetThemeSnapshot: Codable, Equatable, Sendable {
         sentenceFontStyle = try container.decodeIfPresent(WidgetSentenceFontStyle.self, forKey: .sentenceFontStyle) ?? .matchReader
         sentenceAlignment = try container.decodeIfPresent(WidgetSentenceAlignment.self, forKey: .sentenceAlignment) ?? .matchReader
         sentenceTextSize = try container.decodeIfPresent(WidgetSentenceTextSize.self, forKey: .sentenceTextSize) ?? .standard
+        likedHex = try container.decodeIfPresent(String.self, forKey: .likedHex) ?? Self.defaultLikedHex
+        readLaterHex = try container.decodeIfPresent(String.self, forKey: .readLaterHex) ?? Self.defaultReadLaterHex
     }
 
     public static let defaultTheme = WidgetThemeSnapshot(

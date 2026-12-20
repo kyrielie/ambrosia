@@ -126,28 +126,13 @@ struct SeriesListRow: View, Equatable {
                     .help(series.missingIndices.isEmpty ? "Show series index" : "Missing works")
                     .accessibilityLabel(series.missingIndices.isEmpty ? "Show series index" : "Missing works")
                 }
-                Button(action: onReadLaterToggle) {
-                    Image(systemName: readLaterState == .none ? "bookmark" : "bookmark.fill")
-                        .font(.system(size: 14))
-                        .foregroundStyle(
-                            readLaterState == .full
-                                ? ThemePaletteStore.shared.appAccentPalette.primaryColor
-                                : (readLaterState == .partial ? Color.orange : Color.secondary)
-                        )
-                        .frame(width: 24, height: 24)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.borderless)
-                .disabled(!series.isFlaggable)
-                .help(readLaterState == .full ? "Remove Series from Read Later" : "Add Series to Read Later")
-                .accessibilityLabel(readLaterState == .full ? "Remove Series from Read Later" : "Add Series to Read Later")
                 Button(action: onLikeToggle) {
                     Image(systemName: likeState == .none ? "heart" : "heart.fill")
                         .font(.system(size: 14))
                         .foregroundStyle(
                             likeState == .full
-                                ? Color.pink
-                                : (likeState == .partial ? Color.pink.opacity(0.55) : Color.secondary)
+                                ? ThemePaletteStore.shared.likedColor
+                                : (likeState == .partial ? ThemePaletteStore.shared.likedColor.opacity(0.55) : Color.secondary)
                         )
                         .frame(width: 24, height: 24)
                         .contentShape(Rectangle())
@@ -156,6 +141,21 @@ struct SeriesListRow: View, Equatable {
                 .disabled(!series.isFlaggable)
                 .help(likeState == .full ? "Unlike Series" : "Like Series")
                 .accessibilityLabel(likeState == .full ? "Unlike Series" : "Like Series")
+                Button(action: onReadLaterToggle) {
+                    Image(systemName: readLaterState == .none ? "bookmark" : "bookmark.fill")
+                        .font(.system(size: 14))
+                        .foregroundStyle(
+                            readLaterState == .full
+                                ? ThemePaletteStore.shared.readLaterColor
+                                : (readLaterState == .partial ? ThemePaletteStore.shared.readLaterColor.opacity(0.55) : Color.secondary)
+                        )
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .disabled(!series.isFlaggable)
+                .help(readLaterState == .full ? "Remove Series from Read Later" : "Add Series to Read Later")
+                .accessibilityLabel(readLaterState == .full ? "Remove Series from Read Later" : "Add Series to Read Later")
             }
             Text(series.displayAuthors)
                 .font(.subheadline)

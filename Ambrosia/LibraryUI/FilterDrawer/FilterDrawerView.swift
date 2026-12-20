@@ -586,30 +586,3 @@ struct FilterRuleRow: View {
         }
     }
 }
-
-// MARK: - WindowAccessorView
-//
-// Embeds a zero-size NSView in the SwiftUI hierarchy and calls back with the
-// NSWindow it belongs to whenever it changes.  Used to capture the exact
-// NSWindow hosting a SwiftUI view — necessary when the view lives inside a
-// .sheet(), which AppKit renders in a child window separate from the main window.
-
-private struct WindowAccessorView: NSViewRepresentable {
-
-    let onWindow: (NSWindow?) -> Void
-
-    func makeNSView(context: Context) -> NSView {
-        let container = NSView()
-        container.translatesAutoresizingMaskIntoConstraints = false
-        return container
-    }
-
-    func updateNSView(_ nsView: NSView, context: Context) {
-        // updateNSView is called after the view is added to the window.
-        // Schedule on the next run loop to ensure nsView.window is populated.
-        DispatchQueue.main.async { [weak nsView] in
-            guard let nsView else { return }
-            onWindow(nsView.window)
-        }
-    }
-}

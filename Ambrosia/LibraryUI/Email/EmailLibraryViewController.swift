@@ -46,6 +46,7 @@ final class EmailLibraryViewController: NSViewController {
     // MARK: - Reader State
 
     private(set) var selectedTarget: ReadingTarget?
+    private var readerPaneDebounceTask: Task<Void, Never>?
     var selectedBook: CalibreBook? { selectedTarget?.primaryBook }
     private(set) weak var currentReaderVC: ReaderViewController? {
         didSet {
@@ -473,8 +474,18 @@ final class EmailLibraryViewController: NSViewController {
            currentReaderVC.target.workIDs == target.workIDs {
             return
         }
+        let hadSelection = selectedTarget != nil && currentReaderVC != nil
         selectedTarget = target
-        updateReaderPane()
+        readerPaneDebounceTask?.cancel()
+        if hadSelection, target != nil {
+            readerPaneDebounceTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(90))
+                guard !Task.isCancelled else { return }
+                self?.updateReaderPane()
+            }
+        } else {
+            updateReaderPane()
+        }
     }
 
     private func updateReaderPane() {

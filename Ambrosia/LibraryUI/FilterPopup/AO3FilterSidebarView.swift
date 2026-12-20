@@ -178,22 +178,3 @@ struct AO3FilterSidebarView: View {
         )
     }
 }
-
-// MARK: - WindowAccessorView helper
-
-private struct WindowAccessorView: NSViewRepresentable {
-    let onWindow: (NSWindow?) -> Void
-
-    func makeNSView(context: Context) -> NSView {
-        let container = NSView()
-        container.translatesAutoresizingMaskIntoConstraints = false
-        return container
-    }
-
-    func updateNSView(_ nsView: NSView, context: Context) {
-        DispatchQueue.main.async { [weak nsView] in
-            guard let nsView else { return }
-            onWindow(nsView.window)
-        }
-    }
-}

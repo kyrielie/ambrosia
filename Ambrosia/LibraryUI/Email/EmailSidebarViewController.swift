@@ -78,6 +78,10 @@ final class EmailSidebarViewController: NSViewController,
 
     func applySnapshot(_ snapshot: Snapshot) {
         let oldItems = self.items
+        let structureChanged = EmailSidebarNavigationLogic.shouldReloadRowStructure(
+            oldIDs: oldItems.map(\.id),
+            newIDs: snapshot.items.map(\.id)
+        )
         isApplyingSnapshot = true
         self.items = snapshot.items
         self.bookStates = snapshot.bookStates
@@ -91,7 +95,12 @@ final class EmailSidebarViewController: NSViewController,
         self.rebuildDegraded = snapshot.rebuildDegraded
         self.activeCollectionID = snapshot.activeCollectionID
         isApplyingSnapshot = false
-        reloadItemsPreservingSingleSelection(from: oldItems)
+        if snapshot.items.count > oldItems.count {
+            hasTriggeredLoadMore = false
+        }
+        if structureChanged {
+            reloadItemsPreservingSingleSelection(from: oldItems)
+        }
         reloadVisibleRows()
     }
 
@@ -181,9 +190,14 @@ final class EmailSidebarViewController: NSViewController,
         let heightConstraint = banner.heightAnchor.constraint(equalToConstant: 0)
         degradedBannerHeightConstraint = heightConstraint
 
+        scrollView.contentView.postsBoundsChangedNotifications = true
         NotificationCenter.default.addObserver(
             self, selector: #selector(scrollDidChange),
             name: NSScrollView.didLiveScrollNotification, object: scrollView
+        )
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(scrollDidChange),
+            name: NSView.boundsDidChangeNotification, object: scrollView.contentView
         )
 
         NSLayoutConstraint.activate([
@@ -353,6 +367,7 @@ final class EmailSidebarViewController: NSViewController,
     func tableViewSelectionDidChange(_ notification: Notification) {
         guard !isRestoringSelection else { return }
         onSelect?(singleSelectedTarget())
+        triggerLoadMoreIfNearEnd(selectedRow: tableView.selectedRow)
     }
 
     @objc private func handleDoubleClick() {
@@ -368,11 +383,27 @@ final class EmailSidebarViewController: NSViewController,
         guard let doc = scrollView.documentView else { return }
         let visBottom = clip.documentVisibleRect.maxY
         let docHeight = doc.frame.height
-        guard docHeight > 0, visBottom >= docHeight - 150, !hasTriggeredLoadMore else { return }
+        guard EmailSidebarNavigationLogic.shouldTriggerLoadMoreForScroll(
+            visibleMaxY: visBottom,
+            documentHeight: docHeight
+        ) else { return }
+        requestLoadMoreIfReady()
+    }
+
+    private func triggerLoadMoreIfNearEnd(selectedRow: Int) {
+        guard EmailSidebarNavigationLogic.shouldTriggerLoadMoreForSelection(
+            selectedRow: selectedRow,
+            totalCount: items.count
+        ) else { return }
+        requestLoadMoreIfReady()
+    }
+
+    private func requestLoadMoreIfReady() {
+        guard !hasTriggeredLoadMore else { return }
         hasTriggeredLoadMore = true
         onLoadMore?()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-            self.hasTriggeredLoadMore = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+            self?.hasTriggeredLoadMore = false
         }
     }
 
@@ -419,7 +450,12 @@ final class EmailSidebarViewController: NSViewController,
             menu.addItem(likeItem)
         }
 
-        let readLaterItem = NSMenuItem(title: isBulk ? "Add Selected to Read Later" : "Read Later", action: #selector(contextReadLater(_:)), keyEquivalent: "")
+        let singleReadLaterTitle = readLaterIDs.contains(book.id) ? "Remove from Read Later" : "Add to Read Later"
+        let readLaterItem = NSMenuItem(
+            title: isBulk ? "Add Selected to Read Later" : singleReadLaterTitle,
+            action: #selector(contextReadLater(_:)),
+            keyEquivalent: ""
+        )
         readLaterItem.target = self
         readLaterItem.representedObject = selectedBooks
         menu.addItem(readLaterItem)
@@ -547,15 +583,19 @@ final class EmailSidebarViewController: NSViewController,
     private func reloadItemsPreservingSingleSelection(from oldItems: [LibraryItem]) {
         guard let tableView else { return }
         let selectedIndexes = tableView.selectedRowIndexes
-        let selectedID = selectedIndexes.count == 1
-            ? selectedIndexes.compactMap { idx in idx >= 0 && idx < oldItems.count ? oldItems[idx].primaryBook.id : nil }.first
+        let selectedItem: LibraryItem? = selectedIndexes.count == 1
+            ? selectedIndexes.compactMap { idx in idx >= 0 && idx < oldItems.count ? oldItems[idx] : nil }.first
             : nil
 
         isRestoringSelection = true
         tableView.reloadData()
         tableView.deselectAll(nil)
 
-        if let selectedID, let restoredIndex = items.firstIndex(where: { $0.primaryBook.id == selectedID }) {
+        if let restoredIndex = EmailSidebarNavigationLogic.restoredRowIndex(
+            forSelectedItemID: selectedItem?.id,
+            fallbackPrimaryBookID: selectedItem?.primaryBook.id,
+            in: items
+        ) {
             tableView.selectRowIndexes(IndexSet(integer: restoredIndex), byExtendingSelection: false)
         }
         isRestoringSelection = false
@@ -725,7 +765,7 @@ final class EmailBookCellView: NSTableCellView {
 
         NSLayoutConstraint.activate([
             contentStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
-            contentStack.trailingAnchor.constraint(equalTo: readLaterButton.leadingAnchor, constant: -9),
+            contentStack.trailingAnchor.constraint(equalTo: likeButton.leadingAnchor, constant: -9),
             contentStack.topAnchor.constraint(equalTo: topAnchor, constant: 9),
 
             titleLabel.widthAnchor.constraint(lessThanOrEqualTo: contentStack.widthAnchor),
@@ -740,15 +780,15 @@ final class EmailBookCellView: NSTableCellView {
             statsStack.centerYAnchor.constraint(equalTo: statsClip.centerYAnchor),
             statsStack.heightAnchor.constraint(lessThanOrEqualTo: statsClip.heightAnchor),
 
-            readLaterButton.trailingAnchor.constraint(equalTo: likeButton.leadingAnchor, constant: -7),
-            readLaterButton.centerYAnchor.constraint(equalTo: centerYAnchor),
-            readLaterButton.widthAnchor.constraint(equalToConstant: 34),
-            readLaterButton.heightAnchor.constraint(equalToConstant: 34),
-
-            likeButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+            likeButton.trailingAnchor.constraint(equalTo: readLaterButton.leadingAnchor, constant: -7),
             likeButton.centerYAnchor.constraint(equalTo: centerYAnchor),
             likeButton.widthAnchor.constraint(equalToConstant: 34),
             likeButton.heightAnchor.constraint(equalToConstant: 34),
+
+            readLaterButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+            readLaterButton.centerYAnchor.constraint(equalTo: centerYAnchor),
+            readLaterButton.widthAnchor.constraint(equalToConstant: 34),
+            readLaterButton.heightAnchor.constraint(equalToConstant: 34),
 
             metadataStack.leadingAnchor.constraint(equalTo: metadataClip.leadingAnchor),
             metadataStack.centerYAnchor.constraint(equalTo: metadataClip.centerYAnchor),
@@ -891,9 +931,10 @@ final class EmailBookCellView: NSTableCellView {
         let symbol = state == .none ? "heart" : "heart.fill"
         likeButton.image = NSImage(systemSymbolName: symbol, accessibilityDescription: liked ? "Unlike" : "Like")?
             .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 16, weight: .regular))
+        let likedColor = ThemePaletteStore.shared.nsLikedColor
         likeButton.contentTintColor = state == .full
-            ? .systemPink
-            : (state == .partial ? NSColor.systemPink.withAlphaComponent(0.55) : .secondaryLabelColor)
+            ? likedColor
+            : (state == .partial ? likedColor.withAlphaComponent(0.55) : .secondaryLabelColor)
     }
 
     private func updateReadLaterButtonVisuals(state: SeriesLikeState) {
@@ -903,9 +944,10 @@ final class EmailBookCellView: NSTableCellView {
             accessibilityDescription: readLater ? "Remove from Read Later" : "Add to Read Later"
         )?
             .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 16, weight: .regular))
+        let readLaterColor = ThemePaletteStore.shared.nsReadLaterColor
         readLaterButton.contentTintColor = state == .full
-            ? ThemePaletteStore.shared.appAccentPalette.nsPrimaryColor
-            : (state == .partial ? .systemOrange : .secondaryLabelColor)
+            ? readLaterColor
+            : (state == .partial ? readLaterColor.withAlphaComponent(0.55) : .secondaryLabelColor)
     }
 
     @objc private func toggleLiked() {
@@ -1239,15 +1281,88 @@ final class SidebarTableView: NSTableView {
         return sidebarVC?.contextMenu(for: row) ?? super.menu(for: event)
     }
 
+    override func validateProposedFirstResponder(_ responder: NSResponder, for event: NSEvent?) -> Bool {
+        true
+    }
+
     override func keyDown(with event: NSEvent) {
         let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         switch event.keyCode {
         case 36 where modifiers.isEmpty, 76 where modifiers.isEmpty: // Return / Enter -> Open in Reader
             sidebarVC?.openSelectedItemInReader()
+        case 36 where modifiers == .control, 76 where modifiers == .control,
+             109 where modifiers == .shift, 110 where modifiers.isEmpty: // Ctrl+Return / Shift+F10 / Menu
+            openContextMenuForSelectedRow()
         case 49 where modifiers.isEmpty: // Spacebar -> Quick Info
             sidebarVC?.quickLookSelectedItem()
+        case 53 where modifiers.isEmpty: // Escape -> Clear selection
+            deselectAll(nil)
         default:
             super.keyDown(with: event)
         }
+    }
+
+    private func openContextMenuForSelectedRow() {
+        let row = selectedRow
+        guard row >= 0, let menu = sidebarVC?.contextMenu(for: row) else { return }
+        let rowRect = rect(ofRow: row)
+        menu.popUp(positioning: nil, at: NSPoint(x: rowRect.minX + 20, y: rowRect.midY), in: self)
+    }
+}
+
+// MARK: - EmailSidebarNavigationLogic
+
+/// Pure navigation and pagination decision helpers for `EmailSidebarViewController`.
+enum EmailSidebarNavigationLogic {
+    static func shouldReloadRowStructure(oldIDs: [String], newIDs: [String]) -> Bool {
+        oldIDs != newIDs
+    }
+
+    struct RowIdentity: Equatable {
+        let itemID: String
+        let primaryBookID: Int
+    }
+
+    static func restoredRowIndex(
+        forSelectedItemID selectedItemID: String?,
+        fallbackPrimaryBookID: Int?,
+        in items: [LibraryItem]
+    ) -> Int? {
+        restoredRowIndex(
+            forSelectedItemID: selectedItemID,
+            fallbackPrimaryBookID: fallbackPrimaryBookID,
+            in: items.map { RowIdentity(itemID: $0.id, primaryBookID: $0.primaryBook.id) }
+        )
+    }
+
+    static func restoredRowIndex(
+        forSelectedItemID selectedItemID: String?,
+        fallbackPrimaryBookID: Int?,
+        in rows: [RowIdentity]
+    ) -> Int? {
+        if let selectedItemID, let exactIndex = rows.firstIndex(where: { $0.itemID == selectedItemID }) {
+            return exactIndex
+        }
+        if let fallbackPrimaryBookID {
+            return rows.firstIndex(where: { $0.primaryBookID == fallbackPrimaryBookID })
+        }
+        return nil
+    }
+
+    static func shouldTriggerLoadMoreForSelection(
+        selectedRow: Int,
+        totalCount: Int,
+        threshold: Int = 5
+    ) -> Bool {
+        guard totalCount > 0, selectedRow >= 0 else { return false }
+        return selectedRow >= max(0, totalCount - threshold)
+    }
+
+    static func shouldTriggerLoadMoreForScroll(
+        visibleMaxY: CGFloat,
+        documentHeight: CGFloat,
+        threshold: CGFloat = 150
+    ) -> Bool {
+        documentHeight > 0 && visibleMaxY >= documentHeight - threshold
     }
 }

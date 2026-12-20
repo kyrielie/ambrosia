@@ -59,7 +59,8 @@ extension EPUBParser {
             removeParagraphIndents: removeParagraphIndents,
             collapseSpacerParagraphs: collapseSpacerParagraphs,
             ao3Order: ao3Order,
-            hideStandardAO3Afterword: hideStandardAO3Afterword
+            hideStandardAO3Afterword: hideStandardAO3Afterword,
+            ao3Record: ao3Record
         )
 
         // Append AO3 endmatter on the last spine item, when available.
@@ -144,7 +145,8 @@ extension EPUBParser {
                 removeParagraphIndents: removeParagraphIndents,
                 collapseSpacerParagraphs: collapseSpacerParagraphs,
                 ao3Order: ao3Order,
-                hideStandardAO3Afterword: hideStandardAO3Afterword
+                hideStandardAO3Afterword: hideStandardAO3Afterword,
+                ao3Record: ao3Record
             )
             if let imageBase = imageBaseOverride {
                 bodyContent = Self.rewriteImageReferences(in: bodyContent, imageBaseURL: imageBase)
@@ -278,25 +280,24 @@ extension EPUBParser {
         removeParagraphIndents: Bool = false,
         collapseSpacerParagraphs: Bool = false,
         ao3Order: AO3WorkLayoutOrder = .ao3Web,
-        hideStandardAO3Afterword: Bool = false
+        hideStandardAO3Afterword: Bool = false,
+        ao3Record: AO3MetadataRecord? = nil
     ) -> String {
         guard let doc = parseDocument(xhtml) else {
             return fallbackSanitise(xhtml, userCSS: userCSS, spineIndex: spineIndex)
         }
 
-        cleanDOM(
-            doc,
-            removeParagraphIndents: removeParagraphIndents,
-            collapseSpacerParagraphs: collapseSpacerParagraphs
+        applyDOMTransforms(
+            to: doc,
+            options: DOMTransformOptions(
+                isFirstSpineItem: isFirstSpineItem ?? (spineIndex == 0),
+                removeParagraphIndents: removeParagraphIndents,
+                collapseSpacerParagraphs: collapseSpacerParagraphs,
+                ao3Order: ao3Order,
+                hideStandardAO3Afterword: hideStandardAO3Afterword,
+                ao3Record: ao3Record
+            )
         )
-        formatAO3AfterwordDOM(in: doc, hideStandardInvitation: hideStandardAO3Afterword)
-
-        if isFirstSpineItem ?? (spineIndex == 0) {
-            stripPrefaceHeadingDOM(in: doc)
-            formatAO3PrefaceCardDOM(in: doc, order: ao3Order)
-        } else {
-            _ = replaceAO3TitlePageDOM(in: doc, order: ao3Order)
-        }
 
         // Inject user CSS + spine index tracker into head
         let head = doc.head() ?? {
@@ -328,7 +329,8 @@ extension EPUBParser {
         removeParagraphIndents: Bool = false,
         collapseSpacerParagraphs: Bool = false,
         ao3Order: AO3WorkLayoutOrder = .ao3Web,
-        hideStandardAO3Afterword: Bool = false
+        hideStandardAO3Afterword: Bool = false,
+        ao3Record: AO3MetadataRecord? = nil
     ) -> String {
         guard let doc = parseDocument(xhtml) else {
             return fallbackExtractBodyContent(
@@ -338,24 +340,88 @@ extension EPUBParser {
             )
         }
 
-        cleanDOM(
-            doc,
-            removeParagraphIndents: removeParagraphIndents,
-            collapseSpacerParagraphs: collapseSpacerParagraphs
+        applyDOMTransforms(
+            to: doc,
+            options: DOMTransformOptions(
+                isFirstSpineItem: isFirstSpineItem,
+                removeParagraphIndents: removeParagraphIndents,
+                collapseSpacerParagraphs: collapseSpacerParagraphs,
+                ao3Order: ao3Order,
+                hideStandardAO3Afterword: hideStandardAO3Afterword,
+                ao3Record: ao3Record
+            )
         )
-        formatAO3AfterwordDOM(in: doc, hideStandardInvitation: hideStandardAO3Afterword)
-
-        if isFirstSpineItem {
-            stripPrefaceHeadingDOM(in: doc)
-            formatAO3PrefaceCardDOM(in: doc, order: ao3Order)
-        } else {
-            _ = replaceAO3TitlePageDOM(in: doc, order: ao3Order)
-        }
 
         if let body = doc.body() {
             return (try? body.html()) ?? ""
         }
         return (try? doc.html()) ?? ""
+    }
+
+    private struct DOMTransformOptions {
+        let isFirstSpineItem: Bool
+        let removeParagraphIndents: Bool
+        let collapseSpacerParagraphs: Bool
+        let ao3Order: AO3WorkLayoutOrder
+        let hideStandardAO3Afterword: Bool
+        let ao3Record: AO3MetadataRecord?
+    }
+
+    /// Shared DOM cleanup and AO3 preface/afterword formatting used by both paginated and scroll rendering.
+    private static func applyDOMTransforms(to doc: Document, options: DOMTransformOptions) {
+        cleanDOM(
+            doc,
+            removeParagraphIndents: options.removeParagraphIndents,
+            collapseSpacerParagraphs: options.collapseSpacerParagraphs
+        )
+        formatAO3AfterwordDOM(in: doc, hideStandardInvitation: options.hideStandardAO3Afterword)
+
+        if options.isFirstSpineItem {
+            normalizeNonAO3PrefaceDOM(in: doc, ao3Record: options.ao3Record)
+            stripPrefaceHeadingDOM(in: doc)
+            formatAO3PrefaceCardDOM(in: doc, order: options.ao3Order)
+        } else {
+            _ = replaceAO3TitlePageDOM(in: doc, order: options.ao3Order)
+        }
+    }
+
+    /// Normalizes non-AO3 generated EPUB frontmatter (FanFicFare, FicLab, FicHub, Nectar `dl.tags-dl`,
+    /// Ambrosia `#imprint`) into the canonical `#preface` + `dl.tags` card structure.
+    private static func normalizeNonAO3PrefaceDOM(in doc: Document, ao3Record: AO3MetadataRecord?) {
+        // Native AO3 EPUB already has #preface with dl.tags.
+        if (try? doc.select("#preface dl.tags").first()) != nil {
+            return
+        }
+
+        // Nectar EPUB uses section#preface + dl.tags-dl: normalize class so AO3 CSS and card formatter apply.
+        if let nectarDL = try? doc.select("#preface dl.tags-dl").first() {
+            _ = try? nectarDL.addClass("tags")
+            return
+        }
+
+        // Ambrosia exported imprint uses section#imprint + dl.tags: promote to #preface.
+        if let imprint = try? doc.select("section#imprint").first(),
+           (try? imprint.select("dl.tags").first()) != nil {
+            _ = try? imprint.attr("id", "preface")
+            return
+        }
+
+        guard let record = ao3Record, let body = doc.body() else { return }
+
+        let extractedTitle = (try? doc.select("h1, h2").first()?.text())
+            ?? (try? doc.title())
+        let summaryHTML = (try? doc.select(".summary blockquote, .fff_summary, div.summary").first()?.html())
+        let syntheticHTML = AO3PrefaceCardBuilder.buildPrefaceHTML(
+            record: record,
+            title: extractedTitle,
+            summaryHTML: summaryHTML
+        )
+
+        if AO3PrefaceCardBuilder.isRecognizedNonAO3Frontmatter(in: doc) {
+            _ = try? body.html(syntheticHTML)
+        } else if (try? doc.select("#preface").first()) == nil {
+            _ = try? body.prepend(syntheticHTML)
+        }
     }
 
     /// Parses XHTML/HTML using SwiftSoup XML parser first, falling back to HTML parser.
@@ -443,6 +509,23 @@ extension EPUBParser {
                 if hideStandardInvitation && stockInvitations.contains(normalizedText) {
                     _ = try? heading.remove()
                 }
+            }
+        }
+
+        if hideStandardInvitation {
+            if let hrs = try? afterword.select("hr") {
+                for hrElement in hrs {
+                    let prevIsHR = (try? hrElement.previousElementSibling())?.tagName().lowercased() == "hr"
+                    let isLeading = (try? hrElement.previousElementSibling()) == nil
+                    let isTrailing = (try? hrElement.nextElementSibling()) == nil
+                    if prevIsHR || isLeading || isTrailing {
+                        _ = try? hrElement.remove()
+                    }
+                }
+            }
+            let remainingText = ((try? afterword.text()) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if remainingText.isEmpty {
+                _ = try? afterword.remove()
             }
         }
     }

@@ -144,16 +144,109 @@ enum DeepLinkRouter {
     }
 
     static func applyTagFilter(_ tag: String, to toolbarState: LibraryToolbarState) {
+        applyFieldFilter(.tag, op: .equals, value: tag, to: toolbarState)
+    }
+
+    static func applyFieldFilter(
+        _ field: FilterField,
+        op: FilterOperator = .equals,
+        value: String,
+        to toolbarState: LibraryToolbarState
+    ) {
         toolbarState.searchText = ""
         toolbarState.activeFilterResult = nil
         var expr = FilterExpression()
         expr.groups = [
             FilterGroup(
-                rules: [FilterRule(field: .tag, op: .equals, value: tag)],
+                rules: [FilterRule(field: field, op: op, value: value)],
                 conjunction: .and
             )
         ]
         toolbarState.filterExpression = expr
+    }
+
+    static func openLibraryFilter(
+        field: FilterField,
+        op: FilterOperator = .equals,
+        value: String,
+        appDelegate: AppDelegate
+    ) {
+        NSApp.activate(ignoringOtherApps: true)
+        appDelegate.libraryWindowController?.showWindow(nil)
+        appDelegate.libraryWindowController?.window?.makeKeyAndOrderFront(nil)
+        if let toolbarState = appDelegate.libraryWindowController?.toolbarStateForCommands {
+            applyFieldFilter(field, op: op, value: value, to: toolbarState)
+        }
+    }
+
+    /// Routes an AO3 link clicked inside the reader to Ambrosia's local copy or library search
+    /// when possible, falling back to the external browser for unowned works/series or links
+    /// pointing to the currently open work (such as "Read on AO3").
+    static func routeAO3Link(
+        _ url: URL,
+        currentCalibreID: Int?,
+        appDelegate: AppDelegate
+    ) async {
+        guard let destination = AO3LinkParser.parse(url) else {
+            NSWorkspace.shared.open(url)
+            return
+        }
+
+        let session = appDelegate.session
+        switch destination {
+        case .tag(let rawTag):
+            let resolvedTag: String
+            if let metaDB = session?.metaDB {
+                resolvedTag = await metaDB.canonicalTerm(for: rawTag)
+            } else {
+                resolvedTag = rawTag
+            }
+            openLibraryFilter(field: .tag, op: .equals, value: resolvedTag, appDelegate: appDelegate)
+
+        case .work(let workID, _):
+            guard let calibre = session?.library else {
+                NSWorkspace.shared.open(url)
+                return
+            }
+            let workIDMap = await calibre.ao3WorkIDCache
+            let duplicateLosers = await calibre.duplicateLoserIDCache
+            if let currentCalibreID, workIDMap[currentCalibreID] == workID {
+                NSWorkspace.shared.open(url)
+                return
+            }
+            let matchingIDs = workIDMap.compactMap { calibreID, storedID in
+                storedID == workID ? calibreID : nil
+            }
+            let preferredID = matchingIDs.first(where: { !duplicateLosers.contains($0) }) ?? matchingIDs.first
+            guard let targetID = preferredID,
+                  let book = await calibre.books(
+                    ids: [targetID],
+                    offset: 0,
+                    limit: 1,
+                    sort: .title,
+                    ascending: true,
+                    context: "ao3-link-route"
+                  ).first else {
+                NSWorkspace.shared.open(url)
+                return
+            }
+            appDelegate.openReaderWindow(book: book)
+
+        case .series(let seriesID):
+            if let metaDB = session?.metaDB,
+               let seriesName = try? await metaDB.fetchSeriesName(forAO3SeriesID: seriesID),
+               !seriesName.isEmpty {
+                openLibraryFilter(field: .series, op: .equals, value: seriesName, appDelegate: appDelegate)
+            } else {
+                NSWorkspace.shared.open(url)
+            }
+
+        case .author(let authorName):
+            openLibraryFilter(field: .authorName, op: .contains, value: authorName, appDelegate: appDelegate)
+
+        case .collection:
+            NSWorkspace.shared.open(url)
+        }
     }
 
     static func filterEligibleReadLaterIDs(

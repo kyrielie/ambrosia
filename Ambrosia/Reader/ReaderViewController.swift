@@ -683,7 +683,27 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
             return
         }
 
-        if ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "") {
+        let scheme = url.scheme?.lowercased() ?? ""
+        if scheme == "http" || scheme == "https" {
+            let forceExternal = navigationAction.modifierFlags.contains(.option)
+            if !forceExternal, AO3LinkParser.parse(url) != nil, let appDelegate = AppDelegate.shared {
+                let currentID = activeCalibreID
+                Task { @MainActor in
+                    await DeepLinkRouter.routeAO3Link(
+                        url,
+                        currentCalibreID: currentID,
+                        appDelegate: appDelegate
+                    )
+                }
+                decisionHandler(.cancel)
+                return
+            }
+            NSWorkspace.shared.open(url)
+            decisionHandler(.cancel)
+            return
+        }
+
+        if scheme == "mailto" {
             NSWorkspace.shared.open(url)
             decisionHandler(.cancel)
             return

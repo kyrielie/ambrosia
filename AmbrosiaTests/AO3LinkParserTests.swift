@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import XCTest
+@testable import Ambrosia
+
+final class AO3LinkParserTests: XCTestCase {
+
+    func testParsesWorkAndChapterLinks() throws {
+        let workURL = try XCTUnwrap(URL(string: "https://archiveofourown.org/works/123456"))
+        XCTAssertEqual(AO3LinkParser.parse(workURL), .work(id: "123456", chapterID: nil))
+
+        let chapterURL = try XCTUnwrap(URL(string: "http://archiveofourown.org/works/123456/chapters/789012#workskin"))
+        XCTAssertEqual(AO3LinkParser.parse(chapterURL), .work(id: "123456", chapterID: "789012"))
+
+        let collectionWorkURL = try XCTUnwrap(URL(string: "https://ao3.org/collections/fest2026/works/555111"))
+        XCTAssertEqual(AO3LinkParser.parse(collectionWorkURL), .work(id: "555111", chapterID: nil))
+    }
+
+    func testSkipsCommentLinksSoTheyOpenInBrowser() throws {
+        let commentURL = try XCTUnwrap(URL(string: "https://archiveofourown.org/works/123456?show_comments=true#comments"))
+        XCTAssertNil(AO3LinkParser.parse(commentURL))
+    }
+
+    func testParsesAndDecodesAO3TagLinks() throws {
+        let tagURL = try XCTUnwrap(URL(string: "https://archiveofourown.org/tags/Character%20A*s*Character%20B/works"))
+        XCTAssertEqual(AO3LinkParser.parse(tagURL), .tag(name: "Character A/Character B"))
+
+        let complexTag = "Hurt/Comfort & Fluff. Wait? #1"
+        let builtURL = try XCTUnwrap(AO3LinkParser.tagURL(for: complexTag))
+        XCTAssertEqual(AO3LinkParser.parse(builtURL), .tag(name: complexTag))
+    }
+
+    func testParsesSeriesAuthorAndCollectionLinks() throws {
+        let seriesURL = try XCTUnwrap(URL(string: "https://archiveofourown.org/series/998877"))
+        XCTAssertEqual(AO3LinkParser.parse(seriesURL), .series(id: "998877"))
+
+        let authorURL = try XCTUnwrap(URL(string: "https://archiveofourown.org/users/JaneDoe/works"))
+        XCTAssertEqual(AO3LinkParser.parse(authorURL), .author(name: "JaneDoe"))
+
+        let pseudURL = try XCTUnwrap(URL(string: "https://archiveofourown.org/users/JaneDoe/pseuds/AltPseud/works"))
+        XCTAssertEqual(AO3LinkParser.parse(pseudURL), .author(name: "AltPseud"))
+
+        let collectionURL = try XCTUnwrap(URL(string: "https://archiveofourown.org/collections/BestOf2026"))
+        XCTAssertEqual(AO3LinkParser.parse(collectionURL), .collection(name: "BestOf2026"))
+    }
+
+    func testIgnoresNonAO3Hosts() throws {
+        let externalURL = try XCTUnwrap(URL(string: "https://example.com/works/123456"))
+        XCTAssertNil(AO3LinkParser.parse(externalURL))
+    }
+}

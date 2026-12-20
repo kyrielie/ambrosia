@@ -339,16 +339,7 @@ final class AO3FilterFacetController {
                 return authorSnapshot.search(query: trimmed, limit: limit).map { ($0.value, $0.frequency) }
             }
             if field != .author, let tagSnapshot = library.suggestionStore.tagSnapshot {
-                let mask: UInt8?
-                switch field {
-                case .fandom:       mask = AO3TagRole.fandom.bitMask
-                case .relationship: mask = AO3TagRole.relationship.bitMask
-                case .character:    mask = AO3TagRole.character.bitMask
-                case .freeform:     mask = AO3TagRole.freeform.bitMask
-                case .warning:      mask = AO3TagRole.warning.bitMask
-                case .category:     mask = AO3TagRole.category.bitMask
-                case .author:       mask = nil
-                }
+                let mask = field.tagRole?.bitMask
                 return tagSnapshot.search(query: trimmed, limit: limit, roleMask: mask).map { ($0.value, $0.frequency) }
             }
         }

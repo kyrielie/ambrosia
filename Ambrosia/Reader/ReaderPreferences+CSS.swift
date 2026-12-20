@@ -377,28 +377,83 @@ extension ReaderPreferences {
             border-left: 0;
         }
 
-        #afterword blockquote {
-            border-left: 0;
-        }
-
-        #afterword .ambrosia-afterword-endnotes-heading {
-            font-size: 1.4em;
-            font-weight: 700;
-            margin: 1em 0 0.5em;
-            line-height: 1.2;
-        }
-
-        blockquote, .summary, .notes {
-            margin: 1.2em 0;
-            padding: 0.6em 1em;
+        blockquote, .summary, .notes, .chapter-notes, .endnotes, #endnotes {
+            margin: 1.1em 0;
+            padding: 0.65em 1em;
             border-left: 3px solid var(--ao3-preface-border-color);
             opacity: 0.95;
             background: transparent;
             border-radius: 0 4px 4px 0;
         }
+
+        /* Avoid double border, double padding, and double vertical margins when
+           AO3 chapter notes or afterword wrap blockquote.userstuff inside a note container. */
+        .summary blockquote,
+        .notes blockquote,
+        .chapter-notes blockquote,
+        .endnotes blockquote,
+        #endnotes blockquote,
+        #afterword blockquote,
+        div.meta blockquote {
+            margin: 0.35em 0 0;
+            padding: 0;
+            border-left: 0;
+            border-radius: 0;
+            opacity: 1;
+        }
+
+        blockquote p:first-child,
+        .summary p:first-child,
+        .notes p:first-child,
+        .chapter-notes p:first-child,
+        .endnotes p:first-child,
+        #endnotes p:first-child,
+        #afterword p:first-child {
+            margin-top: 0;
+        }
+
+        blockquote p:last-child,
+        .summary p:last-child,
+        .notes p:last-child,
+        .chapter-notes p:last-child,
+        .endnotes p:last-child,
+        #endnotes p:last-child,
+        #afterword p:last-child {
+            margin-bottom: 0;
+        }
+
+        /* Consistent vertical rhythm between chapter notes boilerplate and chapter body text. */
+        div.meta {
+            margin: 0 0 1.4em;
+        }
+        div.meta + div.userstuff,
+        .notes + .userstuff,
+        .chapter-notes + .userstuff {
+            margin-top: 1.25em;
+        }
+        .userstuff + .endnotes,
+        .userstuff + #endnotes,
+        .userstuff + #afterword,
+        .userstuff + .notes {
+            margin-top: 1.6em;
+        }
+
+        #afterword {
+            margin-top: 1.6em;
+        }
+        #afterword hr {
+            margin: 1em 0;
+        }
+        #afterword .ambrosia-afterword-endnotes-heading {
+            font-size: 1.25em;
+            font-weight: 700;
+            margin: 0.9em 0 0.45em;
+            line-height: 1.2;
+        }
+
         .ao3-endmatter {
-            margin-top: 3em;
-            padding-top: 1.5em;
+            margin-top: 2em;
+            padding-top: 1.2em;
             opacity: 0.85;
             font-size: 0.95em;
         }

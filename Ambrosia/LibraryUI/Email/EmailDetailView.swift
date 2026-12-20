@@ -159,7 +159,15 @@ private struct BookDetailContent: View {
     }
 
     private func tagPill(_ label: String, role: AO3TagRole) -> some View {
-        AO3TagPill(label: label, role: role)
+        Button {
+            if let appDelegate = AppDelegate.shared {
+                DeepLinkRouter.openLibraryFilter(field: .tag, op: .equals, value: label, appDelegate: appDelegate)
+            }
+        } label: {
+            AO3TagPill(label: label, role: role)
+        }
+        .buttonStyle(.plain)
+        .help("Search library for \(label)")
     }
 
     @ViewBuilder
