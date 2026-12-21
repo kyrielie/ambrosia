@@ -139,6 +139,8 @@ struct AnnotationPopover: View {
                         }
                         .buttonStyle(.plain)
                         .help(swatch.displayName)
+                        .accessibilityLabel(swatch.displayName)
+                        .accessibilityAddTraits(colorKey == swatch ? .isSelected : [])
                     }
                     Spacer()
                 }

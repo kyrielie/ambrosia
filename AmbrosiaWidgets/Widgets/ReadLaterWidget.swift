@@ -159,7 +159,7 @@ private struct ReadLaterWidgetView: View {
         let seed = WidgetSelectionMath.bucketedSeed(
             for: entry.date,
             cadence: entry.snapshot.theme.rotationCadence
-        )
+        ) ^ entry.snapshot.theme.refreshNonce
         let count = family == .systemLarge ? min(6, filtered.count) : min(2, filtered.count)
         var result: [WidgetWorkItem] = []
         for offset in 0..<count {
@@ -276,7 +276,7 @@ private struct ReadLaterWidgetView: View {
                 let leanReserve: CGFloat = (isAO3 && items.count >= 4) ? 18 : 0
                 let available = max(1.0, geo.size.width - leanReserve - spacing * CGFloat(max(0, items.count - 1)))
                 let scale = min(1.0, available / totalRaw)
-                let maxSpineHeight = max(140.0, geo.size.height - 6)
+                let maxSpineHeight = max(60.0, geo.size.height - 6)
 
                 HStack(alignment: .bottom, spacing: spacing) {
                     ForEach(Array(items.enumerated()), id: \.element.id) { idx, item in

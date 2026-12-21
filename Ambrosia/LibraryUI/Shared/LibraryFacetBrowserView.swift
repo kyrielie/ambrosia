@@ -138,8 +138,23 @@ struct LibraryFacetBrowserView: View {
     let onSelectValue: (String) -> Void
     let onAddCustomValue: (String) -> Void
 
+    @Environment(\.colorScheme) private var colorScheme
     @State private var searchText: String = ""
     @State private var sortOrder: FacetSortOrder = .mostCommon
+
+    private var resolvedAccent: Color {
+        ThemePaletteStore.shared.resolvedAccentColor(isDark: colorScheme == .dark)
+    }
+
+    private var sortFieldBinding: Binding<FacetSortField> {
+        Binding(
+            get: { sortOrder.field },
+            set: { newField in
+                guard newField != sortOrder.field else { return }
+                sortOrder = newField.defaultOrder
+            }
+        )
+    }
     @State private var currentLimit: Int = 50
     @State private var page: FacetPage = .empty
     @State private var isLoading: Bool = false
@@ -216,24 +231,41 @@ struct LibraryFacetBrowserView: View {
                             .foregroundStyle(.secondary)
                     }
                     .buttonStyle(.plain)
+                    .help("Clear search")
+                    .accessibilityLabel("Clear search")
                 }
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 5)
-            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: DesignTokens.Radius.sm))
             .overlay(
-                RoundedRectangle(cornerRadius: 6)
+                RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
                     .stroke(Color.primary.opacity(0.12), lineWidth: 1)
             )
 
             if category.supportsLibraryBrowse {
-                Picker("Sort", selection: $sortOrder) {
-                    ForEach(FacetSortOrder.allCases) { order in
-                        Text(order.displayName).tag(order)
+                HStack(spacing: 4) {
+                    Picker("Sort By", selection: sortFieldBinding) {
+                        ForEach(FacetSortField.allCases) { field in
+                            Text(field.displayName).tag(field)
+                        }
                     }
+                    .labelsHidden()
+                    .frame(width: 84)
+
+                    Button {
+                        sortOrder = sortOrder.toggledDirection()
+                    } label: {
+                        Image(systemName: sortOrder.isAscending ? "arrow.up" : "arrow.down")
+                            .font(.caption.weight(.semibold))
+                            .frame(width: 24, height: 22)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .help("Sort direction: \(sortOrder.displayName) (click to reverse)")
+                    .accessibilityLabel("Reverse sort direction, currently \(sortOrder.displayName)")
                 }
-                .labelsHidden()
-                .frame(width: 136)
             }
         }
     }
@@ -289,7 +321,7 @@ struct LibraryFacetBrowserView: View {
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "plus.circle.fill")
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(resolvedAccent)
                 Text(customActionLabel(trimmedSearch))
                     .font(.callout.weight(.medium))
                 Spacer()
@@ -299,10 +331,10 @@ struct LibraryFacetBrowserView: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
-            .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+            .background(resolvedAccent.opacity(0.08), in: RoundedRectangle(cornerRadius: DesignTokens.Radius.md))
             .overlay(
-                RoundedRectangle(cornerRadius: 8)
-                    .stroke(Color.accentColor.opacity(0.24), lineWidth: 1)
+                RoundedRectangle(cornerRadius: DesignTokens.Radius.md)
+                    .stroke(resolvedAccent.opacity(0.24), lineWidth: 1)
             )
         }
         .buttonStyle(.plain)

@@ -86,7 +86,7 @@ public enum ReaderTheme: String, CaseIterable, Identifiable {
     public var light: ThemeColorSet {
         switch self {
         case .matchLibrary:
-            let surface = OKLCHColorEngine.deriveSurface(hue: 245, tintStrength: 0, harmony: .matched, isDark: false)
+            let surface = ThemePaletteStore.threadSafeDerivedSurface(isDark: false)
             return ThemeColorSet(
                 background: surface.card, text: surface.text, link: surface.accent,
                 prefaceBorder: surface.hairline, prefaceBackground: surface.list, prefaceLabel: surface.secondaryText
@@ -132,7 +132,7 @@ public enum ReaderTheme: String, CaseIterable, Identifiable {
     public var dark: ThemeColorSet {
         switch self {
         case .matchLibrary:
-            let surface = OKLCHColorEngine.deriveSurface(hue: 245, tintStrength: 0, harmony: .matched, isDark: true)
+            let surface = ThemePaletteStore.threadSafeDerivedSurface(isDark: true)
             return ThemeColorSet(
                 background: surface.card, text: surface.text, link: surface.accent,
                 prefaceBorder: surface.hairline, prefaceBackground: surface.list, prefaceLabel: surface.secondaryText
@@ -235,8 +235,8 @@ public enum ReaderTheme: String, CaseIterable, Identifiable {
     }
 
     public static func current(bg: String, fg: String) -> ReaderTheme? {
-        // Match against either light or dark sets
-        allCases.first {
+        // Match against selectable themes only so retired .night/.dark never resurface
+        selectableCases.first {
             ($0.light.background.caseInsensitiveCompare(bg) == .orderedSame &&
              $0.light.text.caseInsensitiveCompare(fg) == .orderedSame) ||
             ($0.dark.background.caseInsensitiveCompare(bg) == .orderedSame &&

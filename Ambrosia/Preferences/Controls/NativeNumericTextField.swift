@@ -99,10 +99,6 @@ struct NativeNumericTextField: NSViewRepresentable {
                 )
                 parent.value = snapped
             }
-            NotificationCenter.default.post(
-                name: NSNotification.Name("ReaderTypographyDidChange"),
-                object: nil
-            )
         }
     }
 }

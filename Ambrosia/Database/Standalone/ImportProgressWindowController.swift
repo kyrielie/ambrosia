@@ -142,7 +142,7 @@ final class ImportProgressWindowController: NSWindowController {
                         _ = try CalibreLibraryCreator.createEmptyLibrary(at: folderURL, overwrite: false)
                     }.value
                 } catch {
-                    self?.showErrorAlert(error)
+                    await self?.showErrorAlert(error)
                     self?.close()
                     completion(false)
                     return
@@ -151,7 +151,7 @@ final class ImportProgressWindowController: NSWindowController {
 
             // Step 2: Metadata Extraction & DB insertion
             self?.titleLabel.stringValue = "Extracting Metadata…"
-            self?.progressBar.maxValue = Double(epubs.count)
+            self?.progressBar.maxValue = Double(max(epubs.count, 1))
             self?.progressBar.doubleValue = 0
 
             do {
@@ -170,8 +170,8 @@ final class ImportProgressWindowController: NSWindowController {
                     )
                 }.value
             } catch {
+                await self?.showErrorAlert(error)
                 self?.close()
-                self?.showErrorAlert(error)
                 completion(false)
                 return
             }
@@ -211,7 +211,7 @@ final class ImportProgressWindowController: NSWindowController {
                     }
                 )
             } catch {
-                self?.showErrorAlert(error)
+                await self?.showErrorAlert(error)
             }
 
             let wasCancelled = token.isCancelled
@@ -220,11 +220,11 @@ final class ImportProgressWindowController: NSWindowController {
         }
     }
 
-    private func showErrorAlert(_ error: Error) {
+    private func showErrorAlert(_ error: Error) async {
         let alert = NSAlert()
         alert.messageText = "Library Setup Failed"
         alert.informativeText = error.localizedDescription
         alert.alertStyle = .critical
-        WindowSheetPresenter.presentAlert(alert, for: window)
+        _ = await WindowSheetPresenter.presentAlert(alert, for: window)
     }
 }

@@ -13,12 +13,12 @@ struct ReaderAppearancePopoverView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            // Header / Mode switch
+            // Header / Layout switch
             HStack {
-                Text("Appearance")
+                Text("Reader Display")
                     .font(.headline)
                 Spacer()
-                Picker("Mode", selection: Binding(
+                Picker("Layout", selection: Binding(
                     get: { prefs.defaultReadingMode },
                     set: { newMode in
                         if let readerVC {
@@ -40,11 +40,11 @@ struct ReaderAppearancePopoverView: View {
 
             // Appearance Mode (System / Light / Dark)
             HStack {
-                Text("Mode")
+                Text("Appearance")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
-                Picker("Appearance Mode", selection: $prefs.appearanceMode) {
+                Picker("Appearance", selection: $prefs.appearanceMode) {
                     ForEach(AppearanceMode.allCases) { mode in
                         Text(mode.displayName).tag(mode)
                     }
@@ -63,7 +63,8 @@ struct ReaderAppearancePopoverView: View {
                 HStack(spacing: 8) {
                     ForEach(ReaderTheme.selectableCases) { theme in
                         let isSelected = prefs.activeTheme == theme
-                        let colors = theme.colorSet(for: prefs.effectiveIsDark)
+                        let isDark = prefs.effectiveIsDark
+                        let colors = theme.resolvedColorSet(isDark: isDark)
                         Button {
                             prefs.applyTheme(theme)
                         } label: {
@@ -79,7 +80,7 @@ struct ReaderAppearancePopoverView: View {
 
                                 if isSelected {
                                     Circle()
-                                        .stroke(ThemePaletteStore.shared.appAccentPalette.primaryColor, lineWidth: 2.5)
+                                        .stroke(ThemePaletteStore.shared.resolvedAccentColor(isDark: isDark), lineWidth: 2.5)
                                         .frame(width: 34, height: 34)
                                 } else {
                                     Circle()
@@ -177,8 +178,8 @@ struct ReaderAppearancePopoverView: View {
                         .foregroundStyle(.secondary)
                     Spacer()
                     Picker("Alignment", selection: $prefs.textAlignment) {
-                        Text("Left").tag(ThemeTextAlignment.left)
-                        Text("Justified").tag(ThemeTextAlignment.justify)
+                        Text(ThemeTextAlignment.left.label).tag(ThemeTextAlignment.left)
+                        Text(ThemeTextAlignment.justify.label).tag(ThemeTextAlignment.justify)
                         Text("Default").tag(ThemeTextAlignment.book)
                     }
                     .pickerStyle(.segmented)
@@ -186,27 +187,29 @@ struct ReaderAppearancePopoverView: View {
                     .frame(width: 180)
                 }
 
-                // Paragraph Indent
+                // Paragraph Indent (3-way: Book Default / Indented / None)
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Text("Paragraph Indent")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         Spacer()
-                        Toggle("Default", isOn: Binding(
-                            get: { prefs.paragraphIndent == nil },
-                            set: { isDef in prefs.paragraphIndent = isDef ? nil : 1.5 }
-                        ))
-                        .toggleStyle(.checkbox)
-                        .font(.caption)
+                        Picker("Paragraph Indent", selection: $prefs.paragraphIndentMode) {
+                            Text("Default").tag(ParagraphIndentMode.bookDefault)
+                            Text("Indented").tag(ParagraphIndentMode.indented)
+                            Text("None").tag(ParagraphIndentMode.none)
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .frame(width: 180)
                     }
 
-                    if let indent = prefs.paragraphIndent {
+                    if prefs.paragraphIndentMode == .indented, let indent = prefs.paragraphIndent {
                         HStack(spacing: 8) {
                             Slider(value: Binding(
                                 get: { indent },
                                 set: { prefs.paragraphIndent = ($0 * 4).rounded() / 4 }
-                            ), in: 0.5...3.0)
+                            ), in: 0.25...3.0)
                             Text(String(format: "%.2fem", indent))
                                 .font(.caption.monospacedDigit())
                                 .foregroundStyle(.secondary)
@@ -256,7 +259,7 @@ struct ReaderAppearancePopoverView: View {
                 Spacer()
                 Button("All Reader Settings…") {
                     onClose?()
-                    PreferencesWindowController.show()
+                    PreferencesWindowController.show(tab: .reader)
                 }
                 .font(.caption)
                 .buttonStyle(.link)

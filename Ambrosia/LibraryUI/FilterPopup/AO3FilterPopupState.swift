@@ -51,8 +51,10 @@ final class AO3FilterPopupState {
     var wordsFrom: Int?
     var wordsTo: Int?
 
-    // MARK: Passthrough drawer rules preserved losslessly
+    // MARK: Passthrough drawer rules and groups preserved losslessly
     var passthroughRules: [FilterRule] = []
+    var passthroughGroups: [FilterGroup] = []
+    var passthroughGroupConjunction: FilterConjunction = .and
 
     // MARK: Sort (mirrors AO3's single "Sort and Filter" button doing both jobs)
     var sortField: SortField = .title
@@ -230,42 +232,90 @@ extension AO3FilterPopupState {
         wordsFrom = nil
         wordsTo = nil
         passthroughRules = []
+        passthroughGroups = []
+        passthroughGroupConjunction = expression.groupConjunction
 
+        let preserveWholeGroups = expression.groups.count > 1 && expression.groupConjunction == .or
         for group in expression.groups {
-            for rule in group.rules where rule.isComplete {
+            if preserveWholeGroups || group.conjunction == .or {
+                if !group.rules.isEmpty {
+                    passthroughGroups.append(group)
+                }
+                continue
+            }
+            for rule in group.rules {
+                guard rule.isComplete else {
+                    passthroughRules.append(rule)
+                    continue
+                }
                 hydrateRule(rule, tagRoles: tagRoles)
             }
         }
     }
 
     private func hydrateRule(_ rule: FilterRule, tagRoles: (String) -> Set<AO3TagRole>) {
+        let isExactMatchOp = rule.op == .equals || rule.op == .notEquals
         let isExclude = rule.op.isNegated
         switch rule.field {
         case .tag:
+            guard isExactMatchOp else {
+                passthroughRules.append(rule)
+                return
+            }
             let primary = tagRoles(rule.value).first ?? .freeform
             hydrateTagValue(rule.value, role: primary, isExclude: isExclude, originalRule: rule)
         case .authorName:
+            guard isExactMatchOp else {
+                passthroughRules.append(rule)
+                return
+            }
             if isExclude { excludedAuthors.insert(rule.value) } else { includedAuthors.insert(rule.value) }
         case .warning:
+            guard isExactMatchOp else {
+                passthroughRules.append(rule)
+                return
+            }
             hydrateEnum(AO3Warning(rawValue: rule.value), into: &includedWarnings, excluding: &excludedWarnings,
                         isExclude: isExclude, fallback: rule)
         case .category:
+            guard isExactMatchOp else {
+                passthroughRules.append(rule)
+                return
+            }
             hydrateEnum(AO3Category(rawValue: rule.value), into: &includedCategories, excluding: &excludedCategories,
                         isExclude: isExclude, fallback: rule)
         case .rating:
+            guard isExactMatchOp else {
+                passthroughRules.append(rule)
+                return
+            }
             hydrateRating(rule.value, isExclude: isExclude, fallback: rule)
         case .crossover:
+            guard isExactMatchOp else {
+                passthroughRules.append(rule)
+                return
+            }
             crossoverState = (rule.op == .notEquals) ? .excludeOnly : .includeOnly
         case .status:
-            if rule.value == AO3CompletionStatus.complete.rawValue {
+            if rule.op == .equals && rule.value == AO3CompletionStatus.complete.rawValue {
                 completionState = .includeOnly
-            } else if rule.value == AO3CompletionStatus.workInProgress.rawValue {
+            } else if rule.op == .equals && rule.value == AO3CompletionStatus.workInProgress.rawValue {
                 completionState = .excludeOnly
+            } else {
+                passthroughRules.append(rule)
             }
         case .wordCountGT:
-            wordsFrom = Int(rule.value)
+            if let parsed = Int(rule.value) {
+                wordsFrom = parsed
+            } else {
+                passthroughRules.append(rule)
+            }
         case .wordCountLT:
-            wordsTo = Int(rule.value)
+            if let parsed = Int(rule.value) {
+                wordsTo = parsed
+            } else {
+                passthroughRules.append(rule)
+            }
         default:
             passthroughRules.append(rule)
         }
@@ -367,8 +417,10 @@ extension AO3FilterPopupState {
         includeGroup.rules.append(contentsOf: passthroughRules)
 
         var expr = FilterExpression()
-        expr.groups = [includeGroup, excludeGroup].filter { !$0.rules.isEmpty }
-        expr.groupConjunction = .and
+        var groups = [includeGroup, excludeGroup].filter { !$0.rules.isEmpty }
+        groups.append(contentsOf: passthroughGroups.filter { !$0.rules.isEmpty })
+        expr.groups = groups
+        expr.groupConjunction = passthroughGroups.isEmpty ? .and : passthroughGroupConjunction
         return expr.groups.isEmpty ? FilterExpression() : expr
     }
 }

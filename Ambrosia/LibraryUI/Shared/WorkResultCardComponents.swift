@@ -16,7 +16,13 @@ struct ResultCardContainer<Content: View>: View {
     }
 
     var body: some View {
-        let isDark = colorScheme == .dark
+        let isDark: Bool = {
+            switch ReaderPreferences.shared.libraryAppearanceMode {
+            case .dark: return true
+            case .light: return false
+            case .system: return colorScheme == .dark
+            }
+        }()
         content
             .padding(16)
             .background {

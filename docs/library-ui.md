@@ -223,3 +223,8 @@ On any change, `LibrarySession.checkForLibraryChanges` posts `.libraryContentsDi
 - `EmailSidebarViewController.contextMenu(for:)` handles grouped `.series` rows with series-level Like/Read Later actions gated by `series.isFlaggable`.
 - `EmailSidebarViewController` supports clamped `Up`/`Down`/`Home`/`End` keyboard navigation across standalone and grouped `.series` rows (`EmailSidebarNavigationLogic.steppedRowIndex`), plus `selectRow(containingBookID:)` for in-place sidebar sync.
 - `EmailLibraryViewController` wires `ReaderViewController.onRequestOpenLocalBook` so inline series links and local AO3 work links update the right reader pane in place, and observes `.surfacePaletteDidChange`, `.badgePaletteDidChange`, and `.appAccentDidChange` to keep sidebar cells synchronized with the OKLCH Appearance controls.
+
+## Tag Pill Context Menu & Facet Browser Sort
+
+- Clicking any `AO3TagPill` in `BookListRow` or `SeriesListRow` filters by that tag. Right-clicking a specific tag pill opens a pill-level context menu with **Filter by `<tag>`**, **Exclude `<tag>`**, **Blacklist `<tag>`**, and **Copy Tag**, bypassing the row menu's 12-tag alphabetical cap.
+- `LibraryFacetBrowserView` splits sorting into a 2-option field selector (`Count` / `Name`) paired with an ascending/descending direction toggle button (`Count` defaults to descending; `Name` defaults to ascending).

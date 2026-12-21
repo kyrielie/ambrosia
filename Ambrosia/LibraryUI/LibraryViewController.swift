@@ -212,6 +212,7 @@ class LibraryViewController: NSViewController {
                         .environment(toolbarState)
                 )
                 let childVC = NSHostingController(rootView: placeholder)
+                childVC.sizingOptions = []
                 addChild(childVC)
                 childVC.view.appearance = ReaderPreferences.shared.resolvedLibraryNSAppearance
                 childVC.view.translatesAutoresizingMaskIntoConstraints = false

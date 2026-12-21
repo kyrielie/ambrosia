@@ -14,11 +14,44 @@ import SwiftUI
 @MainActor
 final class ThemePaletteStore {
 
-    static let shared = ThemePaletteStore(
-        userDefaults: AppEnvironment.isRunningTests
-            ? (UserDefaults(suiteName: "com.ambrosia.test-theme-palette-store") ?? .standard)
-            : .standard
+    private nonisolated static let surfaceSnapshotLock = NSLock()
+    private nonisolated(unsafe) static var cachedLightSurface = OKLCHColorEngine.deriveSurface(
+        hue: 245,
+        tintStrength: 0,
+        harmony: .matched,
+        isDark: false
     )
+    private nonisolated(unsafe) static var cachedDarkSurface = OKLCHColorEngine.deriveSurface(
+        hue: 245,
+        tintStrength: 0,
+        harmony: .matched,
+        isDark: true
+    )
+
+    nonisolated static func threadSafeDerivedSurface(isDark: Bool) -> OKLCHDerivedSurface {
+        surfaceSnapshotLock.lock()
+        defer { surfaceSnapshotLock.unlock() }
+        return isDark ? cachedDarkSurface : cachedLightSurface
+    }
+
+    func syncThreadSafeSurfaceSnapshot() {
+        let light = resolvedDerivedSurface(isDark: false)
+        let dark = resolvedDerivedSurface(isDark: true)
+        Self.surfaceSnapshotLock.lock()
+        Self.cachedLightSurface = light
+        Self.cachedDarkSurface = dark
+        Self.surfaceSnapshotLock.unlock()
+    }
+
+    static let shared: ThemePaletteStore = {
+        let store = ThemePaletteStore(
+            userDefaults: AppEnvironment.isRunningTests
+                ? (UserDefaults(suiteName: "com.ambrosia.test-theme-palette-store") ?? .standard)
+                : .standard
+        )
+        store.syncThreadSafeSurfaceSnapshot()
+        return store
+    }()
 
     private let userDefaults: UserDefaults
 
@@ -67,6 +100,9 @@ final class ThemePaletteStore {
                 accentHarmony = seed.harmony
                 isSyncingLegacySurface = false
             }
+            if self === Self.shared {
+                syncThreadSafeSurfaceSnapshot()
+            }
             NotificationCenter.default.post(name: .surfacePaletteDidChange, object: self)
         }
     }
@@ -82,6 +118,9 @@ final class ThemePaletteStore {
             }
             guard oldValue != seedHue else { return }
             userDefaults.set(seedHue, forKey: Keys.seedHue)
+            if self === Self.shared {
+                syncThreadSafeSurfaceSnapshot()
+            }
             NotificationCenter.default.post(name: .surfacePaletteDidChange, object: self)
             NotificationCenter.default.post(name: .appAccentDidChange, object: self)
         }
@@ -96,6 +135,9 @@ final class ThemePaletteStore {
             }
             guard oldValue != tintStrength else { return }
             userDefaults.set(tintStrength, forKey: Keys.tintStrength)
+            if self === Self.shared {
+                syncThreadSafeSurfaceSnapshot()
+            }
             NotificationCenter.default.post(name: .surfacePaletteDidChange, object: self)
             NotificationCenter.default.post(name: .appAccentDidChange, object: self)
         }
@@ -105,6 +147,9 @@ final class ThemePaletteStore {
         didSet {
             guard oldValue != accentHarmony else { return }
             userDefaults.set(accentHarmony.rawValue, forKey: Keys.accentHarmony)
+            if self === Self.shared {
+                syncThreadSafeSurfaceSnapshot()
+            }
             NotificationCenter.default.post(name: .surfacePaletteDidChange, object: self)
             NotificationCenter.default.post(name: .appAccentDidChange, object: self)
         }

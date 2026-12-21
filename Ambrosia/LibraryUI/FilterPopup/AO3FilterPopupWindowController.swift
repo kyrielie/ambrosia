@@ -280,6 +280,7 @@ final class AO3FilterPopupWindowController: NSWindowController, NSWindowDelegate
     private func applyDidCommit(toolbarState: LibraryToolbarState) {
         state.capturedDigest = AO3FilterPopupDigest.current(toolbarState: toolbarState)
         displayController.cachedAO3FilterPopupState = state
+        displayController.applyFilterRules()
 
         loadTask?.cancel()
         loadTask = Task {

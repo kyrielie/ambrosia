@@ -1131,25 +1131,39 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
         label.textColor = .white
         label.isBezeled = false; label.isEditable = false
         label.backgroundColor = .clear; label.alignment = .center
+        label.translatesAutoresizingMaskIntoConstraints = false
         label.sizeToFit()
 
         let padding: CGFloat = 14, vPad: CGFloat = 8
-        let pillW = label.frame.width + padding * 2
         let pillH = label.frame.height + vPad * 2
 
-        let container = NSView(frame: CGRect(
-            x: (view.bounds.width - pillW) / 2,
-            y: view.bounds.height * 0.12,
-            width: pillW, height: pillH
-        ))
+        let container = NSView()
+        container.translatesAutoresizingMaskIntoConstraints = false
         container.wantsLayer = true
         container.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.72).cgColor
         container.layer?.cornerRadius = pillH / 2
 
-        label.frame = CGRect(x: padding, y: vPad, width: label.frame.width, height: label.frame.height)
         container.addSubview(label)
         container.alphaValue = 0
         view.addSubview(container)
+
+        NSLayoutConstraint.activate([
+            label.topAnchor.constraint(equalTo: container.topAnchor, constant: vPad),
+            label.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -vPad),
+            label.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: padding),
+            label.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -padding),
+            container.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            container.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -40)
+        ])
+
+        NSAccessibility.post(
+            element: view,
+            notification: .announcementRequested,
+            userInfo: [
+                .announcement: message,
+                .priority: NSAccessibilityPriorityLevel.medium.rawValue
+            ]
+        )
 
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = 0.18
@@ -1253,7 +1267,7 @@ class ReaderMenuWebView: WKWebView {
             menu.insertItem(item, at: idx); idx += 1
         }
 
-        let shareItem = NSMenuItem(title: "Share",
+        let shareItem = NSMenuItem(title: "Copy Quote",
                                    action: #selector(ReaderViewController.shareSelection),
                                    keyEquivalent: "")
         shareItem.target = vc

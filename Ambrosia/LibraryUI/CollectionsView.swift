@@ -135,8 +135,6 @@ struct CollectionsView: View {
 
     private var splitViewLayout: some View {
         VStack(spacing: 0) {
-            headerBar
-            Divider()
             HSplitView {
                 sidebarView
                     .frame(minWidth: 230, idealWidth: 260, maxWidth: 320, maxHeight: .infinity)
@@ -235,7 +233,7 @@ struct CollectionsView: View {
 
                 Spacer()
 
-                Text("\(collections.count) collections")
+                Text("\(visibleCollections.count) \(visibleCollections.count == 1 ? "collection" : "collections")")
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
             }

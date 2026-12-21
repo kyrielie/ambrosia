@@ -91,14 +91,14 @@ final class LibraryDisplayController {
     // MARK: - Internal Tasks & Generation Counters
 
     private var loadGeneration = 0
-    private var loadPageTask: Task<Void, Never>?
-    private var filterComputeTask: Task<Void, Never>?
-    private var filterCountTask: Task<Void, Never>?
-    private var searchCountTask: Task<Void, Never>?
-    private var fullTextTask: Task<Void, Never>?
-    private var rebuildTask: Task<Void, Never>?
-    private var bookStatesTask: Task<Void, Never>?
-    private var groupAwareCountTask: Task<Void, Never>?
+    nonisolated(unsafe) private var loadPageTask: Task<Void, Never>?
+    nonisolated(unsafe) private var filterComputeTask: Task<Void, Never>?
+    nonisolated(unsafe) private var filterCountTask: Task<Void, Never>?
+    nonisolated(unsafe) private var searchCountTask: Task<Void, Never>?
+    nonisolated(unsafe) private var fullTextTask: Task<Void, Never>?
+    nonisolated(unsafe) private var rebuildTask: Task<Void, Never>?
+    nonisolated(unsafe) private var bookStatesTask: Task<Void, Never>?
+    nonisolated(unsafe) private var groupAwareCountTask: Task<Void, Never>?
     private var cancellables: Set<AnyCancellable> = []
     private let debouncer = DebounceTimer(delay: 0.4)
 
@@ -146,6 +146,18 @@ final class LibraryDisplayController {
                 }
             }
         }
+    }
+
+    deinit {
+        loadPageTask?.cancel()
+        filterComputeTask?.cancel()
+        filterCountTask?.cancel()
+        searchCountTask?.cancel()
+        fullTextTask?.cancel()
+        rebuildTask?.cancel()
+        bookStatesTask?.cancel()
+        groupAwareCountTask?.cancel()
+        debouncer.cancel()
     }
 
     @discardableResult
@@ -282,7 +294,8 @@ final class LibraryDisplayController {
         if let phrase = activeFullTextPhrase {
             session.retryFulltext(for: phrase)
         }
-        if toolbarState.activeFilterResult?.isSQLBacked == true,
+        if !toolbarState.filterExpression.hasCompleteRules,
+           toolbarState.activeFilterResult?.isSQLBacked == true,
            toolbarState.activeFilterResult?.totalCount != nil {
             let suppressedResult = FilterResult(calibreIDs: [], isSQLBacked: true)
             lastHandledReloadToken = suppressedResult.reloadToken

@@ -417,7 +417,7 @@ final class FTSSearchViewModel {
         if let activeResult = lvc.toolbarState.activeFilterResult {
             if activeResult.isSQLBacked {
                 let searchQuery = !lvc.toolbarState.searchText.isEmpty
-                    ? SearchQueryParser.parse(lvc.toolbarState.searchText)
+                    ? SearchQueryParser.parseMultiToken(lvc.toolbarState.searchText)
                     : SearchQuery(tagTerms: [], authorTerms: [], titleTerms: [], plainTerms: [])
                 let ids = await AppDelegate.shared?.session.library?.fetchAllMatchingIDs(
                     query: searchQuery,
@@ -429,7 +429,7 @@ final class FTSSearchViewModel {
             return Set(activeResult.calibreIDs)
         }
         if !lvc.toolbarState.searchText.isEmpty {
-            let searchQuery = SearchQueryParser.parse(lvc.toolbarState.searchText)
+            let searchQuery = SearchQueryParser.parseMultiToken(lvc.toolbarState.searchText)
             let ids = await AppDelegate.shared?.session.library?.fetchAllMatchingIDs(
                 query: searchQuery,
                 filter: nil,
@@ -468,6 +468,9 @@ struct FTSSearchResultsView: View {
         }
         .onChange(of: AppDelegate.shared?.session.hasFulltextIndex) { _, _ in
             viewModel.syncWithSession(activePath: AppDelegate.shared?.session.activePath)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .bookStateDidChange)) { _ in
+            readLaterIDs = AppDelegate.shared?.session.effectiveReadLaterIDs ?? []
         }
         .onChange(of: AppDelegate.shared?.session.hasPassageIndex) { _, _ in
             viewModel.syncWithSession(activePath: AppDelegate.shared?.session.activePath)
@@ -660,12 +663,13 @@ struct FTSSearchResultsView: View {
                     Button("Retry") {
                         viewModel.performSearch()
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.borderedProminent)
+                } else {
+                    Button("Open Data Settings…") {
+                        PreferencesWindowController.show(tab: .data)
+                    }
+                    .buttonStyle(.borderedProminent)
                 }
-                Button("Open Data Settings…") {
-                    PreferencesWindowController.show(tab: .data)
-                }
-                .buttonStyle(.borderedProminent)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

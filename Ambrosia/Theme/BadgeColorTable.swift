@@ -150,7 +150,7 @@ enum BadgeColorTable {
 
         // Neutral/freeform and Monochrome pills use surface-matched translucent fills
         // rather than opaque system controlBackgroundColor boxes.
-        if palette == .monochrome || effectiveRole.isNeutralRole {
+        if effectiveRole.isNeutralRole || (palette == .monochrome && pillStyle != .solid) {
             let textColor = Color(hex: activeSurface.text) ?? .primary
             let secondaryColor = Color(hex: activeSurface.secondaryText) ?? .secondary
             let textNS = NSColor(cssHex: activeSurface.text) ?? .labelColor
@@ -188,11 +188,14 @@ enum BadgeColorTable {
         switch pillStyle {
         case .solid:
             let hue = hueDegrees(of: baseHex)
-            let solidBgHex = OKLCHColorEngine.wcagContrastRatio("#FFFFFF", baseHex) >= 4.5
+            let targetChroma: Double = palette == .monochrome ? 0.0 : (isDark ? 0.16 : 0.14)
+            let baseMeetsWhiteContrast = OKLCHColorEngine.wcagContrastRatio("#FFFFFF", baseHex) >= 4.5
+            let baseSeparatesFromCard = !isDark || OKLCHColorEngine.wcagContrastRatio(baseHex, activeSurface.card) >= 1.35
+            let solidBgHex = (baseMeetsWhiteContrast && baseSeparatesFromCard)
                 ? baseHex
                 : OKLCHColorEngine.solveAccessibleAccent(
                     hue: hue,
-                    baseChroma: 0.14,
+                    baseChroma: targetChroma,
                     cardHex: "#FFFFFF",
                     isDark: false,
                     minContrast: 4.5

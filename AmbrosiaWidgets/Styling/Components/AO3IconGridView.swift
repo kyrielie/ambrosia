@@ -68,10 +68,10 @@ struct AO3IconGridView: View {
 
     private var ratingHex: String {
         switch ratingLabel {
-        case "G": return "#6FA971"
-        case "T": return "#D9A941"
-        case "M": return "#D97F3F"
-        case "E": return "#C0483F"
+        case "G": return "#3A874D"
+        case "T": return "#B5841A"
+        case "M": return "#C96824"
+        case "E": return "#C23B3B"
         default:  return "#8E8E93"
         }
     }
@@ -89,11 +89,11 @@ struct AO3IconGridView: View {
 
     private var categoryHex: String {
         switch category {
-        case "M/M":   return "#6A6DB0"
-        case "F/F":   return "#A8618F"
-        case "F/M":   return "#4D8F8B"
-        case "Multi": return "#8D75B3"
-        default:      return "#6D8BA7"
+        case "M/M":   return "#5A5FA8"
+        case "F/F":   return "#9E4F84"
+        case "F/M":   return "#38807C"
+        case "Multi": return "#7A60A8"
+        default:      return "#567799"
         }
     }
 }

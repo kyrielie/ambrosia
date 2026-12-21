@@ -68,6 +68,7 @@ extension ReaderViewController {
         )
         panel.title = "Annotations"
         panel.isFloatingPanel = true
+        panel.appearance = ReaderPreferences.shared.resolvedReaderNSAppearance
         panel.contentView = hosting  // frame is managed by window layout; sizingOptions=[] keeps hosting stable
         readerWindow.addChildWindow(panel, ordered: .above)
         panel.orderFront(nil)
@@ -175,6 +176,7 @@ extension ReaderViewController {
     func refreshSidebarIfVisible() {
         guard let panel = sidebarPanel, panel.isVisible,
               let hosting = sidebarHostingView else { return }
+        panel.appearance = ReaderPreferences.shared.resolvedReaderNSAppearance
         hosting.rootView = makeAnnotationSidebarView()
     }
 
@@ -235,6 +237,7 @@ extension ReaderViewController {
         )
         panel.title = "Contents"
         panel.isFloatingPanel = true
+        panel.appearance = ReaderPreferences.shared.resolvedReaderNSAppearance
         panel.contentView = hosting
         readerWindow.addChildWindow(panel, ordered: .above)
         panel.orderFront(nil)
@@ -284,6 +287,7 @@ extension ReaderViewController {
 
     func refreshTOCSidebarIfVisible() {
         guard let panel = tocPanel, panel.isVisible, let hosting = tocHostingView else { return }
+        panel.appearance = ReaderPreferences.shared.resolvedReaderNSAppearance
         hosting.rootView = makeTOCSidebarView()
     }
 

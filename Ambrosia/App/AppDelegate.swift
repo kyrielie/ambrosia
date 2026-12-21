@@ -132,8 +132,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         for action in RebindableAction.allCases {
             actionForTitle[action.displayName] = action
         }
-        // Also map dynamic/alternate titles
-        actionForTitle["Find…"] = .toggleFindBar
+        // Also map dynamic/alternate titles (Reader ▸ Toggle Find Bar already matches
+        // RebindableAction.toggleFindBar.displayName without overriding Edit ▸ Find ▸ Find…)
         actionForTitle["Unlike This Work"] = .likeCurrentWork
         actionForTitle["Remove from Read Later"] = .readLaterCurrentWork
 

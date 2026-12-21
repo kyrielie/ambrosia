@@ -653,12 +653,12 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
         let popover = NSPopover()
         popover.behavior = .transient
         popover.animates = true
-        popover.appearance = window?.appearance ?? ReaderPreferences.shared.resolvedLibraryNSAppearance
+        popover.appearance = ReaderPreferences.shared.resolvedReaderNSAppearance ?? window?.appearance
         let popoverView = ReaderAppearancePopoverView(
             readerVC: readerViewController,
             onClose: { [weak popover] in popover?.performClose(nil) }
         )
-        .preferredColorScheme(ReaderPreferences.shared.resolvedLibraryColorScheme)
+        .preferredColorScheme(ReaderPreferences.shared.resolvedReaderColorScheme)
         .appAccentTint()
         popover.contentViewController = NSHostingController(rootView: popoverView)
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .maxY)

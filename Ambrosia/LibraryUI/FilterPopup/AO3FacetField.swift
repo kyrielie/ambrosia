@@ -75,6 +75,28 @@ enum AO3FacetField: String, CaseIterable {
     }
 }
 
+/// Primary sort dimension for paginated library facet browsing.
+enum FacetSortField: String, CaseIterable, Identifiable, Sendable {
+    case count
+    case name
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .count: return "Count"
+        case .name:  return "Name"
+        }
+    }
+
+    var defaultOrder: FacetSortOrder {
+        switch self {
+        case .count: return .mostCommon
+        case .name:  return .alphabetical
+        }
+    }
+}
+
 /// Shared sort ordering for paginated library facet browsing.
 enum FacetSortOrder: String, CaseIterable, Identifiable, Sendable {
     case mostCommon
@@ -90,6 +112,29 @@ enum FacetSortOrder: String, CaseIterable, Identifiable, Sendable {
         case .leastCommon:         return "Least Common"
         case .alphabetical:        return "A to Z"
         case .reverseAlphabetical: return "Z to A"
+        }
+    }
+
+    var field: FacetSortField {
+        switch self {
+        case .mostCommon, .leastCommon:         return .count
+        case .alphabetical, .reverseAlphabetical: return .name
+        }
+    }
+
+    var isAscending: Bool {
+        switch self {
+        case .mostCommon, .reverseAlphabetical: return false
+        case .leastCommon, .alphabetical:       return true
+        }
+    }
+
+    func toggledDirection() -> FacetSortOrder {
+        switch self {
+        case .mostCommon:          return .leastCommon
+        case .leastCommon:         return .mostCommon
+        case .alphabetical:        return .reverseAlphabetical
+        case .reverseAlphabetical: return .alphabetical
         }
     }
 

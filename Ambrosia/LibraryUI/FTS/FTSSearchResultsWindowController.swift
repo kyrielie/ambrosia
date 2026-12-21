@@ -14,7 +14,7 @@ final class FTSSearchResultsWindowController: ToolWindowController {
         super.init(
             title: "Search Book Text",
             initialSize: NSSize(width: 780, height: 720),
-            minSize: NSSize(width: 560, height: 460),
+            minSize: NSSize(width: 660, height: 460),
             autosaveName: "AmbrosiaFTSSearchWindow"
         )
     }

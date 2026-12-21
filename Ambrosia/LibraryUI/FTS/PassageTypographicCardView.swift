@@ -16,7 +16,11 @@ struct PassageTypographicCardView: View {
     let onSelectInLibrary: () -> Void
     let onJumpToPassage: (SemanticPassageMatch) -> Void
 
-    private var accentColor: Color { ThemePaletteStore.shared.appAccentPalette.primaryColor }
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var accentColor: Color {
+        ThemePaletteStore.shared.resolvedAccentColor(isDark: colorScheme == .dark)
+    }
 
     var body: some View {
         ResultCardContainer {
@@ -99,15 +103,15 @@ struct PassageTypographicCardView: View {
             Button {
                 onJumpToPassage(passage)
             } label: {
-                HStack(spacing: 4) {
+                HStack(spacing: 3) {
                     Text("Jump to Scene")
                     Image(systemName: "arrow.up.forward.app")
                 }
-                .font(.caption.weight(.medium))
+                .font(.caption2.weight(.medium))
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.small)
-            .padding(.top, 2)
+            .buttonStyle(.borderless)
+            .foregroundColor(accentColor)
+            .padding(.top, 1)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)

@@ -121,6 +121,8 @@ struct BookListRow: View, Equatable {
     let correctCalibreAmpEntities: Bool
     let searchBadge: SearchMatchBadge?
     let onTagTap: (String, FilterField) -> Void
+    var onTagExclude: ((String, FilterField) -> Void)?
+    var onTagBlock: ((String, FilterField) -> Void)?
     let onAuthorTap: (String) -> Void
     let onOpen: () -> Void
     let onLikeToggle: () -> Void
@@ -186,6 +188,8 @@ struct BookListRow: View, Equatable {
          correctCalibreAmpEntities: Bool,
          searchBadge: SearchMatchBadge? = nil,
          onTagTap: @escaping (String, FilterField) -> Void,
+         onTagExclude: ((String, FilterField) -> Void)? = nil,
+         onTagBlock: ((String, FilterField) -> Void)? = nil,
          onAuthorTap: @escaping (String) -> Void,
          onOpen: @escaping () -> Void,
          isInReadLater: Bool,
@@ -218,8 +222,10 @@ struct BookListRow: View, Equatable {
         self.hideFanworksTagPill = hideFanworksTagPill
         self.correctCalibreAmpEntities = correctCalibreAmpEntities
         self.searchBadge = searchBadge
-        self.onTagTap     = onTagTap
-        self.onAuthorTap  = onAuthorTap
+        self.onTagTap       = onTagTap
+        self.onTagExclude   = onTagExclude
+        self.onTagBlock     = onTagBlock
+        self.onAuthorTap    = onAuthorTap
         self.onOpen = onOpen
         self.onLikeToggle = onLikeToggle
         self.onSkip       = onSkip
@@ -442,13 +448,37 @@ struct BookListRow: View, Equatable {
             }()
             FlowLayout(spacing: 4) {
                 ForEach(sliced.shown) { pill in
-                    tagPill(pill, isSelected: false)
-                        .contentShape(Capsule())
-                        .onTapGesture {
-                            guard RowClickPolicy.shouldHandleCurrentClick else { return }
+                    Button {
+                        guard RowClickPolicy.shouldHandleCurrentClick else { return }
+                        onTagTap(pill.label, pill.field)
+                    } label: {
+                        tagPill(pill, isSelected: false)
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Filter by \(pill.label)")
+                    .contextMenu {
+                        Button("Filter by \(pill.label)") {
                             onTagTap(pill.label, pill.field)
                         }
-                        .accessibilityAddTraits(.isButton)
+                        if let onTagExclude {
+                            Button("Exclude \(pill.label)") {
+                                onTagExclude(pill.label, pill.field)
+                            }
+                        }
+                        if let onTagBlock {
+                            Divider()
+                            Button("Blacklist \(pill.label)", role: .destructive) {
+                                onTagBlock(pill.label, pill.field)
+                            }
+                        }
+                        Divider()
+                        Button("Copy Tag") {
+                            let pasteboard = NSPasteboard.general
+                            pasteboard.clearContents()
+                            pasteboard.setString(pill.label, forType: .string)
+                        }
+                    }
                 }
                 if totalHidden > 0 {
                     AO3TagPill(label: "+\(totalHidden)", role: .freeform)
@@ -549,7 +579,7 @@ struct LibraryStatsRow: View {
                 }
                 Spacer()
             }
-            .frame(height: 16)
+            .frame(minHeight: 16)
         }
     }
 }

@@ -147,17 +147,6 @@ struct DataTab: View {
                     }
                 }
 
-                if let ftsActionMessage {
-                    HStack(spacing: 6) {
-                        if DatabaseMaintenanceCoordinator.shared.isMaintenanceInProgress {
-                            ProgressView()
-                                .controlSize(.small)
-                        }
-                        Text(ftsActionMessage)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
             } header: {
                 Label("Storage Footprint", systemImage: "internaldrive").font(.headline)
             } footer: {
@@ -1210,9 +1199,11 @@ struct DataTab: View {
         }
         alert.informativeText = message
         alert.alertStyle = .warning
-        alert.addButton(withTitle: "Remove from List")
-        alert.addButton(withTitle: "Cancel")
-        alert.addButton(withTitle: "Remove & Delete Cached Data")
+        _ = alert.addButton(withTitle: "Remove from List")
+        let cancelButton = alert.addButton(withTitle: "Cancel")
+        let deleteButton = alert.addButton(withTitle: "Remove & Delete Cached Data")
+        cancelButton.keyEquivalent = "\u{1b}"
+        deleteButton.hasDestructiveAction = true
 
         WindowSheetPresenter.presentAlert(alert) { response in
             switch response {
@@ -1569,17 +1560,27 @@ struct DataTab: View {
     private func clearPassageDatabase() {
         guard let url = session.activeURL else { return }
         Task {
-            await session.detachPassageDB()
-            let dbFile = url.appendingPathComponent("ambrosia_semantic_passages.db")
-            let walFile = url.appendingPathComponent("ambrosia_semantic_passages.db-wal")
-            let shmFile = url.appendingPathComponent("ambrosia_semantic_passages.db-shm")
-            try? FileManager.default.removeItem(at: dbFile)
-            try? FileManager.default.removeItem(at: walFile)
-            try? FileManager.default.removeItem(at: shmFile)
-            passageActionMessage = "Semantic passage database deleted."
-            session.reloadPassageDB()
-            await reloadPassageStatus()
-            await reloadStorageBreakdown()
+            await DatabaseMaintenanceCoordinator.shared.withMaintenance(
+                kind: .semanticIndexing,
+                detail: "Clear \(url.lastPathComponent)"
+            ) {
+                await session.detachPassageDB()
+                defer {
+                    if session.activeURL == url {
+                        session.reloadPassageDB()
+                    }
+                }
+                guard session.activeURL == url else { return }
+                let dbFile = url.appendingPathComponent("ambrosia_semantic_passages.db")
+                let walFile = url.appendingPathComponent("ambrosia_semantic_passages.db-wal")
+                let shmFile = url.appendingPathComponent("ambrosia_semantic_passages.db-shm")
+                try? FileManager.default.removeItem(at: dbFile)
+                try? FileManager.default.removeItem(at: walFile)
+                try? FileManager.default.removeItem(at: shmFile)
+                passageActionMessage = "Semantic passage database deleted."
+                await reloadPassageStatus()
+                await reloadStorageBreakdown()
+            }
         }
     }
 

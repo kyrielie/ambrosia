@@ -38,7 +38,7 @@ struct AnnotationSidebarView: View {
 
             // Header
             HStack {
-                Image(systemName: "bookmark.fill")
+                Image(systemName: "highlighter")
                     .foregroundStyle(.secondary)
                 Text("Annotations")
                     .font(.headline)
@@ -138,7 +138,8 @@ private struct AnnotationRow: View {
 
     private var previewText: String {
         if annotation.isPointAnnotation {
-            return annotation.note ?? "Bookmark"
+            let trimmed = (annotation.note ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? "Bookmark" : trimmed
         }
         let text = annotation.selectedText
         return text.isEmpty ? "Highlight" : String(text.prefix(60))
@@ -161,7 +162,7 @@ private struct AnnotationRow: View {
                             .lineLimit(3)
                             .foregroundStyle(.primary)
 
-                        if let note = annotation.note, !note.isEmpty {
+                        if !annotation.isPointAnnotation, let note = annotation.note, !note.isEmpty {
                             Text(note)
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)

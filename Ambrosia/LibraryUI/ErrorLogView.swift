@@ -59,11 +59,12 @@ struct ErrorLogView: View {
 
     private var header: some View {
         HStack {
+            Button("Clear", role: .destructive) { showClearConfirmation = true }
+                .disabled(entries.isEmpty)
+            Spacer()
             Text("Error Log")
                 .font(.headline)
             Spacer()
-            Button("Clear", role: .destructive) { showClearConfirmation = true }
-                .disabled(entries.isEmpty)
             Button("Done") {
                 doDismiss()
             }

@@ -92,8 +92,8 @@ final class EPUBImportSheetViewModel {
             switch filter {
             case .all: return true
             case .conflicts: return item.category == .conflict
-            case .updates: return item.category == .newerRevision
-            case .newWorks: return item.category == .newBook || item.category == .anthology
+            case .updates: return item.selectedAction == .updateExisting || item.selectedAction == .replaceExisting
+            case .newWorks: return item.selectedAction == .importNew || item.selectedAction == .keepBoth
             case .skipped: return !item.selectedAction.isMutating
             }
         }

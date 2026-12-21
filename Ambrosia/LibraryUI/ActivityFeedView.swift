@@ -623,8 +623,10 @@ struct ActivityFeedRow: View {
                         HStack(spacing: 5) {
                             ForEach(rules.prefix(5)) { rule in
                                 PillLabel(
-                                    text: "\(rule.field.label): \(rule.value)",
-                                    symbol: "line.3.horizontal.decrease"
+                                    text: rule.op.isNegated
+                                        ? "Not \(rule.field.label): \(rule.value)"
+                                        : "\(rule.field.label): \(rule.value)",
+                                    symbol: rule.op.isNegated ? "minus.circle" : "line.3.horizontal.decrease"
                                 )
                             }
                             if rules.count > 5 {

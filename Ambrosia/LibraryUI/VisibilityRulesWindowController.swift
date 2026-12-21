@@ -116,7 +116,7 @@ enum BlockedMenuBuilder {
         return rootItem
     }
 
-    private static func addRule(
+    static func addRule(
         field: VisibilityRuleField,
         value: String,
         session: LibrarySession

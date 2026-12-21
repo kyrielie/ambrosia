@@ -117,7 +117,7 @@ struct AO3FilterPopupView: View {
                 Spacer()
                 Button("Sort and Filter") { apply() }
                     .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.return, modifiers: [])
+                    .keyboardShortcut(.return, modifiers: [.command])
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
@@ -150,6 +150,9 @@ struct AO3FilterPopupView: View {
         state.completionState = .any
         state.wordsFrom = nil
         state.wordsTo = nil
+        state.passthroughRules = []
+        state.passthroughGroups = []
+        state.passthroughGroupConjunction = .and
         facetLimits = [:]
         apply()
         refreshFacets()

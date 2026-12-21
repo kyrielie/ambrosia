@@ -16,7 +16,11 @@ struct FTSTypographicCardView: View {
     let onSelectInLibrary: () -> Void
     let onJumpToSnippet: (FTSOccurrenceSnippet) -> Void
 
-    private var accentColor: Color { ThemePaletteStore.shared.appAccentPalette.primaryColor }
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var accentColor: Color {
+        ThemePaletteStore.shared.resolvedAccentColor(isDark: colorScheme == .dark)
+    }
 
     var body: some View {
         ResultCardContainer {

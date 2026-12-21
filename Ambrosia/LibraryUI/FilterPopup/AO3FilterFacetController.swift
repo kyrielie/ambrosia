@@ -114,37 +114,15 @@ final class AO3FilterFacetController {
         let trimmedSearch = toolbarState.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         let searchQuery = trimmedSearch.isEmpty ? nil : SearchQueryParser.parseMultiToken(trimmedSearch)
 
-        if expression.hasCompleteRules {
-            let baseResult = await filterBuilder.matchingIDs(
-                expression: expression,
-                collectionMap: collectionMap,
-                statusMap: statusMap,
-                crossoverMap: crossoverMap,
-                wordCountFallbackMap: wordCountFallbackMap,
-                kudosFallbackMap: kudosFallbackMap,
-                seriesNamesMap: seriesNamesMap
+        if let searchQuery {
+            let searchIDs = await library.fetchAllMatchingIDs(
+                query: searchQuery,
+                filter: nil,
+                restrictIDs: nil
             )
-            if let searchQuery {
-                let searchIDs = await library.fetchAllMatchingIDs(
-                    query: searchQuery,
-                    filter: nil,
-                    restrictIDs: baseResult.calibreIDs
-                )
-                rawBaseIDs = Set(searchIDs)
-            } else {
-                rawBaseIDs = Set(baseResult.calibreIDs)
-            }
+            rawBaseIDs = Set(searchIDs)
         } else {
-            if let searchQuery {
-                let searchIDs = await library.fetchAllMatchingIDs(
-                    query: searchQuery,
-                    filter: nil,
-                    restrictIDs: nil
-                )
-                rawBaseIDs = Set(searchIDs)
-            } else {
-                rawBaseIDs = Set(await library.allCalibreIDs())
-            }
+            rawBaseIDs = Set(await library.allCalibreIDs())
         }
 
         // D6: Exclude blacklisted works from AO3 filter facets when hideBlockedBooks is enabled.
@@ -162,7 +140,7 @@ final class AO3FilterFacetController {
 
         return AO3FilterFacetController(
             metaDB: metaDB, library: library, ftsLibrary: ftsLibrary, filterBuilder: filterBuilder,
-            baseIDs: baseIDs, baseExpressionIsEmpty: !expression.hasCompleteRules && trimmedSearch.isEmpty,
+            baseIDs: baseIDs, baseExpressionIsEmpty: trimmedSearch.isEmpty,
             hasBlockedExclusions: hasBlockedExclusions,
             crossoverMap: crossoverMap, statusMap: statusMap,
             collectionMap: collectionMap,
@@ -319,8 +297,10 @@ final class AO3FilterFacetController {
         includeGroup.rules.append(contentsOf: state.passthroughRules)
 
         var expr = FilterExpression()
-        expr.groups = [includeGroup, excludeGroup].filter { !$0.rules.isEmpty }
-        expr.groupConjunction = .and
+        var groups = [includeGroup, excludeGroup].filter { !$0.rules.isEmpty }
+        groups.append(contentsOf: state.passthroughGroups.filter { !$0.rules.isEmpty })
+        expr.groups = groups
+        expr.groupConjunction = state.passthroughGroups.isEmpty ? .and : state.passthroughGroupConjunction
         return expr
     }
 
@@ -365,6 +345,8 @@ final class AO3FilterFacetController {
         copy.wordsFrom = state.wordsFrom
         copy.wordsTo = state.wordsTo
         copy.passthroughRules = state.passthroughRules
+        copy.passthroughGroups = state.passthroughGroups
+        copy.passthroughGroupConjunction = state.passthroughGroupConjunction
         // includedRating/excludedRatings intentionally left at their defaults (nil/[]).
         return copy
     }

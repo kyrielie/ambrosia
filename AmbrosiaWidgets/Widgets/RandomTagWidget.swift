@@ -83,7 +83,7 @@ private struct RandomTagWidgetView: View {
         let baseSeed = WidgetSelectionMath.bucketedSeed(
             for: entry.date,
             cadence: entry.snapshot.theme.rotationCadence
-        )
+        ) ^ entry.snapshot.theme.refreshNonce
         let seed = WidgetSelectionMath.saltedSeed(baseSeed: baseSeed, salt: entry.cursorKey)
         return WidgetSelectionMath.selectStableItem(
             from: pool,
@@ -103,7 +103,7 @@ private struct RandomTagWidgetView: View {
                             ? .custom("Georgia", size: family == .systemMedium ? 19 : 16).weight(.semibold)
                             : .system(size: family == .systemMedium ? 18.5 : 15.5, weight: .semibold)
                     )
-                    .foregroundStyle(palette.readerForegroundColor)
+                    .foregroundStyle(Color(widgetHex: palette.primaryTextHex))
                     .multilineTextAlignment(.leading)
                     .lineLimit(nil)
                     .minimumScaleFactor(0.55)

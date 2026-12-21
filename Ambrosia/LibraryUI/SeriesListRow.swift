@@ -59,6 +59,8 @@ struct SeriesListRow: View, Equatable {
     let hideFanworksTagPill: Bool
     let likeState: SeriesLikeState
     let onTagTap: (String, FilterField) -> Void
+    var onTagExclude: ((String, FilterField) -> Void)?
+    var onTagBlock: ((String, FilterField) -> Void)?
     let onLikeToggle: () -> Void
     let onOpen: () -> Void
     let readLaterState: SeriesLikeState
@@ -262,13 +264,37 @@ struct SeriesListRow: View, Equatable {
             }()
             FlowLayout(spacing: 4) {
                 ForEach(sliced.shown) { pill in
-                    tagPill(pill.label, role: pill.role, isSelected: isSelected)
-                        .contentShape(Capsule())
-                        .onTapGesture {
-                            guard RowClickPolicy.shouldHandleCurrentClick else { return }
+                    Button {
+                        guard RowClickPolicy.shouldHandleCurrentClick else { return }
+                        onTagTap(pill.label, pill.field)
+                    } label: {
+                        tagPill(pill.label, role: pill.role, isSelected: isSelected)
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Filter by \(pill.label)")
+                    .contextMenu {
+                        Button("Filter by \(pill.label)") {
                             onTagTap(pill.label, pill.field)
                         }
-                        .accessibilityAddTraits(.isButton)
+                        if let onTagExclude {
+                            Button("Exclude \(pill.label)") {
+                                onTagExclude(pill.label, pill.field)
+                            }
+                        }
+                        if let onTagBlock {
+                            Divider()
+                            Button("Blacklist \(pill.label)", role: .destructive) {
+                                onTagBlock(pill.label, pill.field)
+                            }
+                        }
+                        Divider()
+                        Button("Copy Tag") {
+                            let pasteboard = NSPasteboard.general
+                            pasteboard.clearContents()
+                            pasteboard.setString(pill.label, forType: .string)
+                        }
+                    }
                 }
                 if totalHidden > 0 {
                     tagPill("+\(totalHidden)", role: .freeform, isSelected: isSelected)

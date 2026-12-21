@@ -21,13 +21,16 @@ final class AnnotationsBrowserViewModel {
     var contextSpineIndex: Int?
     var rows: [(annotation: Annotation, book: CalibreBook)] = []
     var isLoading = false
+    var errorMessage: String?
 
     func reload(session: LibrarySession) async {
         guard let metaDB = session.metaDB, let library = session.library else {
             rows = []
+            errorMessage = nil
             return
         }
         isLoading = true
+        errorMessage = nil
         defer { isLoading = false }
 
         let scopeCalibreID: Int? = (scope == .thisBook || scope == .thisChapter) ? contextCalibreID : nil
@@ -44,6 +47,7 @@ final class AnnotationsBrowserViewModel {
             )
         } catch {
             rows = []
+            errorMessage = "Could not load annotations: \(error.localizedDescription)"
             return
         }
 
@@ -86,6 +90,13 @@ struct AnnotationsBrowserView: View {
             if viewModel.isLoading && viewModel.rows.isEmpty {
                 ProgressView("Searching annotations…")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if let errorMessage = viewModel.errorMessage {
+                ContentUnavailableView(
+                    "Unable to Load Annotations",
+                    systemImage: "exclamationmark.triangle",
+                    description: Text(errorMessage)
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if viewModel.rows.isEmpty {
                 emptyState
             } else {
@@ -327,7 +338,9 @@ final class AnnotationsBrowserWindowController: ToolWindowController {
             } else if existing.viewModel.scope != .entireLibrary {
                 existing.viewModel.scope = .entireLibrary
             }
-            existing.setRootView(AnnotationsBrowserView(session: session, viewModel: existing.viewModel))
+            if !existing.hasRootView {
+                existing.setRootView(AnnotationsBrowserView(session: session, viewModel: existing.viewModel))
+            }
             existing.presentWindow()
             Task {
                 await existing.viewModel.reload(session: session)

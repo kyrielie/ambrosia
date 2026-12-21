@@ -352,6 +352,7 @@ struct LibraryRootView: View {
         hasher.combine(displayController.rowContentEpoch)
         hasher.combine(themeStore.useInsetCards)
         hasher.combine(themeStore.showCardBorder)
+        hasher.combine(themeStore.rowDensity)
         hasher.combine(themeStore.seedHue)
         hasher.combine(themeStore.tintStrength)
         hasher.combine(themeStore.accentHarmony)
@@ -377,7 +378,7 @@ struct LibraryRootView: View {
             items: displayController.items,
             selection: $selection,
             useInsetCards: themeStore.useInsetCards,
-            rowDensity: .comfortable,
+            rowDensity: themeStore.rowDensity,
             hairlineColor: libraryHairlineColor,
             contentVersion: rowContentVersion,
             scrollResetKey: scrollResetKey,
@@ -632,6 +633,12 @@ struct LibraryRootView: View {
             onTagTap: { tag, field in
                 addTagPillRule(tag: tag, field: field)
             },
+            onTagExclude: { tag, field in
+                excludeTagPillRule(tag: tag, field: field)
+            },
+            onTagBlock: { tag, field in
+                blockTagPill(tag: tag, field: field)
+            },
             onAuthorTap: { author in
                 displayController.addOrReplaceRule(FilterRule(field: .authorName, op: .equals, value: author))
             },
@@ -675,7 +682,7 @@ struct LibraryRootView: View {
         .modifier(RowCardStyleModifier(
             useInsetCards: themeStore.useInsetCards,
             showCardBorder: themeStore.showCardBorder,
-            rowDensity: .comfortable,
+            rowDensity: themeStore.rowDensity,
             cornerRadius: ChromeStyleDefaults.insetCardCornerRadius,
             background: rowCardBackground,
             hairlineColor: libraryHairlineColor
@@ -689,6 +696,12 @@ struct LibraryRootView: View {
             likeState: session.seriesLikeState(for: series, collectionID: SystemCollectionID.liked),
             onTagTap: { tag, field in
                 addTagPillRule(tag: tag, field: field)
+            },
+            onTagExclude: { tag, field in
+                excludeTagPillRule(tag: tag, field: field)
+            },
+            onTagBlock: { tag, field in
+                blockTagPill(tag: tag, field: field)
             },
             onLikeToggle: { toggleLike(for: series) },
             onOpen: { AppDelegate.shared?.openReaderWindow(target: .series(series)) },
@@ -737,7 +750,7 @@ struct LibraryRootView: View {
         .modifier(RowCardStyleModifier(
             useInsetCards: themeStore.useInsetCards,
             showCardBorder: themeStore.showCardBorder,
-            rowDensity: .comfortable,
+            rowDensity: themeStore.rowDensity,
             cornerRadius: ChromeStyleDefaults.insetCardCornerRadius,
             background: rowCardBackground,
             hairlineColor: libraryHairlineColor
@@ -750,6 +763,24 @@ struct LibraryRootView: View {
         ) else { return }
         let rule = FilterRuleFactory.tagPillRule(label: tag, field: field)
         displayController.addOrReplaceRule(rule)
+    }
+
+    private func excludeTagPillRule(tag: String, field: FilterField) {
+        let baseRule = FilterRuleFactory.tagPillRule(label: tag, field: field)
+        let negatedRule = FilterRule(field: baseRule.field, op: .notEquals, value: baseRule.value)
+        displayController.addOrReplaceRule(negatedRule)
+    }
+
+    private func blockTagPill(tag: String, field: FilterField) {
+        let visibilityField: VisibilityRuleField
+        switch field {
+        case .rating:     visibilityField = .rating
+        case .warning:    visibilityField = .warning
+        case .authorName: visibilityField = .author
+        case .series:     visibilityField = .series
+        default:          visibilityField = .tag
+        }
+        BlockedMenuBuilder.addRule(field: visibilityField, value: tag, session: session)
     }
 
     // MARK: - Row Actions & Mutations

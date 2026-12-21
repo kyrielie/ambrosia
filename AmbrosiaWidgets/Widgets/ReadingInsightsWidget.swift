@@ -215,8 +215,11 @@ private struct ReadingInsightsWidgetView: View {
     }
 
     private func topFandomsSection(maxItems: Int) -> some View {
-        let fandoms = Array(entry.snapshot.insights.topFandoms.prefix(maxItems))
-        let total = max(1, fandoms.reduce(0) { $0 + $1.words })
+        let allFandoms = entry.snapshot.insights.topFandoms
+        let fandoms = Array(allFandoms.prefix(maxItems))
+        let allFandomWords = allFandoms.reduce(0) { $0 + $1.words }
+        let monthlyTotalWords = entry.snapshot.insights.monthlyWords.reduce(0) { $0 + $1.words }
+        let total = max(1, max(monthlyTotalWords, allFandomWords))
 
         return VStack(alignment: .leading, spacing: 5) {
             Text("TOP FANDOMS")

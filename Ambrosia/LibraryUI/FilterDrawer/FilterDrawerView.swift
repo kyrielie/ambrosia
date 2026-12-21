@@ -68,9 +68,9 @@ struct FilterDrawerView: View {
                             .font(.callout).foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity).padding(20)
                     } else {
-                        ForEach($draftExpression.groups) { $group in
+                        ForEach(draftExpression.groups) { group in
                             GroupSection(
-                                group: $group,
+                                group: bindingForGroup(id: group.id, fallback: group),
                                 showGroupLabel: draftExpression.groups.count > 1,
                                 groupIndex: draftExpression.groups.firstIndex(where: { $0.id == group.id }) ?? 0,
                                 onDelete: {
@@ -141,7 +141,7 @@ struct FilterDrawerView: View {
                     onApply()
                     onDismiss()
                 }
-                .keyboardShortcut(.return)
+                .keyboardShortcut(.return, modifiers: [.command])
                 .buttonStyle(.borderedProminent)
                 .disabled(!draftExpression.hasCompleteRules)
             }
@@ -151,6 +151,18 @@ struct FilterDrawerView: View {
         .appAccentTint()
         .onExitCommand(perform: onDismiss)
         .preventInitialButtonFocus()
+    }
+
+    private func bindingForGroup(id: UUID, fallback: FilterGroup) -> Binding<FilterGroup> {
+        Binding(
+            get: {
+                draftExpression.groups.first(where: { $0.id == id }) ?? fallback
+            },
+            set: { updated in
+                guard let idx = draftExpression.groups.firstIndex(where: { $0.id == id }) else { return }
+                draftExpression.groups[idx] = updated
+            }
+        )
     }
 }
 
@@ -274,10 +286,6 @@ struct FilterRuleRow: View {
     @State private var collectionSearchText = ""
     @State private var showCollectionPicker = false
     @FocusState private var collectionSearchFocused: Bool
-    /// Captured by WindowAccessorView embedded in the row body.
-    /// Used by the delete closure to resign first-responder on the
-    /// correct window — NSApp.keyWindow is unreliable inside sheets.
-    @State private var rowWindow: NSWindow?
 
     var body: some View {
         HStack(spacing: 8) {
@@ -321,18 +329,6 @@ struct FilterRuleRow: View {
         .padding(.vertical, 3).padding(.horizontal, 6)
         .background(Color(NSColor.windowBackgroundColor).opacity(0.6))
         .clipShape(RoundedRectangle(cornerRadius: 5))
-        // WindowAccessorView captures the NSWindow that hosts this row.
-        // This is necessary because FilterDrawerView is presented as a
-        // .sheet(), which runs in a child NSWindow separate from the main
-        // window.  NSApp.keyWindow may point to the wrong window.
-        .background(WindowAccessorView { win in
-            if rowWindow !== win {
-                #if DEBUG
-                print("[FilterRuleRow] window captured: \(win?.title ?? "nil") (\(String(describing: win)))")
-                #endif
-                rowWindow = win
-            }
-        })
         .onAppear {
             normalizeOperator()
         }

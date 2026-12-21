@@ -93,7 +93,9 @@ extension ReaderViewController {
                     quotePrefix: quotePrefix,
                     quoteSuffix: quoteSuffix,
                     chapterTitle: chapterTitle,
-                    colorHex: "#FFD60A"
+                    colorHex: ReaderPreferences.shared.highlightPalette.hexSet(
+                        isDark: ReaderPreferences.shared.effectiveIsDark
+                    ).yellow
                 )
 
                 var existing = self.annotations
@@ -230,9 +232,11 @@ extension ReaderViewController {
         )
 
         let popover = NSPopover()
-        popover.contentViewController = NSHostingController(rootView: popoverView)
+        popover.appearance = ReaderPreferences.shared.resolvedReaderNSAppearance
+        popover.contentViewController = NSHostingController(
+            rootView: popoverView.preferredColorScheme(ReaderPreferences.shared.resolvedReaderColorScheme)
+        )
         popover.behavior = .semitransient
-        popover.contentSize = NSSize(width: 320, height: 300)
         annotationPopover = popover
 
         let anchor = pendingMenuAnchorPoint.map(webViewAnchorRect(point:))
@@ -334,9 +338,11 @@ extension ReaderViewController {
             }
         )
         let popover = NSPopover()
-        popover.contentViewController = NSHostingController(rootView: popoverView)
+        popover.appearance = ReaderPreferences.shared.resolvedReaderNSAppearance
+        popover.contentViewController = NSHostingController(
+            rootView: popoverView.preferredColorScheme(ReaderPreferences.shared.resolvedReaderColorScheme)
+        )
         popover.behavior = .semitransient
-        popover.contentSize = NSSize(width: 320, height: 300)
         annotationPopover = popover
         let anchor = webViewAnchorRect(clientX: clientX, clientY: clientY)
         popover.show(relativeTo: anchor, of: webView, preferredEdge: .minY)
