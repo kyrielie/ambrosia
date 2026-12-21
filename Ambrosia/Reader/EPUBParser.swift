@@ -90,6 +90,7 @@ struct EPUBParser {
     /// preface heading and append AO3 endmatter on the last spine item, matching
     /// what mergedHTML already does for scroll mode.
     var ao3Record: AO3MetadataRecord?
+    var seriesNavigation: [AO3SeriesNavigationEntry] = []
 
     // MARK: - Errors
 

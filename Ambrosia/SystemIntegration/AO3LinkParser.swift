@@ -50,10 +50,12 @@ enum AO3LinkParser {
             return nil
         }
 
-        if url.fragment?.lowercased() == "comments" {
+        if let fragment = url.fragment?.lowercased(),
+           fragment == "comments" || fragment == "add_comment" || fragment.hasPrefix("comment_") {
             return nil
         }
-        if let query = url.query?.lowercased(), query.contains("show_comments=true") {
+        if let query = url.query?.lowercased(),
+           query.contains("show_comments=true") || query.contains("add_comment") {
             return nil
         }
 
@@ -62,6 +64,9 @@ enum AO3LinkParser {
             .map(String.init)
             .filter { !$0.isEmpty }
         guard rawSegments.count >= 2 else { return nil }
+        if rawSegments.contains(where: { $0.lowercased() == "comments" }) {
+            return nil
+        }
 
         let first = rawSegments[0].lowercased()
 
@@ -143,6 +148,38 @@ enum AO3LinkParser {
             .replacingOccurrences(of: "*q*", with: "?")
             .replacingOccurrences(of: "*h*", with: "#")
             .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static func workURL(id: String, chapterID: String? = nil) -> URL? {
+        guard let cleanID = leadingASCIIID(id) else { return nil }
+        if let chapterID, let cleanChapter = leadingASCIIID(chapterID) {
+            return URL(string: "https://archiveofourown.org/works/\(cleanID)/chapters/\(cleanChapter)")
+        }
+        return URL(string: "https://archiveofourown.org/works/\(cleanID)")
+    }
+
+    static func seriesURL(id: String) -> URL? {
+        guard let cleanID = leadingASCIIID(id) else { return nil }
+        return URL(string: "https://archiveofourown.org/series/\(cleanID)")
+    }
+
+    /// Selects the preferred local Calibre book ID for an AO3 work ID.
+    /// Returns `nil` when the work matches `currentCalibreID` (so "Read on AO3"
+    /// on the currently open work passes through to the external browser) or
+    /// when no local copy exists. Prefers non-duplicate-loser IDs deterministically.
+    static func preferredLocalCalibreID(
+        forWorkID workID: String,
+        currentCalibreID: Int?,
+        workIDMap: [Int: String],
+        duplicateLosers: Set<Int>
+    ) -> Int? {
+        if let currentCalibreID, workIDMap[currentCalibreID] == workID {
+            return nil
+        }
+        let matchingIDs = workIDMap.compactMap { calibreID, storedID in
+            storedID == workID ? calibreID : nil
+        }.sorted()
+        return matchingIDs.first(where: { !duplicateLosers.contains($0) }) ?? matchingIDs.first
     }
 
     private static func leadingASCIIID(_ segment: String) -> String? {

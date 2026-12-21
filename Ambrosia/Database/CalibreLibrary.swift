@@ -935,6 +935,12 @@ actor CalibreLibrary {
         }
     }
 
+    /// Bulk-fetches `YYYY-MM-DD` publication date prefixes for the given book IDs,
+    /// skipping Calibre's sentinel unset dates (`2000-12-31` and `0101-01-01`).
+    func calibrePubdates(for ids: [Int]) -> [Int: String] {
+        bulkCalibrePubdates(ids: ids)
+    }
+
     private func bulkCalibrePubdates(ids: [Int]) -> [Int: String] {
         guard !ids.isEmpty else { return [:] }
         var result: [Int: String] = [:]

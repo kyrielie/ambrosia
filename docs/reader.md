@@ -103,6 +103,11 @@ Known limitation (paginated mode): `paginatedColumnCSS` bakes `paddingH`, `paddi
 
 ---
 
+### AO3 Link Routing & Inline Series Navigation
+
+- **Centralized AO3 Link Parsing (`AO3LinkParser` & `DeepLinkRouter.routeAO3Link`)**: In-reader AO3 links route to owned local copies (preferring non-duplicate-loser `calibreID`s via `preferredLocalCalibreID`), pass through to the external browser for links targeting the currently open work or explicit comment URLs (`/comments`, `#comments`, `#add_comment`, `show_comments=true`), and verify at least one local library match exists before opening a `.tag`, `.author`, or `.series` filter (falling back to the external browser on zero local matches). Holding `Option` forces external browser open.
+- **Per-Series Inline Navigation (`AO3SeriesNavigationResolver`)**: For single-work reading, `ReaderViewController+Loading` resolves each series membership independently from `AmbrosiaMetaDB.seriesEntries` (skipping anthologies and duplicate losers) and renders `Previous / Part N of Series / Next` navigation rows via `AO3PrefaceCardBuilder.buildSeriesNavigationHTML` in both the synthetic AO3 Preface Card and `EPUBParser.buildAO3Endmatter`. Clicking an `ambrosia://book/<id>` link opens the adjacent local work in place inside Email Split View (when `onRequestOpenLocalBook` is set) or in a reader window otherwise.
+
 ## Key invariants
 
 6. `WKWebViewConfiguration` message handlers must be registered before `WKWebView` is initialized.

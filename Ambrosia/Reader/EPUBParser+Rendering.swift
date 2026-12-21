@@ -62,13 +62,18 @@ extension EPUBParser {
             collapseSpacerParagraphs: collapseSpacerParagraphs,
             ao3Order: ao3Order,
             hideStandardAO3Afterword: hideStandardAO3Afterword,
-            ao3Record: ao3Record
+            ao3Record: ao3Record,
+            seriesNavigation: seriesNavigation
         )
 
         // Append AO3 endmatter on the last spine item, when available.
         if item.index == spine.count - 1,
            let record = ao3Record, let workURL = record.storyURL {
-            let endmatter = Self.buildAO3Endmatter(record: record, workURL: workURL)
+            let endmatter = Self.buildAO3Endmatter(
+                record: record,
+                workURL: workURL,
+                seriesNavigation: seriesNavigation
+            )
             if let bodyClose = html.range(of: "</body>", options: .caseInsensitive) {
                 html.insert(contentsOf: endmatter, at: bodyClose.lowerBound)
             } else {
@@ -142,6 +147,7 @@ extension EPUBParser {
 
         // 2. Parallel SwiftSoup sanitization and extraction across multi-core CPU pool
         let count = payloads.count
+        let resolvedSeriesNav = seriesNavigation
         var bodyChunks: [String]
         let renderSection: @Sendable (SpinePayload) -> String = { payload in
             var bodyContent = Self.extractBodyContent(
@@ -151,7 +157,8 @@ extension EPUBParser {
                 collapseSpacerParagraphs: collapseSpacerParagraphs,
                 ao3Order: ao3Order,
                 hideStandardAO3Afterword: hideStandardAO3Afterword,
-                ao3Record: ao3Record
+                ao3Record: ao3Record,
+                seriesNavigation: resolvedSeriesNav
             )
             if let imageBase = imageBaseOverride {
                 bodyContent = Self.rewriteImageReferences(in: bodyContent, imageBaseURL: imageBase)
@@ -181,7 +188,11 @@ extension EPUBParser {
         }
 
         if let record = ao3Record, let workURL = record.storyURL {
-            bodyChunks.append(Self.buildAO3Endmatter(record: record, workURL: workURL))
+            bodyChunks.append(Self.buildAO3Endmatter(
+                record: record,
+                workURL: workURL,
+                seriesNavigation: resolvedSeriesNav
+            ))
         }
 
         return bodyChunks.joined(separator: "\n")
@@ -297,7 +308,8 @@ extension EPUBParser {
         collapseSpacerParagraphs: Bool = false,
         ao3Order: AO3WorkLayoutOrder = .ao3Web,
         hideStandardAO3Afterword: Bool = false,
-        ao3Record: AO3MetadataRecord? = nil
+        ao3Record: AO3MetadataRecord? = nil,
+        seriesNavigation: [AO3SeriesNavigationEntry] = []
     ) -> String {
         let effectiveFirstSpine = isFirstSpineItem ?? (spineIndex == 0)
         guard let doc = parseDocument(xhtml) else {
@@ -318,7 +330,8 @@ extension EPUBParser {
                 collapseSpacerParagraphs: collapseSpacerParagraphs,
                 ao3Order: ao3Order,
                 hideStandardAO3Afterword: hideStandardAO3Afterword,
-                ao3Record: ao3Record
+                ao3Record: ao3Record,
+                seriesNavigation: seriesNavigation
             )
         )
 
@@ -359,7 +372,8 @@ extension EPUBParser {
         collapseSpacerParagraphs: Bool = false,
         ao3Order: AO3WorkLayoutOrder = .ao3Web,
         hideStandardAO3Afterword: Bool = false,
-        ao3Record: AO3MetadataRecord? = nil
+        ao3Record: AO3MetadataRecord? = nil,
+        seriesNavigation: [AO3SeriesNavigationEntry] = []
     ) -> String {
         guard let doc = parseDocument(xhtml) else {
             return fallbackExtractBodyContent(
@@ -377,7 +391,8 @@ extension EPUBParser {
                 collapseSpacerParagraphs: collapseSpacerParagraphs,
                 ao3Order: ao3Order,
                 hideStandardAO3Afterword: hideStandardAO3Afterword,
-                ao3Record: ao3Record
+                ao3Record: ao3Record,
+                seriesNavigation: seriesNavigation
             )
         )
 
@@ -394,6 +409,7 @@ extension EPUBParser {
         let ao3Order: AO3WorkLayoutOrder
         let hideStandardAO3Afterword: Bool
         let ao3Record: AO3MetadataRecord?
+        let seriesNavigation: [AO3SeriesNavigationEntry]
 
         init(
             isFirstSpineItem: Bool = false,
@@ -401,7 +417,8 @@ extension EPUBParser {
             collapseSpacerParagraphs: Bool = false,
             ao3Order: AO3WorkLayoutOrder = .ao3Web,
             hideStandardAO3Afterword: Bool = false,
-            ao3Record: AO3MetadataRecord? = nil
+            ao3Record: AO3MetadataRecord? = nil,
+            seriesNavigation: [AO3SeriesNavigationEntry] = []
         ) {
             self.isFirstSpineItem = isFirstSpineItem
             self.removeParagraphIndents = removeParagraphIndents
@@ -409,6 +426,7 @@ extension EPUBParser {
             self.ao3Order = ao3Order
             self.hideStandardAO3Afterword = hideStandardAO3Afterword
             self.ao3Record = ao3Record
+            self.seriesNavigation = seriesNavigation
         }
     }
 
@@ -422,7 +440,7 @@ extension EPUBParser {
         formatAO3AfterwordDOM(in: doc, hideStandardInvitation: options.hideStandardAO3Afterword)
 
         if options.isFirstSpineItem {
-            normalizeNonAO3PrefaceDOM(in: doc, ao3Record: options.ao3Record)
+            normalizeNonAO3PrefaceDOM(in: doc, ao3Record: options.ao3Record, seriesNavigation: options.seriesNavigation)
             stripPrefaceHeadingDOM(in: doc)
             formatAO3PrefaceCardDOM(in: doc, order: options.ao3Order)
         } else {
@@ -432,7 +450,11 @@ extension EPUBParser {
 
     /// Normalizes non-AO3 generated EPUB frontmatter (FanFicFare, FicLab, FicHub, Nectar `dl.tags-dl`,
     /// Ambrosia `#imprint`) into the canonical `#preface` + `dl.tags` card structure.
-    private static func normalizeNonAO3PrefaceDOM(in doc: Document, ao3Record: AO3MetadataRecord?) {
+    private static func normalizeNonAO3PrefaceDOM(
+        in doc: Document,
+        ao3Record: AO3MetadataRecord?,
+        seriesNavigation: [AO3SeriesNavigationEntry] = []
+    ) {
         // Native AO3 EPUB already has #preface with dl.tags.
         if (try? doc.select("#preface dl.tags").first()) != nil {
             return
@@ -459,7 +481,8 @@ extension EPUBParser {
         let syntheticHTML = AO3PrefaceCardBuilder.buildPrefaceHTML(
             record: record,
             title: extractedTitle,
-            summaryHTML: summaryHTML
+            summaryHTML: summaryHTML,
+            seriesNavigation: seriesNavigation
         )
 
         if AO3PrefaceCardBuilder.isRecognizedNonAO3Frontmatter(in: doc) {
@@ -977,17 +1000,25 @@ extension EPUBParser {
 
     /// Builds the end-of-book AO3 endmatter: work URL, comment link, series links.
     /// Appended after the last spine item when an AO3MetadataRecord is available.
-    private static func buildAO3Endmatter(record: AO3MetadataRecord, workURL: String) -> String {
+    static func buildAO3Endmatter(
+        record: AO3MetadataRecord,
+        workURL: String,
+        seriesNavigation: [AO3SeriesNavigationEntry] = []
+    ) -> String {
         var lines: [String] = ["<section class=\"ao3-endmatter\">"]
         let escapedWorkURL = xmlEscape(workURL)
         let escapedCommentsURL = xmlEscape("\(workURL)?show_comments=true#comments")
         lines.append("<p><a href=\"\(escapedWorkURL)\">Read on AO3</a> • <a href=\"\(escapedCommentsURL)\">Comment On AO3</a></p>")
 
-        for entry in record.series {
-            guard let ao3ID = entry.ao3ID else { continue }
-            let seriesURL = xmlEscape("https://archiveofourown.org/series/\(ao3ID)")
-            let seriesName = xmlEscape(entry.name)
-            lines.append("<p>Part \(entry.index) of <a href=\"\(seriesURL)\">\(seriesName)</a></p>")
+        if !seriesNavigation.isEmpty {
+            lines.append(AO3PrefaceCardBuilder.buildSeriesNavigationHTML(entries: seriesNavigation))
+        } else {
+            for entry in record.series {
+                guard let ao3ID = entry.ao3ID else { continue }
+                let seriesURL = xmlEscape("https://archiveofourown.org/series/\(ao3ID)")
+                let seriesName = xmlEscape(entry.name)
+                lines.append("<p>Part \(entry.index) of <a href=\"\(seriesURL)\">\(seriesName)</a></p>")
+            }
         }
 
         lines.append("</section>")

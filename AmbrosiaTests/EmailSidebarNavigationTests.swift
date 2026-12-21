@@ -58,4 +58,50 @@ final class EmailSidebarNavigationTests: XCTestCase {
         XCTAssertTrue(EmailSidebarNavigationLogic.shouldTriggerLoadMoreForScroll(visibleMaxY: 1000, documentHeight: 1000))
         XCTAssertFalse(EmailSidebarNavigationLogic.shouldTriggerLoadMoreForScroll(visibleMaxY: 0, documentHeight: 0))
     }
+
+    func testSteppedRowIndexClampsAndHandlesEmptyAndUnselectedStates() {
+        XCTAssertNil(EmailSidebarNavigationLogic.steppedRowIndex(from: -1, delta: 1, totalCount: 0))
+        XCTAssertEqual(EmailSidebarNavigationLogic.steppedRowIndex(from: -1, delta: 1, totalCount: 5), 0)
+        XCTAssertEqual(EmailSidebarNavigationLogic.steppedRowIndex(from: -1, delta: -1, totalCount: 5), 4)
+        XCTAssertEqual(EmailSidebarNavigationLogic.steppedRowIndex(from: 0, delta: -1, totalCount: 5), 0)
+        XCTAssertEqual(EmailSidebarNavigationLogic.steppedRowIndex(from: 4, delta: 1, totalCount: 5), 4)
+        XCTAssertEqual(EmailSidebarNavigationLogic.steppedRowIndex(from: 2, delta: 1, totalCount: 5), 3)
+        XCTAssertEqual(EmailSidebarNavigationLogic.steppedRowIndex(from: 2, delta: -1, totalCount: 5), 1)
+    }
+
+    func testRowIndexContainingBookIDFindsStandaloneAndGroupedSeriesMember() {
+        let b1 = CalibreBook(id: 1, title: "Standalone", relativePath: "a/1", authors: ["Author A"])
+        let s1 = CalibreBook(id: 10, title: "Series Part 1", relativePath: "b/10", authors: ["Author B"])
+        let s2 = CalibreBook(id: 11, title: "Series Part 2", relativePath: "b/11", authors: ["Author B"])
+        let group = SeriesGroup(
+            id: "series:my-series",
+            seriesKey: "series:my-series",
+            seriesName: "My Series",
+            works: [s1, s2],
+            allFandoms: [],
+            allRelationships: [],
+            allCharacters: [],
+            allCategories: [],
+            allWarnings: [],
+            allRatings: [],
+            allAdditionalTags: [],
+            allTags: [],
+            allAuthors: ["Author B"],
+            allDescriptions: [],
+            totalWordCount: 10000,
+            chapterCurrentTotal: 2,
+            chapterTotalTotal: 2,
+            hasUnknownChapterTotal: false,
+            earliestPublished: nil,
+            latestUpdated: nil,
+            workIndices: [1, 2],
+            missingIndices: [],
+            isComplete: true
+        )
+        let items: [Ambrosia.LibraryItem] = [.book(b1), .series(group)]
+
+        XCTAssertEqual(EmailSidebarNavigationLogic.rowIndex(containingBookID: 1, in: items), 0)
+        XCTAssertEqual(EmailSidebarNavigationLogic.rowIndex(containingBookID: 11, in: items), 1)
+        XCTAssertNil(EmailSidebarNavigationLogic.rowIndex(containingBookID: 999, in: items))
+    }
 }

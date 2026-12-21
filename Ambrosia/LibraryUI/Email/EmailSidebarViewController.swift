@@ -1272,6 +1272,31 @@ final class EmailBookCellView: NSTableCellView {
 // build a context menu from the clicked row — matching the list-view context menu.
 
 extension EmailSidebarViewController {
+    /// Selects and scrolls to the row representing `calibreID` (either a standalone book
+    /// row or a grouped series row containing that work) without re-triggering `onSelect`.
+    func selectRow(containingBookID calibreID: Int) {
+        guard let row = EmailSidebarNavigationLogic.rowIndex(containingBookID: calibreID, in: items) else {
+            return
+        }
+        isRestoringSelection = true
+        tableView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        tableView.scrollRowToVisible(row)
+        isRestoringSelection = false
+        triggerLoadMoreIfNearEnd(selectedRow: row)
+    }
+
+    /// Moves keyboard selection by `delta` (+1 down, -1 up) with safe clamping and
+    /// grouped-series compatibility when no row is currently selected.
+    func stepSelection(by delta: Int) {
+        guard let targetRow = EmailSidebarNavigationLogic.steppedRowIndex(
+            from: tableView.selectedRow,
+            delta: delta,
+            totalCount: items.count
+        ) else { return }
+        tableView.selectRowIndexes(IndexSet(integer: targetRow), byExtendingSelection: false)
+        tableView.scrollRowToVisible(targetRow)
+    }
+
     func openSelectedItemInReader() {
         let rows = tableView.selectedRowIndexes
         guard !rows.isEmpty else { return }
@@ -1331,6 +1356,21 @@ final class SidebarTableView: NSTableView {
             openContextMenuForSelectedRow()
         case 49 where modifiers.isEmpty: // Spacebar -> Quick Info
             sidebarVC?.quickLookSelectedItem()
+        case 125 where modifiers.isEmpty: // Down Arrow -> Next row (including grouped series)
+            sidebarVC?.stepSelection(by: 1)
+        case 126 where modifiers.isEmpty: // Up Arrow -> Previous row (including grouped series)
+            sidebarVC?.stepSelection(by: -1)
+        case 115 where modifiers.isEmpty: // Home -> First row
+            if let vc = sidebarVC, !vc.items.isEmpty {
+                selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+                scrollRowToVisible(0)
+            }
+        case 119 where modifiers.isEmpty: // End -> Last row
+            if let vc = sidebarVC, !vc.items.isEmpty {
+                let last = vc.items.count - 1
+                selectRowIndexes(IndexSet(integer: last), byExtendingSelection: false)
+                scrollRowToVisible(last)
+            }
         case 53 where modifiers.isEmpty: // Escape -> Clear selection
             deselectAll(nil)
         default:
@@ -1400,5 +1440,32 @@ enum EmailSidebarNavigationLogic {
         threshold: CGFloat = 150
     ) -> Bool {
         documentHeight > 0 && visibleMaxY >= documentHeight - threshold
+    }
+
+    /// Computes the next clamped row index for keyboard arrow navigation (`delta == +1` or `-1`).
+    /// When no row is selected (`currentRow < 0`), Down selects row 0 and Up selects the last row.
+    static func steppedRowIndex(from currentRow: Int, delta: Int, totalCount: Int) -> Int? {
+        guard totalCount > 0, delta != 0 else { return nil }
+        if currentRow < 0 {
+            return delta > 0 ? 0 : (totalCount - 1)
+        }
+        return min(max(0, currentRow + delta), totalCount - 1)
+    }
+
+    /// Locates the row matching `calibreID`, checking standalone books first and then
+    /// grouped series rows whose member works contain `calibreID`.
+    static func rowIndex(containingBookID calibreID: Int, in items: [LibraryItem]) -> Int? {
+        if let exact = items.firstIndex(where: { item in
+            if case .book(let book) = item { return book.id == calibreID }
+            return false
+        }) {
+            return exact
+        }
+        return items.firstIndex(where: { item in
+            if case .series(let series) = item {
+                return series.works.contains(where: { $0.id == calibreID })
+            }
+            return false
+        })
     }
 }

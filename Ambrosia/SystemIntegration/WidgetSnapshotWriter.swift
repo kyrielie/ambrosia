@@ -139,6 +139,15 @@ final class WidgetSnapshotWriter {
             Task { @MainActor in self.clearSnapshot() }
         }
         observerTokens.append(closeToken)
+        let dayChangedToken = NotificationCenter.default.addObserver(
+            forName: .NSCalendarDayChanged, object: nil, queue: .main
+        ) { [weak self, weak session] _ in
+            guard let self, let session else { return }
+            Task { @MainActor in
+                self.scheduleWrite(session: session, affectedKinds: WidgetKindID.rotatingKinds)
+            }
+        }
+        observerTokens.append(dayChangedToken)
         cancellables.removeAll()
         ReaderPreferences.shared.preferenceChangeKind
             .receive(on: DispatchQueue.main)
@@ -571,8 +580,23 @@ final class WidgetSnapshotWriter {
         let poolSeed = WidgetPreferences.rotationCadence == .manualOnly
             ? 0
             : WidgetSelectionMath.dailySeed(for: now, calendar: cal)
+        let candidateBookIDs: [Int]
+        if WidgetPreferences.onThisDayOnly {
+            let ao3Dates = await metaDB.allAO3Dates()
+            let calibreDates = await calibre.calibrePubdates(for: matchedBookIDs)
+            candidateBookIDs = Self.selectAnniversaryCandidateIDs(
+                from: matchedBookIDs,
+                ao3Dates: ao3Dates,
+                calibrePubdates: calibreDates,
+                calendar: cal,
+                now: now,
+                windowDays: 30
+            )
+        } else {
+            candidateBookIDs = matchedBookIDs
+        }
         let sampledIDs = WidgetSelectionMath.deterministicSample(
-            ids: matchedBookIDs,
+            ids: candidateBookIDs,
             limit: 240,
             seed: poolSeed
         )
@@ -702,6 +726,41 @@ final class WidgetSnapshotWriter {
         )
 
         // 5. Freeform Tags (Privacy-filtered by rating ceiling & blocked tag rules)
+        let freeformTags = await buildFreeformTags(
+            session: session,
+            metaDB: metaDB,
+            matchedBookIDs: matchedBookIDs,
+            ratingCeiling: ratingCeiling,
+            libraryHash: libraryHash
+        )
+
+        guard !Task.isCancelled else { return nil }
+        return WidgetSnapshot(
+            schemaVersion: 1,
+            generatedAt: now,
+            libraryHash: libraryHash,
+            libraryName: libraryName,
+            theme: theme,
+            today: todayStats,
+            currentlyReading: currentlyReading,
+            insights: insights,
+            sentences: sentences,
+            readLaterPool: readLaterPool,
+            nextInSeries: [],
+            freeformTags: freeformTags,
+            anniversaryWorksByMonthDay: anniversaryWorksByMonthDay
+        )
+    }
+
+    // MARK: - Helpers
+
+    private func buildFreeformTags(
+        session: LibrarySession,
+        metaDB: AmbrosiaMetaDB,
+        matchedBookIDs: [Int],
+        ratingCeiling: Int,
+        libraryHash: String
+    ) async -> [WidgetTagItem] {
         let tagCandidateIDs = Set(matchedBookIDs)
         let tagAO3 = (try? await metaDB.ao3Metadata(for: Array(tagCandidateIDs))) ?? [:]
         let ratingSafeTagBookIDs = Set(tagCandidateIDs.filter { id in
@@ -733,33 +792,14 @@ final class WidgetSnapshotWriter {
             orderByRandom: randomTagOrder,
             limit: 250
         )) ?? []
-        let freeformTags = Self.filterFreeformTags(
+        return Self.filterFreeformTags(
             rawFreeformTags,
             mode: activeTagMode,
             blockedTags: blockedTagValues,
             libraryHash: libraryHash,
             customMaxWorks: customThreshold
         )
-
-        guard !Task.isCancelled else { return nil }
-        return WidgetSnapshot(
-            schemaVersion: 1,
-            generatedAt: now,
-            libraryHash: libraryHash,
-            libraryName: libraryName,
-            theme: theme,
-            today: todayStats,
-            currentlyReading: currentlyReading,
-            insights: insights,
-            sentences: sentences,
-            readLaterPool: readLaterPool,
-            nextInSeries: [],
-            freeformTags: freeformTags,
-            anniversaryWorksByMonthDay: anniversaryWorksByMonthDay
-        )
     }
-
-    // MARK: - Helpers
 
     private func buildThemeSnapshot() -> WidgetThemeSnapshot {
         let store = ThemePaletteStore.shared
@@ -1028,9 +1068,10 @@ final class WidgetSnapshotWriter {
             let poolSeed = WidgetPreferences.rotationCadence == .manualOnly
                 ? 0
                 : WidgetSelectionMath.dailySeed(for: Date(), calendar: .current)
+            let sampleLimit = ratingCeiling >= WidgetRatingCeiling.explicit.level ? 120 : 240
             let sampledIDs = WidgetSelectionMath.deterministicSample(
                 ids: eligibleIDs,
-                limit: 120,
+                limit: sampleLimit,
                 seed: poolSeed
             )
             let books = sampledIDs.isEmpty
@@ -1219,6 +1260,49 @@ final class WidgetSnapshotWriter {
             self.ratingCeilingLevel = ratingCeilingLevel
             self.likedIDs = likedIDs
             self.readLaterIDs = readLaterIDs
+        }
+    }
+
+    /// Filters `matchedBookIDs` to works whose AO3 published/updated date or Calibre
+    /// `pubdate` falls within the `[-3, windowDays)` month-day anniversary window in a
+    /// prior calendar year. Running this before the 240-book discovery cap prevents large
+    /// libraries from starving "On This Day" pools.
+    static func selectAnniversaryCandidateIDs(
+        from matchedBookIDs: [Int],
+        ao3Dates: [Int: (published: String?, updated: String?)],
+        calibrePubdates: [Int: String],
+        calendar: Calendar,
+        now: Date,
+        windowDays: Int = 30
+    ) -> [Int] {
+        guard !matchedBookIDs.isEmpty else { return [] }
+        let today = calendar.startOfDay(for: now)
+        let currentYear = calendar.component(.year, from: today)
+        var targetMonthDays: Set<String> = []
+        for offset in -3..<max(1, windowDays) {
+            if let targetDate = calendar.date(byAdding: .day, value: offset, to: today) {
+                let month = calendar.component(.month, from: targetDate)
+                let day = calendar.component(.day, from: targetDate)
+                targetMonthDays.insert(String(format: "%02d-%02d", month, day))
+            }
+        }
+
+        return matchedBookIDs.filter { id in
+            if let dates = ao3Dates[id] {
+                if let pub = parseYearMonthDay(dates.published), pub.year < currentYear {
+                    let key = String(format: "%02d-%02d", pub.month, pub.day)
+                    if targetMonthDays.contains(key) { return true }
+                }
+                if let upd = parseYearMonthDay(dates.updated), upd.year < currentYear {
+                    let key = String(format: "%02d-%02d", upd.month, upd.day)
+                    if targetMonthDays.contains(key) { return true }
+                }
+            }
+            if let calPub = parseYearMonthDay(calibrePubdates[id]), calPub.year < currentYear {
+                let key = String(format: "%02d-%02d", calPub.month, calPub.day)
+                if targetMonthDays.contains(key) { return true }
+            }
+            return false
         }
     }
 

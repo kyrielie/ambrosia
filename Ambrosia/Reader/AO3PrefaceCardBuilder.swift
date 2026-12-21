@@ -19,18 +19,16 @@ enum AO3PrefaceCardBuilder {
             "div.stats-block",
             "section#imprint"
         ]
-        for selector in selectors {
-            if let match = try? doc.select(selector).first(), match != nil {
-                return true
-            }
+        return selectors.contains { selector in
+            (try? doc.select(selector).first()) != nil
         }
-        return false
     }
 
     static func buildPrefaceHTML(
         record: AO3MetadataRecord,
         title: String?,
-        summaryHTML: String? = nil
+        summaryHTML: String? = nil,
+        seriesNavigation: [AO3SeriesNavigationEntry] = []
     ) -> String {
         var rows: [String] = []
 
@@ -58,7 +56,10 @@ enum AO3PrefaceCardBuilder {
         if let language = record.language, !language.isEmpty {
             rows.append("<dt>Language:</dt><dd>\(xmlEscape(language))</dd>")
         }
-        if !record.series.isEmpty {
+        if !seriesNavigation.isEmpty {
+            let navHTML = buildSeriesNavigationHTML(entries: seriesNavigation)
+            rows.append("<dt class=\"wide\">Series:</dt><dd class=\"wide\">\(navHTML)</dd>")
+        } else if !record.series.isEmpty {
             let seriesItems = record.series.map { entry -> String in
                 let escapedName = xmlEscape(entry.name)
                 if let ao3ID = entry.ao3ID, !ao3ID.isEmpty {
@@ -148,5 +149,39 @@ enum AO3PrefaceCardBuilder {
             items.append("Chapters: \(current)/\(total)")
         }
         return items.joined(separator: "  ")
+    }
+
+    /// Renders per-series inline navigation rows (`Previous` / `Part N of Series` / `Next`)
+    /// shared by both the AO3 Preface Card and the end-of-work Endmatter section.
+    static func buildSeriesNavigationHTML(entries: [AO3SeriesNavigationEntry]) -> String {
+        guard !entries.isEmpty else { return "" }
+        let rows = entries.map { entry -> String in
+            var segments: [String] = []
+            if let prev = entry.previousWork {
+                let prevTitle = xmlEscape(prev.title)
+                segments.append(
+                    "<a class=\"ao3-series-nav-link\" href=\"ambrosia://book/\(prev.calibreID)\" "
+                    + "title=\"\(prevTitle)\">&larr; Previous (Part \(prev.partIndex))</a>"
+                )
+            }
+            let escapedName = xmlEscape(entry.seriesName)
+            let centerText: String
+            if let ao3ID = entry.ao3SeriesID, !ao3ID.isEmpty,
+               let url = AO3LinkParser.seriesURL(id: ao3ID) {
+                centerText = "Part \(entry.currentPartIndex) of <a href=\"\(xmlEscape(url.absoluteString))\">\(escapedName)</a>"
+            } else {
+                centerText = "Part \(entry.currentPartIndex) of \(escapedName)"
+            }
+            segments.append("<span class=\"ao3-series-nav-center\">\(centerText)</span>")
+            if let next = entry.nextWork {
+                let nextTitle = xmlEscape(next.title)
+                segments.append(
+                    "<a class=\"ao3-series-nav-link\" href=\"ambrosia://book/\(next.calibreID)\" "
+                    + "title=\"\(nextTitle)\">Next (Part \(next.partIndex)) &rarr;</a>"
+                )
+            }
+            return "<div class=\"ao3-series-nav-row\">\(segments.joined(separator: " &middot; "))</div>"
+        }
+        return "<div class=\"ao3-series-nav\">\(rows.joined(separator: "\n"))</div>"
     }
 }

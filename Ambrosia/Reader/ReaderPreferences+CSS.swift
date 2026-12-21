@@ -466,6 +466,26 @@ extension ReaderPreferences {
             font-size: 0.95em;
         }
 
+        .ao3-series-nav {
+            display: flex;
+            flex-direction: column;
+            gap: 0.35em;
+            margin-top: 0.4em;
+        }
+
+        .ao3-series-nav-row {
+            line-height: 1.45;
+        }
+
+        .ao3-series-nav-link {
+            font-weight: 500;
+            text-decoration: none;
+        }
+
+        .ao3-series-nav-link:hover {
+            text-decoration: underline;
+        }
+
         /* In grouped reading, the next work begins with a clear separator.
            The previous work's endmatter no longer draws a second competing rule. */
         .ambrosia-series-break + .ambrosia-work {

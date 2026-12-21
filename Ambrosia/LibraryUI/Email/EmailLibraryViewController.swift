@@ -351,6 +351,20 @@ final class EmailLibraryViewController: NSViewController {
     private func startObservingPreferences() {
         observeAppearancePreference()
         startObservingEmailPillsPreference()
+        preferenceCancellables.removeAll()
+        let themeNotifications: [Notification.Name] = [
+            .surfacePaletteDidChange,
+            .badgePaletteDidChange,
+            .appAccentDidChange
+        ]
+        for name in themeNotifications {
+            NotificationCenter.default.publisher(for: name)
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in
+                    self?.sidebarVC?.reloadAppearance()
+                }
+                .store(in: &preferenceCancellables)
+        }
     }
 
     private func observeAppearancePreference() {
@@ -488,6 +502,15 @@ final class EmailLibraryViewController: NSViewController {
         }
     }
 
+    /// Opens a linked local book (from an inline series link or AO3 work link)
+    /// directly inside the Email Split View reader pane and syncs sidebar selection.
+    private func openLocalBookInPlace(_ book: CalibreBook) {
+        readerPaneDebounceTask?.cancel()
+        selectedTarget = .singleBook(book)
+        sidebarVC?.selectRow(containingBookID: book.id)
+        updateReaderPane()
+    }
+
     private func updateReaderPane() {
         readerLocalFindState = LocalReaderFindState()
         lastAppliedFullTextPhrase = ""
@@ -530,6 +553,11 @@ final class EmailLibraryViewController: NSViewController {
             DispatchQueue.main.async {
                 guard let self, let rvc, self.currentReaderVC === rvc else { return }
                 self.applyFullTextPhraseToLocalFind(reader: rvc, allowDeferred: false)
+            }
+        }
+        rvc.onRequestOpenLocalBook = { [weak self] book in
+            DispatchQueue.main.async {
+                self?.openLocalBookInPlace(book)
             }
         }
         readerLocalFindState = rvc.currentLocalFindState()

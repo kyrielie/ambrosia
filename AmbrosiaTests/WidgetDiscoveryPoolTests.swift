@@ -162,4 +162,69 @@ final class WidgetDiscoveryPoolTests: XCTestCase {
         XCTAssertEqual(decoded.styledTags.count, 3)
         XCTAssertEqual(decoded.styledTags.first?.role, .fandom)
     }
+
+    @MainActor
+    func testSelectAnniversaryCandidateIDsScansBeyond240BookCap() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
+        let now = calendar.date(from: DateComponents(year: 2026, month: 6, day: 15)) ?? Date()
+
+        // 500 books where only IDs 401, 402, 403 match the anniversary window
+        let allIDs = Array(1...500)
+        let ao3Dates: [Int: (published: String?, updated: String?)] = [
+            401: ("2023-06-15", nil),
+            402: (nil, "2024-06-16"),
+            404: ("2026-06-15", nil), // Same year: should be excluded
+            12: ("2022-01-01", nil)   // Outside window: should be excluded
+        ]
+        let calibrePubdates: [Int: String] = [
+            403: "2021-06-14"
+        ]
+
+        let candidates = WidgetSnapshotWriter.selectAnniversaryCandidateIDs(
+            from: allIDs,
+            ao3Dates: ao3Dates,
+            calibrePubdates: calibrePubdates,
+            calendar: calendar,
+            now: now,
+            windowDays: 30
+        )
+
+        XCTAssertEqual(candidates, [401, 402, 403])
+    }
+
+    func testDailySeedIsMonotonicAcrossLeapYearAndYearBoundary() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
+        let feb28 = calendar.date(from: DateComponents(year: 2024, month: 2, day: 28)) ?? Date()
+        let feb29 = calendar.date(from: DateComponents(year: 2024, month: 2, day: 29)) ?? Date()
+        let mar01 = calendar.date(from: DateComponents(year: 2024, month: 3, day: 1)) ?? Date()
+        let dec31 = calendar.date(from: DateComponents(year: 2024, month: 12, day: 31)) ?? Date()
+        let jan01 = calendar.date(from: DateComponents(year: 2025, month: 1, day: 1)) ?? Date()
+
+        let s1 = WidgetSelectionMath.dailySeed(for: feb28, calendar: calendar)
+        let s2 = WidgetSelectionMath.dailySeed(for: feb29, calendar: calendar)
+        let s3 = WidgetSelectionMath.dailySeed(for: mar01, calendar: calendar)
+        let s4 = WidgetSelectionMath.dailySeed(for: dec31, calendar: calendar)
+        let s5 = WidgetSelectionMath.dailySeed(for: jan01, calendar: calendar)
+
+        XCTAssertLessThan(s1, s2)
+        XCTAssertLessThan(s2, s3)
+        XCTAssertLessThan(s3, s4)
+        XCTAssertLessThan(s4, s5)
+    }
+
+    func testTimelineScheduleHandlesDSTTransitionWithoutDuplicates() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/New_York") ?? .current
+        // Spring-forward day in US Eastern (2026-03-08)
+        let springDay = calendar.date(from: DateComponents(year: 2026, month: 3, day: 8, hour: 1, minute: 30)) ?? Date()
+        let schedule = WidgetSelectionMath.timelineSchedule(from: springDay, cadence: .every4Hours, calendar: calendar)
+
+        XCTAssertFalse(schedule.entryDates.isEmpty)
+        for pair in zip(schedule.entryDates, schedule.entryDates.dropFirst()) {
+            XCTAssertLessThan(pair.0, pair.1)
+        }
+        XCTAssertGreaterThanOrEqual(schedule.reloadAfter, schedule.entryDates.last ?? springDay)
+    }
 }

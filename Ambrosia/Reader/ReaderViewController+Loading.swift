@@ -74,6 +74,30 @@ extension ReaderViewController {
         return map[id]
     }
 
+    private static func resolveSeriesNavigation(for calibreID: Int) async -> [AO3SeriesNavigationEntry] {
+        let (metaDB, library, duplicateLosers) = await MainActor.run { () -> (AmbrosiaMetaDB?, CalibreLibrary?, Set<Int>) in
+            guard let session = AppDelegate.shared?.session else { return (nil, nil, []) }
+            return (session.metaDB, session.library, session.cachedDuplicateLoserIDs)
+        }
+        guard let metaDB, let library else { return [] }
+        guard let ownEntries = try? await metaDB.seriesEntries(for: [calibreID]),
+              !ownEntries.isEmpty else {
+            return []
+        }
+        let keys = Array(Set(ownEntries.map(\.seriesKey)))
+        let allEntries = (try? await metaDB.seriesEntries(keys: keys)) ?? ownEntries
+        let siblingIDs = Array(Set(allEntries.map(\.calibreID)))
+        let summaries = await library.bookSummaries(for: siblingIDs)
+        let titlesByID = Dictionary(uniqueKeysWithValues: summaries.map { ($0.id, $0.displayTitle) })
+        return AO3SeriesNavigationResolver.resolve(
+            currentCalibreID: calibreID,
+            memberships: ownEntries,
+            allSeriesEntries: allEntries,
+            titlesByCalibreID: titlesByID,
+            duplicateLosers: duplicateLosers
+        )
+    }
+
     private func resolveEPUBURL(for book: CalibreBook, libraryRoot: URL) async -> URL? {
         if let direct = book.epubURL(libraryRoot: libraryRoot) {
             return direct
@@ -96,6 +120,7 @@ extension ReaderViewController {
             var parser = EPUBParser(epubURL: epubURL)
             try parser.parse()
             parser.ao3Record = primaryAO3Record
+            parser.seriesNavigation = await Self.resolveSeriesNavigation(for: book.id)
             let imgBase = try EPUBParser.extractImages(from: epubURL, calibreID: book.id)
             return LoadedWorks(parsers: [parser], imageBaseURLs: [imgBase], ao3Records: [primaryAO3Record], workIDs: [book.id])
 

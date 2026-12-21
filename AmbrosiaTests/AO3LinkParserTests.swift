@@ -47,4 +47,63 @@ final class AO3LinkParserTests: XCTestCase {
         let externalURL = try XCTUnwrap(URL(string: "https://example.com/works/123456"))
         XCTAssertNil(AO3LinkParser.parse(externalURL))
     }
+
+    func testSkipsCommentPathsAndFragments() throws {
+        let pathComments = try XCTUnwrap(URL(string: "https://archiveofourown.org/works/123456/comments"))
+        XCTAssertNil(AO3LinkParser.parse(pathComments))
+
+        let chapterComments = try XCTUnwrap(URL(string: "https://archiveofourown.org/works/123456/chapters/789/comments"))
+        XCTAssertNil(AO3LinkParser.parse(chapterComments))
+
+        let addCommentFragment = try XCTUnwrap(URL(string: "https://archiveofourown.org/works/123456#add_comment"))
+        XCTAssertNil(AO3LinkParser.parse(addCommentFragment))
+
+        let specificComment = try XCTUnwrap(URL(string: "https://archiveofourown.org/works/123456#comment_999111"))
+        XCTAssertNil(AO3LinkParser.parse(specificComment))
+    }
+
+    func testParsesNavigateBookmarksAndCanonicalBuilders() throws {
+        let navigateURL = try XCTUnwrap(URL(string: "https://archiveofourown.org/works/445566/navigate"))
+        XCTAssertEqual(AO3LinkParser.parse(navigateURL), .work(id: "445566", chapterID: nil))
+
+        let tagBookmarks = try XCTUnwrap(URL(string: "https://archive.transformativeworks.org/tags/Slow%20Burn/bookmarks"))
+        XCTAssertEqual(AO3LinkParser.parse(tagBookmarks), .tag(name: "Slow Burn"))
+
+        let builtWork = try XCTUnwrap(AO3LinkParser.workURL(id: "123456", chapterID: "789012"))
+        XCTAssertEqual(builtWork.absoluteString, "https://archiveofourown.org/works/123456/chapters/789012")
+
+        let builtSeries = try XCTUnwrap(AO3LinkParser.seriesURL(id: "998877"))
+        XCTAssertEqual(builtSeries.absoluteString, "https://archiveofourown.org/series/998877")
+    }
+
+    func testPreferredLocalCalibreIDRespectsCurrentWorkAndDuplicateLosers() {
+        let workIDMap: [Int: String] = [
+            10: "111",
+            20: "222",
+            30: "222"
+        ]
+        // Clicking "Read on AO3" on the currently open work returns nil (open externally)
+        XCTAssertNil(AO3LinkParser.preferredLocalCalibreID(
+            forWorkID: "111",
+            currentCalibreID: 10,
+            workIDMap: workIDMap,
+            duplicateLosers: []
+        ))
+
+        // Prefers non-duplicate loser (30) when 20 is marked as duplicate loser
+        XCTAssertEqual(AO3LinkParser.preferredLocalCalibreID(
+            forWorkID: "222",
+            currentCalibreID: 10,
+            workIDMap: workIDMap,
+            duplicateLosers: [20]
+        ), 30)
+
+        // Unowned work returns nil
+        XCTAssertNil(AO3LinkParser.preferredLocalCalibreID(
+            forWorkID: "999",
+            currentCalibreID: 10,
+            workIDMap: workIDMap,
+            duplicateLosers: []
+        ))
+    }
 }

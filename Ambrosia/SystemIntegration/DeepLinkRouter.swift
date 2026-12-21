@@ -185,7 +185,8 @@ enum DeepLinkRouter {
     static func routeAO3Link(
         _ url: URL,
         currentCalibreID: Int?,
-        appDelegate: AppDelegate
+        appDelegate: AppDelegate,
+        onOpenLocalBook: ((CalibreBook) -> Void)? = nil
     ) async {
         guard let destination = AO3LinkParser.parse(url) else {
             NSWorkspace.shared.open(url)
@@ -201,7 +202,11 @@ enum DeepLinkRouter {
             } else {
                 resolvedTag = rawTag
             }
-            openLibraryFilter(field: .tag, op: .equals, value: resolvedTag, appDelegate: appDelegate)
+            if await hasLocalFilterMatches(field: .tag, op: .equals, value: resolvedTag, session: session) {
+                openLibraryFilter(field: .tag, op: .equals, value: resolvedTag, appDelegate: appDelegate)
+            } else {
+                NSWorkspace.shared.open(url)
+            }
 
         case .work(let workID, _):
             guard let calibre = session?.library else {
@@ -210,15 +215,12 @@ enum DeepLinkRouter {
             }
             let workIDMap = await calibre.ao3WorkIDCache
             let duplicateLosers = await calibre.duplicateLoserIDCache
-            if let currentCalibreID, workIDMap[currentCalibreID] == workID {
-                NSWorkspace.shared.open(url)
-                return
-            }
-            let matchingIDs = workIDMap.compactMap { calibreID, storedID in
-                storedID == workID ? calibreID : nil
-            }
-            let preferredID = matchingIDs.first(where: { !duplicateLosers.contains($0) }) ?? matchingIDs.first
-            guard let targetID = preferredID,
+            guard let targetID = AO3LinkParser.preferredLocalCalibreID(
+                forWorkID: workID,
+                currentCalibreID: currentCalibreID,
+                workIDMap: workIDMap,
+                duplicateLosers: duplicateLosers
+            ),
                   let book = await calibre.books(
                     ids: [targetID],
                     offset: 0,
@@ -230,23 +232,54 @@ enum DeepLinkRouter {
                 NSWorkspace.shared.open(url)
                 return
             }
-            appDelegate.openReaderWindow(book: book)
+            if let onOpenLocalBook {
+                onOpenLocalBook(book)
+            } else {
+                appDelegate.openReaderWindow(book: book)
+            }
 
         case .series(let seriesID):
             if let metaDB = session?.metaDB,
                let seriesName = try? await metaDB.fetchSeriesName(forAO3SeriesID: seriesID),
-               !seriesName.isEmpty {
+               !seriesName.isEmpty,
+               await hasLocalFilterMatches(field: .series, op: .equals, value: seriesName, session: session) {
                 openLibraryFilter(field: .series, op: .equals, value: seriesName, appDelegate: appDelegate)
             } else {
                 NSWorkspace.shared.open(url)
             }
 
         case .author(let authorName):
-            openLibraryFilter(field: .authorName, op: .contains, value: authorName, appDelegate: appDelegate)
+            if await hasLocalFilterMatches(field: .authorName, op: .contains, value: authorName, session: session) {
+                openLibraryFilter(field: .authorName, op: .contains, value: authorName, appDelegate: appDelegate)
+            } else {
+                NSWorkspace.shared.open(url)
+            }
 
         case .collection:
             NSWorkspace.shared.open(url)
         }
+    }
+
+    private static func hasLocalFilterMatches(
+        field: FilterField,
+        op: FilterOperator,
+        value: String,
+        session: LibrarySession?
+    ) async -> Bool {
+        guard let session else { return false }
+        var expr = FilterExpression()
+        expr.groups = [
+            FilterGroup(
+                rules: [FilterRule(field: field, op: op, value: value)],
+                conjunction: .and
+            )
+        ]
+        let matches = await WidgetSnapshotWriter.shared.evaluateFilterIDs(
+            expression: expr,
+            session: session,
+            excludedIDs: []
+        )
+        return !matches.isEmpty
     }
 
     static func filterEligibleReadLaterIDs(

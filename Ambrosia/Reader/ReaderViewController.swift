@@ -109,6 +109,9 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
     /// Flattens workParsers' spines into one global ordering. Rebuilt once,
     /// whenever workParsers changes (i.e. in loadEPUB()).
     var spineMap = SeriesSpineMap(workIDs: [], spineCounts: [])
+    /// Optional host callback (used by Email Split View) to open another local work in place
+    /// instead of spawning a detached reader window when clicking AO3 or inline series links.
+    var onRequestOpenLocalBook: ((CalibreBook) -> Void)?
     /// The EPUBParser for whichever work currently owns `currentSpineIndex`
     /// (paginated mode: the one spine item currently loaded; scroll mode:
     /// used only for link-navigation lookups against the active work).
@@ -688,17 +691,46 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
             let forceExternal = navigationAction.modifierFlags.contains(.option)
             if !forceExternal, AO3LinkParser.parse(url) != nil, let appDelegate = AppDelegate.shared {
                 let currentID = activeCalibreID
+                let openInPlace = onRequestOpenLocalBook
                 Task { @MainActor in
                     await DeepLinkRouter.routeAO3Link(
                         url,
                         currentCalibreID: currentID,
-                        appDelegate: appDelegate
+                        appDelegate: appDelegate,
+                        onOpenLocalBook: openInPlace
                     )
                 }
                 decisionHandler(.cancel)
                 return
             }
             NSWorkspace.shared.open(url)
+            decisionHandler(.cancel)
+            return
+        }
+
+        if scheme == "ambrosia" {
+            let host = url.host?.lowercased() ?? ""
+            let firstSegment = url.pathComponents.dropFirst().first
+            if host == "book", let rawID = firstSegment, let targetID = Int(rawID),
+               let appDelegate = AppDelegate.shared {
+                let openInPlace = onRequestOpenLocalBook
+                Task { @MainActor in
+                    guard let calibre = appDelegate.session.library,
+                          let book = await calibre.books(
+                            ids: [targetID],
+                            offset: 0,
+                            limit: 1,
+                            sort: .title,
+                            ascending: true,
+                            context: "series-inline-nav"
+                          ).first else { return }
+                    if let openInPlace {
+                        openInPlace(book)
+                    } else {
+                        appDelegate.openReaderWindow(book: book)
+                    }
+                }
+            }
             decisionHandler(.cancel)
             return
         }
