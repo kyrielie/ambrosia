@@ -577,9 +577,10 @@ final class WidgetSnapshotWriter {
         )
         guard !Task.isCancelled else { return nil }
 
-        let poolSeed = WidgetPreferences.rotationCadence == .manualOnly
+        let basePoolSeed = WidgetPreferences.rotationCadence == .manualOnly
             ? 0
             : WidgetSelectionMath.dailySeed(for: now, calendar: cal)
+        let poolSeed = basePoolSeed &+ (WidgetPreferences.manualRefreshNonce &* 7_919)
         let candidateBookIDs: [Int]
         if WidgetPreferences.onThisDayOnly {
             let ao3Dates = await metaDB.allAO3Dates()
@@ -639,12 +640,13 @@ final class WidgetSnapshotWriter {
                 now: now
             )
         } else {
-            let sortedBooks = discoveryBooks.sorted { $0.id < $1.id }
-            for book in sortedBooks {
-                guard readLaterPool.count < 60 else { break }
+            let discoveryByID = Dictionary(uniqueKeysWithValues: discoveryBooks.map { ($0.id, $0) })
+            var candidates: [WidgetWorkItem] = []
+            for id in sampledIDs {
+                guard let book = discoveryByID[id] else { continue }
                 let meta = discoveryAO3[book.id]
                 guard Self.isWithinRatingCeiling(meta: meta, ceilingLevel: ratingCeiling) else { continue }
-                readLaterPool.append(Self.makeWorkItem(
+                candidates.append(Self.makeWorkItem(
                     book: book,
                     meta: meta,
                     state: nil,
@@ -655,6 +657,7 @@ final class WidgetSnapshotWriter {
                     )
                 ))
             }
+            readLaterPool = Self.diversifyByAuthor(candidates, limit: 60, maxPerAuthor: 2) { $0.author }
         }
 
         // 3. Today & Insights
@@ -882,7 +885,8 @@ final class WidgetSnapshotWriter {
             sentenceAlignment: WidgetPreferences.sentenceAlignment,
             sentenceTextSize: WidgetPreferences.sentenceTextSize,
             likedHex: store.likedHex,
-            readLaterHex: store.readLaterHex
+            readLaterHex: store.readLaterHex,
+            refreshNonce: WidgetPreferences.manualRefreshNonce
         )
     }
 
@@ -1081,9 +1085,10 @@ final class WidgetSnapshotWriter {
                 session: session,
                 excludedIDs: excludedIDs
             )
-            let poolSeed = WidgetPreferences.rotationCadence == .manualOnly
+            let basePoolSeed = WidgetPreferences.rotationCadence == .manualOnly
                 ? 0
                 : WidgetSelectionMath.dailySeed(for: Date(), calendar: .current)
+            let poolSeed = basePoolSeed &+ (WidgetPreferences.manualRefreshNonce &* 7_919)
             let sampleLimit = ratingCeiling >= WidgetRatingCeiling.explicit.level ? 120 : 240
             let sampledIDs = WidgetSelectionMath.deterministicSample(
                 ids: eligibleIDs,
@@ -1100,14 +1105,15 @@ final class WidgetSnapshotWriter {
                     ascending: true,
                     context: "widget-summary-quotes"
                 )
+            let bookByID = Dictionary(uniqueKeysWithValues: books.map { ($0.id, $0) })
             let ao3Map = (try? await metaDB.ao3Metadata(for: books.map(\.id))) ?? [:]
-            var quotes: [WidgetSentenceItem] = []
-            for book in books.sorted(by: { $0.id < $1.id }) {
-                guard quotes.count < 50 else { break }
+            var candidates: [WidgetSentenceItem] = []
+            for id in sampledIDs {
+                guard let book = bookByID[id] else { continue }
                 let meta = ao3Map[book.id]
                 guard Self.isWithinRatingCeiling(meta: meta, ceilingLevel: ratingCeiling) else { continue }
                 guard let summary = Self.extractSummaryQuote(from: book.comment) else { continue }
-                quotes.append(WidgetSentenceItem(
+                candidates.append(WidgetSentenceItem(
                     id: "summary-\(libraryHash)-\(book.id)",
                     calibreID: book.id,
                     libraryHash: libraryHash,
@@ -1122,7 +1128,7 @@ final class WidgetSnapshotWriter {
                     sourceLabel: "Summary"
                 ))
             }
-            return quotes
+            return Self.diversifyByAuthor(candidates, limit: 50, maxPerAuthor: 2) { $0.author }
 
         case .fulltext:
             guard let passageDB = session.passageDB else { return [] }
@@ -1132,9 +1138,10 @@ final class WidgetSnapshotWriter {
                 excludedIDs: excludedIDs
             )
             guard !eligibleIDs.isEmpty else { return [] }
-            let poolSeed = WidgetPreferences.rotationCadence == .manualOnly
+            let basePoolSeed = WidgetPreferences.rotationCadence == .manualOnly
                 ? 0
                 : WidgetSelectionMath.dailySeed(for: Date(), calendar: .current)
+            let poolSeed = basePoolSeed &+ (WidgetPreferences.manualRefreshNonce &* 7_919)
             let samples = await passageDB.randomPassages(bookIDs: eligibleIDs, limit: 120, seed: poolSeed)
             let sampleBookIDs = Array(Set(samples.map(\.bookID)))
             let books = sampleBookIDs.isEmpty
@@ -1150,10 +1157,9 @@ final class WidgetSnapshotWriter {
             let bookMap = Dictionary(uniqueKeysWithValues: books.map { ($0.id, $0) })
             let ao3Map = (try? await metaDB.ao3Metadata(for: sampleBookIDs)) ?? [:]
 
-            var quotes: [WidgetSentenceItem] = []
+            var candidates: [WidgetSentenceItem] = []
             var seenBookOffsets: Set<String> = []
             for sample in samples {
-                guard quotes.count < 50 else { break }
                 guard let book = bookMap[sample.bookID] else { continue }
                 let meta = ao3Map[sample.bookID]
                 guard Self.isWithinRatingCeiling(meta: meta, ceilingLevel: ratingCeiling) else { continue }
@@ -1161,7 +1167,7 @@ final class WidgetSnapshotWriter {
                 let dedupeKey = "\(sample.bookID)-\(sample.startOffset)"
                 guard seenBookOffsets.insert(dedupeKey).inserted else { continue }
 
-                quotes.append(WidgetSentenceItem(
+                candidates.append(WidgetSentenceItem(
                     id: "passage-\(libraryHash)-\(dedupeKey)",
                     calibreID: sample.bookID,
                     libraryHash: libraryHash,
@@ -1176,8 +1182,46 @@ final class WidgetSnapshotWriter {
                     sourceLabel: "Passage"
                 ))
             }
-            return quotes
+            return Self.diversifyByAuthor(candidates, limit: 50, maxPerAuthor: 2) { $0.author }
         }
+    }
+
+    /// Selects up to `limit` items preserving input order while capping any single author to
+    /// `maxPerAuthor` in the primary pass. If fewer than `limit` items qualify across distinct
+    /// authors (for example when the user's filter targets one author), remaining slots backfill
+    /// from the skipped items in order.
+    static func diversifyByAuthor<T>(
+        _ items: [T],
+        limit: Int,
+        maxPerAuthor: Int = 2,
+        authorKey: (T) -> String
+    ) -> [T] {
+        guard limit > 0, !items.isEmpty else { return [] }
+        let cap = max(1, maxPerAuthor)
+        var selected: [T] = []
+        var overflow: [T] = []
+        var counts: [String: Int] = [:]
+        selected.reserveCapacity(min(limit, items.count))
+
+        for item in items {
+            let key = authorKey(item).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let current = counts[key, default: 0]
+            if current < cap {
+                counts[key] = current + 1
+                selected.append(item)
+                if selected.count >= limit {
+                    return selected
+                }
+            } else {
+                overflow.append(item)
+            }
+        }
+
+        if selected.count < limit && !overflow.isEmpty {
+            let remaining = limit - selected.count
+            selected.append(contentsOf: overflow.prefix(remaining))
+        }
+        return selected
     }
 
     static func filterFreeformTags(

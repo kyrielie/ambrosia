@@ -127,8 +127,10 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     private var surfacePaletteObserver: NSObjectProtocol?
+    private var effectiveAppearanceObservation: NSKeyValueObservation?
 
     deinit {
+        effectiveAppearanceObservation?.invalidate()
         if let surfacePaletteObserver {
             NotificationCenter.default.removeObserver(surfacePaletteObserver)
         }
@@ -150,12 +152,24 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
         applyLibraryTitlebarTint()
     }
 
+    private func resolvedLibraryIsDark() -> Bool {
+        switch ReaderPreferences.shared.libraryAppearanceMode {
+        case .light:
+            return false
+        case .dark:
+            return true
+        case .system:
+            let appearance = NSApp.effectiveAppearance
+            return appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        }
+    }
+
     private func applyLibraryTitlebarTint() {
         guard let window else { return }
         let store = ThemePaletteStore.shared
-        let isDark = window.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let isDark = resolvedLibraryIsDark()
         if store.tintLibraryTitlebar,
-           ReaderPreferences.shared.libraryColorMode == .systemDefault,
+           store.hasCustomSurface,
            let hexSet = store.resolvedSurfaceHexSet(isDark: isDark),
            let color = NSColor(cssHex: hexSet.toolbarBackground) {
             window.titlebarAppearsTransparent = true
@@ -191,6 +205,13 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
                 queue: .main
             ) { [weak self] _ in
                 MainActor.assumeIsolated {
+                    self?.applyLibraryTitlebarTint()
+                }
+            }
+        }
+        if effectiveAppearanceObservation == nil {
+            effectiveAppearanceObservation = NSApp.observe(\.effectiveAppearance, options: [.new]) { [weak self] _, _ in
+                Task { @MainActor [weak self] in
                     self?.applyLibraryTitlebarTint()
                 }
             }

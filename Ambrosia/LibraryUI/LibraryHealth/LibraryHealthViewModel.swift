@@ -211,6 +211,64 @@ final class LibraryHealthViewModel {
             .reduce(0, +)
     }
 
+    var totalReclaimableBytes: Int64 {
+        clusters.flatMap(\.loserEntries)
+            .compactMap(\.fileSizeBytes)
+            .reduce(0, +)
+    }
+
+    /// Disk savings below 50 MB are considered minimal; keeping files untouched with
+    /// "Deduplicate books" enabled is usually safer and just as clean.
+    static let minimalSavingsThresholdBytes: Int64 = 50 * 1024 * 1024
+
+    var isMinimalDiskSavings: Bool {
+        totalReclaimableBytes < Self.minimalSavingsThresholdBytes
+    }
+
+    /// Computes `entry.wordCount - winner.wordCount` when both values are known.
+    static func wordCountDelta(
+        for entry: AO3DuplicateEntry,
+        relativeTo winner: AO3DuplicateEntry?
+    ) -> Int? {
+        guard let entryWords = entry.wordCount, let winnerWords = winner?.wordCount else {
+            return nil
+        }
+        return entryWords - winnerWords
+    }
+
+    /// Returns true only when `winner` has strictly more words or chapters than `entry`,
+    /// and `entry` does NOT exceed `winner` on either metric (so copies with extra text
+    /// or deleted epilogues always require manual review).
+    static func isStrictlySuperseded(
+        entry: AO3DuplicateEntry,
+        by winner: AO3DuplicateEntry
+    ) -> Bool {
+        if let loserWords = entry.wordCount, let winnerWords = winner.wordCount, loserWords > winnerWords {
+            return false
+        }
+        if let loserCh = entry.chapterCurrent, let winnerCh = winner.chapterCurrent, loserCh > winnerCh {
+            return false
+        }
+        if let loserWords = entry.wordCount, let winnerWords = winner.wordCount, winnerWords > loserWords {
+            return true
+        }
+        if let loserCh = entry.chapterCurrent, let winnerCh = winner.chapterCurrent, winnerCh > loserCh {
+            return true
+        }
+        return false
+    }
+
+    var strictlySupersededLosers: [(entry: AO3DuplicateEntry, cluster: AO3DuplicateCluster)] {
+        var matches: [(AO3DuplicateEntry, AO3DuplicateCluster)] = []
+        for cluster in clusters {
+            guard let winner = cluster.winnerEntry else { continue }
+            for entry in cluster.loserEntries where Self.isStrictlySuperseded(entry: entry, by: winner) {
+                matches.append((entry, cluster))
+            }
+        }
+        return matches
+    }
+
     var filteredWIPs: [StaleWIPItem] {
         let now = Date()
         let query = wipSearchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -799,6 +857,51 @@ final class LibraryHealthViewModel {
         }
     }
 
+    func trashStrictlySuperseded(session: LibrarySession) async {
+        guard !isTrashing else { return }
+        let targets = strictlySupersededLosers
+        guard !targets.isEmpty else { return }
+        var winnerByLoserID: [Int: Int] = [:]
+        var loserIDs: [Int] = []
+        for (entry, cluster) in targets {
+            winnerByLoserID[entry.calibreID] = cluster.winnerID
+            loserIDs.append(entry.calibreID)
+        }
+        isTrashing = true
+        defer { isTrashing = false }
+        do {
+            let result = try await CalibreTrashManager.trashBooks(
+                winnerByLoserID: winnerByLoserID,
+                loserIDs: loserIDs,
+                session: session
+            )
+            let mb = String(format: "%.2f", Double(result.reclaimedBytes) / (1024 * 1024))
+            statusMessage = "Backed up and moved \(result.trashedIDs.count) older/smaller copy(s) (\(mb) MB) to \(result.destination.displayName)."
+            await reload(session: session)
+        } catch {
+            statusMessage = "Cleanup failed: \(error.localizedDescription)"
+        }
+    }
+
+    func migrateAllClusters(session: LibrarySession) async {
+        guard let metaDB = session.metaDB else { return }
+        var migrated = 0
+        for cluster in clusters {
+            guard !cluster.loserIDs.isEmpty else { continue }
+            do {
+                for loserID in cluster.loserIDs {
+                    try await metaDB.transferBookState(fromLoserID: loserID, toWinnerID: cluster.winnerID)
+                }
+                migratedClusterIDs.insert(cluster.workID)
+                migrated += 1
+            } catch {
+                statusMessage = "State migration failed: \(error.localizedDescription)"
+                return
+            }
+        }
+        statusMessage = "Migrated reading state and annotations to winners for \(migrated) cluster(s) without removing any files."
+    }
+
     func trashSupersededEntry(
         entry: AO3DuplicateEntry,
         cluster: AO3DuplicateCluster,
@@ -813,7 +916,7 @@ final class LibraryHealthViewModel {
                 loserIDs: [entry.calibreID],
                 session: session
             )
-            statusMessage = "Moved #\(entry.calibreID) to \(result.destination.displayName) and migrated state to #\(cluster.winnerID)."
+            statusMessage = "Backed up and moved #\(entry.calibreID) to \(result.destination.displayName) and migrated state to #\(cluster.winnerID)."
             await reload(session: session)
         } catch {
             statusMessage = "Trash failed: \(error.localizedDescription)"

@@ -505,6 +505,7 @@ public struct WidgetThemeSnapshot: Codable, Equatable, Sendable {
     public let sentenceTextSize: WidgetSentenceTextSize
     public let likedHex: String
     public let readLaterHex: String
+    public let refreshNonce: Int
 
     public static let defaultLikedHex = "#E11D48"
     public static let defaultReadLaterHex = "#EAB308"
@@ -543,7 +544,8 @@ public struct WidgetThemeSnapshot: Codable, Equatable, Sendable {
         sentenceAlignment: WidgetSentenceAlignment = .matchReader,
         sentenceTextSize: WidgetSentenceTextSize = .standard,
         likedHex: String = WidgetThemeSnapshot.defaultLikedHex,
-        readLaterHex: String = WidgetThemeSnapshot.defaultReadLaterHex
+        readLaterHex: String = WidgetThemeSnapshot.defaultReadLaterHex,
+        refreshNonce: Int = 0
     ) {
         self.surfaceLightHex = surfaceLightHex
         self.surfaceDarkHex = surfaceDarkHex
@@ -572,6 +574,7 @@ public struct WidgetThemeSnapshot: Codable, Equatable, Sendable {
         self.sentenceTextSize = sentenceTextSize
         self.likedHex = likedHex
         self.readLaterHex = readLaterHex
+        self.refreshNonce = refreshNonce
     }
 
     enum CodingKeys: String, CodingKey {
@@ -581,7 +584,7 @@ public struct WidgetThemeSnapshot: Codable, Equatable, Sendable {
         case readerFontFamily, readerTextAlignment, highlightColors, highlightColorsDark
         case defaultWidgetStyle, vibrantPaletteKey, badgeRoleHexes, badgeRoleHexesDark, badgeStyleIsTinted, badgePillStyleRaw
         case rotationCadence, sentencePaperStyle, sentenceFontStyle, sentenceAlignment, sentenceTextSize
-        case likedHex, readLaterHex
+        case likedHex, readLaterHex, refreshNonce
     }
 
     public init(from decoder: Decoder) throws {
@@ -614,6 +617,7 @@ public struct WidgetThemeSnapshot: Codable, Equatable, Sendable {
         sentenceTextSize = try container.decodeIfPresent(WidgetSentenceTextSize.self, forKey: .sentenceTextSize) ?? .standard
         likedHex = try container.decodeIfPresent(String.self, forKey: .likedHex) ?? Self.defaultLikedHex
         readLaterHex = try container.decodeIfPresent(String.self, forKey: .readLaterHex) ?? Self.defaultReadLaterHex
+        refreshNonce = try container.decodeIfPresent(Int.self, forKey: .refreshNonce) ?? 0
     }
 
     public static let defaultTheme = WidgetThemeSnapshot(
@@ -1080,20 +1084,27 @@ public enum WidgetSelectionMath {
         return raw >= 0 ? raw : (raw + count)
     }
 
-    /// Computes a deterministic 64-bit FNV-1a rank for a `(seed, key)` pair.
+    /// Computes a deterministic 64-bit FNV-1a + SplitMix64 avalanche rank for a `(seed, key)` pair
+    /// so sequential numeric IDs distribute uniformly across the full 64-bit range.
     public static func stableRank(seed: Int, key: String) -> UInt64 {
         var hash: UInt64 = 14_695_981_039_346_656_037
         for byte in "\(seed):\(key)".utf8 {
             hash ^= UInt64(byte)
             hash = hash &* 1_099_511_628_211
         }
+        hash ^= hash >> 30
+        hash = hash &* 0xBF58_476D_1CE4_E5B9
+        hash ^= hash >> 27
+        hash = hash &* 0x94D0_49BB_1331_11EB
+        hash ^= hash >> 31
         return hash
     }
 
-    /// Deterministically selects up to `limit` IDs using a seeded rank so repeated snapshot
-    /// flushes within the same rotation window always produce the same subset.
+    /// Deterministically shuffles and selects up to `limit` IDs using a seeded rank so repeated
+    /// snapshot flushes within the same rotation window always produce the same subset,
+    /// without preserving Calibre import-order ID bias when `ids.count <= limit`.
     public static func deterministicSample(ids: [Int], limit: Int, seed: Int) -> [Int] {
-        guard limit > 0, ids.count > limit else { return ids }
+        guard limit > 0, !ids.isEmpty else { return [] }
         let ranked = ids.sorted { lhs, rhs in
             let lhsRank = stableRank(seed: seed, key: "\(lhs)")
             let rhsRank = stableRank(seed: seed, key: "\(rhs)")

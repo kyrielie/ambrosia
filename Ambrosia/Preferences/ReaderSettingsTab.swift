@@ -15,6 +15,7 @@ struct ReaderTab: View {
     @State private var readerTextColor: Color = Color(hex: ReaderPreferences.shared.readerTextColor) ?? .black
     @State private var isPresentingSaveThemeSheet = false
     @State private var newThemeName = ""
+    @State private var isCustomColorsExpanded = false
 
     var body: some View {
         Form {
@@ -150,28 +151,41 @@ struct ReaderTab: View {
                     }
                 }
                 .pickerStyle(.segmented)
-                ColorPicker("Background", selection: $readerBgColor, supportsOpacity: false)
-                    .onChange(of: readerBgColor) { _, newColor in
-                        if let hex = newColor.hexString { prefs.readerBackgroundColor = hex }
-                    }
-                    .onChange(of: prefs.readerBackgroundColor) { _, newHex in
-                        if let color = Color(hex: newHex) { readerBgColor = color }
-                    }
-                ColorPicker("Text", selection: $readerTextColor, supportsOpacity: false)
-                    .onChange(of: readerTextColor) { _, newColor in
-                        if let hex = newColor.hexString { prefs.readerTextColor = hex }
-                    }
-                    .onChange(of: prefs.readerTextColor) { _, newHex in
-                        if let color = Color(hex: newHex) { readerTextColor = color }
-                    }
                 themePresetRow(
                     onPick: { bg, fg in
                         prefs.readerBackgroundColor = bg
                         prefs.readerTextColor       = fg
                         readerBgColor   = Color(hex: bg) ?? .white
                         readerTextColor = Color(hex: fg) ?? .black
+                        isCustomColorsExpanded = true
                     }
                 )
+                if isCustomColorsExpanded {
+                    ColorPicker("Background", selection: $readerBgColor, supportsOpacity: false)
+                        .onChange(of: readerBgColor) { _, newColor in
+                            if let hex = newColor.hexString { prefs.readerBackgroundColor = hex }
+                        }
+                        .onChange(of: prefs.readerBackgroundColor) { _, newHex in
+                            if let color = Color(hex: newHex) { readerBgColor = color }
+                        }
+                    ColorPicker("Text", selection: $readerTextColor, supportsOpacity: false)
+                        .onChange(of: readerTextColor) { _, newColor in
+                            if let hex = newColor.hexString { prefs.readerTextColor = hex }
+                        }
+                        .onChange(of: prefs.readerTextColor) { _, newHex in
+                            if let color = Color(hex: newHex) { readerTextColor = color }
+                        }
+                    let ratio = OKLCHColorEngine.wcagContrastRatio(
+                        prefs.readerBackgroundColor,
+                        prefs.readerTextColor
+                    )
+                    let grade = ratio >= 7.0 ? "AAA" : (ratio >= 4.5 ? "AA" : "Low")
+                    LabeledContent("Contrast") {
+                        Text(String(format: "%.1f:1 %@", ratio, grade))
+                            .font(.caption.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(ratio >= 4.5 ? Color.green : Color.orange)
+                    }
+                }
                 readerPaperAndPrefacePreview
             } header: {
                 Label("Reader Paper & Colors", systemImage: "paintbrush").font(.headline)
@@ -351,59 +365,83 @@ struct ReaderTab: View {
 
     @ViewBuilder
     private func themePresetRow(onPick: @escaping (String, String) -> Void) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top, spacing: 8) {
-                Text("Preset")
-                    .frame(minWidth: 52, alignment: .leading)
-                    .padding(.top, 2)
-                LazyVGrid(
-                    columns: [GridItem(.adaptive(minimum: 74), spacing: 6)],
-                    alignment: .leading,
-                    spacing: 6
-                ) {
-                    ForEach(ReaderTheme.selectableCases) { theme in
-                        let isSelected = prefs.selectedTheme == theme
-                        Button(theme.label) {
-                            prefs.applyTheme(theme)
-                            readerBgColor = Color(hex: prefs.readerBackgroundColor) ?? .white
-                            readerTextColor = Color(hex: prefs.readerTextColor) ?? .black
-                        }
-                        .buttonStyle(.bordered)
-                        .tint(isSelected ? .accentColor : nil)
-                        .controlSize(.small)
-                        .lineLimit(1)
+        let swatchColumns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 4)
+        VStack(alignment: .leading, spacing: 10) {
+            LazyVGrid(columns: swatchColumns, spacing: 8) {
+                ForEach(ReaderTheme.selectableCases) { theme in
+                    let isSelected = !isCustomColorsExpanded && prefs.selectedTheme == theme
+                    let colors = theme.resolvedColorSet(isDark: prefs.effectiveIsDark, themeStore: themeStore)
+                    let swatchBg = Color(hex: colors.background) ?? Color(nsColor: .textBackgroundColor)
+                    let swatchFg = Color(hex: colors.text) ?? Color(nsColor: .labelColor)
+                    readerPresetSwatchCard(
+                        title: theme.label,
+                        bg: swatchBg,
+                        fg: swatchFg,
+                        isSelected: isSelected
+                    ) {
+                        isCustomColorsExpanded = false
+                        prefs.applyTheme(theme)
+                        readerBgColor = Color(hex: prefs.readerBackgroundColor) ?? .white
+                        readerTextColor = Color(hex: prefs.readerTextColor) ?? .black
                     }
                 }
+
+                readerPresetSwatchCard(
+                    title: "Custom…",
+                    bg: readerBgColor,
+                    fg: readerTextColor,
+                    isSelected: isCustomColorsExpanded
+                ) {
+                    isCustomColorsExpanded.toggle()
+                }
             }
+
             if !prefs.savedThemes.isEmpty {
-                HStack(alignment: .top, spacing: 8) {
-                    Text("Saved")
-                        .frame(minWidth: 52, alignment: .leading)
-                        .padding(.top, 2)
-                    LazyVGrid(
-                        columns: [GridItem(.adaptive(minimum: 100), spacing: 6)],
-                        alignment: .leading,
-                        spacing: 6
-                    ) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Saved Themes")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    FlowLayout(spacing: 6) {
                         ForEach(prefs.savedThemes) { theme in
-                            HStack(spacing: 2) {
-                                Button(theme.name) { onPick(theme.bg, theme.fg) }
-                                    .buttonStyle(.bordered)
-                                    .controlSize(.small)
-                                    .lineLimit(1)
+                            HStack(spacing: 5) {
+                                Button {
+                                    onPick(theme.bg, theme.fg)
+                                } label: {
+                                    HStack(spacing: 5) {
+                                        Circle()
+                                            .fill(Color(hex: theme.bg) ?? .white)
+                                            .overlay(
+                                                Circle().stroke(Color(hex: theme.fg) ?? .primary, lineWidth: 1.5)
+                                            )
+                                            .frame(width: 11, height: 11)
+                                        Text(theme.name)
+                                            .font(.caption)
+                                            .lineLimit(1)
+                                    }
+                                }
+                                .buttonStyle(.plain)
+
                                 Button {
                                     confirmDeleteTheme(theme)
                                 } label: {
-                                    Image(systemName: "xmark.circle.fill")
+                                    Image(systemName: "xmark")
+                                        .font(.system(size: 8, weight: .bold))
                                         .foregroundStyle(.secondary)
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityLabel("Delete theme \(theme.name)")
                             }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(Color(nsColor: .controlBackgroundColor), in: Capsule())
+                            .overlay(
+                                Capsule().stroke(Color.primary.opacity(0.12), lineWidth: 0.75)
+                            )
                         }
                     }
                 }
             }
+
             HStack {
                 Spacer()
                 Button("Save as New Theme…") {
@@ -414,6 +452,60 @@ struct ReaderTab: View {
                 .controlSize(.small)
             }
         }
+    }
+
+    private func readerPresetSwatchCard(
+        title: String,
+        bg: Color,
+        fg: Color,
+        isSelected: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Aa")
+                        .font(.system(size: 13, weight: .semibold, design: .serif))
+                        .foregroundStyle(fg)
+                    Text("Chapter")
+                        .font(.system(size: 9))
+                        .foregroundStyle(fg.opacity(0.7))
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .background(bg, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .stroke(Color.primary.opacity(0.14), lineWidth: 0.75)
+                )
+
+                HStack(spacing: 4) {
+                    Text(title)
+                        .font(.caption.weight(isSelected ? .semibold : .regular))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    if isSelected {
+                        Circle()
+                            .fill(Color.accentColor)
+                            .frame(width: 6, height: 6)
+                    }
+                }
+            }
+            .padding(6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                Color(nsColor: .controlBackgroundColor).opacity(isSelected ? 0.9 : 0.45),
+                in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .stroke(isSelected ? Color.accentColor : Color.primary.opacity(0.10), lineWidth: isSelected ? 1.5 : 0.75)
+            )
+        }
+        .buttonStyle(.plain)
     }
 
     @ViewBuilder

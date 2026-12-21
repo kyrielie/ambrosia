@@ -203,4 +203,45 @@ final class LibraryHealthViewModelTests: XCTestCase {
             matchTier: tier
         )
     }
+
+    func testWordCountDeltaAndStrictlySupersededGuardsExtraWords() {
+        let winner = AO3DuplicateEntry(
+            calibreID: 10, isWinner: true, title: "Work", authors: ["Author"],
+            wordCount: 50_000, chapterCurrent: 12, chapterTotal: 12,
+            publishedDate: nil, updatedDate: nil, readPercent: 0, readingTimeSeconds: 0,
+            annotationCount: 0, epubPath: nil, dateAdded: nil, fileSizeBytes: 500_000, matchTier: nil
+        )
+        let smallerDraft = AO3DuplicateEntry(
+            calibreID: 9, isWinner: false, title: "Work", authors: ["Author"],
+            wordCount: 38_000, chapterCurrent: 10, chapterTotal: 12,
+            publishedDate: nil, updatedDate: nil, readPercent: 0, readingTimeSeconds: 0,
+            annotationCount: 0, epubPath: nil, dateAdded: nil, fileSizeBytes: 400_000, matchTier: .differentEdition
+        )
+        let longerCopy = AO3DuplicateEntry(
+            calibreID: 11, isWinner: false, title: "Work", authors: ["Author"],
+            wordCount: 51_200, chapterCurrent: 12, chapterTotal: 12,
+            publishedDate: nil, updatedDate: nil, readPercent: 0, readingTimeSeconds: 0,
+            annotationCount: 0, epubPath: nil, dateAdded: nil, fileSizeBytes: 510_000, matchTier: .differentEdition
+        )
+
+        XCTAssertEqual(LibraryHealthViewModel.wordCountDelta(for: smallerDraft, relativeTo: winner), -12_000)
+        XCTAssertEqual(LibraryHealthViewModel.wordCountDelta(for: longerCopy, relativeTo: winner), 1_200)
+        XCTAssertTrue(LibraryHealthViewModel.isStrictlySuperseded(entry: smallerDraft, by: winner))
+        XCTAssertFalse(
+            LibraryHealthViewModel.isStrictlySuperseded(entry: longerCopy, by: winner),
+            "Duplicate with more words than winner must never be auto-selected for batch cleanup"
+        )
+    }
+
+    func testMinimalDiskSavingsThresholdClassification() {
+        let vm = LibraryHealthViewModel()
+        let smallEntry = makeEntry(id: 2, title: "Small", authors: ["A"], bytes: 10 * 1024 * 1024, tier: .exactFileMatch)
+        let winner = makeEntry(id: 1, title: "Small", authors: ["A"], bytes: 10 * 1024 * 1024, tier: nil)
+        vm.clusters = [AO3DuplicateCluster(workID: "100", title: "Small", winnerID: 1, loserIDs: [2], entries: [winner, smallEntry])]
+        XCTAssertTrue(vm.isMinimalDiskSavings)
+
+        let hugeEntry = makeEntry(id: 3, title: "Huge", authors: ["A"], bytes: 60 * 1024 * 1024, tier: .exactFileMatch)
+        vm.clusters = [AO3DuplicateCluster(workID: "101", title: "Huge", winnerID: 1, loserIDs: [3], entries: [winner, hugeEntry])]
+        XCTAssertFalse(vm.isMinimalDiskSavings)
+    }
 }

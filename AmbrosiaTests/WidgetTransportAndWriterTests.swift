@@ -439,4 +439,15 @@ final class WidgetTransportAndWriterTests: XCTestCase {
 
         await server.stop()
     }
+
+    func testSentenceFormattingDefaultsToWidgetStyle() {
+        let suite = WidgetPreferences.userDefaults
+        suite.removeObject(forKey: "widget.sentencePaperStyle")
+        suite.removeObject(forKey: "widget.sentenceFontStyle")
+        suite.removeObject(forKey: "widget.sentenceAlignment")
+
+        XCTAssertEqual(WidgetPreferences.sentencePaperStyle, .widgetStyle)
+        XCTAssertEqual(WidgetPreferences.sentenceFontStyle, .sansSerif)
+        XCTAssertEqual(WidgetPreferences.sentenceAlignment, .leading)
+    }
 }

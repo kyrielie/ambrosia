@@ -11,6 +11,12 @@ struct LibraryTab: View {
     var body: some View {
         Form {
             Section {
+                libraryHealthInfographicCard
+            } header: {
+                Label("Library Health & Visibility", systemImage: "heart.text.square").font(.headline)
+            }
+
+            Section {
                 Toggle("Show AO3 books only", isOn: $prefs.hideNonAO3PublisherBooks)
                 Toggle("Hide anthology/merged books", isOn: $prefs.hideAnthologyBooks)
                 Toggle("Deduplicate books", isOn: $prefs.hideDuplicateBooks)
@@ -30,29 +36,8 @@ struct LibraryTab: View {
             Section {
                 Toggle("Hide blacklisted works", isOn: $prefs.hideBlockedBooks)
                 Toggle("Keep Liked & Read Later works visible", isOn: $prefs.keepInteractedWorksVisible)
-                HStack {
-                    Text("Blacklist & Whitelist")
-                    Spacer()
-                    Button("Visibility Rules…") {
-                        VisibilityRulesWindowController.show(session: session)
-                    }
-                    .controlSize(.small)
-                }
             } header: {
-                Label("Visibility Rules", systemImage: "eye.slash").font(.headline)
-            }
-
-            Section {
-                HStack {
-                    Text("Duplicates, Stale WIPs & Series Gaps")
-                    Spacer()
-                    Button("Open Library Health…") {
-                        LibraryHealthWindowController.show(tab: .duplicates)
-                    }
-                    .controlSize(.small)
-                }
-            } header: {
-                Label("Library Health & Maintenance", systemImage: "heart.text.square").font(.headline)
+                Label("Visibility Options", systemImage: "eye.slash").font(.headline)
             }
 
             Section {
@@ -84,6 +69,133 @@ struct LibraryTab: View {
         }
         .formStyle(.grouped)
         .padding(.bottom, 8)
+    }
+
+    private var libraryHealthInfographicCard: some View {
+        let total = max(session.totalCount, 0)
+        let blocked = session.cachedBlockedIDs.count
+        let duplicates = session.cachedDuplicateLoserIDs.count
+        let rulesCount = session.cachedVisibilityRules.count
+        let protectedCount = session.cachedBlockedProtectedCount
+        let clean = max(0, total - blocked - duplicates)
+        let denom = max(Double(total), 1.0)
+
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(total.formatted()) indexed works")
+                        .font(.callout.weight(.semibold))
+                    Text("\(clean.formatted()) visible · \(blocked.formatted()) blacklisted · \(duplicates.formatted()) duplicate copies")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("Visibility Rules…") {
+                    VisibilityRulesWindowController.show(session: session)
+                }
+                .controlSize(.small)
+                Button("Library Health…") {
+                    LibraryHealthWindowController.show(tab: .duplicates)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+            }
+
+            GeometryReader { geo in
+                let width = max(geo.size.width, 1)
+                let cleanW = width * (Double(clean) / denom)
+                let blockedW = width * (Double(blocked) / denom)
+                let dupW = max(0, width - cleanW - blockedW)
+                HStack(spacing: 1) {
+                    if clean > 0 {
+                        Rectangle().fill(Color.green.opacity(0.75)).frame(width: cleanW)
+                    }
+                    if blocked > 0 {
+                        Rectangle().fill(Color.red.opacity(0.80)).frame(width: max(blockedW, 4))
+                    }
+                    if duplicates > 0 {
+                        Rectangle().fill(Color.orange.opacity(0.80)).frame(width: max(dupW, 4))
+                    }
+                }
+                .clipShape(Capsule())
+            }
+            .frame(height: 8)
+
+            LazyVGrid(
+                columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4),
+                spacing: 8
+            ) {
+                infographTile(
+                    title: "Blacklisted",
+                    value: "\(blocked)",
+                    subtitle: "\(rulesCount) rules · \(protectedCount) protected",
+                    tint: blocked > 0 ? .red : .secondary
+                ) {
+                    VisibilityRulesWindowController.show(session: session)
+                }
+
+                infographTile(
+                    title: "Duplicates",
+                    value: "\(duplicates)",
+                    subtitle: "Backup & clean",
+                    tint: duplicates > 0 ? .orange : .secondary
+                ) {
+                    LibraryHealthWindowController.show(tab: .duplicates)
+                }
+
+                infographTile(
+                    title: "Stale WIPs",
+                    value: "Scan",
+                    subtitle: "Check updates",
+                    tint: .blue
+                ) {
+                    LibraryHealthWindowController.show(tab: .staleWIPs)
+                }
+
+                infographTile(
+                    title: "Series Gaps",
+                    value: "Scan",
+                    subtitle: "Missing parts",
+                    tint: .purple
+                ) {
+                    LibraryHealthWindowController.show(tab: .seriesGaps)
+                }
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func infographTile(
+        title: String,
+        value: String,
+        subtitle: String,
+        tint: Color,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Text(value)
+                    .font(.title3.weight(.bold).monospacedDigit())
+                    .foregroundStyle(tint)
+                    .lineLimit(1)
+                Text(subtitle)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            .padding(8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+            .overlay(
+                RoundedRectangle(cornerRadius: 8)
+                    .stroke(Color.primary.opacity(0.08), lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
     }
 
     private func confirmResetLibraryDefaults() {

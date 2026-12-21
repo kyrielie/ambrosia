@@ -21,6 +21,19 @@ enum WidgetPreferences {
     private static let sentenceFontStyleKey = "widget.sentenceFontStyle"
     private static let sentenceAlignmentKey = "widget.sentenceAlignment"
     private static let sentenceTextSizeKey = "widget.sentenceTextSize"
+    private static let manualRefreshNonceKey = "widget.manualRefreshNonce"
+
+    static var manualRefreshNonce: Int {
+        get { max(0, userDefaults.integer(forKey: manualRefreshNonceKey)) }
+        set { userDefaults.set(max(0, newValue), forKey: manualRefreshNonceKey) }
+    }
+
+    @discardableResult
+    static func bumpManualRefreshNonce() -> Int {
+        let next = manualRefreshNonce &+ 1
+        manualRefreshNonce = next > 0 ? next : 1
+        return manualRefreshNonce
+    }
 
     static var libraryScope: WidgetLibraryScope {
         get { WidgetLibraryScope(storageValue: userDefaults.string(forKey: libraryScopeKey)) }
@@ -115,7 +128,7 @@ enum WidgetPreferences {
                let style = WidgetSentencePaperStyle(rawValue: raw) {
                 return style
             }
-            return .matchReader
+            return .widgetStyle
         }
         set { userDefaults.set(newValue.rawValue, forKey: sentencePaperStyleKey) }
     }
@@ -126,7 +139,7 @@ enum WidgetPreferences {
                let style = WidgetSentenceFontStyle(rawValue: raw) {
                 return style
             }
-            return .matchReader
+            return .sansSerif
         }
         set { userDefaults.set(newValue.rawValue, forKey: sentenceFontStyleKey) }
     }
@@ -137,7 +150,7 @@ enum WidgetPreferences {
                let alignment = WidgetSentenceAlignment(rawValue: raw) {
                 return alignment
             }
-            return .matchReader
+            return .leading
         }
         set { userDefaults.set(newValue.rawValue, forKey: sentenceAlignmentKey) }
     }

@@ -19,6 +19,19 @@ struct CalibreTrashResult: Sendable {
     let trashedIDs: [Int]
     let destination: TrashDestination
     let reclaimedBytes: Int64
+    let backupURL: URL?
+
+    init(
+        trashedIDs: [Int],
+        destination: TrashDestination,
+        reclaimedBytes: Int64,
+        backupURL: URL? = nil
+    ) {
+        self.trashedIDs = trashedIDs
+        self.destination = destination
+        self.reclaimedBytes = reclaimedBytes
+        self.backupURL = backupURL
+    }
 }
 
 enum CalibreTrashError: Error, LocalizedError {
@@ -26,6 +39,7 @@ enum CalibreTrashError: Error, LocalizedError {
     case bookOpenInReader([Int])
     case calibreAppRunning
     case hardlinkDetected(Int)
+    case backupFailed(String)
     case calibredbFailed(String)
     case sqliteFailed(String)
     case trashFailed(String)
@@ -41,6 +55,8 @@ enum CalibreTrashError: Error, LocalizedError {
             return "Calibre is currently running. Quit Calibre before modifying the library to prevent database corruption."
         case .hardlinkDetected(let id):
             return "Book #\(id) shares the same underlying file (hardlink) as another copy. Refusing to trash."
+        case .backupFailed(let msg):
+            return "Backup failed before deletion (no files were removed): \(msg)"
         case .calibredbFailed(let msg):
             return "calibredb remove failed: \(msg)"
         case .sqliteFailed(let msg):
@@ -48,6 +64,122 @@ enum CalibreTrashError: Error, LocalizedError {
         case .trashFailed(let msg):
             return "Could not move file(s) to macOS Trash: \(msg)"
         }
+    }
+}
+
+/// Archives EPUB files, Calibre metadata.opf, and a JSON manifest into a timestamped backup
+/// folder before duplicate removal so no work or reading state is ever lost.
+enum DuplicateBackupManager {
+    private static let customFolderKey = "libraryHealth.customBackupFolder"
+
+    struct BackupManifestEntry: Codable, Sendable {
+        let calibreID: Int
+        let winnerID: Int?
+        let copiedFiles: [String]
+        let annotationCount: Int
+    }
+
+    struct BackupManifest: Codable, Sendable {
+        let createdAtISO8601: String
+        let libraryPath: String
+        let entries: [BackupManifestEntry]
+    }
+
+    static var defaultBackupRootURL: URL {
+        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        return appSupport
+            .appendingPathComponent("Ambrosia", isDirectory: true)
+            .appendingPathComponent("DuplicateBackups", isDirectory: true)
+    }
+
+    static func backupRootURL() -> URL {
+        if let custom = UserDefaults.standard.string(forKey: customFolderKey), !custom.isEmpty {
+            return URL(fileURLWithPath: custom, isDirectory: true)
+        }
+        return defaultBackupRootURL
+    }
+
+    static func setCustomBackupFolder(_ url: URL?) {
+        if let url {
+            UserDefaults.standard.set(url.path, forKey: customFolderKey)
+        } else {
+            UserDefaults.standard.removeObject(forKey: customFolderKey)
+        }
+    }
+
+    @MainActor
+    static func backupBooks(
+        loserIDs: [Int],
+        winnerByLoserID: [Int: Int],
+        libraryURL: URL,
+        library: CalibreLibrary?,
+        metaDB: AmbrosiaMetaDB?,
+        destinationRoot: URL? = nil
+    ) async throws -> URL {
+        let fm = FileManager.default
+        let root = destinationRoot ?? backupRootURL()
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd_HHmmss"
+        let folderName = formatter.string(from: Date())
+        let bundleURL = root.appendingPathComponent(folderName, isDirectory: true)
+
+        do {
+            try fm.createDirectory(at: bundleURL, withIntermediateDirectories: true)
+        } catch {
+            throw CalibreTrashError.backupFailed(error.localizedDescription)
+        }
+
+        var manifestEntries: [BackupManifestEntry] = []
+        for id in loserIDs {
+            var copied: [String] = []
+            let bookDir = bundleURL.appendingPathComponent("book_\(id)", isDirectory: true)
+            do {
+                try fm.createDirectory(at: bookDir, withIntermediateDirectories: true)
+                if let epubURL = await library?.epubURL(calibreID: id), fm.fileExists(atPath: epubURL.path) {
+                    let dst = bookDir.appendingPathComponent(epubURL.lastPathComponent)
+                    if !fm.fileExists(atPath: dst.path) {
+                        try fm.copyItem(at: epubURL, to: dst)
+                    }
+                    copied.append(epubURL.lastPathComponent)
+
+                    let opfURL = epubURL.deletingLastPathComponent().appendingPathComponent("metadata.opf")
+                    if fm.fileExists(atPath: opfURL.path) {
+                        let opfDst = bookDir.appendingPathComponent("metadata.opf")
+                        if !fm.fileExists(atPath: opfDst.path) {
+                            try fm.copyItem(at: opfURL, to: opfDst)
+                        }
+                        copied.append("metadata.opf")
+                    }
+                }
+            } catch {
+                throw CalibreTrashError.backupFailed("Failed archiving #\(id): \(error.localizedDescription)")
+            }
+
+            let annCount = await metaDB?.annotationCount(for: id) ?? 0
+            manifestEntries.append(BackupManifestEntry(
+                calibreID: id,
+                winnerID: winnerByLoserID[id],
+                copiedFiles: copied,
+                annotationCount: annCount
+            ))
+        }
+
+        let manifest = BackupManifest(
+            createdAtISO8601: ISO8601DateFormatter().string(from: Date()),
+            libraryPath: libraryURL.path,
+            entries: manifestEntries
+        )
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        do {
+            let data = try encoder.encode(manifest)
+            try data.write(to: bundleURL.appendingPathComponent("ambrosia_backup_manifest.json"), options: [.atomic])
+        } catch {
+            throw CalibreTrashError.backupFailed(error.localizedDescription)
+        }
+
+        return bundleURL
     }
 }
 
@@ -118,29 +250,49 @@ enum CalibreTrashManager {
             throw CalibreTrashError.calibreAppRunning
         }
 
+        // 3.5 Archive EPUBs, metadata.opf, and manifest before any destructive step
+        let createdBackupURL: URL?
+        if !AppEnvironment.isRunningTests {
+            createdBackupURL = try await DuplicateBackupManager.backupBooks(
+                loserIDs: uniqueLosers,
+                winnerByLoserID: winnerByLoserID,
+                libraryURL: rootURL,
+                library: session.library,
+                metaDB: session.metaDB
+            )
+        } else {
+            createdBackupURL = nil
+        }
+
         // 4. Execute deletion via Tier 1, Tier 2, or Tier 3
-        let result: CalibreTrashResult
+        let rawResult: CalibreTrashResult
         if mode == .calibreManaged {
             if let calibredbURL = CalibreCLIBridge.resolveCalibredbURL() {
-                result = try await trashViaCalibredb(
+                rawResult = try await trashViaCalibredb(
                     binaryURL: calibredbURL,
                     rootURL: rootURL,
                     bookIDs: uniqueLosers
                 )
             } else {
-                result = try await trashViaDirectSQLite(
+                rawResult = try await trashViaDirectSQLite(
                     rootURL: rootURL,
                     bookIDs: uniqueLosers,
                     mode: .calibreManaged
                 )
             }
         } else {
-            result = try await trashViaDirectSQLite(
+            rawResult = try await trashViaDirectSQLite(
                 rootURL: rootURL,
                 bookIDs: uniqueLosers,
                 mode: .standalone
             )
         }
+        let result = CalibreTrashResult(
+            trashedIDs: rawResult.trashedIDs,
+            destination: rawResult.destination,
+            reclaimedBytes: rawResult.reclaimedBytes,
+            backupURL: createdBackupURL
+        )
 
         // 5. Migrate reading state, annotations, and collection memberships to winners after removal succeeds
         var migrationError: Error?

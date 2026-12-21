@@ -45,6 +45,7 @@ struct LibraryHealthView: View {
     @Bindable private var prefs = ReaderPreferences.shared
 
     @State private var showRemoveExactSheet = false
+    @State private var showRemoveSupersededSheet = false
     @State private var includeContentMatchesInRemoval = false
     @State private var entryPendingTrash: (entry: AO3DuplicateEntry, cluster: AO3DuplicateCluster)?
 
@@ -170,9 +171,24 @@ struct LibraryHealthView: View {
                     "\"\(pending.cluster.title)\"\n" +
                     "Superseded #\(pending.entry.calibreID) (\(loserCh), \(loserWords)) vs. " +
                     "Winner #\(pending.cluster.winnerID) (\(winnerCh), \(winnerWords)).\n\n" +
-                    "State will migrate to the winner and #\(pending.entry.calibreID) will move to \(dest).\(annWarn)"
+                    "Ambrosia will archive a timestamped backup first, migrate reading state to the winner, " +
+                    "and move #\(pending.entry.calibreID) to \(dest).\(annWarn)"
                 )
             }
+        }
+        .alert("Back Up & Keep Newer / Larger Editions?", isPresented: $showRemoveSupersededSheet) {
+            Button("Back Up & Clean (\(viewModel.strictlySupersededLosers.count))", role: .destructive) {
+                Task {
+                    await viewModel.trashStrictlySuperseded(session: session)
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(
+                "Removes \(viewModel.strictlySupersededLosers.count) older/smaller duplicate copy(s) " +
+                "where the Keep winner has strictly more words or chapters. " +
+                "Copies with extra words are excluded automatically. Every removed file and its metadata will be backed up before moving to Trash."
+            )
         }
     }
 
@@ -199,6 +215,18 @@ struct LibraryHealthView: View {
                 .onChange(of: viewModel.includeNonAO3Works) { _, _ in
                     Task { await viewModel.reload(session: session) }
                 }
+
+            Button {
+                let root = DuplicateBackupManager.backupRootURL()
+                try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+                NSWorkspace.shared.open(root)
+            } label: {
+                Label("Backups", systemImage: "archivebox")
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .fixedSize()
+            .help("Reveal Ambrosia duplicate backups folder in Finder")
 
             Button {
                 Task { await viewModel.reload(session: session) }
@@ -258,17 +286,11 @@ struct LibraryHealthView: View {
                                 .foregroundStyle(.secondary)
                         }
                         .fixedSize()
-                    } else if viewModel.exactMatchLoserCount > 0 {
-                        Button("Remove Exact (\(viewModel.exactMatchLoserCount))…") {
-                            includeContentMatchesInRemoval = false
-                            showRemoveExactSheet = true
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .help("Safely move exact duplicate copies to Trash (reversible)")
                     }
+                }
+
+                if !viewModel.clusters.isEmpty {
+                    storageSavingsAdvisorBanner
                 }
 
                 HStack(spacing: 10) {
@@ -321,29 +343,6 @@ struct LibraryHealthView: View {
                         ForEach(cluster.entries) { entry in
                             duplicateEntryRow(entry, cluster: cluster)
                         }
-
-                        HStack(spacing: 8) {
-                            let isMigrated = viewModel.migratedClusterIDs.contains(cluster.workID)
-                            Button(isMigrated ? "State Migrated" : "Migrate State to Winner") {
-                                viewModel.migrateCluster(cluster, session: session)
-                            }
-                            .disabled(isMigrated)
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                            .fixedSize()
-
-                            Button("Copy Calibre Remove Command") {
-                                let cmd = CalibreDuplicateManager.calibrePruneCLICommand(
-                                    loserIDs: cluster.loserIDs,
-                                    libraryPath: session.activePath
-                                )
-                                copyToClipboard(cmd)
-                                viewModel.statusMessage = "Copied the calibredb remove command."
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                            .fixedSize()
-                        }
                     }
                     .padding(.vertical, 6)
                 }
@@ -352,40 +351,131 @@ struct LibraryHealthView: View {
         }
     }
 
+    private var storageSavingsAdvisorBanner: some View {
+        let totalLosers = viewModel.clusters.flatMap(\.loserEntries).count
+        let totalMB = String(format: "%.1f", Double(viewModel.totalReclaimableBytes) / (1024 * 1024))
+        let isMinimal = viewModel.isMinimalDiskSavings
+        let identicalCount = viewModel.exactMatchLoserCount + viewModel.contentMatchLoserCount
+        let supersededCount = viewModel.strictlySupersededLosers.count
+
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(
+                    isMinimal
+                        ? "Minimal Disk Savings: \(totalMB) MB across \(totalLosers) duplicate copy(s)"
+                        : "Reclaimable Space: \(totalMB) MB across \(totalLosers) duplicate copy(s)"
+                )
+                .font(.callout.weight(.semibold))
+
+                Text(isMinimal ? "Low Impact" : "Worth Cleaning")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(isMinimal ? Color.orange : Color.green)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .background((isMinimal ? Color.orange : Color.green).opacity(0.14), in: Capsule())
+
+                Spacer()
+            }
+
+            Text(
+                isMinimal
+                    ? "Keeping these files costs very little disk space. You can leave them untouched "
+                        + "and let \"Deduplicate books\" hide them safely, or run a backed-up cleanup below. "
+                        + "Every removal archives EPUBs and metadata before trashing."
+                    : "Removing redundant copies frees meaningful space. Every removal automatically archives "
+                        + "the EPUB, metadata.opf, and reading state into a timestamped backup folder "
+                        + "before moving files to Trash."
+            )
+            .font(.caption)
+            .foregroundStyle(.secondary)
+
+            HStack(spacing: 8) {
+                if identicalCount > 0 {
+                    Button("Back Up & Merge Identical (\(identicalCount))…") {
+                        includeContentMatchesInRemoval = true
+                        showRemoveExactSheet = true
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    .disabled(viewModel.isTrashing)
+                }
+
+                if supersededCount > 0 {
+                    Button("Keep Newer / Larger (\(supersededCount))…") {
+                        showRemoveSupersededSheet = true
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .disabled(viewModel.isTrashing)
+                }
+
+                Button("Migrate All State Only") {
+                    Task { await viewModel.migrateAllClusters(session: session) }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(viewModel.isTrashing)
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(Color.primary.opacity(0.08), lineWidth: 1)
+        )
+    }
+
     private func duplicateEntryRow(_ entry: AO3DuplicateEntry, cluster: AO3DuplicateCluster) -> some View {
-        HStack(spacing: 10) {
-            Text(entry.isWinner ? "Keep" : "Superseded")
+        let wordDelta = entry.isWinner
+            ? nil
+            : LibraryHealthViewModel.wordCountDelta(for: entry, relativeTo: cluster.winnerEntry)
+        let sizeText: String? = entry.fileSizeBytes.map { bytes in
+            if bytes >= 1024 * 1024 {
+                return String(format: "%.1f MB", Double(bytes) / (1024 * 1024))
+            }
+            return "\(max(1, bytes / 1024)) KB"
+        }
+
+        return HStack(spacing: 10) {
+            Text(entry.isWinner ? "Keep" : "Duplicate")
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(entry.isWinner ? Color.green : Color.secondary)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
                 .background(entry.isWinner ? Color.green.opacity(0.15) : Color.secondary.opacity(0.12))
                 .clipShape(Capsule())
-                .frame(width: 84, alignment: .leading)
+                .frame(width: 76, alignment: .leading)
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text("#\(entry.calibreID)").font(.caption.monospacedDigit().weight(.medium))
-                    Text(entry.title)
-                        .font(.caption.weight(.medium))
-                        .lineLimit(1)
-                    if !entry.authors.isEmpty {
-                        Text("· \(entry.authors.joined(separator: ", "))")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                    if let words = entry.wordCount {
+                        Text("\(words.formatted()) words").font(.caption.weight(.medium))
+                    }
+                    if let delta = wordDelta {
+                        let deltaLabel = delta == 0
+                            ? "0 words diff"
+                            : (delta > 0 ? "+\(delta.formatted()) words vs Keep" : "\(delta.formatted()) words vs Keep")
+                        let deltaColor: Color = delta == 0 ? .green : (delta > 0 ? .blue : .orange)
+                        Text(deltaLabel)
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(deltaColor)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1)
+                            .background(deltaColor.opacity(0.14), in: Capsule())
+                    }
+                    if let curr = entry.chapterCurrent {
+                        let tot = entry.chapterTotal.map(String.init) ?? "?"
+                        Text("· Ch. \(curr)/\(tot)").font(.caption).foregroundStyle(.secondary)
+                    }
+                    if let sizeText {
+                        Text("· \(sizeText)").font(.caption).foregroundStyle(.secondary)
                     }
                     if let tier = entry.matchTier {
                         Text(tier.rawValue)
                             .font(.caption2.weight(.medium))
                             .foregroundStyle(tier == .exactFileMatch ? Color.green : (tier == .contentMatch ? Color.blue : Color.orange))
-                    }
-                    if let words = entry.wordCount {
-                        Text("· \(words.formatted()) words").font(.caption).foregroundStyle(.secondary)
-                    }
-                    if let curr = entry.chapterCurrent {
-                        let tot = entry.chapterTotal.map(String.init) ?? "?"
-                        Text("· Ch. \(curr)/\(tot)").font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 HStack(spacing: 8) {
@@ -411,13 +501,7 @@ struct LibraryHealthView: View {
             Spacer()
 
             if !entry.isWinner {
-                Button("Set Winner") {
-                    viewModel.setWinner(clusterID: cluster.workID, newWinnerID: entry.calibreID, session: session)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.mini)
-
-                Button("Trash…") {
+                Button("Back Up & Remove…") {
                     entryPendingTrash = (entry: entry, cluster: cluster)
                 }
                 .buttonStyle(.bordered)
@@ -425,16 +509,42 @@ struct LibraryHealthView: View {
                 .disabled(viewModel.isTrashing)
             }
 
-            Button { openInReader(calibreID: entry.calibreID) } label: { Image(systemName: "book") }
-                .buttonStyle(.borderless)
-                .help("Open in Reader")
-
-            Button { revealInFinder(calibreID: entry.calibreID) } label: { Image(systemName: "folder") }
-                .buttonStyle(.borderless)
-                .help("Reveal in Finder")
+            Menu {
+                if !entry.isWinner {
+                    Button("Set as Keep Winner") {
+                        viewModel.setWinner(clusterID: cluster.workID, newWinnerID: entry.calibreID, session: session)
+                    }
+                }
+                Button("Migrate Cluster State Only") {
+                    viewModel.migrateCluster(cluster, session: session)
+                }
+                Divider()
+                Button("Open in Reader") {
+                    openInReader(calibreID: entry.calibreID)
+                }
+                Button("Reveal in Finder") {
+                    revealInFinder(calibreID: entry.calibreID)
+                }
+                Divider()
+                Button("Copy Calibre Remove Command") {
+                    let cmd = CalibreDuplicateManager.calibrePruneCLICommand(
+                        loserIDs: cluster.loserIDs,
+                        libraryPath: session.activePath
+                    )
+                    copyToClipboard(cmd)
+                    viewModel.statusMessage = "Copied the calibredb remove command."
+                }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .font(.body)
+                    .foregroundStyle(.secondary)
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
         }
         .padding(.horizontal, 8)
-        .padding(.vertical, 4)
+        .padding(.vertical, 5)
         .background(entry.isWinner ? Color.green.opacity(0.06) : Color.clear)
         .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Radius.sm, style: .continuous))
     }
