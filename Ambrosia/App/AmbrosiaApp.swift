@@ -487,7 +487,7 @@ struct AmbrosiaApp: App {
                     .disabled(!readerMenuState.isReaderFocused)
 
                     Menu("Theme") {
-                        ForEach(ReaderTheme.allCases) { theme in
+                        ForEach(ReaderTheme.selectableCases) { theme in
                             Button {
                                 ReaderPreferences.shared.applyTheme(theme)
                             } label: {

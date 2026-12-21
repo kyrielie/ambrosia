@@ -116,4 +116,33 @@ final class RowDescriptionLimitTests: XCTestCase {
         XCTAssertTrue(content.isCharacterTruncated)
         XCTAssertEqual(content.fullText.count, RowDescriptionLimit.characters + 1)
     }
+
+    @MainActor
+    func testThemePaletteStoreSummaryLineLimitClampingAndZeroHiddenState() {
+        let suiteName = "com.kyrielie.ambrosia.tests.rowlimit.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suiteName) else {
+            XCTFail("Could not create ephemeral UserDefaults suite")
+            return
+        }
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = ThemePaletteStore(userDefaults: defaults)
+        XCTAssertEqual(store.summaryLineLimit, 2)
+
+        store.summaryLineLimit = -5
+        XCTAssertEqual(store.summaryLineLimit, 0)
+
+        store.summaryLineLimit = 42
+        XCTAssertEqual(store.summaryLineLimit, 10)
+
+        store.summaryLineLimit = 0
+        let reloaded = ThemePaletteStore(userDefaults: defaults)
+        XCTAssertEqual(reloaded.summaryLineLimit, 0)
+
+        reloaded.resetToDefaults()
+        XCTAssertEqual(reloaded.summaryLineLimit, 2)
+        XCTAssertEqual(reloaded.maxVisibleTags, 10)
+        XCTAssertTrue(reloaded.showRowStats)
+        XCTAssertTrue(reloaded.showLastOpenedIndicator)
+    }
 }

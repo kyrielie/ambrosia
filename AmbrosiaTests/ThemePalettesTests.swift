@@ -41,36 +41,88 @@ final class ThemePalettesTests: XCTestCase {
         }
     }
 
-    func testBadgeColorTableCoversAllPalettesAndRoles() {
+    func testBadgeColorTableCoversAllPalettesStylesAndRoles() {
         let roles: [AO3TagRole] = [
-            .rating, .fandom, .relationship, .character, .category, .warning, .freeform
+            .rating, .fandom, .relationship, .platonicRelationship, .character, .category, .warning, .freeform
         ]
         let sampleLabels: [AO3TagRole: String] = [
             .rating: "Explicit",
             .fandom: "Test Fandom",
             .relationship: "A/B",
+            .platonicRelationship: "A & B",
             .character: "Character A",
             .category: "M/M",
             .warning: "Major Character Death",
             .freeform: "Angst"
         ]
 
-        for palette in BadgeColorPalette.allCases {
-            for role in roles {
-                let label = sampleLabels[role] ?? "Tag"
-                let resolved = BadgeColorTable.colors(
-                    for: label,
-                    role: role,
-                    palette: palette,
-                    accent: .rosePine
-                )
-                if palette == .tinted && !role.isNeutralRole {
-                    XCTAssertNotNil(resolved.border, "Tinted non-regular pills should include a border")
-                } else {
-                    XCTAssertNil(resolved.border)
+        for isDark in [false, true] {
+            let surface = OKLCHColorEngine.deriveSurface(hue: 235, tintStrength: 45, harmony: .matched, isDark: isDark)
+            for palette in BadgeColorPalette.allCases {
+                for style in BadgePillStyle.allCases {
+                    for role in roles {
+                        let label = sampleLabels[role] ?? "Tag"
+                        let resolved = BadgeColorTable.colors(
+                            for: label,
+                            role: role,
+                            palette: palette,
+                            accent: .rosePine,
+                            pillStyle: style,
+                            isDark: isDark,
+                            surface: surface
+                        )
+                        if style == .outline {
+                            XCTAssertNotNil(resolved.border, "Outline pills should include a border")
+                        } else {
+                            XCTAssertNil(resolved.border)
+                        }
+                        if let solidBg = resolved.solidBackgroundHex {
+                            let contrast = OKLCHColorEngine.wcagContrastRatio(resolved.foregroundHex, solidBg)
+                            XCTAssertGreaterThanOrEqual(contrast, 3.0)
+                        } else {
+                            let contrast = OKLCHColorEngine.wcagContrastRatio(resolved.foregroundHex, surface.card)
+                            XCTAssertGreaterThanOrEqual(
+                                contrast,
+                                4.5,
+                                "Failed AA contrast for palette=\(palette) style=\(style) role=\(role) dark=\(isDark)"
+                            )
+                        }
+                        if role.isNeutralRole {
+                            XCTAssertNotEqual(resolved.nsBackground, .controlBackgroundColor)
+                        }
+                    }
                 }
             }
         }
+    }
+
+    func testDefaultPaletteIsCategoryBasedAndSemanticPaletteIsValueBased() {
+        let lightSurface = OKLCHColorEngine.deriveSurface(hue: 245, tintStrength: 0, harmony: .matched, isDark: false)
+        let defaultGen = BadgeColorTable.colors(
+            for: "General Audiences", role: .rating, palette: .default, accent: .default,
+            pillStyle: .solid, isDark: false, surface: lightSurface
+        )
+        let defaultExp = BadgeColorTable.colors(
+            for: "Explicit", role: .rating, palette: .default, accent: .default,
+            pillStyle: .solid, isDark: false, surface: lightSurface
+        )
+        XCTAssertEqual(defaultGen.solidBackgroundHex, defaultExp.solidBackgroundHex)
+
+        let semanticGen = BadgeColorTable.colors(
+            for: "General Audiences", role: .rating, palette: .semantic, accent: .default,
+            pillStyle: .solid, isDark: false, surface: lightSurface
+        )
+        let semanticExp = BadgeColorTable.colors(
+            for: "Explicit", role: .rating, palette: .semantic, accent: .default,
+            pillStyle: .solid, isDark: false, surface: lightSurface
+        )
+        XCTAssertNotEqual(semanticGen.solidBackgroundHex, semanticExp.solidBackgroundHex)
+
+        XCTAssertEqual(BadgeColorPalette.fromStoredRawValue(4), .semantic)
+        XCTAssertEqual(BadgeColorPalette.fromStoredRawValue(7), .editorial)
+        XCTAssertEqual(BadgeColorPalette.fromStoredRawValue(8), .default)
+        XCTAssertEqual(BadgeColorPalette.fromStoredRawValue(9), .editorial)
+        XCTAssertEqual(BadgeColorPalette.fromStoredRawValue(10), .editorial)
     }
 
     func testThemePaletteStorePersistsAndResets() {
@@ -133,8 +185,9 @@ final class ThemePalettesTests: XCTestCase {
         XCTAssertTrue(reloaded.tintLibraryTitlebar)
         XCTAssertFalse(reloaded.showCardBorder)
         XCTAssertEqual(reloaded.rowDensity, .compact)
-        XCTAssertEqual(reloaded.resolvedSurfaceHexSet(isDark: false), SurfacePalette.rosePine.lightHexSet)
-        XCTAssertEqual(reloaded.resolvedSurfaceHexSet(isDark: true), SurfacePalette.rosePine.darkHexSet)
+        XCTAssertNotNil(reloaded.resolvedSurfaceHexSet(isDark: false))
+        XCTAssertNotNil(reloaded.resolvedSurfaceHexSet(isDark: true))
+        XCTAssertTrue(reloaded.hasCustomSurface)
         XCTAssertEqual(SurfacePalette.rosePine.matchingAccent, .rosePine)
 
         reloaded.resetToDefaults()
@@ -149,5 +202,93 @@ final class ThemePalettesTests: XCTestCase {
         defaults.set(true, forKey: "theme.useDeepFilterBar")
         let migrated = ThemePaletteStore(userDefaults: defaults)
         XCTAssertEqual(migrated.filterBarStyle, .deep)
+    }
+
+    func testOKLCHDerivedSurfacesMeetWCAGContrastAcrossSweep() {
+        let tintLevels: [Double] = [0, 25, 50, 75, 100]
+        for isDark in [false, true] {
+            for harmony in AccentHarmony.allCases {
+                for hue in stride(from: 0.0, through: 350.0, by: 15.0) {
+                    for tint in tintLevels {
+                        let surface = OKLCHColorEngine.deriveSurface(
+                            hue: hue,
+                            tintStrength: tint,
+                            harmony: harmony,
+                            isDark: isDark
+                        )
+                        let textContrast = OKLCHColorEngine.wcagContrastRatio(surface.text, surface.card)
+                        let secondaryContrast = OKLCHColorEngine.wcagContrastRatio(surface.secondaryText, surface.card)
+                        let accentContrast = OKLCHColorEngine.wcagContrastRatio(surface.accent, surface.card)
+
+                        XCTAssertGreaterThanOrEqual(
+                            textContrast,
+                            7.0,
+                            "Text contrast failed for hue=\(hue) tint=\(tint) harmony=\(harmony) dark=\(isDark)"
+                        )
+                        XCTAssertGreaterThanOrEqual(
+                            secondaryContrast,
+                            4.5,
+                            "Secondary contrast failed for hue=\(hue) tint=\(tint) harmony=\(harmony) dark=\(isDark)"
+                        )
+                        XCTAssertGreaterThanOrEqual(
+                            accentContrast,
+                            4.5,
+                            "Accent contrast failed for hue=\(hue) tint=\(tint) harmony=\(harmony) dark=\(isDark)"
+                        )
+                        XCTAssertNotEqual(surface.list, surface.card)
+                    }
+                }
+            }
+        }
+    }
+
+    func testLegacySurfacePaletteMigratesToOKLCHWheelSeed() {
+        for legacy in SurfacePalette.allCases where legacy != .default {
+            let suiteName = "com.kyrielie.ambrosia.tests.migrate.\(legacy.rawValue).\(UUID().uuidString)"
+            guard let defaults = UserDefaults(suiteName: suiteName) else {
+                XCTFail("Could not create ephemeral UserDefaults suite")
+                continue
+            }
+            defer { defaults.removePersistentDomain(forName: suiteName) }
+
+            defaults.set(legacy.rawValue, forKey: "theme.surfacePalette")
+            let store = ThemePaletteStore(userDefaults: defaults)
+            let expected = legacy.legacyWheelSeed
+            XCTAssertEqual(store.seedHue, expected.hue, accuracy: 0.01)
+            XCTAssertEqual(store.tintStrength, expected.tintStrength, accuracy: 0.01)
+            XCTAssertEqual(store.accentHarmony, expected.harmony)
+            XCTAssertTrue(store.hasCustomSurface)
+            XCTAssertNotNil(store.resolvedSurfaceHexSet(isDark: false))
+            XCTAssertNotNil(store.resolvedSurfaceHexSet(isDark: true))
+
+            store.resetSurfaceToDefault()
+            XCTAssertFalse(store.hasCustomSurface)
+            XCTAssertEqual(store.tintStrength, 0.0, accuracy: 0.01)
+            XCTAssertEqual(store.accentHarmony, .matched)
+            XCTAssertNil(store.resolvedSurfaceHexSet(isDark: false))
+        }
+    }
+
+    func testOKLCHPolarWheelCoordinateRoundTripAndClamping() {
+        let radius = 80.0
+        for hue in stride(from: 0.0, through: 330.0, by: 30.0) {
+            for tint in [15.0, 50.0, 100.0] {
+                let offset = OKLCHColorEngine.wheelToPolar(hue: hue, tintStrength: tint, radius: radius)
+                let back = OKLCHColorEngine.polarToWheel(dx: offset.dx, dy: offset.dy, radius: radius)
+                let hueDiff = abs(OKLCHColorEngine.normalizeHue(back.hue - hue))
+                let shortest = min(hueDiff, 360.0 - hueDiff)
+                XCTAssertLessThan(shortest, 0.01, "Hue round-trip mismatch at hue=\(hue) tint=\(tint)")
+                XCTAssertEqual(back.tintStrength, tint, accuracy: 0.01)
+            }
+        }
+
+        // Points beyond the wheel radius clamp to tintStrength 100.
+        let clamped = OKLCHColorEngine.polarToWheel(dx: 250.0, dy: 0.0, radius: radius)
+        XCTAssertEqual(clamped.hue, 0.0, accuracy: 0.01)
+        XCTAssertEqual(clamped.tintStrength, 100.0, accuracy: 0.01)
+
+        // Center point maps to tintStrength 0.
+        let center = OKLCHColorEngine.polarToWheel(dx: 0.0, dy: 0.0, radius: radius)
+        XCTAssertEqual(center.tintStrength, 0.0, accuracy: 0.01)
     }
 }

@@ -3,8 +3,8 @@ import AppKit
 import SwiftUI
 
 /// Centralized pill & badge color resolution across List View, Series Rows,
-/// Email Sidebar/Detail, and Activity Feed, driven by `BadgeColorPalette`
-/// and `AppAccentPalette`.
+/// Email Sidebar/Detail, and Activity Feed, driven by `BadgeColorPalette`,
+/// `BadgePillStyle`, and the active OKLCH surface.
 enum BadgeColorTable {
 
     struct ResolvedColors: Equatable {
@@ -13,33 +13,117 @@ enum BadgeColorTable {
         let border: Color?
         let nsBackground: NSColor
         let nsForeground: NSColor
+        let foregroundHex: String
+        let solidBackgroundHex: String?
     }
 
-    // MARK: - Semantic Lookup Tables (Nectar parity)
+    // MARK: - Category-Based Default Palette
+
+    private static func defaultBaseHex(for role: AO3TagRole) -> String {
+        switch role {
+        case .rating:               return "#C46D1B"
+        case .warning:              return "#C23B3B"
+        case .category:             return "#2F6DB5"
+        case .fandom:               return "#7552B8"
+        case .relationship:         return "#C4457A"
+        case .platonicRelationship: return "#2F8096"
+        case .character:            return "#288476"
+        case .freeform, .unknown:   return "#6E6E73"
+        }
+    }
+
+    // MARK: - Value-Based Semantic Palette
 
     private static let semanticRatingHex: [String: String] = [
-        "General Audiences": "#6fa971",
-        "Teen And Up Audiences": "#d9a941",
-        "Mature": "#d97f3f",
-        "Explicit": "#c0483f"
+        "General Audiences": "#3A874D",
+        "Teen And Up Audiences": "#B5841A",
+        "Mature": "#C96824",
+        "Explicit": "#C23B3B"
     ]
 
     private static let semanticCategoryHex: [String: String] = [
-        "Gen": "#6d8ba7",
-        "F/M": "#4d8f8b",
-        "F/F": "#a8618f",
-        "M/M": "#6a6db0",
-        "Multi": "#8d75b3"
+        "Gen": "#567799",
+        "F/M": "#38807C",
+        "F/F": "#9E4F84",
+        "M/M": "#5A5FA8",
+        "Multi": "#7A60A8"
     ]
 
     private static let semanticWarningHex: [String: String] = [
-        "Creator Chose Not To Use Archive Warnings": "#6fa971",
-        "No Archive Warnings Apply": "#6fa971",
-        "Graphic Depictions Of Violence": "#c0483f",
-        "Major Character Death": "#c0483f",
-        "Rape/Non-Con": "#c0483f",
-        "Underage": "#c0483f"
+        "Creator Chose Not To Use Archive Warnings": "#48855D",
+        "No Archive Warnings Apply": "#48855D",
+        "Graphic Depictions Of Violence": "#C23B3B",
+        "Major Character Death": "#C23B3B",
+        "Rape/Non-Con": "#C23B3B",
+        "Underage": "#C23B3B"
     ]
+
+    private static func semanticBaseHex(for label: String, role: AO3TagRole) -> String {
+        switch role {
+        case .rating:
+            return semanticRatingHex[label] ?? "#C46D1B"
+        case .category:
+            return semanticCategoryHex[label] ?? "#567799"
+        case .warning:
+            return semanticWarningHex[label] ?? "#C23B3B"
+        case .fandom:
+            return "#646B96"
+        case .relationship:
+            return "#A65375"
+        case .platonicRelationship:
+            return "#467E8C"
+        case .character:
+            return "#477D74"
+        case .freeform, .unknown:
+            return "#6E6E73"
+        }
+    }
+
+    // MARK: - Editorial Palette
+
+    private static func editorialBaseHex(for role: AO3TagRole) -> String {
+        switch role {
+        case .rating:               return "#8B5E3C"
+        case .warning:              return "#9E4747"
+        case .category:             return "#54708F"
+        case .fandom:               return "#6F5F90"
+        case .relationship:         return "#A85C6B"
+        case .platonicRelationship: return "#4C7A85"
+        case .character:            return "#4D7C73"
+        case .freeform, .unknown:   return "#6E6E73"
+        }
+    }
+
+    // MARK: - Surface Harmony (Accent) Palette
+
+    private static func surfaceHarmonyBaseHex(
+        for role: AO3TagRole,
+        accent: AppAccentPalette,
+        surface: OKLCHDerivedSurface,
+        isDark: Bool
+    ) -> String {
+        let seedHex = accent.primaryHex ?? surface.accent
+        let baseHue = hueDegrees(of: seedHex)
+
+        let offset: Double
+        switch role {
+        case .rating:               offset = 0
+        case .warning:              offset = 175
+        case .category:             offset = 38
+        case .fandom:               offset = 85
+        case .relationship:         offset = 135
+        case .platonicRelationship: offset = 215
+        case .character:            offset = 265
+        case .freeform, .unknown:   return surface.secondaryText
+        }
+
+        let targetHue = OKLCHColorEngine.normalizeHue(baseHue + offset)
+        return OKLCHColorEngine.oklchToHex(
+            lightness: isDark ? 0.62 : 0.48,
+            chroma: 0.135,
+            hueDegrees: targetHue
+        )
+    }
 
     // MARK: - Resolution
 
@@ -48,170 +132,138 @@ enum BadgeColorTable {
         role: AO3TagRole,
         palette: BadgeColorPalette,
         accent: AppAccentPalette,
-        isSelected: Bool = false
+        isSelected: Bool = false,
+        pillStyle: BadgePillStyle = .severityFocus,
+        isDark: Bool = false,
+        surface: OKLCHDerivedSurface? = nil,
+        distinguishPlatonic: Bool = true
     ) -> ResolvedColors {
-        if palette == .monochrome || role.isNeutralRole {
-            let bg = isSelected
-                ? Color.secondary.opacity(0.28)
-                : Color(nsColor: .controlBackgroundColor)
-            let fg: Color = isSelected ? .primary : .secondary
+        let activeSurface = surface ?? OKLCHColorEngine.deriveSurface(
+            hue: 245,
+            tintStrength: 0,
+            harmony: .matched,
+            isDark: isDark
+        )
+        let effectiveRole: AO3TagRole = (role == .platonicRelationship && !distinguishPlatonic)
+            ? .relationship
+            : role
+
+        // Neutral/freeform and Monochrome pills use surface-matched translucent fills
+        // rather than opaque system controlBackgroundColor boxes.
+        if palette == .monochrome || effectiveRole.isNeutralRole {
+            let textColor = Color(hex: activeSurface.text) ?? .primary
+            let secondaryColor = Color(hex: activeSurface.secondaryText) ?? .secondary
+            let textNS = NSColor(cssHex: activeSurface.text) ?? .labelColor
+            let secondaryNS = NSColor(cssHex: activeSurface.secondaryText) ?? .secondaryLabelColor
+            let fillAlpha: Double = isSelected ? 0.24 : (isDark ? 0.13 : 0.08)
+            let fgHex = isSelected ? activeSurface.text : activeSurface.secondaryText
             return ResolvedColors(
-                background: bg,
-                foreground: fg,
-                border: nil,
-                nsBackground: .quaternaryLabelColor,
-                nsForeground: .secondaryLabelColor
+                background: textColor.opacity(fillAlpha),
+                foreground: isSelected ? textColor : secondaryColor,
+                border: pillStyle == .outline ? secondaryColor.opacity(0.35) : nil,
+                nsBackground: textNS.withAlphaComponent(fillAlpha),
+                nsForeground: isSelected ? textNS : secondaryNS,
+                foregroundHex: fgHex,
+                solidBackgroundHex: nil
             )
         }
 
-        let nsHue: NSColor
+        let baseHex: String
         switch palette {
         case .monochrome:
-            nsHue = .secondaryLabelColor
+            baseHex = activeSurface.secondaryText
         case .default:
-            nsHue = defaultNSColor(for: role)
-        case .semantic, .tinted:
-            nsHue = semanticNSColor(for: label, role: role)
+            baseHex = defaultBaseHex(for: effectiveRole)
+        case .semantic:
+            baseHex = semanticBaseHex(for: label, role: effectiveRole)
         case .accent:
-            nsHue = accentNSColor(for: role, accent: accent)
+            baseHex = surfaceHarmonyBaseHex(for: effectiveRole, accent: accent, surface: activeSurface, isDark: isDark)
         case .editorial:
-            nsHue = customNSColor(for: role, palette: .editorial)
-        case .pastel:
-            nsHue = customNSColor(for: role, palette: .pastel)
-        case .vivid:
-            nsHue = customNSColor(for: role, palette: .vivid)
-        case .nordic:
-            nsHue = customNSColor(for: role, palette: .nordic)
-        case .vintage:
-            nsHue = customNSColor(for: role, palette: .vintage)
+            baseHex = editorialBaseHex(for: effectiveRole)
         }
 
-        let swiftHue = Color(nsColor: nsHue)
-
-        if palette == .tinted {
-            let bg = isSelected ? swiftHue.opacity(0.28) : swiftHue.opacity(0.10)
-            let border = swiftHue.opacity(isSelected ? 0.45 : 0.24)
-            return ResolvedColors(
-                background: bg,
-                foreground: isSelected ? .primary : swiftHue,
-                border: border,
-                nsBackground: nsHue.withAlphaComponent(0.10),
-                nsForeground: nsHue
-            )
+        let effectiveStyle: BadgePillStyle
+        switch pillStyle {
+        case .severityFocus:
+            effectiveStyle = (effectiveRole == .rating || effectiveRole == .warning) ? .solid : .tinted
+        case .solid, .tinted, .outline:
+            effectiveStyle = pillStyle
         }
 
-        // In `.semantic`, fandom/relationship/character stay neutral so severity tags pop
-        if palette == .semantic && (role == .fandom || role == .relationship || role == .character) {
+        let nsBase = NSColor(cssHex: baseHex) ?? .secondaryLabelColor
+        let swiftBase = Color(nsColor: nsBase)
+
+        switch effectiveStyle {
+        case .solid:
+            let onHex = OKLCHColorEngine.bestOnColor(for: baseHex)
+            let onNS = NSColor(cssHex: onHex) ?? .white
+            let onSwift = Color(nsColor: onNS)
             return ResolvedColors(
-                background: isSelected ? Color.secondary.opacity(0.28) : Color(nsColor: .controlBackgroundColor),
-                foreground: isSelected ? .primary : .secondary,
+                background: isSelected ? swiftBase.opacity(0.88) : swiftBase,
+                foreground: onSwift,
                 border: nil,
-                nsBackground: .quaternaryLabelColor,
-                nsForeground: .secondaryLabelColor
+                nsBackground: nsBase,
+                nsForeground: onNS,
+                foregroundHex: onHex,
+                solidBackgroundHex: baseHex
+            )
+
+        case .tinted, .severityFocus:
+            let hue = hueDegrees(of: baseHex)
+            let accessibleTextHex = OKLCHColorEngine.solveAccessibleAccent(
+                hue: hue,
+                baseChroma: isDark ? 0.13 : 0.14,
+                cardHex: activeSurface.card,
+                isDark: isDark,
+                minContrast: 4.6
+            )
+            let nsFg = NSColor(cssHex: accessibleTextHex) ?? nsBase
+            let swiftFg = Color(nsColor: nsFg)
+            let washAlpha: Double = isSelected ? 0.30 : (isDark ? 0.22 : 0.14)
+            return ResolvedColors(
+                background: swiftBase.opacity(washAlpha),
+                foreground: swiftFg,
+                border: nil,
+                nsBackground: nsBase.withAlphaComponent(washAlpha),
+                nsForeground: nsFg,
+                foregroundHex: accessibleTextHex,
+                solidBackgroundHex: nil
+            )
+
+        case .outline:
+            let hue = hueDegrees(of: baseHex)
+            let accessibleTextHex = OKLCHColorEngine.solveAccessibleAccent(
+                hue: hue,
+                baseChroma: isDark ? 0.13 : 0.14,
+                cardHex: activeSurface.card,
+                isDark: isDark,
+                minContrast: 4.6
+            )
+            let nsFg = NSColor(cssHex: accessibleTextHex) ?? nsBase
+            let swiftFg = Color(nsColor: nsFg)
+            return ResolvedColors(
+                background: isSelected ? swiftBase.opacity(0.18) : .clear,
+                foreground: swiftFg,
+                border: swiftFg.opacity(isSelected ? 0.85 : 0.55),
+                nsBackground: isSelected ? nsBase.withAlphaComponent(0.18) : .clear,
+                nsForeground: nsFg,
+                foregroundHex: accessibleTextHex,
+                solidBackgroundHex: nil
             )
         }
-
-        return ResolvedColors(
-            background: isSelected ? swiftHue.opacity(0.35) : swiftHue.opacity(0.18),
-            foreground: isSelected ? .primary : swiftHue,
-            border: nil,
-            nsBackground: nsHue.withAlphaComponent(0.16),
-            nsForeground: nsHue
-        )
     }
 
     // MARK: - Helpers
 
-    private static func defaultNSColor(for role: AO3TagRole) -> NSColor {
-        switch role {
-        case .rating:       return .systemOrange
-        case .fandom:       return .systemPurple
-        case .relationship: return .systemPink
-        case .character:    return .systemTeal
-        case .category:     return .systemBlue
-        case .warning:      return .systemRed
-        case .freeform, .unknown:
-            return .secondaryLabelColor
-        }
-    }
-
-    private static func semanticNSColor(for label: String, role: AO3TagRole) -> NSColor {
-        switch role {
-        case .rating:
-            return semanticRatingHex[label].flatMap { NSColor(cssHex: $0) } ?? .systemOrange
-        case .category:
-            return semanticCategoryHex[label].flatMap { NSColor(cssHex: $0) } ?? .systemBlue
-        case .warning:
-            return semanticWarningHex[label].flatMap { NSColor(cssHex: $0) } ?? .systemRed
-        case .fandom:
-            return .systemPurple
-        case .relationship:
-            return .systemPink
-        case .character:
-            return .systemTeal
-        case .freeform, .unknown:
-            return .secondaryLabelColor
-        }
-    }
-
-    private static func accentNSColor(for role: AO3TagRole, accent: AppAccentPalette) -> NSColor {
-        let baseHex = accent.primaryHex ?? "#3e8fb0"
-        guard let base = NSColor(cssHex: baseHex)?.usingColorSpace(.sRGB) else {
-            return defaultNSColor(for: role)
+    private static func hueDegrees(of hex: String) -> Double {
+        guard let nsColor = NSColor(cssHex: hex)?.usingColorSpace(.sRGB) else {
+            return 245.0
         }
         var hue: CGFloat = 0
-        var sat: CGFloat = 0
-        var bri: CGFloat = 0
+        var saturation: CGFloat = 0
+        var brightness: CGFloat = 0
         var alpha: CGFloat = 0
-        base.getHue(&hue, saturation: &sat, brightness: &bri, alpha: &alpha)
-
-        let offset: CGFloat
-        switch role {
-        case .rating:       offset = 0.0
-        case .category:     offset = 0.12
-        case .fandom:       offset = 0.25
-        case .relationship: offset = 0.40
-        case .character:    offset = 0.55
-        case .warning:      offset = 0.50
-        case .freeform, .unknown:
-            return .secondaryLabelColor
-        }
-
-        let rotated = (hue + offset).truncatingRemainder(dividingBy: 1.0)
-        return NSColor(hue: rotated < 0 ? rotated + 1.0 : rotated, saturation: sat, brightness: bri, alpha: 1.0)
-    }
-
-    private static func customNSColor(for role: AO3TagRole, palette: BadgeColorPalette) -> NSColor {
-        let hexMap: [AO3TagRole: String]
-        switch palette {
-        case .editorial:
-            hexMap = [
-                .rating: "#8b5e3c", .fandom: "#6f5f90", .relationship: "#a85c6b",
-                .character: "#4d7c73", .category: "#54708f", .warning: "#9e4747"
-            ]
-        case .pastel:
-            hexMap = [
-                .rating: "#d9926b", .fandom: "#9d8cc7", .relationship: "#d484a3",
-                .character: "#6fb3a6", .category: "#7ba5cf", .warning: "#d47272"
-            ]
-        case .vivid:
-            hexMap = [
-                .rating: "#e07a16", .fandom: "#8442d6", .relationship: "#d9327c",
-                .character: "#129e8d", .category: "#2474db", .warning: "#d62839"
-            ]
-        case .nordic:
-            hexMap = [
-                .rating: "#b87a4b", .fandom: "#687099", .relationship: "#9e5a6f",
-                .character: "#3b8280", .category: "#4a769e", .warning: "#a6444c"
-            ]
-        case .vintage:
-            hexMap = [
-                .rating: "#b57435", .fandom: "#6e5078", .relationship: "#9c4855",
-                .character: "#5c7a52", .category: "#4c6482", .warning: "#8c3333"
-            ]
-        default:
-            return defaultNSColor(for: role)
-        }
-        return hexMap[role].flatMap { NSColor(cssHex: $0) } ?? .secondaryLabelColor
+        nsColor.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha)
+        return Double(hue) * 360.0
     }
 }

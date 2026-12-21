@@ -97,7 +97,7 @@ enum FacetBrowseCategory: String, CaseIterable, Identifiable, Sendable {
     static func from(tagRole: AO3TagRole) -> FacetBrowseCategory {
         switch tagRole {
         case .fandom:       return .fandoms
-        case .relationship: return .relationships
+        case .relationship, .platonicRelationship: return .relationships
         case .character:    return .characters
         case .category:     return .categories
         case .warning:      return .warnings

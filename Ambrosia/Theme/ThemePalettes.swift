@@ -383,38 +383,117 @@ public enum SurfacePalette: Int, CaseIterable, Codable, Identifiable, Sendable {
     public func hexSet(isDark: Bool) -> HexSet? {
         isDark ? darkHexSet : lightHexSet
     }
+
+    public struct WheelSeed: Equatable, Sendable {
+        public let hue: Double
+        public let tintStrength: Double
+        public let harmony: AccentHarmony
+
+        public init(hue: Double, tintStrength: Double, harmony: AccentHarmony) {
+            self.hue = hue
+            self.tintStrength = tintStrength
+            self.harmony = harmony
+        }
+    }
+
+    /// Maps legacy discrete `SurfacePalette` values onto equivalent OKLCH wheel coordinates
+    /// for first-launch UserDefaults and `SettingsSnapshot` migration.
+    public var legacyWheelSeed: WheelSeed {
+        switch self {
+        case .default:       return WheelSeed(hue: 245, tintStrength: 0, harmony: .matched)
+        case .slate:         return WheelSeed(hue: 235, tintStrength: 36, harmony: .matched)
+        case .sepia:         return WheelSeed(hue: 78, tintStrength: 48, harmony: .matched)
+        case .forest:        return WheelSeed(hue: 148, tintStrength: 42, harmony: .matched)
+        case .berry:         return WheelSeed(hue: 348, tintStrength: 44, harmony: .matched)
+        case .rosePine:      return WheelSeed(hue: 284, tintStrength: 48, harmony: .analogous)
+        case .monochromeInk: return WheelSeed(hue: 255, tintStrength: 16, harmony: .matched)
+        }
+    }
+}
+
+// MARK: - BadgePillStyle & FirstShipMarkerStyle
+
+/// Visual treatment for AO3 tag pills, decoupled from the color palette.
+public enum BadgePillStyle: Int, CaseIterable, Codable, Identifiable, Sendable {
+    case solid = 0
+    case severityFocus = 1
+    case tinted = 2
+    case outline = 3
+
+    public var id: Int { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .solid:         return "Solid"
+        case .severityFocus: return "Severity Focus"
+        case .tinted:        return "Tinted"
+        case .outline:       return "Outline"
+        }
+    }
+}
+
+/// Visual emphasis applied to the first-listed relationship tag on a work row.
+public enum FirstShipMarkerStyle: Int, CaseIterable, Codable, Identifiable, Sendable {
+    case iconBold = 0
+    case boldOnly = 1
+    case off = 2
+
+    public var id: Int { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .iconBold: return "Icon + Bold"
+        case .boldOnly: return "Bold Only"
+        case .off:      return "Off"
+        }
+    }
 }
 
 // MARK: - BadgeColorPalette
 
-/// Pill & badge color modes (`Monochrome`, `Default`, `Semantic`, `Tinted`, `Accent`, `Editorial`,
-/// `Pastel`, `Vivid`, `Nordic`, `Vintage`).
+/// Streamlined pill & badge color modes (`Default`, `Semantic`, `Surface Harmony`, `Editorial`, `Monochrome`).
+/// Preserves rawValue fallback mapping for legacy stored values (`4, 7, 8, 9, 10`).
 public enum BadgeColorPalette: Int, CaseIterable, Codable, Identifiable, Sendable {
     case monochrome = 1
     case `default` = 2
     case semantic = 3
-    case tinted = 4
     case accent = 5
     case editorial = 6
-    case pastel = 7
-    case vivid = 8
-    case nordic = 9
-    case vintage = 10
 
     public var id: Int { rawValue }
+
+    /// Display order for settings pickers.
+    public static let pickerOrder: [BadgeColorPalette] = [
+        .default, .semantic, .accent, .editorial, .monochrome
+    ]
+
+    /// Maps current and legacy raw values (`4` Tinted, `7` Pastel, `8` Vivid, `9` Nordic, `10` Vintage)
+    /// into active `BadgeColorPalette` cases without failing.
+    public static func fromStoredRawValue(_ rawValue: Int) -> BadgeColorPalette {
+        if let direct = BadgeColorPalette(rawValue: rawValue) {
+            return direct
+        }
+        switch rawValue {
+        case 4:          return .semantic
+        case 8:          return .default
+        case 7, 9, 10:   return .editorial
+        default:         return .default
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(Int.self)
+        self = Self.fromStoredRawValue(raw)
+    }
 
     public var displayName: String {
         switch self {
         case .monochrome: return "Monochrome"
         case .default:    return "Default"
         case .semantic:   return "Semantic"
-        case .tinted:     return "Tinted"
-        case .accent:     return "Accent"
+        case .accent:     return "Surface Harmony"
         case .editorial:  return "Editorial"
-        case .pastel:     return "Pastel"
-        case .vivid:      return "Vivid"
-        case .nordic:     return "Nordic"
-        case .vintage:    return "Vintage"
         }
     }
 
@@ -423,23 +502,13 @@ public enum BadgeColorPalette: Int, CaseIterable, Codable, Identifiable, Sendabl
         case .monochrome:
             return "Neutral grayscale pills with minimal visual distraction."
         case .default:
-            return "Classic color-coded hues per AO3 tag category."
+            return "Uniform color-coded hues per AO3 tag category."
         case .semantic:
-            return "Traffic-light severity for ratings & warnings; cool tones for categories."
-        case .tinted:
-            return "Translucent outline wash with crisp colored text."
+            return "Traffic-light severity for ratings and warnings; cool tones for metadata."
         case .accent:
-            return "Harmonic hues derived dynamically from your active Accent Color."
+            return "Harmonic hues derived dynamically from your active surface accent."
         case .editorial:
-            return "Muted earth and mineral tones that harmonize with warm paper surfaces."
-        case .pastel:
-            return "Soft, airy watercolor hues for a gentle, low-glare library list."
-        case .vivid:
-            return "High-chroma jewel tones with crisp visual separation across categories."
-        case .nordic:
-            return "Cool fjord teal, glacier blue, pine, and heather tones."
-        case .vintage:
-            return "Warm archival inks — burnt sienna, faded indigo, olive, and burgundy."
+            return "Muted earth and mineral tones that harmonize with paper surfaces."
         }
     }
 }

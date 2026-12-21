@@ -39,6 +39,17 @@ struct AppearancePresetSnapshot: Codable, Equatable {
     var tintLibraryTitlebar: Bool?
     var showCardBorder: Bool?
     var rowDensityRaw: Int?
+    var seedHue: Double?
+    var tintStrength: Double?
+    var accentHarmonyRaw: Int?
+    var moodPinSetRaw: Int?
+    var badgePillStyleRaw: Int?
+    var distinguishPlatonic: Bool?
+    var firstShipMarkerRaw: Int?
+    var summaryLineLimit: Int?
+    var maxVisibleTags: Int?
+    var showRowStats: Bool?
+    var showLastOpenedIndicator: Bool?
 }
 
 struct LibraryVisibilitySnapshot: Codable, Equatable {
@@ -190,9 +201,7 @@ extension ReaderPreferences {
         if let appMode = AppearanceMode(rawValue: snapshot.appearanceModeRaw) {
             appearanceMode = appMode
         }
-        if let theme = ReaderTheme(rawValue: snapshot.selectedTheme) {
-            selectedTheme = theme
-        }
+        selectedTheme = ReaderTheme.fromStoredRawValue(snapshot.selectedTheme)
         if let align = ThemeTextAlignment(rawValue: snapshot.textAlignmentRaw) {
             textAlignment = align
         }
@@ -235,7 +244,18 @@ extension ReaderPreferences {
             readerToolbarStyleRaw: resolvedThemeStore.readerToolbarStyle.rawValue,
             tintLibraryTitlebar: resolvedThemeStore.tintLibraryTitlebar,
             showCardBorder: resolvedThemeStore.showCardBorder,
-            rowDensityRaw: resolvedThemeStore.rowDensity.rawValue
+            rowDensityRaw: resolvedThemeStore.rowDensity.rawValue,
+            seedHue: resolvedThemeStore.seedHue,
+            tintStrength: resolvedThemeStore.tintStrength,
+            accentHarmonyRaw: resolvedThemeStore.accentHarmony.rawValue,
+            moodPinSetRaw: resolvedThemeStore.moodPinSet.rawValue,
+            badgePillStyleRaw: resolvedThemeStore.badgePillStyle.rawValue,
+            distinguishPlatonic: resolvedThemeStore.distinguishPlatonic,
+            firstShipMarkerRaw: resolvedThemeStore.firstShipMarker.rawValue,
+            summaryLineLimit: resolvedThemeStore.summaryLineLimit,
+            maxVisibleTags: resolvedThemeStore.maxVisibleTags,
+            showRowStats: resolvedThemeStore.showRowStats,
+            showLastOpenedIndicator: resolvedThemeStore.showLastOpenedIndicator
         )
         return AmbrosiaSettingsBundle(
             schemaVersion: AmbrosiaSettingsBundle.currentSchemaVersion,
@@ -283,9 +303,7 @@ extension ThemePaletteStore {
         if let surface = SurfacePalette(rawValue: snapshot.surfacePaletteRaw) {
             surfacePalette = surface
         }
-        if let badge = BadgeColorPalette(rawValue: snapshot.badgeColorPaletteRaw) {
-            badgeColorPalette = badge
-        }
+        badgeColorPalette = BadgeColorPalette.fromStoredRawValue(snapshot.badgeColorPaletteRaw)
         useInsetCards = snapshot.useInsetCards
         if let bar = FilterBarStyle(rawValue: snapshot.filterBarStyleRaw) {
             filterBarStyle = bar
@@ -302,6 +320,45 @@ extension ThemePaletteStore {
         if let rowDensityRaw = snapshot.rowDensityRaw,
            let density = RowDensity(rawValue: rowDensityRaw) {
             self.rowDensity = density
+        }
+        if let seedHue = snapshot.seedHue {
+            self.seedHue = seedHue
+        }
+        if let tintStrength = snapshot.tintStrength {
+            self.tintStrength = tintStrength
+        }
+        if let harmonyRaw = snapshot.accentHarmonyRaw,
+           let harmony = AccentHarmony(rawValue: harmonyRaw) {
+            self.accentHarmony = harmony
+        }
+        if let pinSetRaw = snapshot.moodPinSetRaw,
+           let pinSet = MoodPinSet(rawValue: pinSetRaw) {
+            self.moodPinSet = pinSet
+        }
+        if let pillStyleRaw = snapshot.badgePillStyleRaw,
+           let pillStyle = BadgePillStyle(rawValue: pillStyleRaw) {
+            self.badgePillStyle = pillStyle
+        } else if snapshot.badgeColorPaletteRaw == 4 {
+            self.badgePillStyle = .tinted
+        }
+        if let distinguishPlatonic = snapshot.distinguishPlatonic {
+            self.distinguishPlatonic = distinguishPlatonic
+        }
+        if let markerRaw = snapshot.firstShipMarkerRaw,
+           let marker = FirstShipMarkerStyle(rawValue: markerRaw) {
+            self.firstShipMarker = marker
+        }
+        if let summaryLineLimit = snapshot.summaryLineLimit {
+            self.summaryLineLimit = summaryLineLimit
+        }
+        if let maxVisibleTags = snapshot.maxVisibleTags {
+            self.maxVisibleTags = maxVisibleTags
+        }
+        if let showRowStats = snapshot.showRowStats {
+            self.showRowStats = showRowStats
+        }
+        if let showLastOpenedIndicator = snapshot.showLastOpenedIndicator {
+            self.showLastOpenedIndicator = showLastOpenedIndicator
         }
     }
 }

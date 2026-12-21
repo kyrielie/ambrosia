@@ -32,6 +32,7 @@ public enum AppearanceMode: String, Codable, CaseIterable, Identifiable {
     case dark
 
     public var id: String { rawValue }
+
     public var displayName: String {
         switch self {
         case .system: return "System"
@@ -42,6 +43,7 @@ public enum AppearanceMode: String, Codable, CaseIterable, Identifiable {
 }
 
 public enum ReaderTheme: String, CaseIterable, Identifiable {
+    case matchLibrary
     case parchment
     case sepia
     case paper
@@ -50,10 +52,27 @@ public enum ReaderTheme: String, CaseIterable, Identifiable {
     case oled
     case slate
 
+    /// Streamlined paper themes exposed in pickers and menus.
+    public static let selectableCases: [ReaderTheme] = [
+        .matchLibrary, .paper, .parchment, .sepia, .slate, .oled
+    ]
+
+    /// Maps persisted raw values to active themes, converting retired `"night"` and `"dark"`
+    /// entries cleanly into `.paper` so existing preferences never fail.
+    public static func fromStoredRawValue(_ rawValue: String) -> ReaderTheme {
+        switch rawValue {
+        case "night", "dark":
+            return .paper
+        default:
+            return ReaderTheme(rawValue: rawValue) ?? .parchment
+        }
+    }
+
     public var id: String { rawValue }
 
     public var label: String {
         switch self {
+        case .matchLibrary: return "Match Library"
         case .parchment: return "Parchment"
         case .sepia:     return "Sepia"
         case .paper:     return "Paper"
@@ -66,6 +85,12 @@ public enum ReaderTheme: String, CaseIterable, Identifiable {
 
     public var light: ThemeColorSet {
         switch self {
+        case .matchLibrary:
+            let surface = OKLCHColorEngine.deriveSurface(hue: 245, tintStrength: 0, harmony: .matched, isDark: false)
+            return ThemeColorSet(
+                background: surface.card, text: surface.text, link: surface.accent,
+                prefaceBorder: surface.hairline, prefaceBackground: surface.list, prefaceLabel: surface.secondaryText
+            )
         case .parchment:
             return ThemeColorSet(
                 background: "#FFFDF6", text: "#1A1A1A", link: "#8A5A2B",
@@ -106,6 +131,12 @@ public enum ReaderTheme: String, CaseIterable, Identifiable {
 
     public var dark: ThemeColorSet {
         switch self {
+        case .matchLibrary:
+            let surface = OKLCHColorEngine.deriveSurface(hue: 245, tintStrength: 0, harmony: .matched, isDark: true)
+            return ThemeColorSet(
+                background: surface.card, text: surface.text, link: surface.accent,
+                prefaceBorder: surface.hairline, prefaceBackground: surface.list, prefaceLabel: surface.secondaryText
+            )
         case .parchment:
             return ThemeColorSet(
                 background: "#242426", text: "#E8E0D4", link: "#5AA9FF",
@@ -148,32 +179,59 @@ public enum ReaderTheme: String, CaseIterable, Identifiable {
         isDark ? dark : light
     }
 
+    @MainActor
+    func resolvedColorSet(
+        isDark: Bool,
+        themeStore: ThemePaletteStore? = nil
+    ) -> ThemeColorSet {
+        guard self == .matchLibrary else {
+            return colorSet(for: isDark)
+        }
+        let resolvedStore = themeStore ?? .shared
+        let surface = resolvedStore.resolvedDerivedSurface(isDark: isDark)
+        return ThemeColorSet(
+            background: surface.card,
+            text: surface.text,
+            link: surface.accent,
+            prefaceBorder: surface.hairline,
+            prefaceBackground: surface.list,
+            prefaceLabel: surface.secondaryText
+        )
+    }
+
+    @MainActor
     public var bg: String {
-        colorSet(for: ReaderPreferences.shared.effectiveIsDark).background
+        resolvedColorSet(isDark: ReaderPreferences.shared.effectiveIsDark).background
     }
 
+    @MainActor
     public var fg: String {
-        colorSet(for: ReaderPreferences.shared.effectiveIsDark).text
+        resolvedColorSet(isDark: ReaderPreferences.shared.effectiveIsDark).text
     }
 
+    @MainActor
     public var link: String {
-        colorSet(for: ReaderPreferences.shared.effectiveIsDark).link
+        resolvedColorSet(isDark: ReaderPreferences.shared.effectiveIsDark).link
     }
 
+    @MainActor
     public var isDark: Bool {
         ReaderPreferences.shared.effectiveIsDark
     }
 
+    @MainActor
     public var prefaceBorderColor: String {
-        colorSet(for: ReaderPreferences.shared.effectiveIsDark).prefaceBorder
+        resolvedColorSet(isDark: ReaderPreferences.shared.effectiveIsDark).prefaceBorder
     }
 
+    @MainActor
     public var prefaceBackgroundColor: String {
-        colorSet(for: ReaderPreferences.shared.effectiveIsDark).prefaceBackground
+        resolvedColorSet(isDark: ReaderPreferences.shared.effectiveIsDark).prefaceBackground
     }
 
+    @MainActor
     public var prefaceLabelColor: String {
-        colorSet(for: ReaderPreferences.shared.effectiveIsDark).prefaceLabel
+        resolvedColorSet(isDark: ReaderPreferences.shared.effectiveIsDark).prefaceLabel
     }
 
     public static func current(bg: String, fg: String) -> ReaderTheme? {

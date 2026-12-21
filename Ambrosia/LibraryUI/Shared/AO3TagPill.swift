@@ -4,7 +4,7 @@ import SwiftUI
 /// Unified AO3 tag and metadata pill shared across library rows, series rows,
 /// email detail, search result cards, appearance previews, and reading statistics.
 /// Resolves colors from `BadgeColorTable` using the active `ThemePaletteStore`
-/// badge and accent palettes.
+/// badge palette, pill style, relationship distinction, and OKLCH surface.
 struct AO3TagPill: View {
     static let horizontalPadding: CGFloat = 6
     static let verticalPadding: CGFloat = 2
@@ -16,6 +16,10 @@ struct AO3TagPill: View {
     var isItalic: Bool
     var trailingBadge: String?
     var lineLimit: Int?
+
+    @Bindable private var store = ThemePaletteStore.shared
+    @Bindable private var prefs = ReaderPreferences.shared
+    @Environment(\.colorScheme) private var systemColorScheme
 
     init(
         label: String,
@@ -49,11 +53,21 @@ struct AO3TagPill: View {
         )
     }
 
+    private var isDark: Bool {
+        switch prefs.libraryAppearanceMode {
+        case .system: return systemColorScheme == .dark
+        case .light:  return false
+        case .dark:   return true
+        }
+    }
+
     var resolvedAccessibilityLabel: String {
         let base: String
         if isFirstListed {
             if role == .relationship {
                 base = "First-listed relationship: \(label)"
+            } else if role == .platonicRelationship {
+                base = "First-listed platonic relationship: \(label)"
             } else if role == .character {
                 base = "First-listed character: \(label)"
             } else {
@@ -68,28 +82,54 @@ struct AO3TagPill: View {
         return base
     }
 
+    private var isRelationshipRole: Bool {
+        role == .relationship || role == .platonicRelationship
+    }
+
+    private var shouldBoldFirstListed: Bool {
+        guard isFirstListed else { return false }
+        if isRelationshipRole {
+            return store.firstShipMarker != .off
+        }
+        return role == .character
+    }
+
+    private var firstListedIconName: String? {
+        guard isFirstListed else { return nil }
+        if isRelationshipRole {
+            guard store.firstShipMarker == .iconBold else { return nil }
+            if role == .platonicRelationship && store.distinguishPlatonic {
+                return "person.2.fill"
+            }
+            return "heart.fill"
+        }
+        if role == .character {
+            return "person.fill"
+        }
+        return nil
+    }
+
     var body: some View {
-        let store = ThemePaletteStore.shared
+        let surface = store.resolvedDerivedSurface(isDark: isDark)
         let resolved = BadgeColorTable.colors(
             for: label,
             role: role,
             palette: store.badgeColorPalette,
             accent: store.appAccentPalette,
-            isSelected: isSelected
+            isSelected: isSelected,
+            pillStyle: store.badgePillStyle,
+            isDark: isDark,
+            surface: surface,
+            distinguishPlatonic: store.distinguishPlatonic
         )
 
         let baseText = Text(label)
         let styledLabel = isItalic ? baseText.italic() : baseText
 
         HStack(spacing: trailingBadge != nil ? 5 : 3) {
-            if isFirstListed {
-                if role == .relationship {
-                    Image(systemName: "heart.fill")
-                        .font(.system(size: 7))
-                } else if role == .character {
-                    Image(systemName: "person.fill")
-                        .font(.system(size: 7))
-                }
+            if let iconName = firstListedIconName {
+                Image(systemName: iconName)
+                    .font(.system(size: 7))
             }
             styledLabel
                 .lineLimit(lineLimit)
@@ -99,7 +139,7 @@ struct AO3TagPill: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .font(isFirstListed ? .caption2.weight(.semibold) : .caption2)
+        .font(shouldBoldFirstListed ? .caption2.weight(.semibold) : .caption2)
         .fixedSize(horizontal: lineLimit == nil, vertical: false)
         .padding(.horizontal, Self.horizontalPadding)
         .padding(.vertical, Self.verticalPadding)

@@ -149,12 +149,13 @@ private enum VisibilitySelection: Hashable {
     case hiddenWorks
 }
 
-private struct PendingImpactConfirmation: Equatable {
+private struct RecentBlockUndo: Equatable {
+    let token: UUID
+    var rule: VisibilityRule
     let category: FacetBrowseCategory
-    let value: String
-    let resolvedValue: String
-    let matchMode: VisibilityMatchMode
-    let impact: VisibilityRuleEngine.ImpactPreview
+    var displayValue: String
+    var isCalculatingImpact: Bool
+    var impact: VisibilityRuleEngine.ImpactPreview?
 }
 
 struct VisibilityRulesView: View {
@@ -169,9 +170,10 @@ struct VisibilityRulesView: View {
     @State private var hiddenBooks: [CalibreBook] = []
     @State private var hiddenRuleByBookID: [Int: VisibilityRule] = [:]
 
-    @State private var pendingImpact: PendingImpactConfirmation?
+    @State private var recentBlockUndo: RecentBlockUndo?
     @State private var impactPreviewTask: Task<Void, Never>?
-    @State private var isComputingImpact = false
+    @State private var cancelledUndoTokens: Set<UUID> = []
+    @State private var nextOptimisticRuleID: Int64 = -1
     @State private var showingFilterSheet = false
     @State private var draftFilterExpression = FilterExpression()
     @State private var statusBannerMessage: String?
@@ -219,11 +221,14 @@ struct VisibilityRulesView: View {
                 await reload(refreshInputs: false)
             }
         }
-        .onChange(of: selection) { _, _ in
-            pendingImpact = nil
+        .onChange(of: selection) { _, newSelection in
+            dismissBlockUndo()
+            if newSelection == .hiddenWorks && !hiddenBooks.isEmpty && hiddenRuleByBookID.isEmpty {
+                Task { await refreshHiddenRuleMatches() }
+            }
         }
         .onChange(of: activeRuleType) { _, _ in
-            pendingImpact = nil
+            dismissBlockUndo()
         }
         .sheet(isPresented: $showingFilterSheet) {
             FilterDrawerView(
@@ -545,19 +550,8 @@ struct VisibilityRulesView: View {
                 .frame(width: 190)
             }
 
-            if let pendingImpact, pendingImpact.category == category {
-                impactPreviewBar(pendingImpact)
-            } else if isComputingImpact {
-                HStack(spacing: 8) {
-                    ProgressView()
-                        .controlSize(.small)
-                    Text("Calculating impact…")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                }
-                .padding(10)
-                .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+            if let recentBlockUndo, recentBlockUndo.category == category {
+                blockUndoBanner(recentBlockUndo)
             }
 
             activeCategoryRulesCard(category: category, categoryRules: categoryRules)
@@ -631,34 +625,41 @@ struct VisibilityRulesView: View {
         )
     }
 
-    private func impactPreviewBar(_ pending: PendingImpactConfirmation) -> some View {
+    private func blockUndoBanner(_ undo: RecentBlockUndo) -> some View {
         HStack(spacing: 10) {
             Image(systemName: "eye.slash.fill")
                 .foregroundStyle(.red)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Blacklist \"\(pending.resolvedValue)\" (\(pending.category.singularName))?")
+                Text("Blacklisted \"\(undo.displayValue)\" (\(undo.category.singularName)).")
                     .font(.callout.weight(.semibold))
-                Text(impactDescription(pending.impact))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                if let impact = undo.impact {
+                    Text(impactDescription(impact))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else if undo.isCalculatingImpact {
+                    HStack(spacing: 6) {
+                        ProgressView()
+                            .controlSize(.mini)
+                        Text("Calculating affected works…")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
             }
             Spacer()
-            Button("Cancel") {
-                pendingImpact = nil
+            Button("Undo") {
+                undoRecentBlock(undo)
             }
+            .buttonStyle(.bordered)
             .controlSize(.small)
-            Button("Confirm Blacklist") {
-                commitRule(
-                    ruleType: .block,
-                    field: pending.category.visibilityField,
-                    value: pending.resolvedValue,
-                    matchMode: pending.matchMode
-                )
-                pendingImpact = nil
+            Button {
+                dismissBlockUndo()
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .foregroundStyle(.secondary)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(.red)
-            .controlSize(.small)
+            .buttonStyle(.plain)
+            .help("Dismiss")
         }
         .padding(10)
         .background(Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
@@ -678,7 +679,7 @@ struct VisibilityRulesView: View {
             }
         } else {
             let noun = impact.newlyHiddenCount == 1 ? "work" : "works"
-            base = "This will hide \(impact.newlyHiddenCount) additional \(noun)."
+            base = "Hidden \(impact.newlyHiddenCount) additional \(noun)."
         }
         if impact.protectedByInteractionCount > 0 {
             return "\(base) \(impact.protectedByInteractionCount) protected by Liked & Read Later."
@@ -873,6 +874,12 @@ struct VisibilityRulesView: View {
 
     // MARK: - Actions
 
+    private func dismissBlockUndo() {
+        impactPreviewTask?.cancel()
+        impactPreviewTask = nil
+        recentBlockUndo = nil
+    }
+
     private func handleFacetSelection(value: String, in category: FacetBrowseCategory) {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
@@ -884,6 +891,7 @@ struct VisibilityRulesView: View {
 
         let matchMode = category.defaultMatchMode
         if activeRuleType == .allow {
+            dismissBlockUndo()
             Task { @MainActor in
                 let resolved = await resolveValue(trimmed, for: category)
                 commitRule(
@@ -896,62 +904,171 @@ struct VisibilityRulesView: View {
             return
         }
 
+        // Instant blacklist: add optimistic pill & Undo banner immediately;
+        // persist and compute impact asynchronously without gating the UI.
         impactPreviewTask?.cancel()
-        pendingImpact = nil
-        isComputingImpact = true
+        impactPreviewTask = nil
 
-        impactPreviewTask = Task { @MainActor in
-            defer {
-                if !Task.isCancelled {
-                    isComputingImpact = false
-                }
-            }
+        let existingRulesSnapshot = rules.filter { $0.id >= 0 }
+        let token = UUID()
+        let tempID = nextOptimisticRuleID
+        nextOptimisticRuleID -= 1
+
+        let optimisticRule = VisibilityRule(
+            id: tempID,
+            ruleType: .block,
+            field: category.visibilityField,
+            value: trimmed,
+            matchMode: matchMode,
+            createdAt: Date(),
+            enabled: true
+        )
+        rules.insert(optimisticRule, at: 0)
+        if category.visibilityField == .tag {
+            tagCategoryMap[trimmed.lowercased()] = category
+        }
+        recentBlockUndo = RecentBlockUndo(
+            token: token,
+            rule: optimisticRule,
+            category: category,
+            displayValue: trimmed,
+            isCalculatingImpact: true,
+            impact: nil
+        )
+
+        Task { @MainActor in
             let resolved = await resolveValue(trimmed, for: category)
-            guard !Task.isCancelled else { return }
-            if let existing = existingRule(for: resolved, in: category, ruleType: .block) {
-                deleteRule(existing)
+            if cancelledUndoTokens.remove(token) != nil {
                 return
             }
+
+            if resolved.caseInsensitiveCompare(trimmed) != .orderedSame,
+               rules.contains(where: {
+                   $0.id != tempID
+                       && $0.ruleType == .block
+                       && $0.field == category.visibilityField
+                       && $0.value.caseInsensitiveCompare(resolved) == .orderedSame
+               }) {
+                rules.removeAll { $0.id == tempID }
+                if recentBlockUndo?.token == token {
+                    dismissBlockUndo()
+                }
+                return
+            }
+
+            do {
+                guard let savedRule = try await session.metaDB?.addVisibilityRule(
+                    ruleType: .block,
+                    field: category.visibilityField,
+                    value: resolved,
+                    matchMode: matchMode
+                ) else {
+                    rules.removeAll { $0.id == tempID }
+                    if recentBlockUndo?.token == token {
+                        dismissBlockUndo()
+                    }
+                    return
+                }
+
+                if cancelledUndoTokens.remove(token) != nil {
+                    try? await session.metaDB?.deleteVisibilityRule(id: savedRule.id)
+                    await session.refreshVisibilityRules()
+                    return
+                }
+
+                if let index = rules.firstIndex(where: { $0.id == tempID }) {
+                    rules[index] = savedRule
+                } else if !rules.contains(where: { $0.id == savedRule.id }) {
+                    rules.insert(savedRule, at: 0)
+                }
+                if category.visibilityField == .tag {
+                    tagCategoryMap[savedRule.value.lowercased()] = category
+                }
+                if recentBlockUndo?.token == token {
+                    recentBlockUndo?.rule = savedRule
+                    recentBlockUndo?.displayValue = savedRule.value
+                }
+
+                startImpactCalculation(
+                    for: savedRule,
+                    token: token,
+                    existingRules: existingRulesSnapshot
+                )
+                await session.refreshVisibilityRules()
+                await reload(refreshInputs: false)
+            } catch {
+                rules.removeAll { $0.id == tempID }
+                if recentBlockUndo?.token == token {
+                    dismissBlockUndo()
+                }
+                let alert = NSAlert()
+                alert.messageText = "Could Not Add Visibility Rule"
+                alert.informativeText = error.localizedDescription
+                alert.alertStyle = .warning
+                await WindowSheetPresenter.presentAlert(alert)
+            }
+        }
+    }
+
+    private func startImpactCalculation(
+        for candidate: VisibilityRule,
+        token: UUID,
+        existingRules: [VisibilityRule]
+    ) {
+        impactPreviewTask?.cancel()
+        let protectedIDs = session.explicitLikedIDs.union(session.explicitReadLaterIDs)
+        let keepInteracted = prefs.keepInteractedWorksVisible
+
+        impactPreviewTask = Task { @MainActor in
             if workInputs.isEmpty {
                 workInputs = await session.visibilityWorkInputs()
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, recentBlockUndo?.token == token else { return }
             }
-            let candidate = VisibilityRule(
-                id: -1,
-                ruleType: .block,
-                field: category.visibilityField,
-                value: resolved,
-                matchMode: matchMode,
-                createdAt: Date(),
-                enabled: true
-            )
             let snapshotWorks = workInputs
-            let snapshotRules = rules
-            let protectedIDs = session.explicitLikedIDs.union(session.explicitReadLaterIDs)
-            let keepInteracted = prefs.keepInteractedWorksVisible
             let tagExpansions = await TagExpansionResolver.visibilityTagExpansions(
-                for: snapshotRules + [candidate],
+                for: existingRules + [candidate],
                 metaDB: session.metaDB
             )
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, recentBlockUndo?.token == token else { return }
+
             let impact = await Task.detached(priority: .userInitiated) {
                 VisibilityRuleEngine.previewImpact(
                     adding: candidate,
                     works: snapshotWorks,
-                    existingRules: snapshotRules,
+                    existingRules: existingRules,
                     protectedIDs: protectedIDs,
                     keepInteractedWorksVisible: keepInteracted,
                     tagExpansions: tagExpansions
                 )
             }.value
-            guard !Task.isCancelled else { return }
-            pendingImpact = PendingImpactConfirmation(
-                category: category,
-                value: trimmed,
-                resolvedValue: resolved,
-                matchMode: matchMode,
-                impact: impact
-            )
+            guard !Task.isCancelled, recentBlockUndo?.token == token else { return }
+
+            recentBlockUndo?.impact = impact
+            recentBlockUndo?.isCalculatingImpact = false
+        }
+    }
+
+    private func undoRecentBlock(_ undo: RecentBlockUndo) {
+        if recentBlockUndo?.token == undo.token {
+            dismissBlockUndo()
+        }
+        rules.removeAll { $0.id == undo.rule.id }
+        if undo.rule.id < 0 {
+            cancelledUndoTokens.insert(undo.token)
+            return
+        }
+        Task { @MainActor in
+            do {
+                try await session.metaDB?.deleteVisibilityRule(id: undo.rule.id)
+                await session.refreshVisibilityRules()
+                await reload(refreshInputs: false)
+            } catch {
+                let alert = NSAlert()
+                alert.messageText = "Could Not Undo Blacklist Rule"
+                alert.informativeText = error.localizedDescription
+                alert.alertStyle = .warning
+                await WindowSheetPresenter.presentAlert(alert)
+            }
         }
     }
 
@@ -970,12 +1087,16 @@ struct VisibilityRulesView: View {
     ) {
         Task { @MainActor in
             do {
-                _ = try await session.metaDB?.addVisibilityRule(
+                if let saved = try await session.metaDB?.addVisibilityRule(
                     ruleType: ruleType,
                     field: field,
                     value: value,
                     matchMode: matchMode
-                )
+                ) {
+                    if !rules.contains(where: { $0.id == saved.id }) {
+                        rules.insert(saved, at: 0)
+                    }
+                }
                 await session.refreshVisibilityRules()
                 await reload(refreshInputs: false)
             } catch {
@@ -1017,6 +1138,12 @@ struct VisibilityRulesView: View {
     }
 
     private func deleteRule(_ rule: VisibilityRule) {
+        if let undo = recentBlockUndo, undo.rule.id == rule.id {
+            undoRecentBlock(undo)
+            return
+        }
+        rules.removeAll { $0.id == rule.id }
+        if rule.id < 0 { return }
         Task { @MainActor in
             do {
                 try await session.metaDB?.deleteVisibilityRule(id: rule.id)
@@ -1075,13 +1202,14 @@ struct VisibilityRulesView: View {
     }
 
     private func clearAllRules() {
-        let targetIDs = rules.map(\.id)
+        let targetIDs = rules.filter { $0.id >= 0 }.map(\.id)
+        dismissBlockUndo()
+        rules = []
         guard !targetIDs.isEmpty else { return }
         Task { @MainActor in
             for ruleID in targetIDs {
                 try? await session.metaDB?.deleteVisibilityRule(id: ruleID)
             }
-            pendingImpact = nil
             await session.refreshVisibilityRules()
             await reload(refreshInputs: false)
         }
@@ -1090,19 +1218,28 @@ struct VisibilityRulesView: View {
     @MainActor
     private func reload(refreshInputs: Bool) async {
         let loadedRules = await session.metaDB?.allVisibilityRules() ?? []
-        rules = loadedRules
+        let pendingOptimistic = rules.filter { $0.id < 0 }
+        let loadedKeys = Set(loadedRules.map { "\($0.ruleType.rawValue)|\($0.field.rawValue)|\($0.value.lowercased())" })
+        let stillPending = pendingOptimistic.filter {
+            !loadedKeys.contains("\($0.ruleType.rawValue)|\($0.field.rawValue)|\($0.value.lowercased())")
+        }
+        rules = stillPending + loadedRules
 
-        let tagValues = Array(Set(loadedRules.filter { $0.field == .tag }.map(\.value)))
+        let tagValues = Array(Set(rules.filter { $0.field == .tag }.map(\.value)))
         if tagValues.isEmpty {
             tagCategoryMap = [:]
         } else {
             let rolesByName = await session.metaDB?.tagRoles(for: tagValues) ?? [:]
-            var map: [String: FacetBrowseCategory] = [:]
+            var map = tagCategoryMap
             for tag in tagValues {
                 let roles = rolesByName[tag] ?? []
-                let priority: [AO3TagRole] = [.fandom, .relationship, .character, .category, .freeform]
-                let chosen = priority.first { roles.contains($0) } ?? .freeform
-                map[tag.lowercased()] = FacetBrowseCategory.from(tagRole: chosen)
+                if !roles.isEmpty {
+                    let priority: [AO3TagRole] = [.fandom, .relationship, .character, .category, .freeform]
+                    let chosen = priority.first { roles.contains($0) } ?? .freeform
+                    map[tag.lowercased()] = FacetBrowseCategory.from(tagRole: chosen)
+                } else if map[tag.lowercased()] == nil {
+                    map[tag.lowercased()] = .additionalTags
+                }
             }
             tagCategoryMap = map
         }
@@ -1117,27 +1254,45 @@ struct VisibilityRulesView: View {
             hiddenRuleByBookID = [:]
         } else {
             hiddenBooks = await session.library?.booksForIDs(hiddenIDs) ?? []
-            let snapshotWorks = workInputs
-            let tagExpansions = await TagExpansionResolver.visibilityTagExpansions(
-                for: loadedRules,
-                metaDB: session.metaDB
-            )
-            let matched = await Task.detached(priority: .userInitiated) {
-                let inputByID = Dictionary(uniqueKeysWithValues: snapshotWorks.map { ($0.calibreID, $0) })
-                var result: [Int: VisibilityRule] = [:]
-                for bookID in hiddenIDs {
-                    if let input = inputByID[bookID],
-                       let rule = VisibilityRuleEngine.firstMatchingBlockRule(
-                           for: input,
-                           rules: loadedRules,
-                           tagExpansions: tagExpansions
-                       ) {
-                        result[bookID] = rule
-                    }
-                }
-                return result
-            }.value
-            hiddenRuleByBookID = matched
+            if selection == .hiddenWorks {
+                await refreshHiddenRuleMatches()
+            } else {
+                hiddenRuleByBookID = [:]
+            }
         }
+    }
+
+    @MainActor
+    private func refreshHiddenRuleMatches() async {
+        let hiddenIDs = Array(session.cachedBlockedIDs)
+        guard !hiddenIDs.isEmpty else {
+            hiddenRuleByBookID = [:]
+            return
+        }
+        if workInputs.isEmpty {
+            workInputs = await session.visibilityWorkInputs()
+        }
+        let snapshotWorks = workInputs
+        let loadedRules = rules
+        let tagExpansions = await TagExpansionResolver.visibilityTagExpansions(
+            for: loadedRules,
+            metaDB: session.metaDB
+        )
+        let matched = await Task.detached(priority: .userInitiated) {
+            let inputByID = Dictionary(uniqueKeysWithValues: snapshotWorks.map { ($0.calibreID, $0) })
+            var result: [Int: VisibilityRule] = [:]
+            for bookID in hiddenIDs {
+                if let input = inputByID[bookID],
+                   let rule = VisibilityRuleEngine.firstMatchingBlockRule(
+                       for: input,
+                       rules: loadedRules,
+                       tagExpansions: tagExpansions
+                   ) {
+                    result[bookID] = rule
+                }
+            }
+            return result
+        }.value
+        hiddenRuleByBookID = matched
     }
 }

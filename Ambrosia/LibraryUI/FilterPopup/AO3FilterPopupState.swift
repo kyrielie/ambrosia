@@ -280,7 +280,7 @@ extension AO3FilterPopupState {
         switch role {
         case .fandom:
             if isExclude { excludedFandoms.insert(value) } else { includedFandoms.insert(value) }
-        case .relationship:
+        case .relationship, .platonicRelationship:
             if isExclude { excludedRelationships.insert(value) } else { includedRelationships.insert(value) }
         case .character:
             if isExclude { excludedCharacters.insert(value) } else { includedCharacters.insert(value) }

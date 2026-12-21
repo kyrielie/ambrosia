@@ -764,7 +764,6 @@ final class WidgetSnapshotWriter {
     private func buildThemeSnapshot() -> WidgetThemeSnapshot {
         let store = ThemePaletteStore.shared
         let prefs = ReaderPreferences.shared
-        let surface = store.surfacePalette
         let accent = store.appAccentPalette
         let readerTheme = prefs.selectedTheme
         let highlight = prefs.highlightPalette
@@ -801,17 +800,20 @@ final class WidgetSnapshotWriter {
         case .teal:     vibrantKey = "teal"
         }
 
+        let lightReaderSet = readerTheme.resolvedColorSet(isDark: false, themeStore: store)
+        let darkReaderSet = readerTheme.resolvedColorSet(isDark: true, themeStore: store)
+
         return WidgetThemeSnapshot(
-            surfaceLightHex: surface.lightHexSet?.cardBackground ?? "#FFFFFF",
-            surfaceDarkHex: surface.darkHexSet?.cardBackground ?? "#242426",
-            accentPrimaryHex: accent.primaryHex ?? "#2F6690",
-            accentSecondaryHex: accent.secondaryHex ?? "#7EC8E3",
+            surfaceLightHex: store.resolvedSurfaceHexSet(isDark: false)?.cardBackground ?? "#FFFFFF",
+            surfaceDarkHex: store.resolvedSurfaceHexSet(isDark: true)?.cardBackground ?? "#242426",
+            accentPrimaryHex: store.resolvedAccentHex(isDark: false) ?? "#2F6690",
+            accentSecondaryHex: store.resolvedAccentHex(isDark: true) ?? "#7EC8E3",
             romanticBarHex: "#EC4899",
             platonicBarHex: "#3B82F6",
-            readerBgLightHex: readerTheme.light.background,
-            readerBgDarkHex: readerTheme.dark.background,
-            readerFgLightHex: readerTheme.light.text,
-            readerFgDarkHex: readerTheme.dark.text,
+            readerBgLightHex: lightReaderSet.background,
+            readerBgDarkHex: darkReaderSet.background,
+            readerFgLightHex: lightReaderSet.text,
+            readerFgDarkHex: darkReaderSet.text,
             readerFontFamily: prefs.fontFamily,
             readerTextAlignment: prefs.textAlignment.rawValue,
             highlightColors: highlightMap,
@@ -819,7 +821,7 @@ final class WidgetSnapshotWriter {
             defaultWidgetStyle: WidgetDefaultStylePreference.current(),
             vibrantPaletteKey: vibrantKey,
             badgeRoleHexes: Self.badgeRoleHexes(for: store.badgeColorPalette, accent: accent),
-            badgeStyleIsTinted: store.badgeColorPalette == .tinted,
+            badgeStyleIsTinted: store.badgePillStyle == .tinted || store.badgePillStyle == .outline,
             rotationCadence: WidgetPreferences.rotationCadence,
             sentencePaperStyle: WidgetPreferences.sentencePaperStyle,
             sentenceFontStyle: WidgetPreferences.sentenceFontStyle,
@@ -834,14 +836,6 @@ final class WidgetSnapshotWriter {
         switch palette {
         case .editorial:
             return ["fandom": "#6F5F90", "relationship": "#A85C6B", "character": "#4D7C73", "freeform": "#8E8E93"]
-        case .pastel:
-            return ["fandom": "#9D8CC7", "relationship": "#D484A3", "character": "#6FB3A6", "freeform": "#8E8E93"]
-        case .vivid:
-            return ["fandom": "#8442D6", "relationship": "#D9327C", "character": "#129E8D", "freeform": "#8E8E93"]
-        case .nordic:
-            return ["fandom": "#687099", "relationship": "#9E5A6F", "character": "#3B8280", "freeform": "#8E8E93"]
-        case .vintage:
-            return ["fandom": "#6E5078", "relationship": "#9C4855", "character": "#5C7A52", "freeform": "#8E8E93"]
         case .accent:
             let fandomHex = BadgeColorTable.colors(
                 for: "", role: .fandom, palette: .accent, accent: accent
@@ -860,7 +854,7 @@ final class WidgetSnapshotWriter {
             ]
         case .monochrome, .semantic:
             return [:]
-        case .default, .tinted:
+        case .default:
             return WidgetThemeSnapshot.defaultBadgeRoleHexes
         }
     }

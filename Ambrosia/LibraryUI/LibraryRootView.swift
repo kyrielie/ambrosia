@@ -60,6 +60,28 @@ struct LibraryRootView: View {
         }
     }
 
+    private var librarySecondaryTextColor: Color {
+        switch prefs.libraryColorMode {
+        case .systemDefault:
+            return themeStore.resolvedSecondaryText(isDark: effectiveIsDark)
+        case .custom:
+            return libraryTextColor.opacity(0.72)
+        }
+    }
+
+    private var lastOpenedBookID: Int? {
+        var latestID: Int?
+        var latestDate = Date(timeIntervalSince1970: 0)
+        for (bookID, state) in displayController.bookStates {
+            guard state.lastOpenedDate.timeIntervalSince1970 > 0 else { continue }
+            if state.lastOpenedDate > latestDate {
+                latestDate = state.lastOpenedDate
+                latestID = bookID
+            }
+        }
+        return latestID
+    }
+
     var displayCount: Int {
         toolbarState.activeFilterResult?.totalCount ?? displayController.filteredCount ?? session.totalCount
     }
@@ -323,7 +345,18 @@ struct LibraryRootView: View {
         hasher.combine(displayController.rowContentEpoch)
         hasher.combine(themeStore.useInsetCards)
         hasher.combine(themeStore.showCardBorder)
-        hasher.combine(themeStore.rowDensity)
+        hasher.combine(themeStore.seedHue)
+        hasher.combine(themeStore.tintStrength)
+        hasher.combine(themeStore.accentHarmony)
+        hasher.combine(themeStore.badgeColorPalette)
+        hasher.combine(themeStore.badgePillStyle)
+        hasher.combine(themeStore.distinguishPlatonic)
+        hasher.combine(themeStore.firstShipMarker)
+        hasher.combine(themeStore.summaryLineLimit)
+        hasher.combine(themeStore.maxVisibleTags)
+        hasher.combine(themeStore.showRowStats)
+        hasher.combine(themeStore.showLastOpenedIndicator)
+        hasher.combine(lastOpenedBookID)
         hasher.combine(prefs.hideFanworksTagPill)
         hasher.combine(prefs.correctCalibreAmpEntities)
         hasher.combine(activeCollectionID)
@@ -337,7 +370,7 @@ struct LibraryRootView: View {
             items: displayController.items,
             selection: $selection,
             useInsetCards: themeStore.useInsetCards,
-            rowDensity: themeStore.rowDensity,
+            rowDensity: .comfortable,
             hairlineColor: libraryHairlineColor,
             contentVersion: rowContentVersion,
             scrollResetKey: scrollResetKey,
@@ -564,12 +597,14 @@ struct LibraryRootView: View {
 
     private var rowCardBackground: Color {
         if prefs.libraryColorMode == .custom {
-            return themeStore.useInsetCards ? libraryBGColor : .clear
+            return themeStore.useInsetCards
+                ? themeStore.resolvedCardBackground(isDark: effectiveIsDark)
+                : .clear
         }
         if themeStore.useInsetCards {
             return themeStore.resolvedCardBackground(isDark: effectiveIsDark)
         }
-        guard themeStore.surfacePalette != .default else {
+        guard themeStore.hasCustomSurface else {
             return .clear
         }
         return themeStore.resolvedCardBackground(isDark: effectiveIsDark)
@@ -620,13 +655,19 @@ struct LibraryRootView: View {
             onShowCollectionPicker: {
                 showCollectionPickerPopover(for: [book.id], itemID: id)
             },
-            includeContextMenu: false
+            includeContextMenu: false,
+            secondaryTextColor: librarySecondaryTextColor,
+            accentColor: themeStore.resolvedAccentColor(isDark: effectiveIsDark),
+            isLastOpened: themeStore.showLastOpenedIndicator && (book.id == lastOpenedBookID),
+            summaryLineLimit: themeStore.summaryLineLimit,
+            maxVisibleTags: themeStore.maxVisibleTags,
+            showRowStats: themeStore.showRowStats
         )
         .equatable()
         .modifier(RowCardStyleModifier(
             useInsetCards: themeStore.useInsetCards,
             showCardBorder: themeStore.showCardBorder,
-            rowDensity: themeStore.rowDensity,
+            rowDensity: .comfortable,
             cornerRadius: ChromeStyleDefaults.insetCardCornerRadius,
             background: rowCardBackground,
             hairlineColor: libraryHairlineColor
@@ -678,13 +719,17 @@ struct LibraryRootView: View {
             onShowCollectionPicker: {
                 showCollectionPickerPopover(for: series.works.map(\.id), itemID: id)
             },
-            includeContextMenu: false
+            includeContextMenu: false,
+            secondaryTextColor: librarySecondaryTextColor,
+            summaryLineLimit: themeStore.summaryLineLimit,
+            maxVisibleTags: themeStore.maxVisibleTags,
+            showRowStats: themeStore.showRowStats
         )
         .equatable()
         .modifier(RowCardStyleModifier(
             useInsetCards: themeStore.useInsetCards,
             showCardBorder: themeStore.showCardBorder,
-            rowDensity: themeStore.rowDensity,
+            rowDensity: .comfortable,
             cornerRadius: ChromeStyleDefaults.insetCardCornerRadius,
             background: rowCardBackground,
             hairlineColor: libraryHairlineColor

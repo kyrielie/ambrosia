@@ -61,7 +61,7 @@ struct ReaderAppearancePopoverView: View {
                     .foregroundStyle(.secondary)
 
                 HStack(spacing: 8) {
-                    ForEach(ReaderTheme.allCases) { theme in
+                    ForEach(ReaderTheme.selectableCases) { theme in
                         let isSelected = prefs.activeTheme == theme
                         let colors = theme.colorSet(for: prefs.effectiveIsDark)
                         Button {

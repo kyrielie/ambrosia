@@ -1,7 +1,7 @@
 import XCTest
 @testable import Ambrosia
 
-final class Pass8BlacklistResponsivenessAndSortTests: XCTestCase {
+final class Pass8BlocklistResponsivenessAndSortTests: XCTestCase {
 
     func testFacetSortOrderIncludesAllFourOrdersAndSQLClauses() {
         XCTAssertEqual(

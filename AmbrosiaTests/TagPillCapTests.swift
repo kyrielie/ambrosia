@@ -40,4 +40,20 @@ final class TagPillCapTests: XCTestCase {
         XCTAssertTrue(result.shown.isEmpty)
         XCTAssertEqual(result.hiddenCount, 0)
     }
+
+    func testCapAtZeroSixAndThirty() {
+        let input = pills(35)
+
+        let zero = TagPillDisplay.capped(input, max: 0)
+        XCTAssertTrue(zero.shown.isEmpty)
+        XCTAssertEqual(zero.hiddenCount, 35)
+
+        let six = TagPillDisplay.capped(input, max: 6)
+        XCTAssertEqual(six.shown.count, 6)
+        XCTAssertEqual(six.hiddenCount, 29)
+
+        let thirty = TagPillDisplay.capped(input, max: 30)
+        XCTAssertEqual(thirty.shown.count, 30)
+        XCTAssertEqual(thirty.hiddenCount, 5)
+    }
 }

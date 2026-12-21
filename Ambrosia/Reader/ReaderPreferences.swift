@@ -281,7 +281,14 @@ final class ReaderPreferences {
     }
     public func updateEffectiveColors() {
         let isDark = effectiveIsDark
-        let set = selectedTheme.colorSet(for: isDark)
+        let set: ThemeColorSet
+        if selectedTheme == .matchLibrary && Thread.isMainThread {
+            set = MainActor.assumeIsolated {
+                selectedTheme.resolvedColorSet(isDark: isDark)
+            }
+        } else {
+            set = selectedTheme.colorSet(for: isDark)
+        }
         suppressCosmeticBroadcast = true
         readerBackgroundColor = set.background
         readerTextColor = set.text
@@ -367,12 +374,6 @@ final class ReaderPreferences {
     }
 
     // MARK: - EPUB Export
-
-    var enableAdvancedEPUBExport: Bool {
-        didSet {
-            userDefaults.set(enableAdvancedEPUBExport, forKey: Keys.enableAdvancedEPUBExport)
-        }
-    }
 
     // MARK: - Reader application choice
 
@@ -647,7 +648,6 @@ final class ReaderPreferences {
         static let enableFullTextSearch        = true
         static let enableSemanticSearch        = true
         static let defaultSearchSortToRelevance = true
-        static let enableAdvancedEPUBExport    = false
         static let libraryColorMode            = LibraryColorMode.systemDefault
         static let libraryAppearanceMode       = LibraryAppearanceMode.system
         static let libraryLightBackgroundColor = "#FFFFFF"
@@ -719,7 +719,6 @@ final class ReaderPreferences {
         static let enableFullTextSearch        = "rp.enableFullTextSearch"
         static let enableSemanticSearch        = "rp.enableSemanticSearch"
         static let defaultSearchSortToRelevance = "rp.defaultSearchSortToRelevance"
-        static let enableAdvancedEPUBExport    = "rp.enableAdvancedEPUBExport"
         static let libraryColorMode            = "rp.libraryColorMode"
         static let libraryAppearanceMode       = "rp.libraryAppearanceMode"
         static let libraryLightBG              = "rp.libraryLightBG"
@@ -800,9 +799,6 @@ final class ReaderPreferences {
         defaultSearchSortToRelevance = ud.object(forKey: Keys.defaultSearchSortToRelevance) != nil
             ? ud.bool(forKey: Keys.defaultSearchSortToRelevance)
             : Defaults.defaultSearchSortToRelevance
-        enableAdvancedEPUBExport = ud.object(forKey: Keys.enableAdvancedEPUBExport) != nil
-            ? ud.bool(forKey: Keys.enableAdvancedEPUBExport)
-            : Defaults.enableAdvancedEPUBExport
         let rawAO3Order = ud.string(forKey: Keys.ao3WorkLayoutOrder) ?? Defaults.ao3WorkLayoutOrder.rawValue
         ao3WorkLayoutOrder = AO3WorkLayoutOrder(rawValue: rawAO3Order) ?? Defaults.ao3WorkLayoutOrder
 
@@ -810,7 +806,7 @@ final class ReaderPreferences {
         appearanceMode = AppearanceMode(rawValue: rawAppearanceMode) ?? Defaults.appearanceMode
 
         let rawSelectedTheme = ud.string(forKey: Keys.selectedTheme) ?? Defaults.selectedTheme.rawValue
-        selectedTheme = ReaderTheme(rawValue: rawSelectedTheme) ?? Defaults.selectedTheme
+        selectedTheme = ReaderTheme.fromStoredRawValue(rawSelectedTheme)
 
         if ud.object(forKey: Keys.highlightPalette) != nil {
             highlightPalette = HighlightPalette(rawValue: ud.integer(forKey: Keys.highlightPalette)) ?? Defaults.highlightPalette
@@ -1008,7 +1004,6 @@ final class ReaderPreferences {
             || enableSemanticSearch != Defaults.enableSemanticSearch
             || correctCalibreAmpEntities != Defaults.correctCalibreAmpEntities
             || defaultSearchSortToRelevance != Defaults.defaultSearchSortToRelevance
-            || enableAdvancedEPUBExport != Defaults.enableAdvancedEPUBExport
     }
 
     func resetReaderToDefaults() {
@@ -1081,7 +1076,6 @@ final class ReaderPreferences {
         enableSemanticSearch        = Defaults.enableSemanticSearch
         correctCalibreAmpEntities   = Defaults.correctCalibreAmpEntities
         defaultSearchSortToRelevance = Defaults.defaultSearchSortToRelevance
-        enableAdvancedEPUBExport    = Defaults.enableAdvancedEPUBExport
     }
 }
 

@@ -12,6 +12,7 @@ public enum AO3TagRole: UInt8, Sendable, CaseIterable, Hashable {
     case rating = 5
     case warning = 6
     case category = 7
+    case platonicRelationship = 8
 
     /// Converts a raw string (e.g. from `book_tags.tag_type`) into `AO3TagRole`.
     public static func from(rawType: String) -> AO3TagRole {
@@ -48,6 +49,7 @@ public enum AO3TagRole: UInt8, Sendable, CaseIterable, Hashable {
         case .rating:       return "Rating tag"
         case .warning:      return "Warning tag"
         case .category:     return "Category tag"
+        case .platonicRelationship: return "Platonic relationship tag"
         }
     }
 
@@ -57,7 +59,7 @@ public enum AO3TagRole: UInt8, Sendable, CaseIterable, Hashable {
         case .rating:   return .rating
         case .category: return .category
         case .warning:  return .warning
-        case .unknown, .relationship, .character, .fandom, .freeform:
+        case .unknown, .relationship, .platonicRelationship, .character, .fandom, .freeform:
             return .tag
         }
     }

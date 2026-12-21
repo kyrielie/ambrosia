@@ -113,6 +113,76 @@ enum VisibilityRuleEngine {
         let protectedByInteractionCount: Int
     }
 
+    private struct CompiledRule {
+        let rule: VisibilityRule
+        let exactNeedles: Set<String>
+        let containsNeedles: [String]
+        let isActive: Bool
+
+        init(rule: VisibilityRule, tagExpansions: [String: [String]]) {
+            self.rule = rule
+            let needle = rule.value.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !needle.isEmpty else {
+                self.exactNeedles = []
+                self.containsNeedles = []
+                self.isActive = false
+                return
+            }
+
+            let expanded: [String]
+            if rule.field == .tag, let values = tagExpansions[needle], !values.isEmpty {
+                expanded = values
+            } else {
+                expanded = [needle]
+            }
+
+            switch rule.matchMode {
+            case .exact:
+                self.exactNeedles = Set(expanded.map { $0.lowercased() })
+                self.containsNeedles = []
+                self.isActive = !self.exactNeedles.isEmpty
+            case .contains:
+                self.exactNeedles = []
+                self.containsNeedles = expanded.map { $0.lowercased() }
+                self.isActive = !self.containsNeedles.isEmpty
+            }
+        }
+
+        func matches(_ work: WorkInput) -> Bool {
+            guard isActive else { return false }
+
+            let candidates: [String]
+            switch rule.field {
+            case .tag:
+                candidates = work.tags
+            case .author:
+                candidates = work.authors
+            case .series:
+                candidates = work.seriesNames
+            case .workID:
+                candidates = work.workID.map { [$0] } ?? []
+            case .calibreID:
+                candidates = [String(work.calibreID)]
+            case .rating:
+                candidates = work.rating.map { [$0] } ?? []
+            case .warning:
+                candidates = work.warnings
+            case .title:
+                candidates = work.title.isEmpty ? [] : [work.title]
+            }
+
+            switch rule.matchMode {
+            case .exact:
+                return candidates.contains { exactNeedles.contains($0.lowercased()) }
+            case .contains:
+                return candidates.contains { candidate in
+                    let lower = candidate.lowercased()
+                    return containsNeedles.contains { lower.contains($0) }
+                }
+            }
+        }
+    }
+
     static func evaluateBlockedIDs(
         works: [WorkInput],
         rules: [VisibilityRule],
@@ -120,23 +190,29 @@ enum VisibilityRuleEngine {
         keepInteractedWorksVisible: Bool,
         tagExpansions: [String: [String]] = [:]
     ) -> (blockedIDs: Set<Int>, protectedCount: Int) {
-        let enabledRules = rules.filter { $0.enabled && !$0.value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-        let blockRules = enabledRules.filter { $0.ruleType == .block }
+        let blockRules = rules
+            .filter { $0.enabled && $0.ruleType == .block }
+            .map { CompiledRule(rule: $0, tagExpansions: tagExpansions) }
+            .filter(\.isActive)
         guard !blockRules.isEmpty else { return ([], 0) }
-        let allowRules = enabledRules.filter { $0.ruleType == .allow }
+
+        let allowRules = rules
+            .filter { $0.enabled && $0.ruleType == .allow }
+            .map { CompiledRule(rule: $0, tagExpansions: tagExpansions) }
+            .filter(\.isActive)
 
         var blocked: Set<Int> = []
         var protectedCount = 0
 
         for work in works {
-            let matchesBlock = blockRules.contains { matches($0, work: work, tagExpansions: tagExpansions) }
+            let matchesBlock = blockRules.contains { $0.matches(work) }
             guard matchesBlock else { continue }
 
             if keepInteractedWorksVisible && protectedIDs.contains(work.calibreID) {
                 protectedCount += 1
                 continue
             }
-            if allowRules.contains(where: { matches($0, work: work, tagExpansions: tagExpansions) }) {
+            if allowRules.contains(where: { $0.matches(work) }) {
                 continue
             }
             blocked.insert(work.calibreID)
@@ -152,31 +228,44 @@ enum VisibilityRuleEngine {
         keepInteractedWorksVisible: Bool,
         tagExpansions: [String: [String]] = [:]
     ) -> ImpactPreview {
-        let before = evaluateBlockedIDs(
-            works: works,
-            rules: existingRules,
-            protectedIDs: protectedIDs,
-            keepInteractedWorksVisible: keepInteractedWorksVisible,
-            tagExpansions: tagExpansions
-        )
-        let after = evaluateBlockedIDs(
-            works: works,
-            rules: existingRules + [candidate],
-            protectedIDs: protectedIDs,
-            keepInteractedWorksVisible: keepInteractedWorksVisible,
-            tagExpansions: tagExpansions
-        )
+        let compiledCandidate = CompiledRule(rule: candidate, tagExpansions: tagExpansions)
+        guard candidate.enabled, compiledCandidate.isActive else {
+            return ImpactPreview(matchingCount: 0, newlyHiddenCount: 0, protectedByInteractionCount: 0)
+        }
 
-        let matchingWorks = works.filter { matches(candidate, work: $0, tagExpansions: tagExpansions) }
-        let newlyHidden = after.blockedIDs.subtracting(before.blockedIDs).count
-        let protectedMatches = keepInteractedWorksVisible
-            ? matchingWorks.filter { protectedIDs.contains($0.calibreID) }.count
-            : 0
+        let existingBlockRules = existingRules
+            .filter { $0.enabled && $0.ruleType == .block }
+            .map { CompiledRule(rule: $0, tagExpansions: tagExpansions) }
+            .filter(\.isActive)
+        let allowRules = existingRules
+            .filter { $0.enabled && $0.ruleType == .allow }
+            .map { CompiledRule(rule: $0, tagExpansions: tagExpansions) }
+            .filter(\.isActive)
+
+        var matchingCount = 0
+        var newlyHiddenCount = 0
+        var protectedByInteractionCount = 0
+
+        for work in works {
+            guard compiledCandidate.matches(work) else { continue }
+            matchingCount += 1
+
+            if keepInteractedWorksVisible && protectedIDs.contains(work.calibreID) {
+                protectedByInteractionCount += 1
+                continue
+            }
+            if allowRules.contains(where: { $0.matches(work) }) {
+                continue
+            }
+            if !existingBlockRules.contains(where: { $0.matches(work) }) {
+                newlyHiddenCount += 1
+            }
+        }
 
         return ImpactPreview(
-            matchingCount: matchingWorks.count,
-            newlyHiddenCount: newlyHidden,
-            protectedByInteractionCount: protectedMatches
+            matchingCount: matchingCount,
+            newlyHiddenCount: newlyHiddenCount,
+            protectedByInteractionCount: protectedByInteractionCount
         )
     }
 
@@ -185,11 +274,12 @@ enum VisibilityRuleEngine {
         rules: [VisibilityRule],
         tagExpansions: [String: [String]] = [:]
     ) -> VisibilityRule? {
-        rules.first { rule in
-            rule.enabled
-                && rule.ruleType == .block
-                && matches(rule, work: work, tagExpansions: tagExpansions)
+        for rule in rules where rule.enabled && rule.ruleType == .block {
+            if CompiledRule(rule: rule, tagExpansions: tagExpansions).matches(work) {
+                return rule
+            }
         }
+        return nil
     }
 
     static func matches(
@@ -197,45 +287,6 @@ enum VisibilityRuleEngine {
         work: WorkInput,
         tagExpansions: [String: [String]] = [:]
     ) -> Bool {
-        let needle = rule.value.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !needle.isEmpty else { return false }
-
-        let candidates: [String]
-        switch rule.field {
-        case .tag:
-            candidates = work.tags
-        case .author:
-            candidates = work.authors
-        case .series:
-            candidates = work.seriesNames
-        case .workID:
-            candidates = work.workID.map { [$0] } ?? []
-        case .calibreID:
-            candidates = [String(work.calibreID)]
-        case .rating:
-            candidates = work.rating.map { [$0] } ?? []
-        case .warning:
-            candidates = work.warnings
-        case .title:
-            candidates = work.title.isEmpty ? [] : [work.title]
-        }
-
-        let needles: [String]
-        if rule.field == .tag, let expanded = tagExpansions[needle], !expanded.isEmpty {
-            needles = expanded
-        } else {
-            needles = [needle]
-        }
-
-        switch rule.matchMode {
-        case .exact:
-            return candidates.contains { candidate in
-                needles.contains { candidate.caseInsensitiveCompare($0) == .orderedSame }
-            }
-        case .contains:
-            return candidates.contains { candidate in
-                needles.contains { candidate.localizedCaseInsensitiveContains($0) }
-            }
-        }
+        CompiledRule(rule: rule, tagExpansions: tagExpansions).matches(work)
     }
 }

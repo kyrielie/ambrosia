@@ -3,7 +3,6 @@ import SwiftUI
 
 struct WidgetSettingsTab: View {
     @Environment(LibrarySession.self) private var session
-    @Environment(\.colorScheme) private var colorScheme
 
     @State private var defaultStyle: WidgetStyle = WidgetDefaultStylePreference.current()
     @State private var ratingCeiling: WidgetRatingCeiling = WidgetRatingCeilingPreference.current()
@@ -80,9 +79,6 @@ struct WidgetSettingsTab: View {
                     triggerForceRefresh()
                 }
 
-                Text("Each library keeps its own cached widget snapshot on disk so switching libraries never clears pinned or All Libraries widgets.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
 
             Section("Random Books & Discovery") {
@@ -168,11 +164,6 @@ struct WidgetSettingsTab: View {
                         }
                     }
 
-                    if quoteField == .fulltext {
-                        Text("Samples indexed passages from PassageDatabase without unpacking EPUBs. Defaulting to Liked or Completed works avoids spoilers.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
                 }
 
                 Picker("Sentence Paper", selection: $sentencePaperStyle) {
@@ -263,12 +254,6 @@ struct WidgetSettingsTab: View {
                     triggerStyleRefresh(affectedKinds: WidgetKindID.rotatingKinds)
                 }
 
-                Text(
-                    "Controls how often Plain Sentence, Random Book, Read Later, and Random Freeform Tag "
-                        + "rotate to a new item. Reading stats always refresh when you read."
-                )
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
 
             Section("Desktop Widget Style") {
@@ -283,8 +268,6 @@ struct WidgetSettingsTab: View {
                     triggerStyleRefresh()
                 }
 
-                livePreviewStrip
-                    .padding(.top, 6)
             }
 
             Section("Desktop Privacy & Content") {
@@ -298,12 +281,6 @@ struct WidgetSettingsTab: View {
                     triggerForceRefresh()
                 }
 
-                Text(
-                    "Works rated above this ceiling, blocked works, skipped works, "
-                        + "duplicate losers, and blocked tag rules are never shown in desktop widgets."
-                )
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
 
             Section("Sync & Diagnostics") {
@@ -378,92 +355,4 @@ struct WidgetSettingsTab: View {
         }
     }
 
-    private var livePreviewStrip: some View {
-        let accent = ThemePaletteStore.shared.appAccentPalette
-        let surface = ThemePaletteStore.shared.surfacePalette
-        let theme = WidgetThemeSnapshot(
-            surfaceLightHex: surface.lightHexSet?.cardBackground ?? "#FFFFFF",
-            surfaceDarkHex: surface.darkHexSet?.cardBackground ?? "#242426",
-            accentPrimaryHex: accent.primaryHex ?? "#2F6690",
-            accentSecondaryHex: accent.secondaryHex ?? "#7EC8E3",
-            romanticBarHex: "#EC4899",
-            platonicBarHex: "#3B82F6",
-            readerBgLightHex: ReaderPreferences.shared.selectedTheme.light.background,
-            readerBgDarkHex: ReaderPreferences.shared.selectedTheme.dark.background,
-            readerFgLightHex: ReaderPreferences.shared.selectedTheme.light.text,
-            readerFgDarkHex: ReaderPreferences.shared.selectedTheme.dark.text,
-            readerFontFamily: ReaderPreferences.shared.fontFamily,
-            readerTextAlignment: ReaderPreferences.shared.textAlignment.rawValue,
-            highlightColors: [:],
-            defaultWidgetStyle: defaultStyle,
-            vibrantPaletteKey: String(describing: accent)
-        )
-
-        return HStack(spacing: 10) {
-            ForEach(WidgetStyle.allCases) { style in
-                let palette = WidgetStylePalette.resolve(
-                    style: style,
-                    colorScheme: colorScheme,
-                    renderMode: .fullColor,
-                    theme: theme
-                )
-                Button {
-                    defaultStyle = style
-                } label: {
-                    previewCard(style: style, palette: palette, isSelected: defaultStyle == style)
-                }
-                .buttonStyle(.plain)
-            }
-        }
-    }
-
-    private func previewCard(style: WidgetStyle, palette: WidgetStylePalette, isSelected: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(style.displayName)
-                .font(.system(size: 10, weight: .bold))
-                .foregroundStyle(Color(widgetHex: palette.secondaryTextHex))
-
-            Text("The Stars Between Chapters")
-                .font(style == .ao3 ? .custom("Georgia", size: 11).weight(.semibold) : .system(size: 11, weight: .semibold))
-                .foregroundStyle(Color(widgetHex: style == .ao3 ? palette.accentHex : palette.primaryTextHex))
-                .lineLimit(2)
-
-            Spacer(minLength: 2)
-
-            RoundedRectangle(cornerRadius: 3)
-                .fill(Color(widgetHex: palette.accentHex))
-                .frame(height: palette.progressHeight)
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity, minHeight: 84, alignment: .topLeading)
-        .background {
-            if palette.usesMaterialCanvas {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(.ultraThinMaterial)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(Color(widgetHex: palette.canvasBackgroundHex).opacity(0.10))
-                    )
-            } else if palette.canvasGradientHexes.count >= 2 {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: palette.canvasGradientHexes.map { Color(widgetHex: $0) },
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-            } else {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(Color(widgetHex: palette.canvasBackgroundHex))
-            }
-        }
-        .overlay {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(
-                    isSelected ? Color.accentColor : Color(widgetHex: palette.borderHex).opacity(palette.borderOpacity),
-                    lineWidth: isSelected ? 2 : 1
-                )
-        }
-    }
 }

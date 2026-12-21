@@ -47,6 +47,14 @@ extension ReaderPreferences {
         let theme = activeTheme ?? (ReaderTheme.current(bg: readerBackgroundColor, fg: readerTextColor) ?? .parchment)
         let paragraphIndentVar = paragraphIndent.map { "--ambrosia-paragraph-indent: \($0)em;" } ?? ""
         let isDark = effectiveIsDark
+        let colorSet: ThemeColorSet
+        if theme == .matchLibrary && Thread.isMainThread {
+            colorSet = MainActor.assumeIsolated {
+                theme.resolvedColorSet(isDark: isDark)
+            }
+        } else {
+            colorSet = theme.colorSet(for: isDark)
+        }
         let hlHexSet = highlightPalette.hexSet(isDark: isDark)
         let hlOpacity = isDark ? "82%" : "72%"
         return """
@@ -62,10 +70,10 @@ extension ReaderPreferences {
         --ambrosia-padding-v: \(paddingV)px;
         --ambrosia-max-width: \(maxWidth)px;
         --ambrosia-link-pointer-events: \(allowReaderLinkClicks ? "auto" : "none");
-        --ao3-preface-border-color: \(theme.prefaceBorderColor);
-        --ao3-preface-background-color: \(theme.prefaceBackgroundColor);
+        --ao3-preface-border-color: \(colorSet.prefaceBorder);
+        --ao3-preface-background-color: \(colorSet.prefaceBackground);
         --ao3-preface-text-color: \(readerTextColor);
-        --ao3-preface-label-color: \(theme.prefaceLabelColor);
+        --ao3-preface-label-color: \(colorSet.prefaceLabel);
         --ambrosia-hl-yellow: \(hlHexSet.yellow);
         --ambrosia-hl-red: \(hlHexSet.red);
         --ambrosia-hl-green: \(hlHexSet.green);

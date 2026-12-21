@@ -2,15 +2,8 @@
 import AppKit
 import SwiftUI
 
-/// Unified Appearance & Theming tab in Settings:
-/// - App Appearance Mode (`System` / `Light` / `Dark`)
-/// - Surface Palettes (`System Default`, `Slate`, `Sepia`, `Forest`, `Berry`, `Rosé Pine`, etc.)
-///   with multi-chip swatches, Light/Dark live preview toggle, and background override
-/// - Inset card corner style, Filter ribbon style, and Filter tag boldness
-/// - Accent Color Palettes (12 curated two-tone presets + System Default)
-/// - Tag Pill / Badge Color Palettes (10 curated & semantic palettes)
-///   with multi-chip swatches and live AO3 pill strip
-/// - Highlight Palettes (9 WCAG AA palettes) with live 5-chip Light + Dark preview
+/// Streamlined Appearance & Theming tab in Settings driven by the OKLCH
+/// Surface & Accent Wheel, decoupled tag pill controls, and live dual-card preview.
 struct AppearanceSettingsTab: View {
     private enum PreviewAppearance: String, CaseIterable, Identifiable {
         case live
@@ -28,18 +21,11 @@ struct AppearanceSettingsTab: View {
     }
 
     @Bindable private var prefs = ReaderPreferences.shared
-    @State private var showResetAppearanceConfirmation: Bool = false
     @Bindable private var themeStore = ThemePaletteStore.shared
     @Environment(\.colorScheme) private var systemColorScheme
-    @Namespace private var a11y
 
     @State private var previewAppearance: PreviewAppearance = .live
-    @State private var lightBG: Color = Color(hex: ReaderPreferences.shared.libraryLightBackgroundColor) ?? .white
-    @State private var lightText: Color = Color(hex: ReaderPreferences.shared.libraryLightTextColor) ?? .black
-    @State private var darkBG: Color = Color(hex: ReaderPreferences.shared.libraryDarkBackgroundColor)
-        ?? Color(nsColor: .windowBackgroundColor)
-    @State private var darkText: Color = Color(hex: ReaderPreferences.shared.libraryDarkTextColor)
-        ?? Color(nsColor: .labelColor)
+    @State private var showResetAppearanceConfirmation: Bool = false
 
     private var effectiveIsDark: Bool {
         switch prefs.libraryAppearanceMode {
@@ -57,53 +43,31 @@ struct AppearanceSettingsTab: View {
         }
     }
 
+    private var previewSurface: OKLCHDerivedSurface {
+        themeStore.resolvedDerivedSurface(isDark: previewIsDark)
+    }
+
     var body: some View {
         Form {
-            // 1. Color Scheme
+            // 1. Interface Appearance
             Section {
-                Picker("Color scheme", selection: $prefs.libraryAppearanceMode) {
+                Picker("Color Scheme", selection: $prefs.libraryAppearanceMode) {
                     ForEach(LibraryAppearanceMode.allCases) { mode in
                         Text(mode.label).tag(mode)
                     }
                 }
+                .pickerStyle(.segmented)
             } header: {
                 Label("Interface Appearance", systemImage: "circle.lefthalf.filled").font(.headline)
-            } footer: {
-                Text("Controls whether library windows and chrome follow macOS or stay Light/Dark.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
 
-            // 2. Surface Palette & Chrome
+            // 2. Surface & Accent Wheel + Dual Contrasting Live Preview
             Section {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 8)], spacing: 8) {
-                    ForEach(SurfacePalette.allCases) { palette in
-                        surfaceSwatchButton(palette)
-                    }
-                    customSurfaceButton
-                }
-                .padding(.vertical, 4)
-
-                if prefs.libraryColorMode == .custom {
-                    customColourPairs
-                } else if themeStore.surfacePalette != .default,
-                          themeStore.appAccentPalette != themeStore.surfacePalette.matchingAccent {
-                    HStack {
-                        Text("Pair with \(themeStore.surfacePalette.matchingAccent.displayName) accent")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                        Button("Match Accent") {
-                            themeStore.appAccentPalette = themeStore.surfacePalette.matchingAccent
-                        }
-                        .controlSize(.small)
-                    }
-                }
-
-                surfacePreviewCard
+                OKLCHColorWheelView(isDark: previewIsDark)
+                dualPreviewCards
             } header: {
                 HStack {
-                    Label("Surface Palette", systemImage: "rectangle.3.group").font(.headline)
+                    Label("Surface & Accent", systemImage: "paintpalette").font(.headline)
                     Spacer()
                     Picker("Preview appearance", selection: $previewAppearance) {
                         ForEach(PreviewAppearance.allCases) { mode in
@@ -115,103 +79,101 @@ struct AppearanceSettingsTab: View {
                     .controlSize(.mini)
                     .frame(width: 150)
                 }
-            } footer: {
-                Text(
-                    "Tints library and card surfaces with coordinated container-to-card contrast, " +
-                    "independent of the Reader paper theme."
-                )
-                .font(.caption)
-                .foregroundStyle(.secondary)
             }
 
-            // 2b. Library & Window Chrome
+            // 3. Library & Window Chrome
             Section {
-                Picker("Row style", selection: $themeStore.useInsetCards) {
+                Picker("Row Style", selection: $themeStore.useInsetCards) {
                     Text("List").tag(false)
                     Text("Cards").tag(true)
                 }
                 .pickerStyle(.segmented)
 
-                Picker("Row density", selection: $themeStore.rowDensity) {
-                    ForEach(RowDensity.allCases) { density in
-                        Text(density.displayName).tag(density)
-                    }
-                }
-                .pickerStyle(.segmented)
-
-                if themeStore.useInsetCards {
-                    Toggle("Card hairline border", isOn: $themeStore.showCardBorder)
-                }
-
-                Picker("Filter ribbon", selection: $themeStore.filterBarStyle) {
+                Picker("Filter Ribbon", selection: $themeStore.filterBarStyle) {
                     ForEach(FilterBarStyle.allCases) { style in
                         Text(style.displayName).tag(style)
                     }
                 }
-                Text(themeStore.filterBarStyle.summaryDescription)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
 
-                Toggle("Tint library titlebar", isOn: $themeStore.tintLibraryTitlebar)
-                    .disabled(prefs.libraryColorMode == .custom || themeStore.surfacePalette == .default)
-                    .help("Available when using a named surface palette in standard library color mode.")
+                Toggle("Tint Library Titlebar", isOn: $themeStore.tintLibraryTitlebar)
+                    .disabled(!themeStore.hasCustomSurface)
 
-                Picker("Reader titlebar", selection: $themeStore.readerToolbarStyle) {
-                    ForEach(ReaderToolbarStyle.allCases) { style in
-                        Text(style.displayName).tag(style)
-                    }
+                HStack {
+                    Text("Summary Lines")
+                    Spacer()
+                    Slider(
+                        value: Binding(
+                            get: { Double(themeStore.summaryLineLimit) },
+                            set: { themeStore.summaryLineLimit = Int(round($0)) }
+                        ),
+                        in: 0...10,
+                        step: 1
+                    )
+                    .frame(width: 150)
+                    Text(themeStore.summaryLineLimit == 0 ? "Hidden" : "\(themeStore.summaryLineLimit)")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .frame(width: 44, alignment: .trailing)
                 }
-                Text(themeStore.readerToolbarStyle.summaryDescription)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+
+                HStack {
+                    Text("Max Visible Tags")
+                    Spacer()
+                    Slider(
+                        value: Binding(
+                            get: { Double(themeStore.maxVisibleTags) },
+                            set: { themeStore.maxVisibleTags = Int(round($0)) }
+                        ),
+                        in: 0...30,
+                        step: 1
+                    )
+                    .frame(width: 150)
+                    Text(themeStore.maxVisibleTags == 0 ? "Hidden" : "\(themeStore.maxVisibleTags)")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .frame(width: 44, alignment: .trailing)
+                }
+
+                Toggle("Show Stats & Dates", isOn: $themeStore.showRowStats)
+                Toggle("Last-Opened Indicator (›)", isOn: $themeStore.showLastOpenedIndicator)
+                Toggle("Hide \"Fanworks\" / Archive Tag Pill", isOn: $prefs.hideFanworksTagPill)
             } header: {
                 Label("Library & Window Chrome", systemImage: "macwindow").font(.headline)
             }
 
-            // 3. Accent Color
+            // 4. Tag Pills & Relationships
             Section {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 8)], spacing: 8) {
-                    ForEach(AppAccentPalette.allCases) { accent in
-                        accentSwatchButton(accent)
+                Picker("Pill Style", selection: $themeStore.badgePillStyle) {
+                    ForEach(BadgePillStyle.allCases) { style in
+                        Text(style.displayName).tag(style)
                     }
                 }
-                .padding(.vertical, 4)
+                .pickerStyle(.segmented)
 
-                Toggle("Match Heart & Read Later buttons to accent palette", isOn: $themeStore.useThemeActionIconColors)
-                    .disabled(themeStore.appAccentPalette == .default)
-                    .help("When off, Heart uses semantic red and Save for Later uses semantic yellow.")
-            } header: {
-                Label("Accent Color", systemImage: "eyedropper").font(.headline)
-            } footer: {
-                Text(
-                    "Sets the app-wide accent tint for progress bars, controls, and Accent-mode tag pills. " +
-                    "Heart (red) and Save for Later (yellow) stay semantic by default."
-                )
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            }
-
-            // 5. Tag Pill / Badge Colors
-            Section {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 135), spacing: 8)], spacing: 8) {
-                    ForEach(BadgeColorPalette.allCases) { palette in
-                        badgeSwatchButton(palette)
+                Picker("Tag Colors", selection: $themeStore.badgeColorPalette) {
+                    ForEach(BadgeColorPalette.pickerOrder) { palette in
+                        Text(palette.displayName).tag(palette)
                     }
                 }
-                .padding(.vertical, 4)
 
-                Text(themeStore.badgeColorPalette.summaryDescription)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Toggle("Distinguish Platonic (&) vs. Romantic (/)", isOn: $themeStore.distinguishPlatonic)
 
-                badgePreviewStrip
+                Picker("First-Listed Ship Marker", selection: $themeStore.firstShipMarker) {
+                    ForEach(FirstShipMarkerStyle.allCases) { style in
+                        Text(style.displayName).tag(style)
+                    }
+                }
+                .pickerStyle(.segmented)
+
+                Toggle("Match Heart & Read Later Icons to Accent", isOn: $themeStore.useThemeActionIconColors)
+                    .disabled(!themeStore.hasCustomSurface && themeStore.appAccentPalette == .default)
             } header: {
-                Label("Tag Pill Colors", systemImage: "tag").font(.headline)
+                Label("Tag Pills & Relationships", systemImage: "tag").font(.headline)
             }
 
-            // 6. Highlight Palette
+            // 5. Reader Highlight Palette
             Section {
-                Picker("Highlight palette", selection: $prefs.highlightPalette) {
+                Picker("Highlight Palette", selection: $prefs.highlightPalette) {
                     ForEach(HighlightPalette.allCases) { palette in
                         Text(palette.displayName).tag(palette)
                     }
@@ -220,16 +182,9 @@ struct AppearanceSettingsTab: View {
                 highlightPreviewRow
             } header: {
                 Label("Reader Highlight Palette", systemImage: "highlighter").font(.headline)
-            } footer: {
-                Text(
-                    "Re-tints all existing highlights live across open Reader windows, " +
-                    "the Annotations Sidebar, and the Annotations Browser. Dark-mode swatches meet WCAG AA contrast."
-                )
-                .font(.caption)
-                .foregroundStyle(.secondary)
             }
 
-            // 7. Reset
+            // 6. Reset
             Section {
                 HStack {
                     Spacer()
@@ -240,10 +195,9 @@ struct AppearanceSettingsTab: View {
             }
         }
         .formStyle(.grouped)
-        .tint(themeStore.appAccentPalette == .default ? nil : themeStore.appAccentPalette.primaryColor)
-        .onAppear {
-            syncCustomColours()
-        }
+        .tint(themeStore.hasCustomSurface || themeStore.appAccentPalette != .default
+              ? themeStore.resolvedAccentColor(isDark: effectiveIsDark)
+              : nil)
         .confirmationDialog(
             "Reset Appearance to Defaults?",
             isPresented: $showResetAppearanceConfirmation,
@@ -254,493 +208,237 @@ struct AppearanceSettingsTab: View {
                 prefs.highlightPalette = .default
                 prefs.libraryAppearanceMode = .system
                 prefs.libraryColorMode = .systemDefault
-                syncCustomColours()
             }
             Button("Cancel", role: .cancel) { }
         } message: {
-            Text("Surface, accent, tag, and highlight palettes will be restored to their default values.")
+            Text("Surface, accent, tag pill, row layout, and highlight settings will be restored to defaults.")
         }
     }
 
-    // MARK: - Custom Color Pickers
+    // MARK: - Dual Contrasting Live Work Preview Cards
 
-    @ViewBuilder
-    private var customColourPairs: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            colourPairRow(
-                label: "Light mode",
-                bg: $lightBG, text: $lightText,
-                onBGChange: { prefs.libraryLightBackgroundColor = $0 },
-                onTextChange: { prefs.libraryLightTextColor = $0 }
-            )
-            Divider()
-            colourPairRow(
-                label: "Dark mode",
-                bg: $darkBG, text: $darkText,
-                onBGChange: { prefs.libraryDarkBackgroundColor = $0 },
-                onTextChange: { prefs.libraryDarkTextColor = $0 }
-            )
-        }
+    private struct PreviewWorkCard {
+        let title: String
+        let author: String
+        let stats: String
+        let summary: String
+        let tags: [(String, AO3TagRole, Bool)]
+        let isLiked: Bool
+        let isReadLater: Bool
+        let isLastOpened: Bool
     }
 
-    @ViewBuilder
-    private func colourPairRow(
-        label: String,
-        bg: Binding<Color>, text: Binding<Color>,
-        onBGChange: @escaping (String) -> Void,
-        onTextChange: @escaping (String) -> Void
-    ) -> some View {
-        HStack(spacing: 16) {
-            Text(label)
-                .font(.subheadline)
-                .frame(width: 80, alignment: .leading)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Background").font(.caption).foregroundStyle(.tertiary)
-                    .accessibilityLabeledPair(role: .label, id: "\(label)-bg", in: a11y)
-                ColorPicker("", selection: bg, supportsOpacity: false).labelsHidden()
-                    .accessibilityLabel("\(label) mode background color")
-                    .accessibilityLabeledPair(role: .content, id: "\(label)-bg", in: a11y)
-                    .onChange(of: bg.wrappedValue) { _, newColor in
-                        if let hex = newColor.hexString { onBGChange(hex) }
-                    }
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Text").font(.caption).foregroundStyle(.tertiary)
-                    .accessibilityLabeledPair(role: .label, id: "\(label)-text", in: a11y)
-                ColorPicker("", selection: text, supportsOpacity: false).labelsHidden()
-                    .accessibilityLabel("\(label) mode text color")
-                    .accessibilityLabeledPair(role: .content, id: "\(label)-text", in: a11y)
-                    .onChange(of: text.wrappedValue) { _, newColor in
-                        if let hex = newColor.hexString { onTextChange(hex) }
-                    }
-            }
-
-            RoundedRectangle(cornerRadius: 6)
-                .fill(bg.wrappedValue)
-                .frame(width: 64, height: 34)
-                .overlay(
-                    Text("Aa")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundColor(text.wrappedValue)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 6)
-                        .stroke(Color(nsColor: .separatorColor), lineWidth: 0.5)
-                )
-
-            contrastBadge(background: bg.wrappedValue, foreground: text.wrappedValue)
-        }
+    private struct PreviewPalette {
+        let cardBg: Color
+        let primaryText: Color
+        let secondaryText: Color
+        let hairline: Color
+        let accent: Color
+        let surface: OKLCHDerivedSurface
     }
 
-    private func contrastBadge(background: Color, foreground: Color) -> some View {
-        let ratio = NSColor(background).contrastRatio(against: NSColor(foreground))
-        let label: String
-        let badgeColor: Color
-        if ratio >= 7.0 {
-            label = String(format: "AAA %.1f:1", ratio)
-            badgeColor = .green
-        } else if ratio >= 4.5 {
-            label = String(format: "AA %.1f:1", ratio)
-            badgeColor = .green
-        } else {
-            label = String(format: "Low %.1f:1", ratio)
-            badgeColor = .orange
+    private var dualPreviewCards: some View {
+        let surface = previewSurface
+        let palette = PreviewPalette(
+            cardBg: Color(hex: surface.card) ?? Color(nsColor: .controlBackgroundColor),
+            primaryText: Color(hex: surface.text) ?? .primary,
+            secondaryText: Color(hex: surface.secondaryText) ?? .secondary,
+            hairline: Color(hex: surface.hairline) ?? Color(nsColor: .separatorColor),
+            accent: Color(hex: surface.accent) ?? .accentColor,
+            surface: surface
+        )
+        let listBg = Color(hex: surface.list) ?? Color(nsColor: .controlBackgroundColor)
+        let firstWork = PreviewWorkCard(
+            title: "The Lantern Keeper's Almanac",
+            author: "marigold_ink",
+            stats: "14/14 · 48.2k words · Updated 2026-09-12",
+            summary: """
+            Three winters after the coastal signal towers went dark, two estranged archivists rebuild the harbour index one margin note at a time.
+            """,
+            tags: [
+                ("Teen And Up Audiences", .rating, false),
+                ("No Archive Warnings Apply", .warning, false),
+                ("Gen", .category, false),
+                ("Harbour Chronicles", .fandom, false),
+                ("Linnea & Tomas", .platonicRelationship, true),
+                ("Found Family", .freeform, false),
+                ("Quiet Winter", .freeform, false),
+                ("Slow Pace", .freeform, false)
+            ],
+            isLiked: true,
+            isReadLater: false,
+            isLastOpened: true
+        )
+        let secondWork = PreviewWorkCard(
+            title: "Ashes of the Velvet Meridian",
+            author: "vesper_clause",
+            stats: "22/? · 112.4k words · Updated 2026-11-04",
+            summary: """
+            When the final treaty collapses at midnight, the only two negotiators left inside the embassy must decide which secrets survive the fire.
+            """,
+            tags: [
+                ("Explicit", .rating, false),
+                ("Major Character Death", .warning, false),
+                ("M/M", .category, false),
+                ("Meridian Accord", .fandom, false),
+                ("Julian / Cassian", .relationship, true),
+                ("Political Intrigue", .freeform, false),
+                ("Angst", .freeform, false),
+                ("Hurt/Comfort", .freeform, false)
+            ],
+            isLiked: false,
+            isReadLater: true,
+            isLastOpened: false
+        )
+
+        return VStack(spacing: themeStore.useInsetCards ? 8 : 0) {
+            previewWorkCard(firstWork, palette: palette)
+
+            if !themeStore.useInsetCards {
+                Rectangle()
+                    .fill(palette.hairline)
+                    .frame(height: 1)
+            }
+
+            previewWorkCard(secondWork, palette: palette)
         }
-        return Text(label)
-            .font(.caption2.weight(.medium))
-            .padding(.horizontal, 6)
-            .padding(.vertical, 3)
-            .background(badgeColor.opacity(0.14))
-            .foregroundStyle(badgeColor)
-            .clipShape(Capsule())
-    }
-
-    private func syncCustomColours() {
-        lightBG = Color(hex: prefs.libraryLightBackgroundColor) ?? .white
-        lightText = Color(hex: prefs.libraryLightTextColor) ?? .black
-        darkBG = Color(hex: prefs.libraryDarkBackgroundColor) ?? Color(nsColor: .windowBackgroundColor)
-        darkText = Color(hex: prefs.libraryDarkTextColor) ?? Color(nsColor: .labelColor)
-    }
-
-    // MARK: - Previews
-
-    private var surfacePreviewCard: some View {
-        let isDark = previewIsDark
-        let bg: Color = {
-            switch prefs.libraryColorMode {
-            case .systemDefault:
-                return themeStore.resolvedListBackground(isDark: isDark)
-            case .custom:
-                return isDark ? darkBG : lightBG
-            }
-        }()
-        let toolbar: Color = {
-            if prefs.libraryColorMode == .systemDefault,
-               themeStore.tintLibraryTitlebar,
-               themeStore.surfacePalette != .default {
-                return themeStore.resolvedToolbarBackground(isDark: isDark)
-            }
-            return Color(nsColor: .windowBackgroundColor)
-        }()
-        let card: Color = {
-            if prefs.libraryColorMode == .custom {
-                return isDark ? darkBG : lightBG
-            }
-            return themeStore.resolvedCardBackground(isDark: isDark)
-        }()
-        let textColor: Color = {
-            if prefs.libraryColorMode == .custom {
-                return isDark ? darkText : lightText
-            }
-            if let hex = themeStore.resolvedSurfaceHexSet(isDark: isDark)?.vibrantText,
-               let parsed = Color(hex: hex) {
-                return parsed
-            }
-            return isDark ? .white : .black
-        }()
-        let secondaryTextColor: Color = {
-            if prefs.libraryColorMode == .custom {
-                return textColor.opacity(0.75)
-            }
-            return themeStore.resolvedSecondaryText(isDark: isDark)
-        }()
-        let hairlineColor: Color = {
-            if prefs.libraryColorMode == .custom {
-                return Color(nsColor: .separatorColor)
-            }
-            return themeStore.resolvedHairline(isDark: isDark)
-        }()
-        let cardRadius: CGFloat = themeStore.useInsetCards ? ChromeStyleDefaults.insetCardCornerRadius : 6
-        let cardPadding: CGFloat = themeStore.rowDensity == .compact ? 7 : 10
-
-        return VStack(alignment: .leading, spacing: 6) {
-            VStack(spacing: 0) {
-                // Mini titlebar / toolbar strip
-                HStack(spacing: 5) {
-                    Circle().fill(Color.secondary.opacity(0.35)).frame(width: 6, height: 6)
-                    Circle().fill(Color.secondary.opacity(0.35)).frame(width: 6, height: 6)
-                    Circle().fill(Color.secondary.opacity(0.35)).frame(width: 6, height: 6)
-                    Spacer()
-                    Text("Library")
-                        .font(.caption2)
-                        .foregroundStyle(secondaryTextColor)
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(toolbar)
-                .overlay(alignment: .bottom) {
-                    Rectangle().fill(hairlineColor).frame(height: 1)
-                }
-
-                // Mini filter ribbon + full-width list/card
-                VStack(spacing: 0) {
-                    HStack(spacing: 5) {
-                        previewFilterPill(label: "Tag", value: "Slow Burn", isNegated: false)
-                        previewFilterPill(label: "Rating", value: "Explicit", isNegated: true)
-                        Spacer(minLength: 0)
-                    }
-                    .foregroundStyle(textColor.opacity(0.85))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .filterBarBackground(forcedDark: isDark)
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Sample Work Title")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(textColor)
-                        Text("Author Name · 42,500 words · Complete")
-                            .font(.caption2)
-                            .foregroundStyle(secondaryTextColor)
-                    }
-                    .padding(cardPadding)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(card)
-                    .clipShape(RoundedRectangle(cornerRadius: cardRadius))
-                    .overlay {
-                        if themeStore.useInsetCards && themeStore.showCardBorder {
-                            RoundedRectangle(cornerRadius: cardRadius)
-                                .stroke(hairlineColor.opacity(0.85), lineWidth: 0.5)
-                        }
-                    }
-                    .padding(themeStore.useInsetCards ? themeStore.rowDensity.insetCardSpacing : 4)
-                }
-                .background(bg)
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-            .overlay(
-                RoundedRectangle(cornerRadius: 10)
-                    .stroke(hairlineColor, lineWidth: 0.5)
-            )
-            .environment(\.colorScheme, isDark ? .dark : .light)
-        }
-    }
-
-    private func previewFilterPill(label: String, value: String, isNegated: Bool) -> some View {
-        HStack(spacing: 3) {
-            if isNegated {
-                Text("NOT")
-                    .font(.caption2.bold())
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 4)
-                    .padding(.vertical, 1)
-                    .background(Color.red.opacity(0.85))
-                    .clipShape(Capsule())
-            }
-            Text(label)
-                .font(.caption2)
-                .foregroundStyle(ChromeStyleDefaults.filterPillSecondaryText)
-            Text(value)
-                .font(.caption2.bold())
-                .foregroundStyle(ChromeStyleDefaults.filterPillPrimaryText)
-        }
-        .filterPillChrome(isNegated: isNegated)
-    }
-
-    private var customSurfaceButton: some View {
-        let isSelected = prefs.libraryColorMode == .custom
-        let bgChip = previewIsDark ? darkBG : lightBG
-        let textChip = previewIsDark ? darkText : lightText
-
-        return Button {
-            prefs.libraryColorMode = .custom
-        } label: {
-            HStack(spacing: 8) {
-                HStack(spacing: 1) {
-                    bgChip.frame(width: 14, height: 18)
-                    textChip.frame(width: 14, height: 18)
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 4))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 4)
-                        .stroke(Color(nsColor: .separatorColor), lineWidth: 0.6)
-                )
-
-                Text("Custom…")
-                    .font(.caption)
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-
-                Spacer(minLength: 0)
-
-                if isSelected {
-                    Image(systemName: "checkmark")
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(themeStore.appAccentPalette.primaryColor)
-                }
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
-            .background(
-                RoundedRectangle(cornerRadius: 7)
-                    .fill(
-                        isSelected
-                            ? themeStore.appAccentPalette.primaryColor.opacity(0.14)
-                            : Color(nsColor: .controlBackgroundColor)
-                    )
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 7)
-                    .stroke(
-                        isSelected ? themeStore.appAccentPalette.primaryColor : Color(nsColor: .separatorColor),
-                        lineWidth: isSelected ? 1.25 : 0.5
-                    )
-            )
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func surfaceSwatchButton(_ palette: SurfacePalette) -> some View {
-        let isSelected = themeStore.surfacePalette == palette && prefs.libraryColorMode != .custom
-        let hexSet = palette.hexSet(isDark: previewIsDark)
-        let chips: [Color] = {
-            guard let hexSet else {
-                return [
-                    Color(nsColor: .windowBackgroundColor),
-                    Color(nsColor: .controlBackgroundColor),
-                    Color(nsColor: .textBackgroundColor),
-                    Color(nsColor: .labelColor)
-                ]
-            }
-            return [
-                Color(hex: hexSet.windowBackground) ?? .gray,
-                Color(hex: hexSet.sidebarBackground) ?? .gray,
-                Color(hex: hexSet.cardBackground) ?? .white,
-                Color(hex: hexSet.vibrantText) ?? .primary
-            ]
-        }()
-
-        return Button {
-            themeStore.surfacePalette = palette
-            if prefs.libraryColorMode == .custom {
-                prefs.libraryColorMode = .systemDefault
-            }
-        } label: {
-            HStack(spacing: 8) {
-                HStack(spacing: 1) {
-                    ForEach(Array(chips.enumerated()), id: \.offset) { _, chip in
-                        chip.frame(width: 7, height: 18)
-                    }
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 4))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 4)
-                        .stroke(Color(nsColor: .separatorColor), lineWidth: 0.6)
-                )
-
-                Text(palette.displayName)
-                    .font(.caption)
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-
-                Spacer(minLength: 0)
-
-                if isSelected {
-                    Image(systemName: "checkmark")
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(themeStore.appAccentPalette.primaryColor)
-                }
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
-            .background(
-                RoundedRectangle(cornerRadius: 7)
-                    .fill(
-                        isSelected
-                            ? themeStore.appAccentPalette.primaryColor.opacity(0.14)
-                            : Color(nsColor: .controlBackgroundColor)
-                    )
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 7)
-                    .stroke(
-                        isSelected ? themeStore.appAccentPalette.primaryColor : Color(nsColor: .separatorColor),
-                        lineWidth: isSelected ? 1.25 : 0.5
-                    )
-            )
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func badgeSwatchButton(_ palette: BadgeColorPalette) -> some View {
-        let isSelected = themeStore.badgeColorPalette == palette
-        let sampleRoles: [(String, AO3TagRole)] = [
-            ("Explicit", .rating),
-            ("M/M", .category),
-            ("Fandom", .fandom)
-        ]
-
-        return Button {
-            themeStore.badgeColorPalette = palette
-        } label: {
-            HStack(spacing: 8) {
-                HStack(spacing: 3) {
-                    ForEach(sampleRoles, id: \.0) { label, role in
-                        let resolved = BadgeColorTable.colors(
-                            for: label,
-                            role: role,
-                            palette: palette,
-                            accent: themeStore.appAccentPalette
-                        )
-                        Circle()
-                            .fill(resolved.foreground)
-                            .frame(width: 7, height: 7)
-                    }
-                }
-
-                Text(palette.displayName)
-                    .font(.caption)
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-
-                Spacer(minLength: 0)
-
-                if isSelected {
-                    Image(systemName: "checkmark")
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(themeStore.appAccentPalette.primaryColor)
-                }
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
-            .background(
-                RoundedRectangle(cornerRadius: 7)
-                    .fill(
-                        isSelected
-                            ? themeStore.appAccentPalette.primaryColor.opacity(0.14)
-                            : Color(nsColor: .controlBackgroundColor)
-                    )
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 7)
-                    .stroke(
-                        isSelected ? themeStore.appAccentPalette.primaryColor : Color(nsColor: .separatorColor),
-                        lineWidth: isSelected ? 1.25 : 0.5
-                    )
-            )
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func accentSwatchButton(_ accent: AppAccentPalette) -> some View {
-        let isSelected = themeStore.appAccentPalette == accent
-        return Button {
-            themeStore.appAccentPalette = accent
-        } label: {
-            HStack(spacing: 8) {
-                VStack(spacing: 0) {
-                    accent.primaryColor
-                    accent.secondaryColor
-                }
-                .frame(width: 20, height: 20)
-                .clipShape(Circle())
-                .overlay(Circle().stroke(Color(nsColor: .separatorColor), lineWidth: 0.75))
-
-                Text(accent.displayName)
-                    .font(.caption)
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-
-                Spacer(minLength: 0)
-
-                if isSelected {
-                    Image(systemName: "checkmark")
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(accent.primaryColor)
-                }
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
-            .background(
-                RoundedRectangle(cornerRadius: 7)
-                    .fill(isSelected ? accent.primaryColor.opacity(0.14) : Color(nsColor: .controlBackgroundColor))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 7)
-                    .stroke(isSelected ? accent.primaryColor : Color(nsColor: .separatorColor), lineWidth: isSelected ? 1.25 : 0.5)
-            )
-        }
-        .buttonStyle(.plain)
-    }
-
-    private var badgePreviewStrip: some View {
-        let samples: [(String, AO3TagRole)] = [
-            ("Explicit", .rating),
-            ("Major Character Death", .warning),
-            ("M/M", .category),
-            ("Fandom", .fandom),
-            ("A/B", .relationship),
-            ("Character", .character),
-            ("Angst", .freeform)
-        ]
-
-        return FlowLayout(spacing: 6) {
-            ForEach(samples, id: \.0) { label, role in
-                AO3TagPill(label: label, role: role)
-            }
-        }
+        .padding(themeStore.useInsetCards ? 10 : 0)
+        .background(listBg, in: RoundedRectangle(cornerRadius: 8))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8)
+                .strokeBorder(palette.hairline, lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 8))
         .padding(.vertical, 4)
     }
+
+    private func previewWorkCard(
+        _ work: PreviewWorkCard,
+        palette: PreviewPalette
+    ) -> some View {
+        let visibleTags = themeStore.maxVisibleTags > 0
+            ? Array(work.tags.prefix(themeStore.maxVisibleTags))
+            : []
+        let hiddenCount = max(0, work.tags.count - visibleTags.count)
+
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(work.title)
+                    .font(.headline)
+                    .foregroundStyle(palette.primaryText)
+                    .lineLimit(1)
+                Spacer()
+                Image(systemName: work.isLiked ? "heart.fill" : "heart")
+                    .font(.system(size: 12))
+                    .foregroundStyle(work.isLiked ? themeStore.likedColor : palette.secondaryText)
+                Image(systemName: work.isReadLater ? "bookmark.fill" : "bookmark")
+                    .font(.system(size: 12))
+                    .foregroundStyle(work.isReadLater ? themeStore.readLaterColor : palette.secondaryText)
+                if work.isLastOpened && themeStore.showLastOpenedIndicator {
+                    Text("›")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(palette.accent)
+                }
+            }
+
+            Text(work.author)
+                .font(.subheadline)
+                .foregroundStyle(palette.secondaryText)
+
+            if themeStore.showRowStats {
+                Text(work.stats)
+                    .font(.caption2)
+                    .foregroundStyle(palette.secondaryText)
+            }
+
+            if !visibleTags.isEmpty {
+                FlowLayout(spacing: 4) {
+                    ForEach(Array(visibleTags.enumerated()), id: \.offset) { _, entry in
+                        previewTagPill(
+                            label: entry.0,
+                            role: entry.1,
+                            isFirstListed: entry.2,
+                            surface: palette.surface
+                        )
+                    }
+                    if hiddenCount > 0 {
+                        previewTagPill(
+                            label: "+\(hiddenCount)",
+                            role: .freeform,
+                            isFirstListed: false,
+                            surface: palette.surface
+                        )
+                    }
+                }
+            }
+
+            if themeStore.summaryLineLimit > 0 {
+                Text(work.summary)
+                    .font(.caption)
+                    .foregroundStyle(palette.secondaryText)
+                    .lineLimit(themeStore.summaryLineLimit)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(
+            themeStore.useInsetCards
+                ? AnyShapeStyle(palette.cardBg)
+                : AnyShapeStyle(themeStore.hasCustomSurface ? palette.cardBg : Color.clear)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: themeStore.useInsetCards ? 8 : 0))
+        .overlay {
+            if themeStore.useInsetCards {
+                RoundedRectangle(cornerRadius: 8)
+                    .strokeBorder(palette.hairline, lineWidth: 1)
+            }
+        }
+    }
+
+    private func previewTagPill(
+        label: String,
+        role: AO3TagRole,
+        isFirstListed: Bool,
+        surface: OKLCHDerivedSurface
+    ) -> some View {
+        let resolved = BadgeColorTable.colors(
+            for: label,
+            role: role,
+            palette: themeStore.badgeColorPalette,
+            accent: themeStore.appAccentPalette,
+            isSelected: false,
+            pillStyle: themeStore.badgePillStyle,
+            isDark: previewIsDark,
+            surface: surface,
+            distinguishPlatonic: themeStore.distinguishPlatonic
+        )
+        let isRel = (role == .relationship || role == .platonicRelationship)
+        let showIcon = isFirstListed && isRel && themeStore.firstShipMarker == .iconBold
+        let isBold = isFirstListed && isRel && themeStore.firstShipMarker != .off
+        let iconName = (role == .platonicRelationship && themeStore.distinguishPlatonic)
+            ? "person.2.fill"
+            : "heart.fill"
+
+        return HStack(spacing: 3) {
+            if showIcon {
+                Image(systemName: iconName)
+                    .font(.system(size: 7))
+            }
+            Text(label)
+        }
+        .font(isBold ? .caption2.weight(.semibold) : .caption2)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 2)
+        .background(resolved.background, in: Capsule())
+        .foregroundStyle(resolved.foreground)
+        .overlay {
+            if let border = resolved.border {
+                Capsule().strokeBorder(border, lineWidth: 0.75)
+            }
+        }
+    }
+
+    // MARK: - Highlight Preview
 
     private var highlightPreviewRow: some View {
         let lightSet = prefs.highlightPalette.lightHexSet

@@ -34,6 +34,17 @@ final class ThemePaletteStore {
         static let showCardBorder = "theme.showCardBorder"
         static let rowDensity = "theme.rowDensity"
         static let useThemeActionIconColors = "theme.useThemeActionIconColors"
+        static let seedHue = "theme.seedHue"
+        static let tintStrength = "theme.tintStrength"
+        static let accentHarmony = "theme.accentHarmony"
+        static let moodPinSet = "theme.moodPinSet"
+        static let badgePillStyle = "theme.badgePillStyle"
+        static let distinguishPlatonic = "theme.distinguishPlatonic"
+        static let firstShipMarker = "theme.firstShipMarker"
+        static let summaryLineLimit = "theme.summaryLineLimit"
+        static let maxVisibleTags = "theme.maxVisibleTags"
+        static let showRowStats = "theme.showRowStats"
+        static let showLastOpenedIndicator = "theme.showLastOpenedIndicator"
     }
 
     var appAccentPalette: AppAccentPalette {
@@ -48,14 +59,97 @@ final class ThemePaletteStore {
         didSet {
             guard oldValue != surfacePalette else { return }
             userDefaults.set(surfacePalette.rawValue, forKey: Keys.surfacePalette)
+            let seed = surfacePalette.legacyWheelSeed
+            if !isSyncingLegacySurface {
+                isSyncingLegacySurface = true
+                seedHue = seed.hue
+                tintStrength = seed.tintStrength
+                accentHarmony = seed.harmony
+                isSyncingLegacySurface = false
+            }
             NotificationCenter.default.post(name: .surfacePaletteDidChange, object: self)
         }
+    }
+
+    private var isSyncingLegacySurface = false
+
+    var seedHue: Double {
+        didSet {
+            let normalized = OKLCHColorEngine.normalizeHue(seedHue)
+            if seedHue != normalized {
+                seedHue = normalized
+                return
+            }
+            guard oldValue != seedHue else { return }
+            userDefaults.set(seedHue, forKey: Keys.seedHue)
+            NotificationCenter.default.post(name: .surfacePaletteDidChange, object: self)
+            NotificationCenter.default.post(name: .appAccentDidChange, object: self)
+        }
+    }
+
+    var tintStrength: Double {
+        didSet {
+            let clamped = OKLCHColorEngine.clampTintStrength(tintStrength)
+            if tintStrength != clamped {
+                tintStrength = clamped
+                return
+            }
+            guard oldValue != tintStrength else { return }
+            userDefaults.set(tintStrength, forKey: Keys.tintStrength)
+            NotificationCenter.default.post(name: .surfacePaletteDidChange, object: self)
+            NotificationCenter.default.post(name: .appAccentDidChange, object: self)
+        }
+    }
+
+    var accentHarmony: AccentHarmony {
+        didSet {
+            guard oldValue != accentHarmony else { return }
+            userDefaults.set(accentHarmony.rawValue, forKey: Keys.accentHarmony)
+            NotificationCenter.default.post(name: .surfacePaletteDidChange, object: self)
+            NotificationCenter.default.post(name: .appAccentDidChange, object: self)
+        }
+    }
+
+    var moodPinSet: MoodPinSet {
+        didSet {
+            guard oldValue != moodPinSet else { return }
+            userDefaults.set(moodPinSet.rawValue, forKey: Keys.moodPinSet)
+        }
+    }
+
+    /// True whenever the OKLCH Surface Wheel has a non-neutral tint applied.
+    var hasCustomSurface: Bool {
+        tintStrength > 1.0
     }
 
     var badgeColorPalette: BadgeColorPalette {
         didSet {
             guard oldValue != badgeColorPalette else { return }
             userDefaults.set(badgeColorPalette.rawValue, forKey: Keys.badgeColorPalette)
+            NotificationCenter.default.post(name: .badgePaletteDidChange, object: self)
+        }
+    }
+
+    var badgePillStyle: BadgePillStyle {
+        didSet {
+            guard oldValue != badgePillStyle else { return }
+            userDefaults.set(badgePillStyle.rawValue, forKey: Keys.badgePillStyle)
+            NotificationCenter.default.post(name: .badgePaletteDidChange, object: self)
+        }
+    }
+
+    var distinguishPlatonic: Bool {
+        didSet {
+            guard oldValue != distinguishPlatonic else { return }
+            userDefaults.set(distinguishPlatonic, forKey: Keys.distinguishPlatonic)
+            NotificationCenter.default.post(name: .badgePaletteDidChange, object: self)
+        }
+    }
+
+    var firstShipMarker: FirstShipMarkerStyle {
+        didSet {
+            guard oldValue != firstShipMarker else { return }
+            userDefaults.set(firstShipMarker.rawValue, forKey: Keys.firstShipMarker)
             NotificationCenter.default.post(name: .badgePaletteDidChange, object: self)
         }
     }
@@ -113,6 +207,44 @@ final class ThemePaletteStore {
         }
     }
 
+    var summaryLineLimit: Int {
+        didSet {
+            let clamped = min(max(summaryLineLimit, 0), 10)
+            if summaryLineLimit != clamped {
+                summaryLineLimit = clamped
+                return
+            }
+            guard oldValue != summaryLineLimit else { return }
+            userDefaults.set(summaryLineLimit, forKey: Keys.summaryLineLimit)
+        }
+    }
+
+    var maxVisibleTags: Int {
+        didSet {
+            let clamped = min(max(maxVisibleTags, 0), 30)
+            if maxVisibleTags != clamped {
+                maxVisibleTags = clamped
+                return
+            }
+            guard oldValue != maxVisibleTags else { return }
+            userDefaults.set(maxVisibleTags, forKey: Keys.maxVisibleTags)
+        }
+    }
+
+    var showRowStats: Bool {
+        didSet {
+            guard oldValue != showRowStats else { return }
+            userDefaults.set(showRowStats, forKey: Keys.showRowStats)
+        }
+    }
+
+    var showLastOpenedIndicator: Bool {
+        didSet {
+            guard oldValue != showLastOpenedIndicator else { return }
+            userDefaults.set(showLastOpenedIndicator, forKey: Keys.showLastOpenedIndicator)
+        }
+    }
+
     init(userDefaults: UserDefaults = .standard) {
         self.userDefaults = userDefaults
 
@@ -124,20 +256,47 @@ final class ThemePaletteStore {
             self.appAccentPalette = .default
         }
 
+        let resolvedSurfacePalette: SurfacePalette
         if userDefaults.object(forKey: Keys.surfacePalette) != nil {
-            self.surfacePalette = SurfacePalette(
+            resolvedSurfacePalette = SurfacePalette(
                 rawValue: userDefaults.integer(forKey: Keys.surfacePalette)
             ) ?? .default
         } else {
-            self.surfacePalette = .default
+            resolvedSurfacePalette = .default
         }
+        self.surfacePalette = resolvedSurfacePalette
 
-        if userDefaults.object(forKey: Keys.badgeColorPalette) != nil {
-            self.badgeColorPalette = BadgeColorPalette(
-                rawValue: userDefaults.integer(forKey: Keys.badgeColorPalette)
-            ) ?? .default
+        let storedBadgeRaw = userDefaults.object(forKey: Keys.badgeColorPalette) != nil
+            ? userDefaults.integer(forKey: Keys.badgeColorPalette)
+            : nil
+        if let storedBadgeRaw {
+            self.badgeColorPalette = BadgeColorPalette.fromStoredRawValue(storedBadgeRaw)
         } else {
             self.badgeColorPalette = .default
+        }
+
+        if userDefaults.object(forKey: Keys.badgePillStyle) != nil {
+            self.badgePillStyle = BadgePillStyle(
+                rawValue: userDefaults.integer(forKey: Keys.badgePillStyle)
+            ) ?? .severityFocus
+        } else if storedBadgeRaw == 4 {
+            self.badgePillStyle = .tinted
+        } else {
+            self.badgePillStyle = .severityFocus
+        }
+
+        if userDefaults.object(forKey: Keys.distinguishPlatonic) != nil {
+            self.distinguishPlatonic = userDefaults.bool(forKey: Keys.distinguishPlatonic)
+        } else {
+            self.distinguishPlatonic = true
+        }
+
+        if userDefaults.object(forKey: Keys.firstShipMarker) != nil {
+            self.firstShipMarker = FirstShipMarkerStyle(
+                rawValue: userDefaults.integer(forKey: Keys.firstShipMarker)
+            ) ?? .iconBold
+        } else {
+            self.firstShipMarker = .iconBold
         }
 
         self.useInsetCards = userDefaults.bool(forKey: Keys.useInsetCards)
@@ -171,6 +330,58 @@ final class ThemePaletteStore {
             self.rowDensity = .comfortable
         }
         self.useThemeActionIconColors = userDefaults.bool(forKey: Keys.useThemeActionIconColors)
+
+        if userDefaults.object(forKey: Keys.seedHue) != nil {
+            self.seedHue = OKLCHColorEngine.normalizeHue(userDefaults.double(forKey: Keys.seedHue))
+            self.tintStrength = OKLCHColorEngine.clampTintStrength(userDefaults.double(forKey: Keys.tintStrength))
+            if userDefaults.object(forKey: Keys.accentHarmony) != nil {
+                self.accentHarmony = AccentHarmony(rawValue: userDefaults.integer(forKey: Keys.accentHarmony)) ?? .matched
+            } else {
+                self.accentHarmony = .matched
+            }
+        } else if resolvedSurfacePalette != .default {
+            let migrated = resolvedSurfacePalette.legacyWheelSeed
+            self.seedHue = migrated.hue
+            self.tintStrength = migrated.tintStrength
+            self.accentHarmony = migrated.harmony
+            userDefaults.set(migrated.hue, forKey: Keys.seedHue)
+            userDefaults.set(migrated.tintStrength, forKey: Keys.tintStrength)
+            userDefaults.set(migrated.harmony.rawValue, forKey: Keys.accentHarmony)
+        } else {
+            self.seedHue = 245.0
+            self.tintStrength = 0.0
+            self.accentHarmony = .matched
+        }
+
+        if userDefaults.object(forKey: Keys.moodPinSet) != nil {
+            self.moodPinSet = MoodPinSet(rawValue: userDefaults.integer(forKey: Keys.moodPinSet)) ?? .everyday
+        } else {
+            self.moodPinSet = .everyday
+        }
+
+        if userDefaults.object(forKey: Keys.summaryLineLimit) != nil {
+            self.summaryLineLimit = min(max(userDefaults.integer(forKey: Keys.summaryLineLimit), 0), 10)
+        } else {
+            self.summaryLineLimit = 2
+        }
+
+        if userDefaults.object(forKey: Keys.maxVisibleTags) != nil {
+            self.maxVisibleTags = min(max(userDefaults.integer(forKey: Keys.maxVisibleTags), 0), 30)
+        } else {
+            self.maxVisibleTags = 10
+        }
+
+        if userDefaults.object(forKey: Keys.showRowStats) != nil {
+            self.showRowStats = userDefaults.bool(forKey: Keys.showRowStats)
+        } else {
+            self.showRowStats = true
+        }
+
+        if userDefaults.object(forKey: Keys.showLastOpenedIndicator) != nil {
+            self.showLastOpenedIndicator = userDefaults.bool(forKey: Keys.showLastOpenedIndicator)
+        } else {
+            self.showLastOpenedIndicator = true
+        }
     }
 
     // MARK: - Resolved Action Button Colors (Heart = Red, Save for Later = Yellow)
@@ -205,10 +416,61 @@ final class ThemePaletteStore {
         NSColor(cssHex: readLaterHex) ?? .systemYellow
     }
 
-    // MARK: - Resolved Surface Colors
+    // MARK: - Resolved Surface & Accent Colors
+
+    func resolvedDerivedSurface(isDark: Bool) -> OKLCHDerivedSurface {
+        OKLCHColorEngine.deriveSurface(
+            hue: seedHue,
+            tintStrength: tintStrength,
+            harmony: accentHarmony,
+            isDark: isDark
+        )
+    }
 
     func resolvedSurfaceHexSet(isDark: Bool) -> SurfacePalette.HexSet? {
-        surfacePalette.hexSet(isDark: isDark)
+        guard hasCustomSurface else { return nil }
+        let derived = resolvedDerivedSurface(isDark: isDark)
+        return SurfacePalette.HexSet(
+            windowBackground: derived.window,
+            sidebarBackground: derived.sidebar,
+            listBackground: derived.list,
+            cardBackground: derived.card,
+            searchFieldBackground: derived.sidebar,
+            toolbarBackground: derived.toolbar,
+            vibrantText: derived.text,
+            secondaryText: derived.secondaryText,
+            hairline: derived.hairline
+        )
+    }
+
+    func resolvedAccentHex(isDark: Bool) -> String? {
+        if hasCustomSurface {
+            return resolvedDerivedSurface(isDark: isDark).accent
+        }
+        return appAccentPalette.primaryHex
+    }
+
+    func resolvedAccentColor(isDark: Bool) -> Color {
+        if let hex = resolvedAccentHex(isDark: isDark), let color = Color(hex: hex) {
+            return color
+        }
+        return .accentColor
+    }
+
+    func resolvedNSAccentColor(isDark: Bool) -> NSColor {
+        if let hex = resolvedAccentHex(isDark: isDark), let color = NSColor(cssHex: hex) {
+            return color
+        }
+        return .controlAccentColor
+    }
+
+    func resetSurfaceToDefault() {
+        tintStrength = 0.0
+        accentHarmony = .matched
+        isSyncingLegacySurface = true
+        surfacePalette = .default
+        isSyncingLegacySurface = false
+        appAccentPalette = .default
     }
 
     func resolvedWindowBackground(isDark: Bool) -> Color {
@@ -272,6 +534,9 @@ final class ThemePaletteStore {
         useThemeActionIconColors = false
         surfacePalette = .default
         badgeColorPalette = .default
+        badgePillStyle = .severityFocus
+        distinguishPlatonic = true
+        firstShipMarker = .iconBold
         useInsetCards = false
         filterBarStyle = .standard
         userDefaults.removeObject(forKey: Keys.useDeepFilterBar)
@@ -279,6 +544,14 @@ final class ThemePaletteStore {
         tintLibraryTitlebar = false
         showCardBorder = true
         rowDensity = .comfortable
+        seedHue = 245.0
+        tintStrength = 0.0
+        accentHarmony = .matched
+        moodPinSet = .everyday
+        summaryLineLimit = 2
+        maxVisibleTags = 10
+        showRowStats = true
+        showLastOpenedIndicator = true
     }
 }
 
@@ -308,7 +581,7 @@ private struct SurfaceBackgroundModifier: ViewModifier {
     }
 
     private var resolvedColor: Color {
-        guard themeStore.surfacePalette != .default else {
+        guard themeStore.hasCustomSurface else {
             return fallback
         }
         switch role {
@@ -359,7 +632,7 @@ private struct FilterBarBackgroundModifier: ViewModifier {
     }
 
     private var hasSurfacePalette: Bool {
-        themeStore.surfacePalette != .default
+        themeStore.hasCustomSurface
     }
 
     func body(content: Content) -> some View {
@@ -416,9 +689,23 @@ private struct FilterBarBackgroundModifier: ViewModifier {
 
 private struct AppAccentTintModifier: ViewModifier {
     @Bindable private var themeStore = ThemePaletteStore.shared
+    @Bindable private var prefs = ReaderPreferences.shared
+    @Environment(\.colorScheme) private var systemColorScheme
+
+    private var isDark: Bool {
+        switch prefs.libraryAppearanceMode {
+        case .system: return systemColorScheme == .dark
+        case .light:  return false
+        case .dark:   return true
+        }
+    }
 
     func body(content: Content) -> some View {
-        content.tint(themeStore.appAccentPalette == .default ? nil : themeStore.appAccentPalette.primaryColor)
+        if themeStore.hasCustomSurface || themeStore.appAccentPalette != .default {
+            content.tint(themeStore.resolvedAccentColor(isDark: isDark))
+        } else {
+            content.tint(nil)
+        }
     }
 }
 
@@ -494,7 +781,8 @@ final class AccentIndeterminateBarView: NSView {
     }
 
     private func updateAccentColor() {
-        thumbLayer.backgroundColor = ThemePaletteStore.shared.appAccentPalette.nsPrimaryColor.cgColor
+        let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        thumbLayer.backgroundColor = ThemePaletteStore.shared.resolvedNSAccentColor(isDark: isDark).cgColor
     }
 
     private func restartAnimation() {

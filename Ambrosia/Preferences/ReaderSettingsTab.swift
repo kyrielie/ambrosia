@@ -40,12 +40,6 @@ struct ReaderTab: View {
                 }
             } header: {
                 Label("Reader Application", systemImage: "app.badge").font(.headline)
-            } footer: {
-                Text(
-                    "Choose whether double-clicking a work opens it in Ambrosia's built-in reader " +
-                    "(tailored to AO3 EPUBs), your system default reader, or a custom application."
-                )
-                .font(.caption).foregroundStyle(.secondary)
             }
 
             // ── Typography ────────────────────────────────────────────────
@@ -178,8 +172,9 @@ struct ReaderTab: View {
                         readerTextColor = Color(hex: fg) ?? .black
                     }
                 )
+                readerPaperAndPrefacePreview
             } header: {
-                Label("Reader Colors", systemImage: "paintbrush").font(.headline)
+                Label("Reader Paper & Colors", systemImage: "paintbrush").font(.headline)
             }
             .sheet(isPresented: $isPresentingSaveThemeSheet) {
                 saveThemeSheet
@@ -195,9 +190,6 @@ struct ReaderTab: View {
                 }
             } header: {
                 Label("Reader Chrome", systemImage: "macwindow").font(.headline)
-            } footer: {
-                Text(themeStore.readerToolbarStyle.summaryDescription)
-                    .font(.caption).foregroundStyle(.secondary)
             }
 
             // ── Default reading mode ──────────────────────────────────────
@@ -208,6 +200,14 @@ struct ReaderTab: View {
                     }
                 }
                 .pickerStyle(.segmented)
+
+                if prefs.defaultReadingMode == .paginated {
+                    Picker("Columns per screen", selection: $prefs.colsPerScreen) {
+                        Text("1 Column").tag(ColsPerScreen.one)
+                        Text("2 Columns").tag(ColsPerScreen.two)
+                    }
+                    .pickerStyle(.segmented)
+                }
             } header: {
                 Label("Reading Mode", systemImage: "book.pages").font(.headline)
             }
@@ -221,9 +221,6 @@ struct ReaderTab: View {
                 }
             } header: {
                 Label("AO3 Work Presentation", systemImage: "text.badge.star").font(.headline)
-            } footer: {
-                Text("Choose whether to display tags before title (AO3 web order), title first, or the original AO3 EPUB order.")
-                    .font(.caption).foregroundStyle(.secondary)
             }
 
             // ── Reader cleanup and interaction ───────────────────────────
@@ -234,15 +231,6 @@ struct ReaderTab: View {
                 Toggle("Show standard AO3 Afterword", isOn: $prefs.showStandardAO3Afterword)
             } header: {
                 Label("Reader Content", systemImage: "doc.text.magnifyingglass").font(.headline)
-            } footer: {
-                Text(
-                    "Links open in your browser. " +
-                    "Trimming removes spaces some converters use as fake first-line indents (use Paragraph indent for the real gap). " +
-                    "Collapsing spacer paragraphs removes the blank lines some converters insert between paragraphs. " +
-                    "The Afterword option shows AO3's standard invitation-to-comment page; author-written Afterwords are always kept. " +
-                    "Neither changes EPUB files."
-                )
-                .font(.caption).foregroundStyle(.secondary)
             }
 
             // ── Find bar ──────────────────────────────────────────────────
@@ -250,13 +238,6 @@ struct ReaderTab: View {
                 Toggle("Automatically open Find bar for full-text search", isOn: $prefs.autoOpenFindBarForFullTextSearch)
             } header: {
                 Label("Find", systemImage: "magnifyingglass").font(.headline)
-            } footer: {
-                Text(
-                    "When on, opening a book from a full-text search (or editing that search " +
-                    "while the book is open) shows the Find bar and jumps to your search phrase. " +
-                    "Turn off to open books without the Find bar appearing automatically."
-                )
-                    .font(.caption).foregroundStyle(.secondary)
             }
 
             // ── Reset ─────────────────────────────────────────────────────
@@ -268,10 +249,6 @@ struct ReaderTab: View {
                     }
                     .disabled(prefs.isReaderCustomized == false)
                 }
-            } footer: {
-                Text("Open reader windows reload immediately when any preference changes.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
@@ -384,11 +361,17 @@ struct ReaderTab: View {
                     alignment: .leading,
                     spacing: 6
                 ) {
-                    ForEach(ReaderTheme.allCases) { theme in
-                        Button(theme.label) { onPick(theme.bg, theme.fg) }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                            .lineLimit(1)
+                    ForEach(ReaderTheme.selectableCases) { theme in
+                        let isSelected = prefs.selectedTheme == theme
+                        Button(theme.label) {
+                            prefs.applyTheme(theme)
+                            readerBgColor = Color(hex: prefs.readerBackgroundColor) ?? .white
+                            readerTextColor = Color(hex: prefs.readerTextColor) ?? .black
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(isSelected ? .accentColor : nil)
+                        .controlSize(.small)
+                        .lineLimit(1)
                     }
                 }
             }
@@ -473,6 +456,55 @@ struct ReaderTab: View {
         }
     }
 
+    private var readerPaperAndPrefacePreview: some View {
+        let colorSet = prefs.selectedTheme.resolvedColorSet(
+            isDark: prefs.effectiveIsDark,
+            themeStore: themeStore
+        )
+        let paperBg = Color(hex: prefs.readerBackgroundColor) ?? Color(hex: colorSet.background) ?? .white
+        let inkFg = Color(hex: prefs.readerTextColor) ?? Color(hex: colorSet.text) ?? .primary
+        let linkFg = Color(hex: colorSet.link) ?? .accentColor
+        let prefBg = Color(hex: colorSet.prefaceBackground) ?? paperBg
+        let prefBorder = Color(hex: colorSet.prefaceBorder) ?? Color(nsColor: .separatorColor)
+        let prefLabel = Color(hex: colorSet.prefaceLabel) ?? inkFg.opacity(0.75)
+
+        return VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("PREFACE")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(prefLabel)
+                Text("Chapter 1 · Harbour Chronicles")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(inkFg)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(8)
+            .background(prefBg, in: RoundedRectangle(cornerRadius: 6))
+            .overlay(
+                RoundedRectangle(cornerRadius: 6)
+                    .strokeBorder(prefBorder, lineWidth: 1)
+            )
+
+            Text("The tide turned before dawn, carrying salt and lantern smoke across the stone quay.")
+                .font(.custom(prefs.displayFontFamily, size: min(CGFloat(prefs.fontSize), 18)))
+                .foregroundStyle(inkFg)
+                .lineLimit(2)
+
+            Text("Notes & Bookmark Link")
+                .font(.caption)
+                .underline()
+                .foregroundStyle(linkFg)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(paperBg, in: RoundedRectangle(cornerRadius: 8))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8)
+                .strokeBorder(prefBorder, lineWidth: 1)
+        )
+        .padding(.vertical, 2)
+    }
+
     @ViewBuilder
     private func sliderRow(
         _ label: String,
@@ -494,7 +526,7 @@ struct ReaderTab: View {
                 defaultValue: defaultValue.map(Double.init),
                 accessibilityLabel: label
             )
-            .frame(width: 480)
+            .frame(minWidth: 200, maxWidth: 320)
             .accessibilityLabeledPair(role: .content, id: label, in: a11y)
         }
     }
@@ -526,7 +558,7 @@ struct ReaderTab: View {
                 defaultValue: defaultValue,
                 accessibilityLabel: label
             )
-            .frame(width: 480)
+            .frame(minWidth: 200, maxWidth: 320)
             .accessibilityLabeledPair(role: .content, id: label, in: a11y)
         }
     }

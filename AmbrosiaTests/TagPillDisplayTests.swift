@@ -114,4 +114,49 @@ final class TagPillDisplayTests: XCTestCase {
         XCTAssertEqual(AO3TagPill.horizontalPadding, 6)
         XCTAssertEqual(AO3TagPill.verticalPadding, 2)
     }
+
+    func testPlatonicVsRomanticRelationshipClassification() {
+        XCTAssertEqual(TagPillDisplay.relationshipRole(for: "Character A & Character B"), .platonicRelationship)
+        XCTAssertEqual(TagPillDisplay.relationshipRole(for: "Character A/Character B"), .relationship)
+        XCTAssertEqual(TagPillDisplay.relationshipRole(for: "Character A / Character B"), .relationship)
+        XCTAssertEqual(TagPillDisplay.relationshipRole(for: "Character A/Character B & Character C"), .relationship)
+
+        let record = AO3MetadataRecord(
+            storyURL: nil,
+            workID: nil,
+            authors: [],
+            kudosCount: nil,
+            wordCount: nil,
+            chapterCurrent: 1,
+            chapterTotal: 1,
+            isComplete: true,
+            language: "English",
+            publishedDate: nil,
+            updatedDate: nil,
+            fandoms: ["Test Fandom"],
+            relationships: ["Alice & Bob", "Carol/Dave", "Eve/Frank & Grace"],
+            characters: [],
+            additionalTags: [],
+            categories: [],
+            ao3Collections: [],
+            series: [],
+            rating: "Teen And Up Audiences",
+            warnings: [],
+            extractedAt: "2024-01-01T00:00:00Z"
+        )
+
+        let pills = TagPillDisplay.make(calibreTags: [], ao3Metadata: record, hideFanworks: false)
+        let platonic = pills.first { $0.label == "Alice & Bob" }
+        let romantic = pills.first { $0.label == "Carol/Dave" }
+        let mixed = pills.first { $0.label == "Eve/Frank & Grace" }
+
+        XCTAssertEqual(platonic?.role, .platonicRelationship)
+        XCTAssertEqual(platonic?.isFirstListed, true)
+        XCTAssertEqual(romantic?.role, .relationship)
+        XCTAssertEqual(romantic?.isFirstListed, false)
+        XCTAssertEqual(mixed?.role, .relationship)
+
+        let firstPlatonicPill = AO3TagPill(label: "Alice & Bob", role: .platonicRelationship, isFirstListed: true)
+        XCTAssertEqual(firstPlatonicPill.resolvedAccessibilityLabel, "First-listed platonic relationship: Alice & Bob")
+    }
 }

@@ -134,6 +134,12 @@ struct BookListRow: View, Equatable {
     let onShowFullDescription: ((RowDescriptionContent) -> Void)?
     let onShowCollectionPicker: (() -> Void)?
     let includeContextMenu: Bool
+    let secondaryTextColor: Color
+    let accentColor: Color
+    let isLastOpened: Bool
+    let summaryLineLimit: Int
+    let maxVisibleTags: Int
+    let showRowStats: Bool
     @State private var optimisticLiked: Bool?
     @State private var optimisticReadLater: Bool?
     @State private var showCollectionPicker = false
@@ -162,6 +168,12 @@ struct BookListRow: View, Equatable {
             && lhs.searchBadge                 == rhs.searchBadge
             && lhs.bookState?.totalReadPercent == rhs.bookState?.totalReadPercent
             && lhs.activeCollectionID          == rhs.activeCollectionID
+            && lhs.secondaryTextColor          == rhs.secondaryTextColor
+            && lhs.accentColor                 == rhs.accentColor
+            && lhs.isLastOpened                == rhs.isLastOpened
+            && lhs.summaryLineLimit            == rhs.summaryLineLimit
+            && lhs.maxVisibleTags              == rhs.maxVisibleTags
+            && lhs.showRowStats                == rhs.showRowStats
     }
 
     init(book: CalibreBook,
@@ -188,7 +200,13 @@ struct BookListRow: View, Equatable {
          displayModel: BookRowDisplayModel? = nil,
          onShowFullDescription: ((RowDescriptionContent) -> Void)? = nil,
          onShowCollectionPicker: (() -> Void)? = nil,
-         includeContextMenu: Bool = true) {
+         includeContextMenu: Bool = true,
+         secondaryTextColor: Color = .secondary,
+         accentColor: Color = .accentColor,
+         isLastOpened: Bool = false,
+         summaryLineLimit: Int = 2,
+         maxVisibleTags: Int = 10,
+         showRowStats: Bool = true) {
         self.book         = book
         self.bookState    = bookState
         self.ao3Metadata  = ao3Metadata
@@ -213,6 +231,12 @@ struct BookListRow: View, Equatable {
         self.onShowFullDescription = onShowFullDescription
         self.onShowCollectionPicker = onShowCollectionPicker
         self.includeContextMenu = includeContextMenu
+        self.secondaryTextColor = secondaryTextColor
+        self.accentColor = accentColor
+        self.isLastOpened = isLastOpened
+        self.summaryLineLimit = summaryLineLimit
+        self.maxVisibleTags = maxVisibleTags
+        self.showRowStats = showRowStats
         self.displayModel = displayModel ?? BookRowDisplayModel.build(
             book: book,
             ao3Metadata: ao3Metadata,
@@ -224,9 +248,17 @@ struct BookListRow: View, Equatable {
         let content = VStack(alignment: .leading, spacing: 5) {
             titleRow
             authorsRow
-            LibraryStatsRow(stats: displayModel.stats, readPercent: bookState?.totalReadPercent)
+            if showRowStats {
+                LibraryStatsRow(
+                    stats: displayModel.stats,
+                    readPercent: bookState?.totalReadPercent,
+                    secondaryTextColor: secondaryTextColor
+                )
+            }
             tagsRow
-            statsRow
+            if showRowStats {
+                statsRow
+            }
             descriptionRow
         }
         .onChange(of: book.id) { _, _ in
@@ -309,7 +341,7 @@ struct BookListRow: View, Equatable {
             }
             if let series = book.displaySeries {
                 Text("·").foregroundStyle(.tertiary)
-                Text(series).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                Text(series).font(.subheadline).foregroundStyle(secondaryTextColor).lineLimit(1)
             }
             Spacer()
             singletonSeriesWarningButton
@@ -341,6 +373,14 @@ struct BookListRow: View, Equatable {
             .buttonStyle(.borderless)
             .help(effectiveReadLater ? "Remove from Read Later" : "Add to Read Later")
             .accessibilityLabel(effectiveReadLater ? "Remove from Read Later" : "Add to Read Later")
+            if isLastOpened {
+                Text("›")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(accentColor)
+                    .frame(width: 12, height: 24)
+                    .help("Last opened")
+                    .accessibilityLabel("Last opened")
+            }
         }
     }
 
@@ -377,7 +417,7 @@ struct BookListRow: View, Equatable {
                         onAuthorTap(author)
                     } label: {
                         Text(author)
-                            .font(.subheadline).foregroundStyle(.secondary)
+                            .font(.subheadline).foregroundStyle(secondaryTextColor)
                     }
                     .buttonStyle(.plain)
                     .help("Filter by \(author)")
@@ -391,9 +431,17 @@ struct BookListRow: View, Equatable {
 
     @ViewBuilder
     private var tagsRow: some View {
-        if !displayModel.cappedPills.isEmpty {
+        if maxVisibleTags > 0, !displayModel.cappedPills.isEmpty {
+            let sliced = TagPillDisplay.capped(displayModel.cappedPills, max: maxVisibleTags)
+            let totalHidden = sliced.hiddenCount + displayModel.hiddenPillCount
+            let overflowTooltip: String = {
+                let extraNames = displayModel.cappedPills.dropFirst(sliced.shown.count).map(\.label)
+                if extraNames.isEmpty { return displayModel.hiddenPillsTooltip }
+                if displayModel.hiddenPillsTooltip.isEmpty { return extraNames.joined(separator: ", ") }
+                return (extraNames + [displayModel.hiddenPillsTooltip]).joined(separator: ", ")
+            }()
             FlowLayout(spacing: 4) {
-                ForEach(displayModel.cappedPills) { pill in
+                ForEach(sliced.shown) { pill in
                     tagPill(pill, isSelected: false)
                         .contentShape(Capsule())
                         .onTapGesture {
@@ -402,9 +450,9 @@ struct BookListRow: View, Equatable {
                         }
                         .accessibilityAddTraits(.isButton)
                 }
-                if displayModel.hiddenPillCount > 0 {
-                    AO3TagPill(label: "+\(displayModel.hiddenPillCount)", role: .freeform)
-                        .help(displayModel.hiddenPillsTooltip)
+                if totalHidden > 0 {
+                    AO3TagPill(label: "+\(totalHidden)", role: .freeform)
+                        .help(overflowTooltip)
                 }
             }
         }
@@ -416,8 +464,8 @@ struct BookListRow: View, Equatable {
         let ao3Kudos = book.kudos == nil ? ao3Metadata?.kudosCount : nil
         if !kudosText.isEmpty || ao3Kudos != nil {
             HStack(spacing: 14) {
-                if !kudosText.isEmpty { LibraryStatChip(label: kudosText, icon: "heart") }
-                if let ao3Kudos { LibraryStatChip(label: Self.formatKudos(ao3Kudos), icon: "heart") }
+                if !kudosText.isEmpty { LibraryStatChip(label: kudosText, icon: "heart", color: secondaryTextColor) }
+                if let ao3Kudos { LibraryStatChip(label: Self.formatKudos(ao3Kudos), icon: "heart", color: secondaryTextColor) }
                 Spacer()
             }
         }
@@ -425,8 +473,13 @@ struct BookListRow: View, Equatable {
 
     @ViewBuilder
     private var descriptionRow: some View {
-        if let description = displayModel.description {
-            RowDescriptionPreview(content: description, onShowFullDescription: onShowFullDescription)
+        if summaryLineLimit > 0, let description = displayModel.description {
+            RowDescriptionPreview(
+                content: description,
+                lineLimit: summaryLineLimit,
+                textColor: secondaryTextColor,
+                onShowFullDescription: onShowFullDescription
+            )
         }
     }
 
@@ -473,25 +526,26 @@ struct LibraryStats: Equatable {
 struct LibraryStatsRow: View {
     let stats: LibraryStats
     var readPercent: Double?
+    var secondaryTextColor: Color = .secondary
 
     var body: some View {
         let hasPercent = readPercent != nil
         if !stats.isEmpty || hasPercent {
             HStack(spacing: 14) {
                 if let chapterText = stats.chapterText {
-                    LibraryStatChip(label: chapterText, icon: stats.isComplete ? "checkmark.circle" : "clock")
+                    LibraryStatChip(label: chapterText, icon: stats.isComplete ? "checkmark.circle" : "clock", color: secondaryTextColor)
                 }
                 if let wordText = stats.wordText {
-                    LibraryStatChip(label: wordText, icon: "text.word.spacing")
+                    LibraryStatChip(label: wordText, icon: "text.word.spacing", color: secondaryTextColor)
                 }
                 if let publishedText = stats.publishedText {
-                    LibraryStatChip(label: "Pub \(publishedText)", icon: "calendar")
+                    LibraryStatChip(label: "Pub \(publishedText)", icon: "calendar", color: secondaryTextColor)
                 }
                 if let updatedText = stats.normalizedUpdatedText {
-                    LibraryStatChip(label: "Upd \(updatedText)", icon: "arrow.triangle.2.circlepath")
+                    LibraryStatChip(label: "Upd \(updatedText)", icon: "arrow.triangle.2.circlepath", color: secondaryTextColor)
                 }
                 if let pct = readPercent {
-                    LibraryStatChip(label: String(format: "%.0f%% read", min(pct, 1.0) * 100), icon: "book.pages")
+                    LibraryStatChip(label: String(format: "%.0f%% read", min(pct, 1.0) * 100), icon: "book.pages", color: secondaryTextColor)
                 }
                 Spacer()
             }
@@ -503,13 +557,14 @@ struct LibraryStatsRow: View {
 private struct LibraryStatChip: View {
     let label: String
     let icon: String
+    var color: Color = .secondary
 
     var body: some View {
         Label(label, systemImage: icon)
             .font(.caption2)
             .imageScale(.small)
             .lineLimit(1)
-            .foregroundStyle(.tertiary)
+            .foregroundStyle(color)
     }
 }
 
@@ -526,12 +581,21 @@ struct TagPillDisplay: Identifiable, Equatable {
         case .rating:       return .orange
         case .fandom:       return .purple
         case .relationship: return .pink
+        case .platonicRelationship: return .cyan
         case .character:    return .teal
         case .category:     return .blue
         case .warning:      return .red
         case .freeform, .unknown:
             return nil
         }
+    }
+
+    /// Classifies an AO3 relationship tag as platonic (`&` only) vs. romantic (`/` or mixed).
+    static func relationshipRole(for tag: String) -> AO3TagRole {
+        if tag.contains(" & ") && !tag.contains("/") {
+            return .platonicRelationship
+        }
+        return .relationship
     }
 
     static func make(
@@ -547,9 +611,10 @@ struct TagPillDisplay: Identifiable, Equatable {
         func append(_ tags: [String], role: AO3TagRole, field: FilterField = .tag) {
             for tag in tags where shouldShow(tag, hideFanworks: hideFanworks) {
                 guard seen.insert(tag).inserted else { continue }
+                let resolvedRole = (role == .relationship) ? Self.relationshipRole(for: tag) : role
                 let isFirst = (role == .relationship && tag == firstRelationship)
                     || (role == .character && tag == firstCharacter)
-                pills.append(TagPillDisplay(label: tag, field: field, role: role, isFirstListed: isFirst))
+                pills.append(TagPillDisplay(label: tag, field: field, role: resolvedRole, isFirstListed: isFirst))
             }
         }
 
@@ -616,7 +681,8 @@ struct TagPillDisplay: Identifiable, Equatable {
         func append(_ values: [String], role: AO3TagRole, field: FilterField = .tag) {
             for value in values where shouldShow(value, hideFanworks: hideFanworks) {
                 guard seen.insert(value).inserted else { continue }
-                pills.append(TagPillDisplay(label: value, field: field, role: role))
+                let resolvedRole = (role == .relationship) ? Self.relationshipRole(for: value) : role
+                pills.append(TagPillDisplay(label: value, field: field, role: resolvedRole))
             }
         }
 
@@ -733,17 +799,24 @@ struct RowDescriptionPopoverView: View {
 
 struct RowDescriptionPreview: View {
     let content: RowDescriptionContent
+    var lineLimit: Int = RowDescriptionLimit.lines
+    var textColor: Color = .secondary
     var onShowFullDescription: ((RowDescriptionContent) -> Void)?
 
     @State private var showFullDescription = false
 
+    private var effectiveLineLimit: Int {
+        min(max(lineLimit, 0), 10)
+    }
+
     private var showsMore: Bool {
+        guard effectiveLineLimit > 0 else { return false }
         if content.isCharacterTruncated { return true }
         if content.previewText.count >= 600 { return true }
         var newlineCount = 0
         for char in content.previewText where char == "\n" {
             newlineCount += 1
-            if newlineCount >= RowDescriptionLimit.lines { return true }
+            if newlineCount >= effectiveLineLimit { return true }
         }
         return false
     }
@@ -752,8 +825,8 @@ struct RowDescriptionPreview: View {
         let base = VStack(alignment: .leading, spacing: 2) {
             Text(content.previewText)
                 .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(RowDescriptionLimit.lines)
+                .foregroundStyle(textColor)
+                .lineLimit(effectiveLineLimit)
                 .fixedSize(horizontal: false, vertical: true)
                 .allowsHitTesting(false)
 
@@ -802,6 +875,7 @@ extension TagPillDisplay {
     /// preserved, so the first `max` (rating, fandom, relationship, ...) win.
     static func capped(_ pills: [TagPillDisplay], max: Int = maxVisible)
         -> (shown: [TagPillDisplay], hiddenCount: Int) {
+        guard max > 0 else { return ([], pills.count) }
         guard pills.count > max else { return (pills, 0) }
         return (Array(pills.prefix(max)), pills.count - max)
     }

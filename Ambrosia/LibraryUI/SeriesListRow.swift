@@ -75,6 +75,10 @@ struct SeriesListRow: View, Equatable {
     var onShowFullDescription: ((RowDescriptionContent) -> Void)?
     var onShowCollectionPicker: (() -> Void)?
     var includeContextMenu: Bool = true
+    var secondaryTextColor: Color = .secondary
+    var summaryLineLimit: Int = 2
+    var maxVisibleTags: Int = 10
+    var showRowStats: Bool = true
 
     @State private var showIndex = false
     @State private var showCollectionPicker = false
@@ -90,6 +94,10 @@ struct SeriesListRow: View, Equatable {
             && lhs.readLaterState      == rhs.readLaterState
             && lhs.activeCollectionID  == rhs.activeCollectionID
             && lhs.isSelected          == rhs.isSelected
+            && lhs.secondaryTextColor  == rhs.secondaryTextColor
+            && lhs.summaryLineLimit    == rhs.summaryLineLimit
+            && lhs.maxVisibleTags      == rhs.maxVisibleTags
+            && lhs.showRowStats        == rhs.showRowStats
     }
 
     var body: some View {
@@ -99,11 +107,11 @@ struct SeriesListRow: View, Equatable {
                                lineLimit: 2, help: "Open series", action: onOpen)
                 Text("\(series.works.count) works")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(secondaryTextColor)
                 if !series.indexRangeText.isEmpty {
                     Text(series.indexRangeText)
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(series.missingIndices.isEmpty ? Color.secondary : Color.orange)
+                        .foregroundStyle(series.missingIndices.isEmpty ? secondaryTextColor : Color.orange)
                 }
                 Spacer()
                 if onShowIndex == nil {
@@ -159,12 +167,19 @@ struct SeriesListRow: View, Equatable {
             }
             Text(series.displayAuthors)
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(secondaryTextColor)
                 .lineLimit(1)
-            LibraryStatsRow(stats: displayModel.stats)
+            if showRowStats {
+                LibraryStatsRow(stats: displayModel.stats, secondaryTextColor: secondaryTextColor)
+            }
             tagsRow
-            if !displayModel.description.sections.isEmpty {
-                RowDescriptionPreview(content: displayModel.description, onShowFullDescription: onShowFullDescription)
+            if summaryLineLimit > 0, !displayModel.description.sections.isEmpty {
+                RowDescriptionPreview(
+                    content: displayModel.description,
+                    lineLimit: summaryLineLimit,
+                    textColor: secondaryTextColor,
+                    onShowFullDescription: onShowFullDescription
+                )
             }
         }
         // Outside a List the row no longer stretches to the row width, so
@@ -236,9 +251,17 @@ struct SeriesListRow: View, Equatable {
 
     @ViewBuilder
     private var tagsRow: some View {
-        if !displayModel.cappedPills.isEmpty {
+        if maxVisibleTags > 0, !displayModel.cappedPills.isEmpty {
+            let sliced = TagPillDisplay.capped(displayModel.cappedPills, max: maxVisibleTags)
+            let totalHidden = sliced.hiddenCount + displayModel.hiddenPillCount
+            let overflowTooltip: String = {
+                let extraNames = displayModel.cappedPills.dropFirst(sliced.shown.count).map(\.label)
+                if extraNames.isEmpty { return displayModel.hiddenPillsTooltip }
+                if displayModel.hiddenPillsTooltip.isEmpty { return extraNames.joined(separator: ", ") }
+                return (extraNames + [displayModel.hiddenPillsTooltip]).joined(separator: ", ")
+            }()
             FlowLayout(spacing: 4) {
-                ForEach(displayModel.cappedPills) { pill in
+                ForEach(sliced.shown) { pill in
                     tagPill(pill.label, role: pill.role, isSelected: isSelected)
                         .contentShape(Capsule())
                         .onTapGesture {
@@ -247,9 +270,9 @@ struct SeriesListRow: View, Equatable {
                         }
                         .accessibilityAddTraits(.isButton)
                 }
-                if displayModel.hiddenPillCount > 0 {
-                    tagPill("+\(displayModel.hiddenPillCount)", role: .freeform, isSelected: isSelected)
-                        .help(displayModel.hiddenPillsTooltip)
+                if totalHidden > 0 {
+                    tagPill("+\(totalHidden)", role: .freeform, isSelected: isSelected)
+                        .help(overflowTooltip)
                 }
             }
         }

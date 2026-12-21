@@ -196,7 +196,11 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
         for name in [Notification.Name.readerToolbarStyleDidChange, .surfacePaletteDidChange] {
             NotificationCenter.default.publisher(for: name)
                 .receive(on: DispatchQueue.main)
-                .sink { [weak self] _ in
+                .sink { [weak self] note in
+                    if note.name == .surfacePaletteDidChange,
+                       ReaderPreferences.shared.selectedTheme == .matchLibrary {
+                        ReaderPreferences.shared.updateEffectiveColors()
+                    }
                     self?.applyToolbarStyle()
                 }
                 .store(in: &cancellables)

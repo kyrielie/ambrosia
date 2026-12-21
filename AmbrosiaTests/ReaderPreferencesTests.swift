@@ -6,7 +6,6 @@ final class ReaderPreferencesTests: XCTestCase {
 
     override func tearDown() {
         ReaderPreferences.shared.resetReaderToDefaults()
-        ReaderPreferences.shared.enableAdvancedEPUBExport = ReaderPreferences.Defaults.enableAdvancedEPUBExport
         super.tearDown()
     }
 
@@ -286,17 +285,45 @@ final class ReaderPreferencesTests: XCTestCase {
         XCTAssertEqual(snapped2, 1.4)
     }
 
-    func testEnableAdvancedEPUBExportDefaultAndPersistence() {
-        let prefs = ReaderPreferences.shared
-        XCTAssertFalse(ReaderPreferences.Defaults.enableAdvancedEPUBExport, "Defaults to false")
+    @MainActor
+    func testMatchLibraryThemeResolvesValidHexesAndLegacyThemesFallback() {
+        let suiteName = "com.ambrosia.test-reader-theme.\(UUID().uuidString)"
+        guard let ud = UserDefaults(suiteName: suiteName) else {
+            XCTFail("Failed to create isolated UserDefaults")
+            return
+        }
+        defer { ud.removePersistentDomain(forName: suiteName) }
 
-        prefs.enableAdvancedEPUBExport = true
-        XCTAssertTrue(prefs.enableAdvancedEPUBExport)
-        XCTAssertEqual(prefs.userDefaults.bool(forKey: "rp.enableAdvancedEPUBExport"), true)
+        let themeStore = ThemePaletteStore(userDefaults: ud)
+        themeStore.seedHue = 148
+        themeStore.tintStrength = 50
+        themeStore.accentHarmony = .analogous
 
-        prefs.enableAdvancedEPUBExport = false
-        XCTAssertFalse(prefs.enableAdvancedEPUBExport)
-        XCTAssertEqual(prefs.userDefaults.bool(forKey: "rp.enableAdvancedEPUBExport"), false)
+        for isDark in [false, true] {
+            let colorSet = ReaderTheme.matchLibrary.resolvedColorSet(isDark: isDark, themeStore: themeStore)
+            for hex in [
+                colorSet.background, colorSet.text, colorSet.link,
+                colorSet.prefaceBorder, colorSet.prefaceBackground, colorSet.prefaceLabel
+            ] {
+                XCTAssertNotNil(NSColor(cssHex: hex), "Invalid hex \(hex) for matchLibrary dark=\(isDark)")
+            }
+            XCTAssertGreaterThanOrEqual(
+                OKLCHColorEngine.wcagContrastRatio(colorSet.text, colorSet.background),
+                7.0
+            )
+        }
+
+        XCTAssertEqual(ReaderTheme.fromStoredRawValue("night"), .paper)
+        XCTAssertEqual(ReaderTheme.fromStoredRawValue("dark"), .paper)
+        XCTAssertEqual(ReaderTheme.fromStoredRawValue("matchLibrary"), .matchLibrary)
+
+        ud.set("night", forKey: "rp.selectedTheme")
+        let loadedNight = ReaderPreferences(userDefaults: ud)
+        XCTAssertEqual(loadedNight.selectedTheme, .paper)
+
+        ud.set("dark", forKey: "rp.selectedTheme")
+        let loadedDark = ReaderPreferences(userDefaults: ud)
+        XCTAssertEqual(loadedDark.selectedTheme, .paper)
     }
 
     func testReaderPreferencesUsesIsolatedSuiteDuringTests() {
