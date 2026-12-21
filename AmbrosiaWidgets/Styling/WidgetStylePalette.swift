@@ -44,6 +44,7 @@ public struct WidgetStylePalette: Equatable, Sendable {
     public let readerFontFamily: String
     public let badgeRoleHexes: [String: String]
     public let badgeStyleIsTinted: Bool
+    public let badgePillStyleRaw: Int
     public let likedHex: String
     public let readLaterHex: String
 
@@ -86,8 +87,9 @@ public struct WidgetStylePalette: Equatable, Sendable {
                 readerBackgroundHex: isDark ? theme.readerBgDarkHex : theme.readerBgLightHex,
                 readerForegroundHex: isDark ? theme.readerFgDarkHex : theme.readerFgLightHex,
                 readerFontFamily: theme.readerFontFamily,
-                badgeRoleHexes: theme.badgeRoleHexes,
+                badgeRoleHexes: isDark ? theme.badgeRoleHexesDark : theme.badgeRoleHexes,
                 badgeStyleIsTinted: theme.badgeStyleIsTinted,
+                badgePillStyleRaw: theme.badgePillStyleRaw,
                 likedHex: theme.likedHex,
                 readLaterHex: theme.readLaterHex
             )
@@ -119,8 +121,9 @@ public struct WidgetStylePalette: Equatable, Sendable {
                 readerBackgroundHex: isDark ? "#333333" : "#FFFDF6",
                 readerForegroundHex: isDark ? "#EEEEEE" : "#1A1A1A",
                 readerFontFamily: theme.readerFontFamily,
-                badgeRoleHexes: theme.badgeRoleHexes,
+                badgeRoleHexes: isDark ? theme.badgeRoleHexesDark : theme.badgeRoleHexes,
                 badgeStyleIsTinted: theme.badgeStyleIsTinted,
+                badgePillStyleRaw: theme.badgePillStyleRaw,
                 likedHex: theme.likedHex,
                 readLaterHex: theme.readLaterHex
             )
@@ -151,8 +154,9 @@ public struct WidgetStylePalette: Equatable, Sendable {
                 readerBackgroundHex: isDark ? theme.readerBgDarkHex : theme.readerBgLightHex,
                 readerForegroundHex: isDark ? "#FFFFFF" : "#111111",
                 readerFontFamily: theme.readerFontFamily,
-                badgeRoleHexes: theme.badgeRoleHexes,
+                badgeRoleHexes: isDark ? theme.badgeRoleHexesDark : theme.badgeRoleHexes,
                 badgeStyleIsTinted: theme.badgeStyleIsTinted,
+                badgePillStyleRaw: theme.badgePillStyleRaw,
                 likedHex: theme.likedHex,
                 readLaterHex: theme.readLaterHex
             )
@@ -183,8 +187,9 @@ public struct WidgetStylePalette: Equatable, Sendable {
                 readerBackgroundHex: gradient.first ?? "#2563EB",
                 readerForegroundHex: fullColor ? "#FFFFFF" : (isDark ? "#FFFFFF" : "#1D1D1F"),
                 readerFontFamily: theme.readerFontFamily,
-                badgeRoleHexes: theme.badgeRoleHexes,
+                badgeRoleHexes: isDark ? theme.badgeRoleHexesDark : theme.badgeRoleHexes,
                 badgeStyleIsTinted: theme.badgeStyleIsTinted,
+                badgePillStyleRaw: theme.badgePillStyleRaw,
                 likedHex: theme.likedHex,
                 readLaterHex: theme.readLaterHex
             )

@@ -415,20 +415,30 @@ public enum SurfacePalette: Int, CaseIterable, Codable, Identifiable, Sendable {
 
 /// Visual treatment for AO3 tag pills, decoupled from the color palette.
 public enum BadgePillStyle: Int, CaseIterable, Codable, Identifiable, Sendable {
-    case solid = 0
-    case severityFocus = 1
     case tinted = 2
+    case solid = 0
     case outline = 3
 
     public var id: Int { rawValue }
 
     public var displayName: String {
         switch self {
-        case .solid:         return "Solid"
-        case .severityFocus: return "Severity Focus"
-        case .tinted:        return "Tinted"
-        case .outline:       return "Outline"
+        case .tinted:  return "Tinted"
+        case .solid:   return "Solid"
+        case .outline: return "Outline"
         }
+    }
+
+    /// Maps persisted raw values to active styles, migrating removed raw value `1`
+    /// (legacy Severity Focus) cleanly to `.tinted`.
+    public static func fromStoredRawValue(_ raw: Int) -> BadgePillStyle {
+        BadgePillStyle(rawValue: raw) ?? .tinted
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(Int.self)
+        self = Self.fromStoredRawValue(raw)
     }
 }
 

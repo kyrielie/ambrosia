@@ -76,8 +76,8 @@ struct SeriesListRow: View, Equatable {
     var onShowCollectionPicker: (() -> Void)?
     var includeContextMenu: Bool = true
     var secondaryTextColor: Color = .secondary
-    var summaryLineLimit: Int = 2
-    var maxVisibleTags: Int = 10
+    var summaryLineLimit: Int = 10
+    var maxVisibleTags: Int = 30
     var showRowStats: Bool = true
 
     @State private var showIndex = false

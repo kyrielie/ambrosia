@@ -276,13 +276,11 @@ final class ThemePaletteStore {
         }
 
         if userDefaults.object(forKey: Keys.badgePillStyle) != nil {
-            self.badgePillStyle = BadgePillStyle(
-                rawValue: userDefaults.integer(forKey: Keys.badgePillStyle)
-            ) ?? .severityFocus
-        } else if storedBadgeRaw == 4 {
-            self.badgePillStyle = .tinted
+            self.badgePillStyle = BadgePillStyle.fromStoredRawValue(
+                userDefaults.integer(forKey: Keys.badgePillStyle)
+            )
         } else {
-            self.badgePillStyle = .severityFocus
+            self.badgePillStyle = .tinted
         }
 
         if userDefaults.object(forKey: Keys.distinguishPlatonic) != nil {
@@ -362,13 +360,13 @@ final class ThemePaletteStore {
         if userDefaults.object(forKey: Keys.summaryLineLimit) != nil {
             self.summaryLineLimit = min(max(userDefaults.integer(forKey: Keys.summaryLineLimit), 0), 10)
         } else {
-            self.summaryLineLimit = 2
+            self.summaryLineLimit = 10
         }
 
         if userDefaults.object(forKey: Keys.maxVisibleTags) != nil {
             self.maxVisibleTags = min(max(userDefaults.integer(forKey: Keys.maxVisibleTags), 0), 30)
         } else {
-            self.maxVisibleTags = 10
+            self.maxVisibleTags = 30
         }
 
         if userDefaults.object(forKey: Keys.showRowStats) != nil {
@@ -534,7 +532,7 @@ final class ThemePaletteStore {
         useThemeActionIconColors = false
         surfacePalette = .default
         badgeColorPalette = .default
-        badgePillStyle = .severityFocus
+        badgePillStyle = .tinted
         distinguishPlatonic = true
         firstShipMarker = .iconBold
         useInsetCards = false
@@ -548,8 +546,8 @@ final class ThemePaletteStore {
         tintStrength = 0.0
         accentHarmony = .matched
         moodPinSet = .everyday
-        summaryLineLimit = 2
-        maxVisibleTags = 10
+        summaryLineLimit = 10
+        maxVisibleTags = 30
         showRowStats = true
         showLastOpenedIndicator = true
     }

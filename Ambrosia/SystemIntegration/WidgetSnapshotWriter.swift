@@ -860,8 +860,22 @@ final class WidgetSnapshotWriter {
             highlightColorsDark: highlightDarkMap,
             defaultWidgetStyle: WidgetDefaultStylePreference.current(),
             vibrantPaletteKey: vibrantKey,
-            badgeRoleHexes: Self.badgeRoleHexes(for: store.badgeColorPalette, accent: accent),
+            badgeRoleHexes: Self.badgeRoleHexes(
+                for: store.badgeColorPalette,
+                accent: accent,
+                surface: store.resolvedDerivedSurface(isDark: false),
+                isDark: false,
+                pillStyle: store.badgePillStyle
+            ),
+            badgeRoleHexesDark: Self.badgeRoleHexes(
+                for: store.badgeColorPalette,
+                accent: accent,
+                surface: store.resolvedDerivedSurface(isDark: true),
+                isDark: true,
+                pillStyle: store.badgePillStyle
+            ),
             badgeStyleIsTinted: store.badgePillStyle == .tinted || store.badgePillStyle == .outline,
+            badgePillStyleRaw: store.badgePillStyle.rawValue,
             rotationCadence: WidgetPreferences.rotationCadence,
             sentencePaperStyle: WidgetPreferences.sentencePaperStyle,
             sentenceFontStyle: WidgetPreferences.sentenceFontStyle,
@@ -872,31 +886,33 @@ final class WidgetSnapshotWriter {
         )
     }
 
-    static func badgeRoleHexes(for palette: BadgeColorPalette, accent: AppAccentPalette) -> [String: String] {
-        switch palette {
-        case .editorial:
-            return ["fandom": "#6F5F90", "relationship": "#A85C6B", "character": "#4D7C73", "freeform": "#8E8E93"]
-        case .accent:
-            let fandomHex = BadgeColorTable.colors(
-                for: "", role: .fandom, palette: .accent, accent: accent
-            ).nsForeground.sRGBHexString ?? accent.primaryHex ?? "#2F6690"
-            let relationshipHex = BadgeColorTable.colors(
-                for: "", role: .relationship, palette: .accent, accent: accent
-            ).nsForeground.sRGBHexString ?? accent.secondaryHex ?? "#7EC8E3"
-            let characterHex = BadgeColorTable.colors(
-                for: "", role: .character, palette: .accent, accent: accent
-            ).nsForeground.sRGBHexString ?? accent.primaryHex ?? "#2F6690"
-            return [
-                "fandom": fandomHex,
-                "relationship": relationshipHex,
-                "character": characterHex,
-                "freeform": "#8E8E93"
-            ]
-        case .monochrome, .semantic:
-            return [:]
-        case .default:
-            return WidgetThemeSnapshot.defaultBadgeRoleHexes
+    static func badgeRoleHexes(
+        for palette: BadgeColorPalette,
+        accent: AppAccentPalette,
+        surface: OKLCHDerivedSurface? = nil,
+        isDark: Bool = false,
+        pillStyle: BadgePillStyle = .tinted
+    ) -> [String: String] {
+        guard palette != .monochrome else { return [:] }
+        let roles: [(String, AO3TagRole)] = [
+            ("fandom", .fandom),
+            ("relationship", .relationship),
+            ("character", .character)
+        ]
+        var result: [String: String] = ["freeform": "#8E8E93"]
+        for (key, role) in roles {
+            let resolved = BadgeColorTable.colors(
+                for: "",
+                role: role,
+                palette: palette,
+                accent: accent,
+                pillStyle: pillStyle,
+                isDark: isDark,
+                surface: surface
+            )
+            result[key] = resolved.solidBackgroundHex ?? resolved.foregroundHex
         }
+        return result
     }
 
     func evaluateFilterIDs(

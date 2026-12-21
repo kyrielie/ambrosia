@@ -133,7 +133,7 @@ enum BadgeColorTable {
         palette: BadgeColorPalette,
         accent: AppAccentPalette,
         isSelected: Bool = false,
-        pillStyle: BadgePillStyle = .severityFocus,
+        pillStyle: BadgePillStyle = .tinted,
         isDark: Bool = false,
         surface: OKLCHDerivedSurface? = nil,
         distinguishPlatonic: Bool = true
@@ -182,33 +182,37 @@ enum BadgeColorTable {
             baseHex = editorialBaseHex(for: effectiveRole)
         }
 
-        let effectiveStyle: BadgePillStyle
-        switch pillStyle {
-        case .severityFocus:
-            effectiveStyle = (effectiveRole == .rating || effectiveRole == .warning) ? .solid : .tinted
-        case .solid, .tinted, .outline:
-            effectiveStyle = pillStyle
-        }
-
         let nsBase = NSColor(cssHex: baseHex) ?? .secondaryLabelColor
         let swiftBase = Color(nsColor: nsBase)
 
-        switch effectiveStyle {
+        switch pillStyle {
         case .solid:
-            let onHex = OKLCHColorEngine.bestOnColor(for: baseHex)
+            let hue = hueDegrees(of: baseHex)
+            let solidBgHex = OKLCHColorEngine.wcagContrastRatio("#FFFFFF", baseHex) >= 4.5
+                ? baseHex
+                : OKLCHColorEngine.solveAccessibleAccent(
+                    hue: hue,
+                    baseChroma: 0.14,
+                    cardHex: "#FFFFFF",
+                    isDark: false,
+                    minContrast: 4.5
+                )
+            let solidBgNS = NSColor(cssHex: solidBgHex) ?? nsBase
+            let solidBgSwift = Color(nsColor: solidBgNS)
+            let onHex = "#FFFFFF"
             let onNS = NSColor(cssHex: onHex) ?? .white
             let onSwift = Color(nsColor: onNS)
             return ResolvedColors(
-                background: isSelected ? swiftBase.opacity(0.88) : swiftBase,
+                background: isSelected ? solidBgSwift.opacity(0.88) : solidBgSwift,
                 foreground: onSwift,
                 border: nil,
-                nsBackground: nsBase,
+                nsBackground: solidBgNS,
                 nsForeground: onNS,
                 foregroundHex: onHex,
-                solidBackgroundHex: baseHex
+                solidBackgroundHex: solidBgHex
             )
 
-        case .tinted, .severityFocus:
+        case .tinted:
             let hue = hueDegrees(of: baseHex)
             let accessibleTextHex = OKLCHColorEngine.solveAccessibleAccent(
                 hue: hue,

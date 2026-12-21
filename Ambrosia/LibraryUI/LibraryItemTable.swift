@@ -58,6 +58,7 @@ struct LibraryItemTable<Row: View>: NSViewRepresentable {
     let contentVersion: Int
     let scrollResetKey: String
     let listBackground: Color
+    let appearance: NSAppearance?
     let popoverController: LibraryRowPopoverController
     let rowBuilder: (LibraryItem) -> Row
     let onOpen: ([LibraryItem]) -> Void
@@ -95,11 +96,14 @@ struct LibraryItemTable<Row: View>: NSViewRepresentable {
         scrollView.hasVerticalScroller = true
         scrollView.autohidesScrollers = true
         scrollView.borderType = .noBorder
+        scrollView.appearance = appearance
+        tableView.appearance = appearance
         scrollView.drawsBackground = true
         scrollView.backgroundColor = NSColor(listBackground)
 
         coordinator.tableView = tableView
         coordinator.scrollView = scrollView
+        coordinator.startObservingResize(scrollView: scrollView)
         popoverController.tableView = tableView
         popoverController.itemIndexLookup = { [weak coordinator] itemID in
             coordinator?.items.firstIndex(where: { $0.id == itemID })
@@ -113,7 +117,14 @@ struct LibraryItemTable<Row: View>: NSViewRepresentable {
         coordinator.parent = self
         guard let tableView = coordinator.tableView else { return }
 
+        if scrollView.appearance != appearance {
+            scrollView.appearance = appearance
+        }
+        if tableView.appearance != appearance {
+            tableView.appearance = appearance
+        }
         scrollView.backgroundColor = NSColor(listBackground)
+        scrollView.needsDisplay = true
         let desiredSpacing = NSSize(width: 0, height: useInsetCards ? rowDensity.insetCardSpacing : 0)
         if tableView.intercellSpacing != desiredSpacing {
             tableView.intercellSpacing = desiredSpacing
@@ -124,10 +135,13 @@ struct LibraryItemTable<Row: View>: NSViewRepresentable {
         }
         tableView.gridColor = NSColor(hairlineColor)
 
-        let width = max(200, Int(scrollView.contentSize.width.rounded()))
+        let width = coordinator.effectiveRowWidth()
         let itemsChanged = coordinator.items != items
         let versionChanged = coordinator.contentVersion != contentVersion
-        let widthChanged = coordinator.measuredWidth != width
+        let widthChanged = LibraryItemTableLayoutMath.shouldInvalidateHeights(
+            previousWidth: coordinator.measuredWidth,
+            newWidth: width
+        )
 
         if itemsChanged || versionChanged || widthChanged {
             coordinator.items = items
@@ -163,13 +177,77 @@ struct LibraryItemTable<Row: View>: NSViewRepresentable {
         private var heightCache: [HeightCacheKey: CGFloat] = [:]
         private let measuringHost = NSHostingView(rootView: AnyView(EmptyView()))
         private var isSyncingSelection = false
+        private var resizeObserver: NSObjectProtocol?
+        private var resizeUpdateScheduled = false
 
         init(_ parent: LibraryItemTable) {
             self.parent = parent
         }
 
+        deinit {
+            if let resizeObserver {
+                NotificationCenter.default.removeObserver(resizeObserver)
+            }
+        }
+
+        func startObservingResize(scrollView: NSScrollView) {
+            if let resizeObserver {
+                NotificationCenter.default.removeObserver(resizeObserver)
+                self.resizeObserver = nil
+            }
+            scrollView.contentView.postsFrameChangedNotifications = true
+            resizeObserver = NotificationCenter.default.addObserver(
+                forName: NSView.frameDidChangeNotification,
+                object: scrollView.contentView,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.handleContainerResize()
+                }
+            }
+        }
+
+        func effectiveRowWidth() -> Int {
+            LibraryItemTableLayoutMath.quantizedWidth(
+                columnWidth: tableView?.tableColumns.first?.width ?? 0,
+                contentWidth: scrollView?.contentSize.width ?? tableView?.bounds.width ?? 0
+            )
+        }
+
+        func handleContainerResize() {
+            guard !items.isEmpty else { return }
+            let width = effectiveRowWidth()
+            guard LibraryItemTableLayoutMath.shouldInvalidateHeights(
+                previousWidth: measuredWidth,
+                newWidth: width
+            ) else { return }
+            guard !resizeUpdateScheduled else { return }
+            resizeUpdateScheduled = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.resizeUpdateScheduled = false
+                guard let tableView = self.tableView, !self.items.isEmpty else { return }
+                let latestWidth = self.effectiveRowWidth()
+                guard LibraryItemTableLayoutMath.shouldInvalidateHeights(
+                    previousWidth: self.measuredWidth,
+                    newWidth: latestWidth
+                ) else { return }
+                self.measuredWidth = latestWidth
+                self.precomputeHeights(width: CGFloat(latestWidth))
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = 0
+                    context.allowsImplicitAnimation = false
+                    tableView.noteHeightOfRows(withIndexesChanged: IndexSet(integersIn: 0..<self.items.count))
+                }
+            }
+        }
+
+        func tableViewColumnDidResize(_ notification: Notification) {
+            handleContainerResize()
+        }
+
         func precomputeHeights(width: CGFloat) {
-            let quantizedWidth = Int(width.rounded())
+            let quantizedWidth = Int(floor(width))
             // Keep cache bounded to the active page + recent widths.
             if heightCache.count > 400 {
                 heightCache.removeAll(keepingCapacity: true)
@@ -179,7 +257,14 @@ struct LibraryItemTable<Row: View>: NSViewRepresentable {
                 let key = HeightCacheKey(id: item.id, width: quantizedWidth, version: contentVersion)
                 if heightCache[key] != nil { continue }
 
-                measuringHost.rootView = AnyView(parent.rowBuilder(item).frame(width: width))
+                measuringHost.appearance = parent.appearance
+                measuringHost.rootView = AnyView(
+                    parent.rowBuilder(item)
+                        .frame(width: width, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                )
+                measuringHost.frame = NSRect(x: 0, y: 0, width: width, height: 10_000)
+                measuringHost.layoutSubtreeIfNeeded()
                 let height = measuringHost.fittingSize.height
                 heightCache[key] = max(44, ceil(height))
             }
@@ -191,7 +276,7 @@ struct LibraryItemTable<Row: View>: NSViewRepresentable {
 
         func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
             guard row >= 0, row < items.count else { return 80 }
-            let width = max(200, Int((scrollView?.contentSize.width ?? tableView.bounds.width).rounded()))
+            let width = effectiveRowWidth()
             let key = HeightCacheKey(id: items[row].id, width: width, version: contentVersion)
             if let cached = heightCache[key] {
                 return cached
@@ -407,5 +492,20 @@ private final class HostingTableCellView: NSTableCellView {
 
     func update(rootView: AnyView) {
         hostingView.rootView = rootView
+    }
+}
+
+/// Pure width quantization and resize-invalidation logic for `LibraryItemTable`.
+enum LibraryItemTableLayoutMath {
+    static let minimumWidth = 200
+
+    static func quantizedWidth(columnWidth: CGFloat, contentWidth: CGFloat) -> Int {
+        let raw = columnWidth > 1 ? columnWidth : contentWidth
+        guard raw.isFinite, raw > 0 else { return minimumWidth }
+        return max(minimumWidth, Int(floor(raw)))
+    }
+
+    static func shouldInvalidateHeights(previousWidth: Int, newWidth: Int) -> Bool {
+        previousWidth != newWidth
     }
 }

@@ -77,8 +77,9 @@ final class ThemePalettesTests: XCTestCase {
                             XCTAssertNil(resolved.border)
                         }
                         if let solidBg = resolved.solidBackgroundHex {
+                            XCTAssertEqual(resolved.foregroundHex, "#FFFFFF", "Solid pills must use consistent white text")
                             let contrast = OKLCHColorEngine.wcagContrastRatio(resolved.foregroundHex, solidBg)
-                            XCTAssertGreaterThanOrEqual(contrast, 3.0)
+                            XCTAssertGreaterThanOrEqual(contrast, 4.5)
                         } else {
                             let contrast = OKLCHColorEngine.wcagContrastRatio(resolved.foregroundHex, surface.card)
                             XCTAssertGreaterThanOrEqual(
@@ -290,5 +291,27 @@ final class ThemePalettesTests: XCTestCase {
         // Center point maps to tintStrength 0.
         let center = OKLCHColorEngine.polarToWheel(dx: 0.0, dy: 0.0, radius: radius)
         XCTAssertEqual(center.tintStrength, 0.0, accuracy: 0.01)
+    }
+
+    func testRemovedSeverityFocusMigratesToTintedAndDefaultIsTinted() {
+        XCTAssertEqual(BadgePillStyle.fromStoredRawValue(1), .tinted)
+        XCTAssertEqual(BadgePillStyle.fromStoredRawValue(0), .solid)
+        XCTAssertEqual(BadgePillStyle.fromStoredRawValue(2), .tinted)
+        XCTAssertEqual(BadgePillStyle.fromStoredRawValue(3), .outline)
+
+        let suiteName = "ThemePalettesTests.pillDefault.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suiteName) else {
+            XCTFail("Could not create ephemeral UserDefaults suite")
+            return
+        }
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let freshStore = ThemePaletteStore(userDefaults: defaults)
+        XCTAssertEqual(freshStore.badgePillStyle, .tinted)
+        XCTAssertEqual(freshStore.summaryLineLimit, 10)
+        XCTAssertEqual(freshStore.maxVisibleTags, 30)
+
+        defaults.set(1, forKey: "theme.badgePillStyle")
+        let migratedStore = ThemePaletteStore(userDefaults: defaults)
+        XCTAssertEqual(migratedStore.badgePillStyle, .tinted)
     }
 }

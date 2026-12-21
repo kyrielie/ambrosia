@@ -109,8 +109,8 @@ struct ReaderAppearancePopoverView: View {
                     Spacer()
                     Slider(value: Binding(
                         get: { Double(prefs.fontSize) },
-                        set: { prefs.fontSize = Int($0) }
-                    ), in: 10...36, step: 1)
+                        set: { prefs.fontSize = Int(round($0)) }
+                    ), in: 10...36)
                     .frame(width: 130)
                     Text("\(prefs.fontSize) pt")
                         .font(.caption.monospacedDigit())
@@ -143,7 +143,10 @@ struct ReaderAppearancePopoverView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Slider(value: $prefs.lineHeight, in: 1.0...3.0, step: 0.1)
+                    Slider(value: Binding(
+                        get: { prefs.lineHeight },
+                        set: { prefs.lineHeight = ($0 * 10).rounded() / 10 }
+                    ), in: 1.0...3.0)
                         .frame(width: 130)
                     Text(String(format: "%.1f", prefs.lineHeight))
                         .font(.caption.monospacedDigit())
@@ -156,7 +159,10 @@ struct ReaderAppearancePopoverView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Slider(value: $prefs.paragraphSpacing, in: 0.0...2.5, step: 0.1)
+                    Slider(value: Binding(
+                        get: { prefs.paragraphSpacing },
+                        set: { prefs.paragraphSpacing = ($0 * 10).rounded() / 10 }
+                    ), in: 0.0...2.5)
                         .frame(width: 130)
                     Text(String(format: "%.1fem", prefs.paragraphSpacing))
                         .font(.caption.monospacedDigit())
@@ -199,8 +205,8 @@ struct ReaderAppearancePopoverView: View {
                         HStack(spacing: 8) {
                             Slider(value: Binding(
                                 get: { indent },
-                                set: { prefs.paragraphIndent = $0 }
-                            ), in: 0.5...3.0, step: 0.25)
+                                set: { prefs.paragraphIndent = ($0 * 4).rounded() / 4 }
+                            ), in: 0.5...3.0)
                             Text(String(format: "%.2fem", indent))
                                 .font(.caption.monospacedDigit())
                                 .foregroundStyle(.secondary)

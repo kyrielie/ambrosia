@@ -5,26 +5,10 @@ import SwiftUI
 /// Streamlined Appearance & Theming tab in Settings driven by the OKLCH
 /// Surface & Accent Wheel, decoupled tag pill controls, and live dual-card preview.
 struct AppearanceSettingsTab: View {
-    private enum PreviewAppearance: String, CaseIterable, Identifiable {
-        case live
-        case light
-        case dark
-
-        var id: String { rawValue }
-        var label: String {
-            switch self {
-            case .live:  return "Live"
-            case .light: return "Light"
-            case .dark:  return "Dark"
-            }
-        }
-    }
-
     @Bindable private var prefs = ReaderPreferences.shared
     @Bindable private var themeStore = ThemePaletteStore.shared
     @Environment(\.colorScheme) private var systemColorScheme
 
-    @State private var previewAppearance: PreviewAppearance = .live
     @State private var showResetAppearanceConfirmation: Bool = false
 
     private var effectiveIsDark: Bool {
@@ -35,13 +19,7 @@ struct AppearanceSettingsTab: View {
         }
     }
 
-    private var previewIsDark: Bool {
-        switch previewAppearance {
-        case .live:  return effectiveIsDark
-        case .light: return false
-        case .dark:  return true
-        }
-    }
+    private var previewIsDark: Bool { effectiveIsDark }
 
     private var previewSurface: OKLCHDerivedSurface {
         themeStore.resolvedDerivedSurface(isDark: previewIsDark)
@@ -66,19 +44,7 @@ struct AppearanceSettingsTab: View {
                 OKLCHColorWheelView(isDark: previewIsDark)
                 dualPreviewCards
             } header: {
-                HStack {
-                    Label("Surface & Accent", systemImage: "paintpalette").font(.headline)
-                    Spacer()
-                    Picker("Preview appearance", selection: $previewAppearance) {
-                        ForEach(PreviewAppearance.allCases) { mode in
-                            Text(mode.label).tag(mode)
-                        }
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.segmented)
-                    .controlSize(.mini)
-                    .frame(width: 150)
-                }
+                Label("Surface & Accent", systemImage: "paintpalette").font(.headline)
             }
 
             // 3. Library & Window Chrome
@@ -106,8 +72,7 @@ struct AppearanceSettingsTab: View {
                             get: { Double(themeStore.summaryLineLimit) },
                             set: { themeStore.summaryLineLimit = Int(round($0)) }
                         ),
-                        in: 0...10,
-                        step: 1
+                        in: 0...10
                     )
                     .frame(width: 150)
                     Text(themeStore.summaryLineLimit == 0 ? "Hidden" : "\(themeStore.summaryLineLimit)")
@@ -124,8 +89,7 @@ struct AppearanceSettingsTab: View {
                             get: { Double(themeStore.maxVisibleTags) },
                             set: { themeStore.maxVisibleTags = Int(round($0)) }
                         ),
-                        in: 0...30,
-                        step: 1
+                        in: 0...30
                     )
                     .frame(width: 150)
                     Text(themeStore.maxVisibleTags == 0 ? "Hidden" : "\(themeStore.maxVisibleTags)")

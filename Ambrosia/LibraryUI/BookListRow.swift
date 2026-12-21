@@ -204,8 +204,8 @@ struct BookListRow: View, Equatable {
          secondaryTextColor: Color = .secondary,
          accentColor: Color = .accentColor,
          isLastOpened: Bool = false,
-         summaryLineLimit: Int = 2,
-         maxVisibleTags: Int = 10,
+         summaryLineLimit: Int = 10,
+         maxVisibleTags: Int = 30,
          showRowStats: Bool = true) {
         self.book         = book
         self.bookState    = bookState

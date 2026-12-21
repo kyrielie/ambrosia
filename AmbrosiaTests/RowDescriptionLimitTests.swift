@@ -127,7 +127,7 @@ final class RowDescriptionLimitTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
         let store = ThemePaletteStore(userDefaults: defaults)
-        XCTAssertEqual(store.summaryLineLimit, 2)
+        XCTAssertEqual(store.summaryLineLimit, 10)
 
         store.summaryLineLimit = -5
         XCTAssertEqual(store.summaryLineLimit, 0)
@@ -140,8 +140,8 @@ final class RowDescriptionLimitTests: XCTestCase {
         XCTAssertEqual(reloaded.summaryLineLimit, 0)
 
         reloaded.resetToDefaults()
-        XCTAssertEqual(reloaded.summaryLineLimit, 2)
-        XCTAssertEqual(reloaded.maxVisibleTags, 10)
+        XCTAssertEqual(reloaded.summaryLineLimit, 10)
+        XCTAssertEqual(reloaded.maxVisibleTags, 30)
         XCTAssertTrue(reloaded.showRowStats)
         XCTAssertTrue(reloaded.showLastOpenedIndicator)
     }

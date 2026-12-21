@@ -41,8 +41,10 @@ struct FlowLayout: Layout {
         var rowIdx = 0
         var x = bounds.minX
 
+        let maxSubviewWidth = max(bounds.width, 0)
         for (index, sub) in subviews.enumerated() {
             let size = cache.subviewSizes[index]
+            let placedWidth = min(size.width, maxSubviewWidth)
             if rowIdx + 1 < cache.rows.count && index >= cache.rows[rowIdx + 1].startIndex {
                 rowIdx += 1
                 x = bounds.minX
@@ -50,8 +52,11 @@ struct FlowLayout: Layout {
             let currentRowY = bounds.minY + cache.rows[rowIdx].y
             let currentRowH = cache.rows[rowIdx].height
             let yOffset = (currentRowH - size.height) / 2
-            sub.place(at: CGPoint(x: x, y: currentRowY + yOffset), proposal: .unspecified)
-            x += size.width + spacing
+            sub.place(
+                at: CGPoint(x: x, y: currentRowY + yOffset),
+                proposal: ProposedViewSize(width: placedWidth, height: size.height)
+            )
+            x += placedWidth + spacing
         }
     }
 
@@ -66,13 +71,14 @@ struct FlowLayout: Layout {
         var rowStart = 0
 
         for (index, size) in cache.subviewSizes.enumerated() {
-            if x + size.width > maxWidth && x > 0 {
+            let itemWidth = min(size.width, maxWidth)
+            if x + itemWidth > maxWidth && x > 0 {
                 rows.append((startIndex: rowStart, y: y, height: rowH))
                 y += rowH + spacing
                 x = 0; rowH = 0; rowStart = index
             }
             rowH = max(rowH, size.height)
-            x += size.width + spacing
+            x += itemWidth + spacing
         }
         rows.append((startIndex: rowStart, y: y, height: rowH))
         cache.rows = rows

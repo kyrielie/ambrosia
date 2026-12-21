@@ -448,6 +448,7 @@ struct VisibilityRulesView: View {
             RoundedRectangle(cornerRadius: 8)
                 .stroke(isSelected ? Color.primary.opacity(0.14) : Color.clear, lineWidth: 1)
         )
+        .clipped()
         .contentShape(Rectangle())
         .onTapGesture {
             selection = .category(category)
@@ -488,6 +489,7 @@ struct VisibilityRulesView: View {
             RoundedRectangle(cornerRadius: 8)
                 .stroke(isSelected ? Color.primary.opacity(0.14) : Color.clear, lineWidth: 1)
         )
+        .clipped()
         .contentShape(Rectangle())
         .onTapGesture {
             selection = .workOverrides
@@ -503,6 +505,7 @@ struct VisibilityRulesView: View {
                 Text(rule.value)
                     .font(.caption)
                     .lineLimit(1)
+                    .truncationMode(.tail)
                     .strikethrough(!rule.enabled)
                 Image(systemName: "xmark")
                     .font(.system(size: 8, weight: .bold))
@@ -608,6 +611,16 @@ struct VisibilityRulesView: View {
                 )
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            } else if categoryRules.count > 6 {
+                ScrollView(.vertical, showsIndicators: true) {
+                    FlowLayout(spacing: 6) {
+                        ForEach(categoryRules) { rule in
+                            removableRuleChip(rule)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(height: 112)
             } else {
                 FlowLayout(spacing: 6) {
                     ForEach(categoryRules) { rule in

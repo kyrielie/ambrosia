@@ -342,6 +342,13 @@ struct LibraryRootView: View {
 
     private var rowContentVersion: Int {
         var hasher = Hasher()
+        hasher.combine(effectiveIsDark)
+        hasher.combine(prefs.libraryAppearanceMode)
+        hasher.combine(prefs.libraryColorMode)
+        hasher.combine(prefs.libraryLightBackgroundColor)
+        hasher.combine(prefs.libraryDarkBackgroundColor)
+        hasher.combine(prefs.libraryLightTextColor)
+        hasher.combine(prefs.libraryDarkTextColor)
         hasher.combine(displayController.rowContentEpoch)
         hasher.combine(themeStore.useInsetCards)
         hasher.combine(themeStore.showCardBorder)
@@ -375,6 +382,7 @@ struct LibraryRootView: View {
             contentVersion: rowContentVersion,
             scrollResetKey: scrollResetKey,
             listBackground: listContainerBackground,
+            appearance: prefs.resolvedLibraryNSAppearance,
             popoverController: popoverController,
             rowBuilder: { item in
                 AnyView(itemRow(item))

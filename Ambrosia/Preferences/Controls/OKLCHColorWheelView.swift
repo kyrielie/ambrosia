@@ -46,7 +46,13 @@ struct OKLCHColorWheelView: View {
                                 .font(.caption.monospacedDigit())
                                 .foregroundStyle(.secondary)
                         }
-                        Slider(value: $themeStore.tintStrength, in: 0...100, step: 1)
+                        Slider(
+                            value: Binding(
+                                get: { themeStore.tintStrength },
+                                set: { themeStore.tintStrength = round($0) }
+                            ),
+                            in: 0...100
+                        )
                     }
 
                     Picker("Accent Harmony", selection: $themeStore.accentHarmony) {

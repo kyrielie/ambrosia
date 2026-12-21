@@ -335,9 +335,8 @@ extension ThemePaletteStore {
            let pinSet = MoodPinSet(rawValue: pinSetRaw) {
             self.moodPinSet = pinSet
         }
-        if let pillStyleRaw = snapshot.badgePillStyleRaw,
-           let pillStyle = BadgePillStyle(rawValue: pillStyleRaw) {
-            self.badgePillStyle = pillStyle
+        if let pillStyleRaw = snapshot.badgePillStyleRaw {
+            self.badgePillStyle = BadgePillStyle.fromStoredRawValue(pillStyleRaw)
         } else if snapshot.badgeColorPaletteRaw == 4 {
             self.badgePillStyle = .tinted
         }

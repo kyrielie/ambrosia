@@ -127,7 +127,21 @@ final class WidgetTransportAndWriterTests: XCTestCase {
             }
         }
         XCTAssertTrue(WidgetSnapshotWriter.badgeRoleHexes(for: .monochrome, accent: .rosePine).isEmpty)
-        XCTAssertTrue(WidgetSnapshotWriter.badgeRoleHexes(for: .semantic, accent: .rosePine).isEmpty)
+        let semanticHexes = WidgetSnapshotWriter.badgeRoleHexes(for: .semantic, accent: .rosePine)
+        XCTAssertFalse(semanticHexes.isEmpty, "Semantic palette must populate widget role hexes")
+        XCTAssertNotNil(semanticHexes["fandom"])
+        XCTAssertNotNil(semanticHexes["relationship"])
+        XCTAssertNotNil(semanticHexes["character"])
+
+        let warmSurface = OKLCHColorEngine.deriveSurface(hue: 45, tintStrength: 60, harmony: .matched, isDark: false)
+        let coolSurface = OKLCHColorEngine.deriveSurface(hue: 220, tintStrength: 60, harmony: .matched, isDark: false)
+        let warmAccentHexes = WidgetSnapshotWriter.badgeRoleHexes(
+            for: .accent, accent: .default, surface: warmSurface, isDark: false, pillStyle: .tinted
+        )
+        let coolAccentHexes = WidgetSnapshotWriter.badgeRoleHexes(
+            for: .accent, accent: .default, surface: coolSurface, isDark: false, pillStyle: .tinted
+        )
+        XCTAssertNotEqual(warmAccentHexes["fandom"], coolAccentHexes["fandom"])
     }
 
     @MainActor

@@ -13,13 +13,15 @@ struct WidgetTagPill: View {
     var body: some View {
         let useVibrantWhite = palette.style == .vibrant && palette.renderMode.isFullColor
         let useRoleTint = palette.renderMode.isFullColor && !useVibrantWhite && roleColorHex != nil
+        let isSolid = palette.badgePillStyleRaw == 0
+        let isOutline = palette.badgePillStyleRaw == 3
 
         let textColor: Color = {
             if useVibrantWhite {
                 return Color.white
             }
             if let hex = roleColorHex, useRoleTint {
-                return Color(widgetHex: hex)
+                return isSolid ? Color.white : Color(widgetHex: hex)
             }
             return Color(widgetHex: palette.secondaryTextHex)
         }()
@@ -29,17 +31,25 @@ struct WidgetTagPill: View {
                 return Color.white.opacity(item.role == .freeform ? 0.16 : 0.24)
             }
             if let hex = roleColorHex, useRoleTint {
-                let opacity = palette.badgeStyleIsTinted ? 0.10 : (palette.isDark ? 0.24 : 0.18)
-                return Color(widgetHex: hex).opacity(opacity)
+                if isSolid {
+                    return Color(widgetHex: hex)
+                }
+                if isOutline {
+                    return Color.clear
+                }
+                return Color(widgetHex: hex).opacity(palette.isDark ? 0.22 : 0.14)
             }
             return Color(widgetHex: palette.pillBackgroundHex).opacity(palette.isDark ? 0.18 : 0.10)
         }()
 
         let borderColor: Color? = {
-            guard palette.badgeStyleIsTinted, useRoleTint, let hex = roleColorHex else {
+            guard isOutline, !useVibrantWhite else {
                 return nil
             }
-            return Color(widgetHex: hex).opacity(0.24)
+            if let hex = roleColorHex, useRoleTint {
+                return Color(widgetHex: hex).opacity(0.45)
+            }
+            return Color(widgetHex: palette.secondaryTextHex).opacity(0.35)
         }()
 
         Text(item.label)
