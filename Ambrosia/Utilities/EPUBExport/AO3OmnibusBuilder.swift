@@ -161,7 +161,10 @@ enum AO3OmnibusBuilder {
                     if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { continue }
 
                     // Skip member work preface metadata card (the omnibus has its own series imprint)
-                    let isAO3PrefaceCard = (try? doc.select("#preface, dl.tags").first()) != nil
+                    let hasPrefaceID = (try? doc.select("#preface").first()) != nil
+                    let hasTagsAndHeader = (try? doc.select("dl.tags").first()) != nil
+                        && (try? doc.select("h1.title, .byline").first()) != nil
+                    let isAO3PrefaceCard = hasPrefaceID || hasTagsAndHeader
                     if isAO3PrefaceCard && parser.spine.count > 1 {
                         continue
                     }
@@ -181,7 +184,12 @@ enum AO3OmnibusBuilder {
                         _ = try? headingEl?.before("<span id=\"\(escapedID)\"></span>")
                     }
                     _ = try? headingEl?.remove()
-                    rewriteImageSources(in: doc, partIndex: partIndex, nameMap: partImageNameMap)
+                    rewriteImageSources(
+                        in: doc,
+                        spineEntryPath: entry.path,
+                        partIndex: partIndex,
+                        nameMap: partImageNameMap
+                    )
                     let bodyHTML = (try? doc.body()?.html()) ?? ""
 
                     chapters.append(AO3EPUB3Builder.ChapterItem(
@@ -593,15 +601,30 @@ enum AO3OmnibusBuilder {
 
     private static func rewriteImageSources(
         in doc: SwiftSoup.Document,
+        spineEntryPath: String,
         partIndex: Int,
         nameMap: [String: String]
     ) {
         guard let images = try? doc.getElementsByTag("img") else { return }
+        let baseDir = (spineEntryPath as NSString).deletingLastPathComponent
         for img in images {
             guard let src = try? img.attr("src"), !src.isEmpty else { continue }
             if src.contains("://") || src.hasPrefix("data:") { continue }
-            let filename = (src as NSString).lastPathComponent
-            let mapped = nameMap[filename] ?? "part\(partIndex)_\(filename)"
+            let cleanSrc = src.split(separator: "#", maxSplits: 1).first.map(String.init) ?? src
+            let pathOnly = cleanSrc.split(separator: "?", maxSplits: 1).first.map(String.init) ?? cleanSrc
+            let resolvedPath: String
+            if pathOnly.hasPrefix("/") {
+                resolvedPath = String(pathOnly.dropFirst())
+            } else if baseDir.isEmpty {
+                resolvedPath = (pathOnly as NSString).standardizingPath
+            } else {
+                resolvedPath = ((baseDir as NSString).appendingPathComponent(pathOnly) as NSString).standardizingPath
+            }
+            let filename = (pathOnly as NSString).lastPathComponent
+            let mapped = nameMap[resolvedPath]
+                ?? nameMap[pathOnly]
+                ?? nameMap[filename]
+                ?? "part\(partIndex)_\(filename)"
             _ = try? img.attr("src", "../images/\(mapped)")
         }
     }

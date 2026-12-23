@@ -60,6 +60,11 @@ final class WidgetSnapshotWriter {
         encoder.dateEncodingStrategy = .iso8601
         return encoder
     }()
+    private let readDecoder: JSONDecoder = {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return decoder
+    }()
     private var observerTokens: [NSObjectProtocol] = []
     private var cancellables = Set<AnyCancellable>()
 
@@ -248,9 +253,7 @@ final class WidgetSnapshotWriter {
               let data = try? Data(contentsOf: url) else {
             return nil
         }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return try? decoder.decode(WidgetSnapshot.self, from: data)
+        return try? readDecoder.decode(WidgetSnapshot.self, from: data)
     }
 
     func clearSnapshot() {
@@ -291,9 +294,7 @@ final class WidgetSnapshotWriter {
               let url = WidgetAppGroup.perLibrarySnapshotURL(for: snapshot.libraryHash) else {
             return
         }
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        guard let data = try? encoder.encode(snapshot) else { return }
+        guard let data = try? writeEncoder.encode(snapshot) else { return }
         try? FileManager.default.createDirectory(
             at: url.deletingLastPathComponent(),
             withIntermediateDirectories: true
@@ -321,9 +322,7 @@ final class WidgetSnapshotWriter {
               let data = try? Data(contentsOf: url) else {
             return nil
         }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return try? decoder.decode(WidgetSnapshot.self, from: data)
+        return try? readDecoder.decode(WidgetSnapshot.self, from: data)
     }
 
     private func resolveMergedSnapshot(

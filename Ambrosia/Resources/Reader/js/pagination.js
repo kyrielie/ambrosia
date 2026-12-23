@@ -312,27 +312,43 @@
     );
     }
 
+    var _textIndexFilter = {
+    acceptNode: function (node) {
+    var parent = node.parentElement;
+    if (!parent) return NodeFilter.FILTER_ACCEPT;
+    var tag = parent.tagName;
+    if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT') {
+    return NodeFilter.FILTER_REJECT;
+    }
+    if (parent.closest && parent.closest('[data-ambrosia-ornament]')) {
+    return NodeFilter.FILTER_REJECT;
+    }
+    return NodeFilter.FILTER_ACCEPT;
+    }
+    };
+
     function _countAllChars(root) {
-    var walker = document.createTreeWalker(root || document.body, NodeFilter.SHOW_TEXT, null);
+    var walker = document.createTreeWalker(root || document.body, NodeFilter.SHOW_TEXT, _textIndexFilter);
     var n, total = 0;
     while ((n = walker.nextNode()) !== null) total += n.length;
     return total;
     }
 
     function _nodeAtChar(globalOffset, root) {
-    var walker = document.createTreeWalker(root || document.body, NodeFilter.SHOW_TEXT, null);
-    var rem = globalOffset, n;
+    var walker = document.createTreeWalker(root || document.body, NodeFilter.SHOW_TEXT, _textIndexFilter);
+    var rem = globalOffset, n, lastNode = null;
     while ((n = walker.nextNode()) !== null) {
+    lastNode = n;
     if (rem <= n.length) return { node: n, localOffset: rem };
     rem -= n.length;
     }
-    return n ? { node: n, localOffset: n.length } : null;
+    return lastNode ? { node: lastNode, localOffset: lastNode.length } : null;
     }
 
     // Global UTF-16 offset for a DOM node + local offset.
     // Called by HighlightBridge from JS selection events.
     window.ambrosiaCharOffset = function (node, localOffset) {
-    var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
+    var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, _textIndexFilter);
     var count = 0, current;
     while ((current = walker.nextNode()) !== null) {
     if (current === node) return count + localOffset;

@@ -211,8 +211,12 @@ actor WidgetLoopbackServer {
 
     private func handleAction(_ request: WidgetLoopbackActionRequest) async -> Data? {
         guard let handler = actionHandler else { return nil }
+        let generationBefore = payloadGeneration
         guard let updated = await handler(request) else { return nil }
-        cachedPayload = updated
+        if payloadGeneration == generationBefore {
+            payloadGeneration += 1
+            cachedPayload = updated
+        }
         return updated
     }
 

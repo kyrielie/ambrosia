@@ -22,16 +22,24 @@ final class AnnotationsBrowserViewModel {
     var rows: [(annotation: Annotation, book: CalibreBook)] = []
     var isLoading = false
     var errorMessage: String?
+    @ObservationIgnored private var reloadGeneration: UInt64 = 0
 
     func reload(session: LibrarySession) async {
+        reloadGeneration &+= 1
+        let generation = reloadGeneration
         guard let metaDB = session.metaDB, let library = session.library else {
             rows = []
             errorMessage = nil
+            isLoading = false
             return
         }
         isLoading = true
         errorMessage = nil
-        defer { isLoading = false }
+        defer {
+            if generation == reloadGeneration {
+                isLoading = false
+            }
+        }
 
         let scopeCalibreID: Int? = (scope == .thisBook || scope == .thisChapter) ? contextCalibreID : nil
         let scopeSpine: Int? = (scope == .thisChapter) ? contextSpineIndex : nil
@@ -46,13 +54,16 @@ final class AnnotationsBrowserViewModel {
                 colorKey: colorFilter
             )
         } catch {
+            guard generation == reloadGeneration, !Task.isCancelled else { return }
             rows = []
             errorMessage = "Could not load annotations: \(error.localizedDescription)"
             return
         }
 
+        guard generation == reloadGeneration, !Task.isCancelled else { return }
         let ids = Array(Set(matches.map(\.calibreID)))
         let books = await library.booksForIDs(ids)
+        guard generation == reloadGeneration, !Task.isCancelled else { return }
         let bookMap = Dictionary(uniqueKeysWithValues: books.map { ($0.id, $0) })
         rows = matches.compactMap { match in
             guard let book = bookMap[match.calibreID] else { return nil }

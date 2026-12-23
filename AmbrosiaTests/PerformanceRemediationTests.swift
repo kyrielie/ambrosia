@@ -116,4 +116,25 @@ final class PerformanceRemediationTests: XCTestCase {
         let loaded = VectorStore.read(from: tempURL)
         XCTAssertEqual(loaded, matrix)
     }
+
+    func testRegexCacheFastSlotAndCapacityEviction() {
+        let cache = RegexCache(capacity: 2)
+        let first = cache.regex(for: "^alpha$")
+        let firstAgain = cache.regex(for: "^alpha$")
+        XCTAssertNotNil(first)
+        XCTAssertTrue(first === firstAgain)
+
+        let second = cache.regex(for: "^beta$")
+        XCTAssertNotNil(second)
+        // Promote first to MRU when at capacity
+        let firstPromoted = cache.regex(for: "^alpha$")
+        XCTAssertTrue(first === firstPromoted)
+
+        // Inserting a third pattern should evict "^beta$" while retaining "^alpha$"
+        let third = cache.regex(for: "^gamma$")
+        XCTAssertNotNil(third)
+        let firstStillCached = cache.regex(for: "^alpha$")
+        XCTAssertTrue(first === firstStillCached)
+        XCTAssertTrue(cache.matchesRegex(pattern: "^gamma$", in: "GAMMA"))
+    }
 }

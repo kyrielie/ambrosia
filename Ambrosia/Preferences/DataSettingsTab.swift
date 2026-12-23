@@ -54,6 +54,7 @@ struct DataTab: View {
     @State private var footprintTask: Task<Void, Never>?
     @State private var showDiagnosticsSheet: Bool = false
     @State private var storageScope: StorageScope = .active
+    @State private var libraryReachability: [String: Bool] = [:]
 
     private var totalAllLibrariesFootprint: LibraryStorageBreakdown? {
         guard !libraryFootprints.isEmpty else { return nil }
@@ -89,7 +90,7 @@ struct DataTab: View {
                         Label("Open Library…", systemImage: "folder.badge.plus")
                     }
 
-                    if knownLibraries.contains(where: { !FileManager.default.fileExists(atPath: $0.lastKnownPath) }) {
+                    if knownLibraries.contains(where: { libraryReachability[$0.hash] == false }) {
                         Spacer()
                         Button("Remove Missing…") {
                             removeMissingLibraries()
@@ -1013,13 +1014,12 @@ struct DataTab: View {
                         try CalibreFTSWriter.indexLibrary(at: url, isCancelled: { cancellation.isCancelled })
                     }.value) ?? 0
 
+                    guard session.activeURL == url else { return }
                     ftsActionMessage = cancellation.isCancelled
                         ? "Indexing cancelled (\(count) works indexed)."
                         : "Indexing complete (\(count) works indexed)."
-                    if let url = session.activeURL {
-                        await session.open(url: url)
-                        await self.reloadStorageBreakdown()
-                    }
+                    await session.open(url: url)
+                    await self.reloadStorageBreakdown()
                 }
             )
         }
@@ -1108,7 +1108,7 @@ struct DataTab: View {
 
     @ViewBuilder
     private func libraryIndexRow(_ entry: LibraryIndexEntry) -> some View {
-        let reachable = FileManager.default.fileExists(atPath: entry.lastKnownPath)
+        let reachable = libraryReachability[entry.hash] ?? true
         let isActive = (entry.lastKnownPath == session.activePath)
             || (session.activeURL.map { Ambrosia.libraryHash(for: $0) } == entry.hash)
         HStack(alignment: .center, spacing: 10) {
@@ -1262,12 +1262,18 @@ struct DataTab: View {
         let entries = knownLibraries
         let validHashes = Set(entries.map(\.hash))
         libraryFootprints = libraryFootprints.filter { validHashes.contains($0.key) }
-        footprintTask = Task {
+        libraryReachability = libraryReachability.filter { validHashes.contains($0.key) }
+        footprintTask = Task.detached(priority: .utility) {
             for entry in entries {
                 guard !Task.isCancelled else { return }
                 let path = entry.lastKnownPath
                 let entryHash = entry.hash
-                guard FileManager.default.fileExists(atPath: path) else { continue }
+                let reachable = FileManager.default.fileExists(atPath: path)
+                guard !Task.isCancelled else { return }
+                await MainActor.run {
+                    self.libraryReachability[entryHash] = reachable
+                }
+                guard reachable else { continue }
                 let url = URL(fileURLWithPath: path)
                 let footprint = await LibraryStorageCalculator.calculate(libraryURL: url)
                 guard !Task.isCancelled else { return }

@@ -390,55 +390,75 @@ extension AmbrosiaMetaDB {
     /// transaction — if any row in a batch failed, the whole nested/outer
     /// transaction could roll back and, combined with `flushBatch`'s `try?`
     /// on the call site, silently drop that batch's results with no retry.
-    func writeAO3Metadata(_ metadata: AO3MetadataRecord, calibreID: Int) throws {
-        let encoder = JSONEncoder()
+    func writeAO3Metadata(
+        _ metadata: AO3MetadataRecord,
+        calibreID: Int,
+        encoder: JSONEncoder = JSONEncoder(),
+        insertStmt: Statement? = nil
+    ) throws {
         func json(_ values: [String]) -> String {
+            guard !values.isEmpty else { return "[]" }
             guard let data = try? encoder.encode(values) else { return "[]" }
             return String(data: data, encoding: .utf8) ?? "[]"
         }
-        let seriesData = (try? encoder.encode(metadata.series)) ?? Data("[]".utf8)
-        let seriesJSON = String(data: seriesData, encoding: .utf8) ?? "[]"
-        let authorsData = (try? encoder.encode(metadata.authors)) ?? Data("[]".utf8)
-        let authorsJSON = String(data: authorsData, encoding: .utf8) ?? "[]"
+        let seriesJSON: String
+        if metadata.series.isEmpty {
+            seriesJSON = "[]"
+        } else {
+            let seriesData = (try? encoder.encode(metadata.series)) ?? Data("[]".utf8)
+            seriesJSON = String(data: seriesData, encoding: .utf8) ?? "[]"
+        }
+        let authorsJSON: String
+        if metadata.authors.isEmpty {
+            authorsJSON = "[]"
+        } else {
+            let authorsData = (try? encoder.encode(metadata.authors)) ?? Data("[]".utf8)
+            authorsJSON = String(data: authorsData, encoding: .utf8) ?? "[]"
+        }
         let authorNames = metadata.authors.map { $0.pseud ?? $0.username }
         let authorNamesJSON = json(authorNames)
 
-        try run(
-            """
-            INSERT OR REPLACE INTO ao3_metadata
-            (calibre_id, story_url, ao3_work_id, authors_json, author_names_json, kudos_count, word_count,
-             chapter_current, chapter_total, is_complete, language, published_date, updated_date,
-             fandoms_json, relationships_json, characters_json, additional_tags_json, category_json,
-             ao3_collections_json, series_json, rating, warnings_json, extracted_at, is_restricted)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            [
-                calibreID,
-                metadata.storyURL,
-                metadata.workID,
-                authorsJSON,
-                authorNamesJSON,
-                metadata.kudosCount,
-                metadata.wordCount,
-                metadata.chapterCurrent,
-                metadata.chapterTotal,
-                metadata.isComplete ? 1 : 0,
-                metadata.language,
-                metadata.publishedDate,
-                metadata.updatedDate,
-                json(metadata.fandoms),
-                json(metadata.relationships),
-                json(metadata.characters),
-                json(metadata.additionalTags),
-                json(metadata.categories),
-                json(metadata.ao3Collections),
-                seriesJSON,
-                metadata.rating,
-                json(metadata.warnings),
-                metadata.extractedAt,
-                metadata.isRestricted.map { $0 ? 1 : 0 }
-            ]
-        )
+        let bindings: [Binding?] = [
+            calibreID,
+            metadata.storyURL,
+            metadata.workID,
+            authorsJSON,
+            authorNamesJSON,
+            metadata.kudosCount,
+            metadata.wordCount,
+            metadata.chapterCurrent,
+            metadata.chapterTotal,
+            metadata.isComplete ? 1 : 0,
+            metadata.language,
+            metadata.publishedDate,
+            metadata.updatedDate,
+            json(metadata.fandoms),
+            json(metadata.relationships),
+            json(metadata.characters),
+            json(metadata.additionalTags),
+            json(metadata.categories),
+            json(metadata.ao3Collections),
+            seriesJSON,
+            metadata.rating,
+            json(metadata.warnings),
+            metadata.extractedAt,
+            metadata.isRestricted.map { $0 ? 1 : 0 }
+        ]
+        if let insertStmt {
+            try insertStmt.run(bindings)
+        } else {
+            try run(
+                """
+                INSERT OR REPLACE INTO ao3_metadata
+                (calibre_id, story_url, ao3_work_id, authors_json, author_names_json, kudos_count, word_count,
+                 chapter_current, chapter_total, is_complete, language, published_date, updated_date,
+                 fandoms_json, relationships_json, characters_json, additional_tags_json, category_json,
+                 ao3_collections_json, series_json, rating, warnings_json, extracted_at, is_restricted)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                bindings
+            )
+        }
 
         try run("DELETE FROM series_cache WHERE calibre_id = ?", [calibreID])
         try run("DELETE FROM ao3_extraction_diagnostics WHERE calibre_id = ?", [calibreID])
@@ -464,17 +484,28 @@ extension AmbrosiaMetaDB {
     /// book. `name` is `pseud ?? username` -- the same display-name
     /// derivation `author_names_json` above already uses; reused verbatim
     /// rather than re-derived, per the plan's explicit decision (§4.1).
-    func writeBookAuthors(_ authors: [AO3AuthorEntry], calibreID: Int) throws {
-        try run("DELETE FROM book_authors WHERE calibre_id = ?", [calibreID])
-        for (index, author) in authors.enumerated() {
-            try run(
+    func writeBookAuthors(
+        _ authors: [AO3AuthorEntry],
+        calibreID: Int,
+        deleteStmt: Statement? = nil,
+        insertStmt: Statement? = nil
+    ) throws {
+        if let deleteStmt {
+            try deleteStmt.run([calibreID])
+        } else {
+            try run("DELETE FROM book_authors WHERE calibre_id = ?", [calibreID])
+        }
+        if !authors.isEmpty {
+            let stmt = try insertStmt ?? db.prepare(
                 """
                 INSERT OR REPLACE INTO book_authors
                 (calibre_id, name, source, sort_order)
                 VALUES (?, ?, ?, ?)
-                """,
-                [calibreID, author.pseud ?? author.username, author.source.rawValue, index]
+                """
             )
+            for (index, author) in authors.enumerated() {
+                try stmt.run([calibreID, author.pseud ?? author.username, author.source.rawValue, index])
+            }
         }
         visibilityInputsRevision &+= 1
     }
@@ -484,14 +515,23 @@ extension AmbrosiaMetaDB {
     /// string-matching heuristic at insert time, unlike today's row-render
     /// classification via `AO3TagKind.classify()`). `rating` is a scalar
     /// field on the record rather than an array, so it gets at most one row.
-    func writeBookTags(_ metadata: AO3MetadataRecord, calibreID: Int) throws {
-        try run("DELETE FROM book_tags WHERE calibre_id = ?", [calibreID])
+    func writeBookTags(
+        _ metadata: AO3MetadataRecord,
+        calibreID: Int,
+        deleteStmt: Statement? = nil,
+        insertStmt: Statement? = nil
+    ) throws {
+        if let deleteStmt {
+            try deleteStmt.run([calibreID])
+        } else {
+            try run("DELETE FROM book_tags WHERE calibre_id = ?", [calibreID])
+        }
+        let stmt = try insertStmt ?? db.prepare(
+            "INSERT OR REPLACE INTO book_tags (calibre_id, tag_name, tag_type) VALUES (?, ?, ?)"
+        )
         func insertAll(_ names: [String], type: String) throws {
             for name in names where !name.isEmpty {
-                try run(
-                    "INSERT OR REPLACE INTO book_tags (calibre_id, tag_name, tag_type) VALUES (?, ?, ?)",
-                    [calibreID, name, type]
-                )
+                try stmt.run([calibreID, name, type])
             }
         }
         try insertAll(metadata.fandoms, type: "fandom")
@@ -587,10 +627,43 @@ extension AmbrosiaMetaDB {
                      diagnostics: [AO3ExtractionDiagnostic],
                      indexed: [(BookIndexRecord, Int)] = []) throws {
         try transaction {
+            let encoder = JSONEncoder()
+            let ao3InsertStmt = try db.prepare(
+                """
+                INSERT OR REPLACE INTO ao3_metadata
+                (calibre_id, story_url, ao3_work_id, authors_json, author_names_json, kudos_count, word_count,
+                 chapter_current, chapter_total, is_complete, language, published_date, updated_date,
+                 fandoms_json, relationships_json, characters_json, additional_tags_json, category_json,
+                 ao3_collections_json, series_json, rating, warnings_json, extracted_at, is_restricted)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """
+            )
+            let authorDeleteStmt = try db.prepare("DELETE FROM book_authors WHERE calibre_id = ?")
+            let authorInsertStmt = try db.prepare(
+                """
+                INSERT OR REPLACE INTO book_authors
+                (calibre_id, name, source, sort_order)
+                VALUES (?, ?, ?, ?)
+                """
+            )
+            let tagDeleteStmt = try db.prepare("DELETE FROM book_tags WHERE calibre_id = ?")
+            let tagInsertStmt = try db.prepare(
+                "INSERT OR REPLACE INTO book_tags (calibre_id, tag_name, tag_type) VALUES (?, ?, ?)"
+            )
             for (metadata, calibreID) in records {
-                try writeAO3Metadata(metadata, calibreID: calibreID)
-                try writeBookAuthors(metadata.authors, calibreID: calibreID)
-                try writeBookTags(metadata, calibreID: calibreID)
+                try writeAO3Metadata(metadata, calibreID: calibreID, encoder: encoder, insertStmt: ao3InsertStmt)
+                try writeBookAuthors(
+                    metadata.authors,
+                    calibreID: calibreID,
+                    deleteStmt: authorDeleteStmt,
+                    insertStmt: authorInsertStmt
+                )
+                try writeBookTags(
+                    metadata,
+                    calibreID: calibreID,
+                    deleteStmt: tagDeleteStmt,
+                    insertStmt: tagInsertStmt
+                )
             }
             for diagnostic in diagnostics {
                 try writeAO3Diagnostic(diagnostic)
@@ -738,38 +811,40 @@ extension AmbrosiaMetaDB {
             FROM ao3_metadata
             """
         let decoder = JSONDecoder()
-        if let rows = try? readDB.prepare(ao3SQL) {
-            for row in rows {
+        func decodeStrings(_ raw: Binding?) -> [String] {
+            guard let text = raw as? String, text.count > 2 else { return [] }
+            return (try? decoder.decode([String].self, from: Data(text.utf8))) ?? []
+        }
+        func decodeAuthors(_ raw: Binding?) -> [AO3AuthorEntry] {
+            guard let text = raw as? String, text.count > 2 else { return [] }
+            return (try? decoder.decode([AO3AuthorEntry].self, from: Data(text.utf8))) ?? []
+        }
+        if let stmt = try? readDB.prepare(ao3SQL) {
+            defer { stmt.reset() }
+            while let row = try? stmt.failableNext() {
                 guard let id64 = row[0] as? Int64 else { continue }
                 let cid = Int(id64)
                 let workID = row[1] as? String
-                let authors = (row[2] as? String).flatMap { try? decoder.decode([AO3AuthorEntry].self, from: Data($0.utf8)) } ?? []
-                let fandoms = (row[3] as? String).flatMap { try? decoder.decode([String].self, from: Data($0.utf8)) } ?? []
-                let relationships = (row[4] as? String).flatMap { try? decoder.decode([String].self, from: Data($0.utf8)) } ?? []
-                let characters = (row[5] as? String).flatMap { try? decoder.decode([String].self, from: Data($0.utf8)) } ?? []
-                let additionalTags = (row[6] as? String).flatMap { try? decoder.decode([String].self, from: Data($0.utf8)) } ?? []
-                let categories = (row[7] as? String).flatMap { try? decoder.decode([String].self, from: Data($0.utf8)) } ?? []
-                let rating = row[8] as? String
-                let warnings = (row[9] as? String).flatMap { try? decoder.decode([String].self, from: Data($0.utf8)) } ?? []
                 ao3ByID[cid] = VisibilityAO3MetadataRow(
                     calibreID: cid,
                     workID: workID,
-                    authors: authors,
-                    fandoms: fandoms,
-                    relationships: relationships,
-                    characters: characters,
-                    additionalTags: additionalTags,
-                    categories: categories,
-                    rating: rating,
-                    warnings: warnings
+                    authors: decodeAuthors(row[2]),
+                    fandoms: decodeStrings(row[3]),
+                    relationships: decodeStrings(row[4]),
+                    characters: decodeStrings(row[5]),
+                    additionalTags: decodeStrings(row[6]),
+                    categories: decodeStrings(row[7]),
+                    rating: row[8] as? String,
+                    warnings: decodeStrings(row[9])
                 )
             }
         }
 
         var seriesByID: [Int: [String]] = [:]
         let seriesSQL = "SELECT m.calibre_id, s.name FROM series_cache m JOIN series s ON s.series_id = m.series_id"
-        if let sRows = try? readDB.prepare(seriesSQL) {
-            for row in sRows {
+        if let sStmt = try? readDB.prepare(seriesSQL) {
+            defer { sStmt.reset() }
+            while let row = try? sStmt.failableNext() {
                 guard let id64 = row[0] as? Int64, let name = row[1] as? String else { continue }
                 seriesByID[Int(id64), default: []].append(name)
             }

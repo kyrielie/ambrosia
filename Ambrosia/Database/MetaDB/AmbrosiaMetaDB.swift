@@ -270,32 +270,41 @@ actor AmbrosiaMetaDB {
             let seedConn = try Connection(validURL.path, readonly: true)
             seedConn.busyTimeout = 5.0
             let lowerList = Array(tagsByLower.keys)
-            let jsonData = try JSONSerialization.data(withJSONObject: lowerList)
-            let jsonString = String(data: jsonData, encoding: .utf8) ?? "[]"
-
-            // 1. Synonyms: map library tag to its canonical name
+            let chunkSize = 5000
             let synStmt = try seedConn.prepare("""
                 SELECT LOWER(s.synonym), c.name
                 FROM tag_synonyms s
                 JOIN canonical_tags c ON c.id = s.canonical_id
                 WHERE LOWER(s.synonym) IN (SELECT value FROM json_each(?))
-            """, [jsonString])
-            while let row = try synStmt.failableNext() {
-                if let synLower = row[0] as? String, let canonical = row[1] as? String {
-                    canonicalByLower[synLower] = canonical
-                }
-            }
-
-            // 2. Canonicals: normalize casing to the canonical tag name (takes precedence over synonyms)
+            """)
             let canonStmt = try seedConn.prepare("""
                 SELECT LOWER(c.name), c.name
                 FROM canonical_tags c
                 WHERE LOWER(c.name) IN (SELECT value FROM json_each(?))
-            """, [jsonString])
-            while let row = try canonStmt.failableNext() {
-                if let canonLower = row[0] as? String, let canonical = row[1] as? String {
-                    canonicalByLower[canonLower] = canonical
+            """)
+            var offset = 0
+            while offset < lowerList.count {
+                let end = min(offset + chunkSize, lowerList.count)
+                let slice = Array(lowerList[offset..<end])
+                let jsonData = try JSONSerialization.data(withJSONObject: slice)
+                let jsonString = String(data: jsonData, encoding: .utf8) ?? "[]"
+
+                synStmt.bind([jsonString])
+                while let row = try synStmt.failableNext() {
+                    if let synLower = row[0] as? String, let canonical = row[1] as? String {
+                        canonicalByLower[synLower] = canonical
+                    }
                 }
+                synStmt.reset()
+
+                canonStmt.bind([jsonString])
+                while let row = try canonStmt.failableNext() {
+                    if let canonLower = row[0] as? String, let canonical = row[1] as? String {
+                        canonicalByLower[canonLower] = canonical
+                    }
+                }
+                canonStmt.reset()
+                offset = end
             }
         }
 
@@ -327,7 +336,13 @@ actor AmbrosiaMetaDB {
     }
 
     func prepare(_ sql: String, _ bindings: [Binding?] = []) throws -> [[Binding?]] {
-        try readDB.prepare(sql, bindings).map { $0 }
+        let stmt = try readDB.prepare(sql, bindings)
+        defer { stmt.reset() }
+        var rows: [[Binding?]] = []
+        while let row = try stmt.failableNext() {
+            rows.append(row)
+        }
+        return rows
     }
 
     func scalar(_ sql: String, _ bindings: [Binding?] = []) throws -> Binding? {
@@ -337,7 +352,7 @@ actor AmbrosiaMetaDB {
     // MARK: - library_state
 
     func libraryState(_ key: String) -> String? {
-        guard let rows = try? readDB.prepare("SELECT value FROM library_state WHERE key = ?", [key]).map({ $0 }),
+        guard let rows = try? prepare("SELECT value FROM library_state WHERE key = ?", [key]),
               let first = rows.first else { return nil }
         return first.first as? String
     }

@@ -620,6 +620,10 @@ final class LibraryHealthViewModel {
 
         let scannedAt = Date()
         let currentFingerprint = await library.libraryFingerprint()
+        guard generation == reloadGeneration, !Task.isCancelled, session.activePath == expectedPath else {
+            if generation == reloadGeneration { isLoading = false }
+            return
+        }
         hasLoadedOnce = true
         lastLoadedFingerprint = currentFingerprint
         lastLoadedIncludeNonAO3 = includeNonAO3Works
@@ -644,6 +648,10 @@ final class LibraryHealthViewModel {
                 sequelQueueCount: sequelCheckItems.filter { !$0.isDismissed }.count
             )
             try? await metaDB.saveLibraryHealthSummary(summary)
+            guard generation == reloadGeneration, !Task.isCancelled, session.activePath == expectedPath else {
+                if generation == reloadGeneration { isLoading = false }
+                return
+            }
             session.applyHealthSummary(summary, currentFingerprint: currentFingerprint)
         }
 

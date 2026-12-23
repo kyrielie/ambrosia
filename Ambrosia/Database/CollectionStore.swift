@@ -17,12 +17,10 @@ actor CollectionStore {
         self.db = db
     }
 
-    private static func recordCollectionEvent(
+    private static func makeCollectionEventPayload(
         db: isolated AmbrosiaMetaDB,
-        kind: ActivityEventKind,
-        collectionID: String,
-        calibreID: Int
-    ) throws {
+        collectionID: String
+    ) throws -> String? {
         let row = try db.prepare(
             "SELECT name, is_system FROM collections WHERE id = ? LIMIT 1",
             [collectionID]
@@ -36,6 +34,19 @@ actor CollectionStore {
         ]
         guard let data = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]),
               let json = String(data: data, encoding: .utf8) else {
+            return nil
+        }
+        return json
+    }
+
+    private static func recordCollectionEvent(
+        db: isolated AmbrosiaMetaDB,
+        kind: ActivityEventKind,
+        collectionID: String,
+        calibreID: Int,
+        cachedPayloadJSON: String? = nil
+    ) throws {
+        guard let json = try cachedPayloadJSON ?? makeCollectionEventPayload(db: db, collectionID: collectionID) else {
             return
         }
         _ = try db.recordActivityEvent(
@@ -48,7 +59,7 @@ actor CollectionStore {
 
     func skip(calibreIDs: [Int]) async throws {
         guard !calibreIDs.isEmpty else { return }
-        let now = ISO8601DateFormatter().string(from: Date())
+        let now = Date.ISO8601FormatStyle().format(Date())
         try await db.transaction { db in
             for calibreID in calibreIDs {
                 try db.run("INSERT OR IGNORE INTO collection_members VALUES (?, ?, ?)",
@@ -63,7 +74,7 @@ actor CollectionStore {
     func createCollection(name: String, calibreIDs: [Int] = []) async throws -> CollectionRow {
         let id = UUID().uuidString
         let order = try await nextSortOrder()
-        let now = ISO8601DateFormatter().string(from: Date())
+        let now = Date.ISO8601FormatStyle().format(Date())
         try await db.transaction { db in
             try db.run(
                 """
@@ -72,13 +83,20 @@ actor CollectionStore {
                 """,
                 [id, name, now, order]
             )
+            let eventPayload = calibreIDs.isEmpty ? nil : try Self.makeCollectionEventPayload(db: db, collectionID: id)
             for calibreID in calibreIDs {
                 try db.run(
                     "INSERT OR IGNORE INTO collection_members VALUES (?, ?, ?)",
                     [id, calibreID, now]
                 )
                 if db.db.changes > 0 {
-                    try Self.recordCollectionEvent(db: db, kind: .collectionAdd, collectionID: id, calibreID: calibreID)
+                    try Self.recordCollectionEvent(
+                        db: db,
+                        kind: .collectionAdd,
+                        collectionID: id,
+                        calibreID: calibreID,
+                        cachedPayloadJSON: eventPayload
+                    )
                 }
             }
         }
@@ -187,7 +205,9 @@ actor CollectionStore {
             let states = Dictionary(uniqueKeysWithValues: desired.map { ($0.key, $0.value) })
             try await setMembershipStates(states, in: collectionID)
         } else {
+            let now = Date.ISO8601FormatStyle().format(Date())
             try await db.transaction { db in
+                let eventPayload = try Self.makeCollectionEventPayload(db: db, collectionID: collectionID)
                 for (calibreID, shouldBeMember) in desired {
                     let currentlyMember = before.contains(calibreID)
                     guard currentlyMember != shouldBeMember else { continue }
@@ -197,13 +217,14 @@ actor CollectionStore {
                             [collectionID, calibreID]
                         )
                         try db.run("INSERT OR IGNORE INTO collection_members VALUES (?, ?, ?)",
-                                   [collectionID, calibreID, ISO8601DateFormatter().string(from: Date())])
+                                   [collectionID, calibreID, now])
                         if db.db.changes > 0 {
                             try Self.recordCollectionEvent(
                                 db: db,
                                 kind: .collectionAdd,
                                 collectionID: collectionID,
-                                calibreID: calibreID
+                                calibreID: calibreID,
+                                cachedPayloadJSON: eventPayload
                             )
                         }
                     } else {
@@ -212,7 +233,8 @@ actor CollectionStore {
                             db: db,
                             kind: .collectionRemove,
                             collectionID: collectionID,
-                            calibreID: calibreID
+                            calibreID: calibreID,
+                            cachedPayloadJSON: eventPayload
                         )
                     }
                 }
@@ -291,7 +313,7 @@ actor CollectionStore {
                                       userInfo: [NSLocalizedDescriptionKey: "Name-only series cannot be flagged"])
                     }
                     try db.run("INSERT OR IGNORE INTO series_collection_members (collection_id, series_id, added_at) VALUES (?, ?, ?)",
-                               [collectionID, seriesID, ISO8601DateFormatter().string(from: Date())])
+                               [collectionID, seriesID, Date.ISO8601FormatStyle().format(Date())])
                 }
             }
         }
@@ -304,8 +326,9 @@ actor CollectionStore {
         let adding = states.compactMap { $0.value ? $0.key : nil }.sorted()
         let removing = states.compactMap { $0.value ? nil : $0.key }.sorted()
         guard !adding.isEmpty || !removing.isEmpty else { return }
-        let addedAt = ISO8601DateFormatter().string(from: Date())
+        let addedAt = Date.ISO8601FormatStyle().format(Date())
         try await db.transaction { db in
+            let eventPayload = try Self.makeCollectionEventPayload(db: db, collectionID: collectionID)
             for calibreID in removing {
                 try db.run(
                     "DELETE FROM collection_members WHERE collection_id = ? AND calibre_id = ?",
@@ -316,7 +339,8 @@ actor CollectionStore {
                         db: db,
                         kind: .collectionRemove,
                         collectionID: collectionID,
-                        calibreID: calibreID
+                        calibreID: calibreID,
+                        cachedPayloadJSON: eventPayload
                     )
                 }
             }
@@ -330,7 +354,8 @@ actor CollectionStore {
                         db: db,
                         kind: .collectionAdd,
                         collectionID: collectionID,
-                        calibreID: calibreID
+                        calibreID: calibreID,
+                        cachedPayloadJSON: eventPayload
                     )
                 }
             }
@@ -339,8 +364,9 @@ actor CollectionStore {
 
     func bulkAdd(calibreIDs: [Int], to collectionID: String) async throws {
         guard !calibreIDs.isEmpty else { return }
-        let now = ISO8601DateFormatter().string(from: Date())
+        let now = Date.ISO8601FormatStyle().format(Date())
         try await db.transaction { db in
+            let eventPayload = try Self.makeCollectionEventPayload(db: db, collectionID: collectionID)
             for id in calibreIDs {
                 try db.run(
                     "INSERT OR IGNORE INTO collection_members VALUES (?, ?, ?)",
@@ -351,7 +377,8 @@ actor CollectionStore {
                         db: db,
                         kind: .collectionAdd,
                         collectionID: collectionID,
-                        calibreID: id
+                        calibreID: id,
+                        cachedPayloadJSON: eventPayload
                     )
                 }
             }
@@ -360,7 +387,7 @@ actor CollectionStore {
 
     func replaceMembers(of collectionID: String, with calibreIDs: Set<Int>) async throws {
         let sortedIDs = Array(calibreIDs).sorted()
-        let now = ISO8601DateFormatter().string(from: Date())
+        let now = Date.ISO8601FormatStyle().format(Date())
         try await db.transaction { db in
             try db.run(
                 "DELETE FROM collection_members WHERE collection_id = ?",
@@ -382,7 +409,7 @@ actor CollectionStore {
     /// re-inserted. A no-op delta does not open a transaction.
     func applyMemberDelta(of collectionID: String, adding: [Int], removing: [Int]) async throws {
         guard !adding.isEmpty || !removing.isEmpty else { return }
-        let now = ISO8601DateFormatter().string(from: Date())
+        let now = Date.ISO8601FormatStyle().format(Date())
         try await db.transaction { db in
             for id in removing {
                 try db.run(

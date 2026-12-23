@@ -250,6 +250,9 @@ extension AmbrosiaMetaDB {
 
         CREATE INDEX IF NOT EXISTS idx_activity_events_calibre
             ON activity_events(calibre_id);
+
+        CREATE INDEX IF NOT EXISTS idx_activity_events_kind_entity
+            ON activity_events(kind, entity_id);
         """)
     }
 

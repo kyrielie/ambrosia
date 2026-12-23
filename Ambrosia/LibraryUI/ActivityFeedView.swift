@@ -217,6 +217,10 @@ struct ActivityFeedView: View {
     @State private var errorMessage: String?
     @State private var showClearActivityConfirmation = false
     @State private var showClearReadingConfirmation = false
+    @State private var loadGeneration: UInt64 = 0
+    @State private var cachedFilteredItems: [ActivityFeedItem] = []
+    @State private var cachedSections: [ActivityDateSection] = []
+    @State private var cachedItemsByID: [Int64: ActivityFeedItem] = [:]
 
     @FocusState private var isSearchFocused: Bool
     @Environment(\.colorScheme) private var colorScheme
@@ -231,22 +235,29 @@ struct ActivityFeedView: View {
     }
 
     private var filteredItems: [ActivityFeedItem] {
-        items.filter { $0.matches(query: searchQuery) }
+        cachedFilteredItems
     }
 
     private var sections: [ActivityDateSection] {
-        ActivityDateBucket.group(filteredItems)
+        cachedSections
     }
 
     private var visibleFlatItems: [ActivityFeedItem] {
-        sections.flatMap { section in
+        cachedSections.flatMap { section in
             collapsedBuckets.contains(section.bucket) ? [] : section.items
         }
     }
 
     private var selectedItem: ActivityFeedItem? {
         guard let selectedEventID else { return nil }
-        return filteredItems.first { $0.id == selectedEventID }
+        return cachedItemsByID[selectedEventID]
+    }
+
+    private func recomputeDerivedFeed() {
+        let filtered = items.filter { $0.matches(query: searchQuery) }
+        cachedFilteredItems = filtered
+        cachedSections = ActivityDateBucket.group(filtered)
+        cachedItemsByID = Dictionary(uniqueKeysWithValues: filtered.map { ($0.id, $0) })
     }
 
     var body: some View {
@@ -262,6 +273,7 @@ struct ActivityFeedView: View {
             Task { await loadInitialPage() }
         }
         .onChange(of: searchQuery) { _, _ in
+            recomputeDerivedFeed()
             ensureValidSelection()
         }
         .onKeyPress(.upArrow) {
@@ -677,42 +689,55 @@ struct ActivityFeedView: View {
 
     @MainActor
     private func loadInitialPage() async {
+        loadGeneration &+= 1
+        let generation = loadGeneration
         guard let metaDB = session.metaDB, let library = session.library else {
             errorMessage = "Open a Calibre library to see activity."
             isLoading = false
             return
         }
         isLoading = true
+        isLoadingMore = false
         errorMessage = nil
         lastCursorDate = nil
         lastCursorID = nil
 
         do {
+            let activeKinds = kinds(for: filter)
             async let countsTask = metaDB.activityEventCounts()
             async let pageTask = metaDB.fetchActivityEvents(
-                kinds: kinds(for: filter),
+                kinds: activeKinds,
                 limit: pageSize + 1
             )
             let (counts, rawEvents) = try await (countsTask, pageTask)
-            badgeCounts = counts
+            guard generation == loadGeneration, !Task.isCancelled else { return }
             let slice = Array(rawEvents.prefix(pageSize))
+            let resolved = try await resolveFeedItems(from: slice, metaDB: metaDB, library: library)
+            guard generation == loadGeneration, !Task.isCancelled else { return }
+            badgeCounts = counts
             hasMorePages = rawEvents.count > pageSize
             lastCursorDate = slice.last?.occurredAt
             lastCursorID = slice.last?.id
-            items = try await resolveFeedItems(from: slice, metaDB: metaDB, library: library)
+            items = resolved
+            recomputeDerivedFeed()
             ensureValidSelection()
         } catch {
+            guard generation == loadGeneration, !Task.isCancelled else { return }
             errorMessage = error.localizedDescription
             items = []
+            recomputeDerivedFeed()
             hasMorePages = false
             selectedEventID = nil
         }
 
-        isLoading = false
+        if generation == loadGeneration {
+            isLoading = false
+        }
     }
 
     @MainActor
     private func loadNextPage() async {
+        let generation = loadGeneration
         guard !isLoadingMore,
               hasMorePages,
               let metaDB = session.metaDB,
@@ -729,18 +754,31 @@ struct ActivityFeedView: View {
                 beforeID: cursorID,
                 limit: pageSize + 1
             )
+            guard generation == loadGeneration, !Task.isCancelled else {
+                if generation == loadGeneration { isLoadingMore = false }
+                return
+            }
             let slice = Array(rawEvents.prefix(pageSize))
+            let nextItems = try await resolveFeedItems(from: slice, metaDB: metaDB, library: library)
+            guard generation == loadGeneration, !Task.isCancelled else {
+                if generation == loadGeneration { isLoadingMore = false }
+                return
+            }
             hasMorePages = rawEvents.count > pageSize
             if let last = slice.last {
                 lastCursorDate = last.occurredAt
                 lastCursorID = last.id
             }
-            let nextItems = try await resolveFeedItems(from: slice, metaDB: metaDB, library: library)
             items.append(contentsOf: nextItems)
+            recomputeDerivedFeed()
         } catch {
-            errorMessage = error.localizedDescription
+            if generation == loadGeneration, !Task.isCancelled {
+                errorMessage = error.localizedDescription
+            }
         }
-        isLoadingMore = false
+        if generation == loadGeneration {
+            isLoadingMore = false
+        }
     }
 
     @MainActor
@@ -752,6 +790,7 @@ struct ActivityFeedView: View {
             let removedIndex = currentFlat.firstIndex(where: { $0.id == item.id })
 
             items.removeAll { $0.id == item.id }
+            recomputeDerivedFeed()
             if let currentCount = badgeCounts[item.eventKind], currentCount > 0 {
                 badgeCounts[item.eventKind] = currentCount - 1
             }

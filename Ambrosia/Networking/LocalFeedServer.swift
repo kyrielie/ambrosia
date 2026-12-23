@@ -1812,6 +1812,7 @@ actor LocalFeedServer {
         // client), but deterministic output keeps `feed.page.end`'s `ids`
         // field diffable across requests, same reasoning as the logging
         // above.
+        let prefsSnapshot = await currentReaderPrefsSnapshot()
         var indexedRows: [(Int, TransferDatabaseBuilder.Row)] = []
         indexedRows.reserveCapacity(pagePairs.count)
         await withTaskGroup(of: (Int, TransferDatabaseBuilder.Row).self) { group in
@@ -1825,7 +1826,8 @@ actor LocalFeedServer {
                             isLiked: likedIDs.contains(pair.book.id),
                             isFinished: finishedIDs.contains(pair.book.id)
                         ),
-                        readingProgress: progressByID[pair.book.id]
+                        readingProgress: progressByID[pair.book.id],
+                        prefsSnapshot: prefsSnapshot
                     )
                     return (index, row)
                 }
@@ -1901,7 +1903,8 @@ actor LocalFeedServer {
     private func transferRow(for pair: FeedBookPair,
                              library: CalibreLibrary,
                              readerState: BookReaderState,
-                             readingProgress: Double?) async -> TransferDatabaseBuilder.Row {
+                             readingProgress: Double?,
+                             prefsSnapshot: FeedReaderPrefsSnapshot? = nil) async -> TransferDatabaseBuilder.Row {
         let isReadLater = readerState.isReadLater
         let isLiked = readerState.isLiked
         let isFinished = readerState.isFinished
@@ -1909,7 +1912,7 @@ actor LocalFeedServer {
         let ao3 = pair.ao3
 
         let summary = book.comment.map { HTMLStripper.strip($0) } ?? ""
-        let contentHTML = await cachedMergedHTML(book: book, library: library)
+        let contentHTML = await cachedMergedHTML(book: book, library: library, prefsSnapshot: prefsSnapshot)
 
         let datePublished: String?
         if let ao3Date = ao3?.publishedDate, !ao3Date.isEmpty {
@@ -1946,8 +1949,10 @@ actor LocalFeedServer {
         let anthologyEntry = anthologySeriesEntry(for: book, seriesEntries: pair.seriesEntries)
         let seriesEntries = ao3?.series.map { JSONFeedSeriesEntry(name: $0.name, index: $0.index, ao3ID: $0.ao3ID) } ?? []
 
+        let compactEncoder = JSONEncoder()
+        compactEncoder.outputFormatting = [.withoutEscapingSlashes]
         func json<T: Encodable>(_ value: T) -> String {
-            (try? String(data: JSONFeedBuilder.encoder.encode(value), encoding: .utf8)) ?? "[]"
+            (try? String(data: compactEncoder.encode(value), encoding: .utf8)) ?? "[]"
         }
 
         let collections = dedupPreservingOrder(ao3?.ao3Collections.compactMap { $0.isEmpty ? nil : $0 } ?? [])
@@ -2028,7 +2033,7 @@ actor LocalFeedServer {
         }.value
 
         guard let compressed else {
-            return HTTPResponse(statusCode: .internalServerError)
+            return HTTPResponse(statusCode: .serviceUnavailable)
         }
 
         return HTTPResponse(

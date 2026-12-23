@@ -13,6 +13,8 @@ public final class RegexCache: @unchecked Sendable {
     private let lock = NSLock()
     private var cache: [String: NSRegularExpression] = [:]
     private var order: [String] = []
+    private var lastKey: String?
+    private var lastRegex: NSRegularExpression?
     private let capacity: Int
 
     public init(capacity: Int = 256) {
@@ -42,11 +44,16 @@ public final class RegexCache: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
 
+        if lastKey == key, let fast = lastRegex {
+            return fast
+        }
         if let existing = cache[key] {
-            if order.last != key {
+            if order.count >= capacity, order.last != key {
                 order.removeAll { $0 == key }
                 order.append(key)
             }
+            lastKey = key
+            lastRegex = existing
             return existing
         }
         guard let compiled = try? NSRegularExpression(pattern: pattern, options: options) else {
@@ -55,9 +62,15 @@ public final class RegexCache: @unchecked Sendable {
         if order.count >= capacity {
             let evicted = order.removeFirst()
             cache.removeValue(forKey: evicted)
+            if lastKey == evicted {
+                lastKey = nil
+                lastRegex = nil
+            }
         }
         order.append(key)
         cache[key] = compiled
+        lastKey = key
+        lastRegex = compiled
         return compiled
     }
 

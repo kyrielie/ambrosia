@@ -62,14 +62,14 @@ struct TOCSidebarView: View {
                 currentEntries.append(entry)
             } else {
                 if let currentTitle, !currentEntries.isEmpty {
-                    groups.append(TOCWorkGroup(id: currentTitle, title: currentTitle, entries: currentEntries))
+                    groups.append(TOCWorkGroup(id: "\(groups.count):\(currentTitle)", title: currentTitle, entries: currentEntries))
                 }
                 currentTitle = title
                 currentEntries = [entry]
             }
         }
         if let currentTitle, !currentEntries.isEmpty {
-            groups.append(TOCWorkGroup(id: currentTitle, title: currentTitle, entries: currentEntries))
+            groups.append(TOCWorkGroup(id: "\(groups.count):\(currentTitle)", title: currentTitle, entries: currentEntries))
         }
         return groups
     }

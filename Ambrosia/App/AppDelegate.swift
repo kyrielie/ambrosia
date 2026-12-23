@@ -522,11 +522,14 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
-        // Record last opened date in AmbrosiaMetaDB regardless of reader choice
-        let bookID = book.id
-        Task { [weak self] in
-            if let metaDB = self?.session.metaDB {
-                try? await metaDB.markBookOpened(calibreID: bookID)
+        // Record last opened date in AmbrosiaMetaDB for external readers;
+        // ReaderWindowController records open events for the inbuilt reader.
+        if ReaderPreferences.shared.preferredReader != .inbuilt {
+            let bookID = book.id
+            Task { [weak self] in
+                if let metaDB = self?.session.metaDB {
+                    try? await metaDB.markBookOpened(calibreID: bookID)
+                }
             }
         }
 

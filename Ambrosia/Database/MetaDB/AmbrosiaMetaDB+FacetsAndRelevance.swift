@@ -565,9 +565,10 @@ extension AmbrosiaMetaDB {
                 $0.count != $1.count ? $0.count > $1.count : $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
             }
         }
+        let canonicalMap = canonicalTermsBatch(for: rawFacets.map(\.name))
         var merged: [String: Int] = [:]
         for (name, count) in rawFacets {
-            let canonical = canonicalTerm(for: name)
+            let canonical = canonicalMap[name] ?? name
             merged[canonical, default: 0] += count
         }
         return merged.map { (name: $0.key, count: $0.value) }.sorted {
@@ -581,7 +582,7 @@ extension AmbrosiaMetaDB {
         FROM ao3_metadata
         WHERE json_valid(fandoms_json) AND json_array_length(fandoms_json) > 1
         """
-        let rows = (try? readDB.prepare(sql).map { $0 }) ?? []
+        let rows = (try? prepare(sql)) ?? []
         return Set(rows.compactMap { row in
             if let calibreID64 = row[0] as? Int64 { return Int(calibreID64) }
             return row[0] as? Int

@@ -460,7 +460,10 @@ final class LibraryDisplayController {
     }
 
     private func startObservingNotifications() {
-        NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+        NotificationCenter.default.publisher(
+            for: UserDefaults.didChangeNotification,
+            object: toolbarState.userDefaults
+        )
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 guard let self else { return }

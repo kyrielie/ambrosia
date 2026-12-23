@@ -90,6 +90,7 @@ public enum CalibreFTSWriter {
 
         try ftsConn.execute("PRAGMA journal_mode = WAL;")
         try ftsConn.execute("PRAGMA synchronous = NORMAL;")
+        try ftsConn.execute("PRAGMA recursive_triggers = ON;")
         try ftsConn.execute(ddl)
 
         // Read books from metadata.db to resolve path -> book ID
@@ -206,8 +207,10 @@ public enum CalibreFTSWriter {
 
         if indexedCount > 0 {
             do {
-                try ftsConn.run("INSERT INTO books_fts(books_fts) VALUES('optimize');")
-                try ftsConn.run("INSERT INTO books_fts_stemmed(books_fts_stemmed) VALUES('optimize');")
+                if indexedCount >= 50 {
+                    try ftsConn.run("INSERT INTO books_fts(books_fts) VALUES('optimize');")
+                    try ftsConn.run("INSERT INTO books_fts_stemmed(books_fts_stemmed) VALUES('optimize');")
+                }
                 try ftsConn.run("PRAGMA wal_checkpoint(TRUNCATE);")
             } catch {
                 Self.logger.warning("FTS optimize/checkpoint warning: \(error.localizedDescription, privacy: .public)")

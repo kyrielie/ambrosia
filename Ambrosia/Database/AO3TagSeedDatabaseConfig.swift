@@ -50,6 +50,7 @@ final class AO3TagSeedDatabaseConfig {
 
     private let readLock = NSRecursiveLock()
     private var cachedReadDB: (path: String, conn: Connection)?
+    @ObservationIgnored private var cachedValidIdentity: String?
     @ObservationIgnored private var isInitializing = true
     @ObservationIgnored private var lockedIsEnabled: Bool = false
     @ObservationIgnored private var lockedDatabasePath: String?
@@ -60,6 +61,7 @@ final class AO3TagSeedDatabaseConfig {
             readLock.lock()
             lockedIsEnabled = isEnabled
             cachedReadDB = nil
+            cachedValidIdentity = nil
             readLock.unlock()
             guard !isInitializing else { return }
             userDefaults.set(isEnabled, forKey: Keys.enabled)
@@ -72,6 +74,7 @@ final class AO3TagSeedDatabaseConfig {
             readLock.lock()
             lockedDatabasePath = databasePath
             cachedReadDB = nil
+            cachedValidIdentity = nil
             readLock.unlock()
             guard !isInitializing else { return }
             if let databasePath, !databasePath.isEmpty {
@@ -167,14 +170,28 @@ final class AO3TagSeedDatabaseConfig {
         readLock.lock()
         let enabled = lockedIsEnabled
         let path = lockedDatabasePath
+        let cachedID = cachedValidIdentity
         readLock.unlock()
 
         guard enabled, let path, !path.isEmpty else { return nil }
         let url = URL(fileURLWithPath: path)
+        if let identity = try? Self.identity(for: url),
+           identity == cachedID {
+            return url
+        }
         do {
             try Self.validate(url: url)
+            let identity = try? Self.identity(for: url)
+            readLock.lock()
+            if lockedDatabasePath == path {
+                cachedValidIdentity = identity
+            }
+            readLock.unlock()
             return url
         } catch {
+            readLock.lock()
+            cachedValidIdentity = nil
+            readLock.unlock()
             refreshValidation()
             return nil
         }
@@ -289,12 +306,17 @@ final class AO3TagSeedDatabaseConfig {
         if let cached = cachedReadDB, cached.path == url.path {
             return cached.conn
         }
-        do {
-            try Self.validate(url: url)
-        } catch {
-            cachedReadDB = nil
-            refreshValidation()
-            return nil
+        let identity = try? Self.identity(for: url)
+        if identity == nil || identity != cachedValidIdentity {
+            do {
+                try Self.validate(url: url)
+                cachedValidIdentity = identity
+            } catch {
+                cachedReadDB = nil
+                cachedValidIdentity = nil
+                refreshValidation()
+                return nil
+            }
         }
         guard let conn = try? Connection(url.path, readonly: true) else {
             cachedReadDB = nil

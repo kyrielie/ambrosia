@@ -476,7 +476,10 @@ struct FTSSearchResultsView: View {
             viewModel.syncWithSession(activePath: AppDelegate.shared?.session.activePath)
         }
         .onReceive(NotificationCenter.default.publisher(for: .bookStateDidChange)) { _ in
-            readLaterIDs = AppDelegate.shared?.session.effectiveReadLaterIDs ?? []
+            let updated = AppDelegate.shared?.session.effectiveReadLaterIDs ?? []
+            if updated != readLaterIDs {
+                readLaterIDs = updated
+            }
         }
         .onChange(of: AppDelegate.shared?.session.hasPassageIndex) { _, _ in
             viewModel.syncWithSession(activePath: AppDelegate.shared?.session.activePath)

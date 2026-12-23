@@ -565,6 +565,7 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
         autoSaveDebouncer.cancel()
         resizeDebounce.cancel()
         preferencesReloadDebounce.cancel()
+        cosmeticCSSDebounce.cancel()
         searchDebounceTimer?.invalidate()
         searchDebounceTimer = nil
         inputMonitor.removeAll()

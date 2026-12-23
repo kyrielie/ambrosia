@@ -119,7 +119,7 @@ public actor PassageDatabase {
 
         // Build SQL query
         var sql = """
-        SELECT c.id, c.book_id, c.spine_index, c.start_offset, c.end_offset, c.anchor_phrase, v.vector
+        SELECT c.id, c.book_id, c.spine_index, c.start_offset, c.end_offset, v.vector
         FROM passage_chunks c
         JOIN passage_vectors v ON c.id = v.chunk_id
         """
@@ -155,8 +155,8 @@ public actor PassageDatabase {
         while sqlite3_step(stmt) == SQLITE_ROW {
             if Task.isCancelled { break }
 
-            guard let rawBlob = sqlite3_column_blob(stmt, 6) else { continue }
-            let blobBytes = Int(sqlite3_column_bytes(stmt, 6))
+            guard let rawBlob = sqlite3_column_blob(stmt, 5) else { continue }
+            let blobBytes = Int(sqlite3_column_bytes(stmt, 5))
             guard blobBytes == expectedByteCount else { continue }
 
             // Universal SIMD conversion from packed 16-bit float (IEEE 754 half) to Float32
@@ -186,20 +186,13 @@ public actor PassageDatabase {
                 let spineIndex = Int(sqlite3_column_int(stmt, 2))
                 let startOffset = Int(sqlite3_column_int(stmt, 3))
                 let endOffset = Int(sqlite3_column_int(stmt, 4))
-                let anchorText: String
-                if let textPtr = sqlite3_column_text(stmt, 5) {
-                    anchorText = String(cString: textPtr)
-                } else {
-                    anchorText = ""
-                }
-
                 let match = SemanticPassageMatch(
                     id: chunkID,
                     calibreID: bookID,
                     spineIndex: spineIndex,
                     startOffset: startOffset,
                     endOffset: endOffset,
-                    anchorPhrase: anchorText,
+                    anchorPhrase: "",
                     similarity: score,
                     extractedText: nil,
                     isLoadingText: false,
@@ -216,6 +209,44 @@ public actor PassageDatabase {
 
                 if topMatches.count >= topK {
                     minScoreInTop = max(minSimilarity, topMatches.last?.similarity ?? minSimilarity)
+                }
+            }
+        }
+
+        guard !topMatches.isEmpty else { return topMatches }
+        let chunkIDs = topMatches.map(\.id)
+        let anchorSQL = "SELECT id, anchor_phrase FROM passage_chunks WHERE " + SQLIDList.clause(column: "id")
+        var anchorStmt: OpaquePointer?
+        if sqlite3_prepare_v2(dbHandle, anchorSQL, -1, &anchorStmt, nil) == SQLITE_OK, let anchorStmt {
+            defer { sqlite3_finalize(anchorStmt) }
+            let jsonBinding = SQLIDList.binding(chunkIDs)
+            if let stringBinding = jsonBinding as? String {
+                let sqliteTransient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+                stringBinding.withCString { cStr in
+                    _ = sqlite3_bind_text(anchorStmt, 1, cStr, -1, sqliteTransient)
+                }
+            }
+            var anchorsByID: [Int: String] = [:]
+            while sqlite3_step(anchorStmt) == SQLITE_ROW {
+                let id = Int(sqlite3_column_int64(anchorStmt, 0))
+                if let textPtr = sqlite3_column_text(anchorStmt, 1) {
+                    anchorsByID[id] = String(cString: textPtr)
+                }
+            }
+            for idx in topMatches.indices {
+                if let anchor = anchorsByID[topMatches[idx].id] {
+                    topMatches[idx] = SemanticPassageMatch(
+                        id: topMatches[idx].id,
+                        calibreID: topMatches[idx].calibreID,
+                        spineIndex: topMatches[idx].spineIndex,
+                        startOffset: topMatches[idx].startOffset,
+                        endOffset: topMatches[idx].endOffset,
+                        anchorPhrase: anchor,
+                        similarity: topMatches[idx].similarity,
+                        extractedText: topMatches[idx].extractedText,
+                        isLoadingText: topMatches[idx].isLoadingText,
+                        approximatePercent: topMatches[idx].approximatePercent
+                    )
                 }
             }
         }

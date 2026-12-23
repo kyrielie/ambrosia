@@ -154,8 +154,8 @@ extension AmbrosiaMetaDB {
                 SELECT calibre_id
                 FROM collection_members
                 WHERE collection_id = ?
-                  AND added_at >= ?
-                  AND added_at <= ?
+                  AND julianday(added_at) >= julianday(?)
+                  AND julianday(added_at) <= julianday(?)
                 UNION
                 SELECT calibre_id
                 FROM book_state
@@ -213,6 +213,7 @@ extension AmbrosiaMetaDB {
 
         var tagWords: [String: Int] = [:]
         var tagWorks: [String: Set<Int>] = [:]
+        var decodedByBook: [Int: (fandoms: [String], rels: [String], tags: [String])] = [:]
 
         for row in rows {
             guard let calibreID = row.int(at: 0) else { continue }
@@ -227,20 +228,27 @@ extension AmbrosiaMetaDB {
                 speedSamples.append((words: words, durationSeconds: duration))
             }
 
-            let fandoms = decodeStrings(row[metaSafe: 4] as? String)
-            for fandom in fandoms where !fandom.isEmpty {
+            let cached = decodedByBook[calibreID] ?? {
+                let decoded = (
+                    fandoms: decodeStrings(row[metaSafe: 4] as? String),
+                    rels: decodeStrings(row[metaSafe: 5] as? String),
+                    tags: decodeStrings(row[metaSafe: 6] as? String)
+                )
+                decodedByBook[calibreID] = decoded
+                return decoded
+            }()
+
+            for fandom in cached.fandoms where !fandom.isEmpty {
                 fandomWords[fandom, default: 0] += words
                 fandomWorks[fandom, default: []].insert(calibreID)
             }
 
-            let rels = decodeStrings(row[metaSafe: 5] as? String)
-            for rel in rels where !rel.isEmpty {
+            for rel in cached.rels where !rel.isEmpty {
                 relWords[rel, default: 0] += words
                 relWorks[rel, default: []].insert(calibreID)
             }
 
-            let tags = decodeStrings(row[metaSafe: 6] as? String)
-            for tag in tags where !tag.isEmpty {
+            for tag in cached.tags where !tag.isEmpty {
                 tagWords[tag, default: 0] += words
                 tagWorks[tag, default: []].insert(calibreID)
             }

@@ -51,9 +51,7 @@ private struct BookDetailContent: View {
             VStack(alignment: .leading, spacing: 12) {
                 // Cover + title block
                 HStack(alignment: .top, spacing: 14) {
-                    if hasRealCoverImage {
-                        coverThumbnail
-                    }
+                    coverThumbnail
                     VStack(alignment: .leading, spacing: 5) {
                         Text(book.displayTitle)
                             .font(.title2).bold()
@@ -105,11 +103,6 @@ private struct BookDetailContent: View {
     }
 
     // MARK: - Subviews
-
-    private var hasRealCoverImage: Bool {
-        guard let root = libraryRoot, let url = book.coverURL(libraryRoot: root) else { return false }
-        return FileManager.default.fileExists(atPath: url.path)
-    }
 
     @ViewBuilder
     private var coverThumbnail: some View {

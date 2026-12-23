@@ -159,13 +159,13 @@ extension AmbrosiaMetaDB {
         qualifying_keys AS (
             SELECT series_id
             FROM keyed
+            WHERE series_id IN (SELECT series_id FROM matched_keys)
             GROUP BY series_id
             HAVING COUNT(*) > 1 AND MAX(is_anthology) = 0
         )
         SELECT calibre_id
         FROM keyed
-        WHERE series_id IN (SELECT series_id FROM matched_keys)
-          AND series_id IN (SELECT series_id FROM qualifying_keys)
+        WHERE series_id IN (SELECT series_id FROM qualifying_keys)
         """
         let rows = try prepare(sql, args)
         var result = Set(calibreIDs)
@@ -194,9 +194,13 @@ extension AmbrosiaMetaDB {
             SELECT m.calibre_id, s.name AS series_name, s.series_key, s.series_id, m.is_anthology
             FROM series_cache m JOIN series s ON s.series_id = m.series_id
         ),
+        matched_keys AS (
+            SELECT DISTINCT series_id FROM keyed WHERE \(SQLIDList.clause(column: "calibre_id"))
+        ),
         qualifying_keys AS (
             SELECT series_id
             FROM keyed
+            WHERE series_id IN (SELECT series_id FROM matched_keys)
             GROUP BY series_id
             HAVING COUNT(*) > 1 AND MAX(is_anthology) = 0
         )
