@@ -14,6 +14,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var keyBindingsSubscription: AnyCancellable?
     private var appearanceObservation: NSKeyValueObservation?
+    private var menuTrackingObserver: NSObjectProtocol?
     private var reopenTask: Task<Void, Never>?
 
     /// True when the process is an XCTest host, i.e. `xcodebuild test` (or
@@ -68,7 +69,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.async { [weak self] in
             self?.syncReaderMenuShortcuts()
         }
-        NotificationCenter.default.addObserver(
+        menuTrackingObserver = NotificationCenter.default.addObserver(
             forName: NSMenu.didBeginTrackingNotification,
             object: nil,
             queue: .main
@@ -484,6 +485,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        if let observer = menuTrackingObserver {
+            NotificationCenter.default.removeObserver(observer)
+            menuTrackingObserver = nil
+        }
         guard !Self.isRunningTests else { return }
 
         session?.cancelExtractionTaskIfRunning()

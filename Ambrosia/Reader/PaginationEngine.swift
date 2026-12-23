@@ -101,10 +101,28 @@ final class PaginationEngine: NSObject {
         isReady = false
         pendingRestorePosition = restorePosition
 
+        let restoreCallJS: String
+        switch restorePosition {
+        case .start:
+            restoreCallJS = "window.ambrosiaScrollToColumn(0, totalCols);"
+        case .end:
+            restoreCallJS = "window.ambrosiaScrollToColumn(Math.max(0, totalCols - 1), totalCols);"
+        case .fraction(let fraction):
+            let clamped = min(max(fraction, 0), 1)
+            restoreCallJS = "window.ambrosiaScrollToFraction(\(clamped));"
+        }
+
+        let hasUserScript = webViewRef.configuration.userContentController.userScripts.contains {
+            $0.source.contains("__ambrosiaPaginationInstalled")
+        }
+        let preamble = hasUserScript ? "" : PaginationJS.script + "\n"
         let setupJS = """
-        \(PaginationJS.script)
-        window.ambrosiaSetup(\(colsPerScreen));
-        window.ambrosiaPaginationMetrics();
+        \(preamble)(function() {
+            window.ambrosiaSetup(\(colsPerScreen));
+            var totalCols = window.ambrosiaColumnCount(true);
+            \(restoreCallJS)
+            return JSON.stringify({ columns: totalCols });
+        })();
         """
 
         webViewRef.evaluateJavaScript(setupJS) { [weak self] result, error in
@@ -126,16 +144,6 @@ final class PaginationEngine: NSObject {
             }
 
             self.isReady = true
-
-            switch self.pendingRestorePosition {
-            case .start:
-                self.scrollToColumn(0)
-            case .end:
-                self.scrollToColumn(totalCols - 1)
-            case .fraction(let fraction):
-                self.scrollToFraction(fraction)
-            }
-
             self.spineDidLoad?(totalCols)
         }
     }

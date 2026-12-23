@@ -69,7 +69,7 @@ extension CurrentSearchSnapshot {
     static func publish(calibreIDs: [Int], label: String, libraryHash: String) {
         let snapshot = CurrentSearchSnapshot(
             calibreIDs: calibreIDs,
-            publishedAt: ISO8601DateFormatter().string(from: Date()),
+            publishedAt: Date.ISO8601FormatStyle().format(Date()),
             label: label.isEmpty ? "Current Search" : label
         )
         snapshot.save(libraryHash: libraryHash)
@@ -87,6 +87,11 @@ private struct HTMLCacheKey: Hashable {
     // Included so flipping "Remove paragraph indents" or AO3 work layout order
     // busts previously-cached merged HTML instead of serving stale HTML until
     // epubMtime changes or the entry is evicted.
+    let removeParagraphIndents: Bool
+    let ao3Order: AO3WorkLayoutOrder
+}
+
+private struct FeedReaderPrefsSnapshot: Sendable {
     let removeParagraphIndents: Bool
     let ao3Order: AO3WorkLayoutOrder
 }
@@ -1218,16 +1223,17 @@ actor LocalFeedServer {
             return .notModified(etag: etag)
         }
 
+        let prefsSnapshot = await currentReaderPrefsSnapshot()
         var items: [String] = []
         for unit in units {
             switch unit {
             case .book(let pair):
-                let html = await cachedMergedHTML(book: pair.book, library: library)
+                let html = await cachedMergedHTML(book: pair.book, library: library, prefsSnapshot: prefsSnapshot)
                 items.append(RSSFeedBuilder.buildRSSItem(book: pair.book, ao3: pair.ao3, seriesEntries: pair.seriesEntries, contentEncoded: html))
             case .series(let group, let members):
                 var htmlParts: [String] = []
                 for pair in members {
-                    let html = await cachedMergedHTML(book: pair.book, library: library)
+                    let html = await cachedMergedHTML(book: pair.book, library: library, prefsSnapshot: prefsSnapshot)
                     htmlParts.append(html)
                 }
                 items.append(RSSFeedBuilder.buildGroupedRSSItem(group: group, members: members, memberHTMLs: htmlParts))
@@ -1685,18 +1691,19 @@ actor LocalFeedServer {
         // could exceed Nectar's DownloadSession 15s timeout on an otherwise
         // unremarkable 30-book page. Order is restored from the indexed
         // results since task-group completion order isn't page order.
+        let prefsSnapshot = await currentReaderPrefsSnapshot()
         let indexedItems = await withTaskGroup(of: (Int, JSONFeedItem).self) { group in
             for (index, unit) in pageUnits.enumerated() {
                 group.addTask {
                     let item: JSONFeedItem
                     switch unit {
                     case .book(let pair):
-                        let html = await self.cachedMergedHTML(book: pair.book, library: library)
+                        let html = await self.cachedMergedHTML(book: pair.book, library: library, prefsSnapshot: prefsSnapshot)
                         item = JSONFeedBuilder.buildJSONFeedItem(book: pair.book, ao3: pair.ao3, seriesEntries: pair.seriesEntries, contentHTML: html)
                     case .series(let seriesGroup, let members):
                         var htmlParts: [String] = []
                         for pair in members {
-                            let html = await self.cachedMergedHTML(book: pair.book, library: library)
+                            let html = await self.cachedMergedHTML(book: pair.book, library: library, prefsSnapshot: prefsSnapshot)
                             htmlParts.append(html)
                         }
                         item = JSONFeedBuilder.buildGroupedJSONFeedItem(group: seriesGroup, members: members, memberHTMLs: htmlParts)
@@ -2033,23 +2040,42 @@ actor LocalFeedServer {
 
     // MARK: - §4 point 6: per-item HTML cache
 
-    private func cachedMergedHTML(book: CalibreBook, library: CalibreLibrary) async -> String {
-        guard let epubURL = book.epubURL(libraryRoot: library.root) else { return "" }
-        let mtime = (try? epubURL.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? Date.distantPast
-        let prefsSnapshot = await MainActor.run {
-            (
+    private func currentReaderPrefsSnapshot() async -> FeedReaderPrefsSnapshot {
+        await MainActor.run {
+            FeedReaderPrefsSnapshot(
                 removeParagraphIndents: ReaderPreferences.shared.removeParagraphIndents,
                 ao3Order: ReaderPreferences.shared.ao3WorkLayoutOrder
             )
         }
+    }
+
+    private func cachedMergedHTML(
+        book: CalibreBook,
+        library: CalibreLibrary,
+        prefsSnapshot: FeedReaderPrefsSnapshot? = nil
+    ) async -> String {
+        guard let epubURL = book.epubURL(libraryRoot: library.root) else { return "" }
+        let mtime = (try? epubURL.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? Date.distantPast
+        let resolvedPrefs: FeedReaderPrefsSnapshot
+        if let prefsSnapshot {
+            resolvedPrefs = prefsSnapshot
+        } else {
+            resolvedPrefs = await currentReaderPrefsSnapshot()
+        }
         let cacheKey = HTMLCacheKey(
             calibreID: book.id,
             epubMtime: mtime,
-            removeParagraphIndents: prefsSnapshot.removeParagraphIndents,
-            ao3Order: prefsSnapshot.ao3Order
+            removeParagraphIndents: resolvedPrefs.removeParagraphIndents,
+            ao3Order: resolvedPrefs.ao3Order
         )
 
-        if let cached = htmlCache[cacheKey] { return cached }
+        if let cached = htmlCache[cacheKey] {
+            if let idx = htmlCacheOrder.firstIndex(of: cacheKey), idx != htmlCacheOrder.count - 1 {
+                htmlCacheOrder.remove(at: idx)
+                htmlCacheOrder.append(cacheKey)
+            }
+            return cached
+        }
         if let inFlightTask = htmlInFlight[cacheKey] {
             return await inFlightTask.value ?? ""
         }
@@ -2063,8 +2089,8 @@ actor LocalFeedServer {
                         try parser.parse()
                         return try parser.mergedHTML(
                             userCSS: "",
-                            removeParagraphIndents: prefsSnapshot.removeParagraphIndents,
-                            ao3Order: prefsSnapshot.ao3Order
+                            removeParagraphIndents: resolvedPrefs.removeParagraphIndents,
+                            ao3Order: resolvedPrefs.ao3Order
                         )
                     } catch {
                         return nil

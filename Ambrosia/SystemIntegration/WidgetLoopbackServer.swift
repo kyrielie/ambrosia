@@ -21,6 +21,7 @@ actor WidgetLoopbackServer {
     private var payloadGeneration: UInt64 = 0
     private var httpServer: HTTPServer?
     private var serverTask: Task<Void, Never>?
+    private var isListeningConfirmed = false
     private(set) var lastBindError: String?
 
     var isRunning: Bool {
@@ -168,12 +169,16 @@ actor WidgetLoopbackServer {
 
     @discardableResult
     func waitUntilListening(timeout: TimeInterval = 3.0) async -> Bool {
+        if isListeningConfirmed, httpServer != nil {
+            return true
+        }
         if httpServer == nil {
             start()
         }
         guard let server = httpServer else { return false }
         do {
             try await server.waitUntilListening(timeout: timeout)
+            isListeningConfirmed = true
             lastBindError = nil
             logger.info("WidgetLoopbackServer listening on 127.0.0.1:\(self.listenPort, privacy: .public)")
             return true
@@ -219,12 +224,14 @@ actor WidgetLoopbackServer {
         serverTask?.cancel()
         serverTask = nil
         httpServer = nil
+        isListeningConfirmed = false
     }
 
     private func clearServerIfCurrent(_ server: HTTPServer) {
         if httpServer === server {
             httpServer = nil
             serverTask = nil
+            isListeningConfirmed = false
         }
     }
 }

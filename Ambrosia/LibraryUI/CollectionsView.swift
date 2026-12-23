@@ -92,7 +92,8 @@ struct CollectionsView: View {
         .task { await reload() }
         .onReceive(NotificationCenter.default.publisher(for: .bookStateDidChange)) { note in
             if let calibreID = note.userInfo?["calibreID"] as? Int,
-               let percent = note.userInfo?["totalReadPercent"] as? Double {
+               let percent = note.userInfo?["totalReadPercent"] as? Double,
+               memberBooks.contains(where: { $0.id == calibreID }) {
                 memberProgress[calibreID] = percent
             }
         }

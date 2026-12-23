@@ -253,6 +253,9 @@ final class FTSSearchViewModel {
             guard let self else { return }
             self.isStreamingSnippets = true
             var runningTotal = 0
+            let indexByBookID = Dictionary(
+                uniqueKeysWithValues: self.results.enumerated().map { ($0.element.id, $0.offset) }
+            )
 
             for bookID in bookIDs {
                 guard !Task.isCancelled else { break }
@@ -266,7 +269,7 @@ final class FTSSearchViewModel {
                 )
 
                 guard !Task.isCancelled else { break }
-                guard let index = self.results.firstIndex(where: { $0.id == bookID }) else { continue }
+                guard let index = indexByBookID[bookID], self.results.indices.contains(index) else { continue }
 
                 if let firstSnippet = multiSnippets?.first {
                     self.results[index].snippetsResult = firstSnippet
@@ -387,6 +390,9 @@ final class FTSSearchViewModel {
             guard let self else { return }
             self.isStreamingSnippets = true
 
+            let indexByPassageID = Dictionary(
+                uniqueKeysWithValues: self.passageResults.enumerated().map { ($0.element.id, $0.offset) }
+            )
             for entry in pending {
                 guard !Task.isCancelled else { break }
                 let excerpt = await Task.detached(priority: .userInitiated) {
@@ -399,7 +405,8 @@ final class FTSSearchViewModel {
                 }.value
                 guard !Task.isCancelled else { break }
                 if let excerpt, !excerpt.isEmpty,
-                   let index = self.passageResults.firstIndex(where: { $0.id == entry.id }) {
+                   let index = indexByPassageID[entry.id],
+                   self.passageResults.indices.contains(index) {
                     self.passageResults[index].passage.extractedText = excerpt
                 }
             }

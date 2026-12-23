@@ -148,9 +148,19 @@ enum FTSOccurrenceExtractor {
 
         // 4. Create windowed snippet for each selected range
         var snippets: [FTSOccurrenceSnippet] = []
+        snippets.reserveCapacity(selectedRanges.count)
+        let totalUTF16Count = max(1, text.utf16.count)
+        var previousIndex = text.startIndex
+        var runningUTF16Offset = 0
         for (index, matchRange) in selectedRanges.enumerated() {
-            let utf16Offset = matchRange.lowerBound.utf16Offset(in: text)
-            let percent = text.isEmpty ? 0.0 : Double(utf16Offset) / Double(max(1, text.utf16.count))
+            if matchRange.lowerBound >= previousIndex {
+                runningUTF16Offset += text.utf16.distance(from: previousIndex, to: matchRange.lowerBound)
+            } else {
+                runningUTF16Offset = matchRange.lowerBound.utf16Offset(in: text)
+            }
+            previousIndex = matchRange.lowerBound
+            let utf16Offset = runningUTF16Offset
+            let percent = text.isEmpty ? 0.0 : Double(utf16Offset) / Double(totalUTF16Count)
 
             let windowStartIndex = text.index(matchRange.lowerBound, offsetBy: -radiusCharacters, limitedBy: text.startIndex) ?? text.startIndex
             let windowEndIndex = text.index(matchRange.upperBound, offsetBy: radiusCharacters, limitedBy: text.endIndex) ?? text.endIndex

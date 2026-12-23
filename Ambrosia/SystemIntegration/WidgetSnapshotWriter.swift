@@ -49,6 +49,17 @@ final class WidgetSnapshotWriter {
     private(set) var lastWrittenSnapshot: WidgetSnapshot?
     private var writeGeneration: UInt64 = 0
 
+    private let hashEncoder: JSONEncoder = {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.sortedKeys]
+        return encoder
+    }()
+    private let writeEncoder: JSONEncoder = {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        return encoder
+    }()
     private var observerTokens: [NSObjectProtocol] = []
     private var cancellables = Set<AnyCancellable>()
 
@@ -151,8 +162,8 @@ final class WidgetSnapshotWriter {
         cancellables.removeAll()
         ReaderPreferences.shared.preferenceChangeKind
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                guard let self else { return }
+            .sink { [weak self] kind in
+                guard let self, kind == .cosmetic else { return }
                 self.scheduleStyleRefresh(affectedKinds: [WidgetKindID.plainSentence])
             }
             .store(in: &cancellables)
@@ -395,10 +406,6 @@ final class WidgetSnapshotWriter {
         if let expectedGeneration, expectedGeneration != writeGeneration {
             return
         }
-        let hashEncoder = JSONEncoder()
-        hashEncoder.dateEncodingStrategy = .iso8601
-        hashEncoder.outputFormatting = [.sortedKeys]
-
         let normalizedForHash = WidgetSnapshot(
             schemaVersion: snapshot.schemaVersion,
             generatedAt: Date(timeIntervalSince1970: 0),
@@ -443,8 +450,6 @@ final class WidgetSnapshotWriter {
             return diffed
         }()
 
-        let writeEncoder = JSONEncoder()
-        writeEncoder.dateEncodingStrategy = .iso8601
         guard let payload = try? writeEncoder.encode(snapshot) else { return }
 
         do {
@@ -952,16 +957,13 @@ final class WidgetSnapshotWriter {
         return output.result.calibreIDs.filter { !excludedIDs.contains($0) }
     }
 
+    private static func collapseWhitespace(_ raw: String) -> String {
+        raw.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
     static func extractSummaryQuote(from rawHTML: String?, maxChars: Int = 240) -> String? {
         guard let rawHTML, !rawHTML.isEmpty else { return nil }
-        var text = HTMLStripper.strip(rawHTML)
-            .replacingOccurrences(of: "\r", with: " ")
-            .replacingOccurrences(of: "\n", with: " ")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-
-        while text.contains("  ") {
-            text = text.replacingOccurrences(of: "  ", with: " ")
-        }
+        var text = collapseWhitespace(HTMLStripper.strip(rawHTML))
 
         let lowered = text.lowercased()
         if lowered.hasPrefix("summary:") {
@@ -972,13 +974,7 @@ final class WidgetSnapshotWriter {
     }
 
     static func cleanPassageQuote(_ raw: String, maxChars: Int = 240) -> String? {
-        var text = raw
-            .replacingOccurrences(of: "\r", with: " ")
-            .replacingOccurrences(of: "\n", with: " ")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        while text.contains("  ") {
-            text = text.replacingOccurrences(of: "  ", with: " ")
-        }
+        let text = collapseWhitespace(raw)
         guard text.count >= 40 else { return nil }
 
         let lowered = text.lowercased()

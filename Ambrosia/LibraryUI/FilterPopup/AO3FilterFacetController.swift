@@ -26,6 +26,7 @@ final class AO3FilterFacetController {
     /// `filterExpression` until Apply, so this doesn't change underneath it
     /// while the popup is open.
     let baseIDs: Set<Int>
+    let baseIDsToken = UUID()
 
     /// True when `toolbarState.filterExpression` (the base drawer/search
     /// filter, as it stood when this controller was built) had no complete

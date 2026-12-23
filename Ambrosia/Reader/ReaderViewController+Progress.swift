@@ -352,12 +352,7 @@ extension ReaderViewController {
             // per product decision, since exact weighting would require
             // caching a length metric (e.g. character count) per spine item,
             // which nothing currently computes or stores.
-            if let spineCount = self.spineMap.spineCount(forWorkIndex: ref.workIndex), spineCount > 0 {
-                let overallPercent = (Double(ref.localIndex) + fraction) / Double(spineCount)
-                state.totalReadPercent = min(max(overallPercent, 0), 1)
-            } else {
-                state.totalReadPercent = fraction
-            }
+            state.totalReadPercent = self.estimatedWholeBookPercent(globalIndex: self.currentSpineIndex, fraction: fraction)
             self.bookStates[calibreID] = state
             self.markWorkDirty(calibreID)
             self.onReadingProgressChanged?()
@@ -467,6 +462,18 @@ extension ReaderViewController {
     /// local spine index via spineMap, and updates `currentSpineIndex` so
     /// `bookState` (and anything else keyed off "the active work") stays in
     /// sync with the position just reported. See Task 2c.
+    /// Estimates whole-book read percent from a spine-local fraction using equal-weight spine indexing.
+    func estimatedWholeBookPercent(globalIndex: Int, fraction: Double) -> Double {
+        let clampedFraction = min(max(fraction, 0), 1)
+        guard let ref = spineMap.ref(atGlobalIndex: globalIndex),
+              let spineCount = spineMap.spineCount(forWorkIndex: ref.workIndex),
+              spineCount > 0 else {
+            return clampedFraction
+        }
+        let overallPercent = (Double(ref.localIndex) + clampedFraction) / Double(spineCount)
+        return min(max(overallPercent, 0), 1)
+    }
+
     func applySpineProgress(globalIndex: Int, fraction: Double, totalPercent: Double?) {
         guard let ref = spineMap.ref(atGlobalIndex: globalIndex) else { return }
         let previousCalibreID = readingHistoryCalibreID

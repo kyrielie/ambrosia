@@ -4,29 +4,52 @@
 
         var SIMILARITY_FLOOR = 0.35;
 
-        function isIgnoredNode(node) {
-            var cur = node.parentNode;
-            while (cur && cur !== document.body) {
-                if (cur.nodeType === 1) {
-                    var tag = cur.tagName;
-                    if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT') return true;
-                    if (cur.hasAttribute && cur.hasAttribute('data-ambrosia-ornament')) return true;
+        if (typeof document !== 'undefined' && document.addEventListener) {
+            document.addEventListener('click', function(e) {
+                var target = e.target;
+                if (!target || !target.closest) return;
+                var hl = target.closest('[data-ambrosia-highlight="1"]');
+                if (!hl) return;
+                var baseHid = hl.getAttribute('data-hl-base');
+                if (!baseHid) return;
+                e.stopPropagation();
+                if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.highlightTapped) {
+                    window.webkit.messageHandlers.highlightTapped.postMessage(JSON.stringify({
+                        id: baseHid,
+                        x: e.clientX,
+                        y: e.clientY
+                    }));
                 }
-                cur = cur.parentNode;
+            });
+        }
+
+        function textIndexFilter(node) {
+            if (node.nodeType === 1) {
+                var tag = node.tagName;
+                if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT') {
+                    return NodeFilter.FILTER_REJECT;
+                }
+                if (node.hasAttribute && node.hasAttribute('data-ambrosia-ornament')) {
+                    return NodeFilter.FILTER_REJECT;
+                }
+                return NodeFilter.FILTER_SKIP;
             }
-            return false;
+            return NodeFilter.FILTER_ACCEPT;
         }
 
         function buildTextIndex(root) {
             var target = root || document.body;
-            var walker = document.createTreeWalker(target, NodeFilter.SHOW_TEXT, null);
+            var walker = document.createTreeWalker(
+                target,
+                NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
+                { acceptNode: textIndexFilter }
+            );
             var nodes = [];
             var offsets = [];
             var parts = [];
             var cum = 0;
             var node;
             while ((node = walker.nextNode()) !== null) {
-                if (isIgnoredNode(node)) continue;
                 nodes.push(node);
                 offsets.push(cum);
                 parts.push(node.nodeValue || '');
@@ -397,18 +420,7 @@
                     el.setAttribute('data-annotation-color', item.colorKey || 'yellow');
                     if (useUnderline) el.setAttribute('data-overlap', 'underline');
                 }
-                el.addEventListener('click', (function(baseHid) {
-                    return function(e) {
-                        e.stopPropagation();
-                        if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.highlightTapped) {
-                            window.webkit.messageHandlers.highlightTapped.postMessage(JSON.stringify({
-                                id: baseHid,
-                                x: e.clientX,
-                                y: e.clientY
-                            }));
-                        }
-                    };
-                })(hid));
+                /* Delegated click listener on document handles highlightTapped. */
 
                 parent.insertBefore(el, before);
                 el.appendChild(before);

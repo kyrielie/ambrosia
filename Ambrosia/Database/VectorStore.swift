@@ -69,6 +69,24 @@ public struct EmbeddingMatrix: Sendable, Equatable {
         return body(&empty)
     }
 
+    fileprivate var elementCount: Int {
+        if let backingValues { return backingValues.count }
+        guard let mappedData, mappedData.count >= mappedOffset else { return 0 }
+        return (mappedData.count - mappedOffset) / MemoryLayout<Float>.size
+    }
+
+    fileprivate func withRawPayloadBytes<R>(_ body: (UnsafeRawBufferPointer) -> R) -> R {
+        if let backingValues {
+            return backingValues.withUnsafeBytes(body)
+        }
+        if let mappedData, mappedData.count >= mappedOffset {
+            return mappedData.withUnsafeBytes { raw in
+                body(UnsafeRawBufferPointer(rebasing: raw[mappedOffset..<raw.count]))
+            }
+        }
+        return body(UnsafeRawBufferPointer(start: nil, count: 0))
+    }
+
     public static func == (lhs: EmbeddingMatrix, rhs: EmbeddingMatrix) -> Bool {
         lhs.rows == rhs.rows && lhs.dimension == rhs.dimension && lhs.values == rhs.values
     }
@@ -105,15 +123,15 @@ public enum VectorStore {
             throw CocoaError(.fileWriteInvalidFileName)
         }
         let (expectedElements, overflow) = matrix.rows.multipliedReportingOverflow(by: matrix.dimension)
-        guard !overflow, matrix.values.count == expectedElements else {
+        guard !overflow, matrix.elementCount == expectedElements else {
             throw CocoaError(.fileWriteInvalidFileName)
         }
         var data = Data()
-        data.reserveCapacity(12 + matrix.values.count * MemoryLayout<Float>.size)
+        data.reserveCapacity(12 + expectedElements * MemoryLayout<Float>.size)
         for value in [magic, UInt32(matrix.rows), UInt32(matrix.dimension)] {
             withUnsafeBytes(of: value) { data.append(contentsOf: $0) }
         }
-        matrix.values.withUnsafeBytes { data.append(contentsOf: $0) }
+        matrix.withRawPayloadBytes { data.append(contentsOf: $0) }
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try data.write(to: url, options: .atomic)
     }

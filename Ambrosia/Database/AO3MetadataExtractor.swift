@@ -102,40 +102,68 @@ enum AO3MetadataExtractor {
         }
     }
 
+    enum ExtractionOutcome {
+        case ao3(AO3MetadataRecord)
+        case nonAO3Source(String)
+        case none
+    }
+
     /// Same as `extract(from:)` for a caller that already parsed the document, so a
     /// spine item is parsed once instead of once per detector.
     static func extract(from doc: Document) -> AO3MetadataRecord? {
+        if case .ao3(let record) = extractDetailed(from: doc) {
+            return record
+        }
+        return nil
+    }
+
+    /// Single-pass extraction returning either an AO3 record or a detected non-AO3
+    /// frontmatter source without re-running external parsers twice per spine item.
+    static func extractDetailed(from doc: Document) -> ExtractionOutcome {
         do {
             // 1. Native AO3 preface fast path (dl.tags)
             if let meta = try doc.select("dl.tags").first() {
                 if NectarEPUBParser.canParse(document: doc),
                    let result = NectarEPUBParser.parse(document: doc),
                    case .ao3(let record) = result {
-                    return record
+                    return .ao3(record)
                 }
-                return parseNativeAO3(doc: doc, meta: meta)
+                if let record = parseNativeAO3(doc: doc, meta: meta) {
+                    return .ao3(record)
+                }
+                return .none
             }
 
-            // 2. External Fanfiction Frontmatter Parsers
-            if let result = NectarEPUBParser.parse(document: doc) {
-                if case .ao3(let record) = result { return record }
-            }
-            if let result = FanFicFareParser.parse(document: doc) {
-                if case .ao3(let record) = result { return record }
-            }
-            if let result = FicLabParser.parse(document: doc) {
-                if case .ao3(let record) = result { return record }
-            }
-            if let result = FicHubParser.parse(document: doc) {
-                if case .ao3(let record) = result { return record }
+            // 2. External Fanfiction Frontmatter Parsers (each runs once)
+            var nonAO3Source: String?
+            let results: [FanfictionParseResult?] = [
+                NectarEPUBParser.parse(document: doc),
+                FanFicFareParser.parse(document: doc),
+                FicLabParser.parse(document: doc),
+                FicHubParser.parse(document: doc)
+            ]
+            for result in results {
+                switch result {
+                case .ao3(let record):
+                    return .ao3(record)
+                case .nonAO3Source(_, let source):
+                    if nonAO3Source == nil {
+                        nonAO3Source = source
+                    }
+                case nil:
+                    break
+                }
             }
 
-            return nil
+            if let nonAO3Source {
+                return .nonAO3Source(nonAO3Source)
+            }
+            return .none
         } catch {
             #if DEBUG
             print("[AO3MetadataExtractor] Parse failed: \(error)")
             #endif
-            return nil
+            return .none
         }
     }
 

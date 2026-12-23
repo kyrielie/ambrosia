@@ -573,6 +573,7 @@ extension AmbrosiaMetaDB {
             PRIMARY KEY (calibre_id, sort_order)
         );
         CREATE INDEX IF NOT EXISTS idx_book_authors_name ON book_authors(name);
+        CREATE INDEX IF NOT EXISTS idx_book_authors_name_lower ON book_authors(LOWER(name));
         CREATE INDEX IF NOT EXISTS idx_book_authors_calibre ON book_authors(calibre_id);
         """)
     }
@@ -596,8 +597,10 @@ extension AmbrosiaMetaDB {
         );
 
         CREATE INDEX IF NOT EXISTS idx_book_tags_name ON book_tags(tag_name);
+        CREATE INDEX IF NOT EXISTS idx_book_tags_name_lower ON book_tags(LOWER(tag_name));
         CREATE INDEX IF NOT EXISTS idx_book_tags_calibre ON book_tags(calibre_id);
         CREATE INDEX IF NOT EXISTS idx_book_tags_type ON book_tags(tag_type, tag_name);
+        CREATE INDEX IF NOT EXISTS idx_book_tags_type_lower ON book_tags(tag_type, LOWER(tag_name));
 
         CREATE TABLE IF NOT EXISTS tag_canonical_map (
             tag_name        TEXT NOT NULL PRIMARY KEY,

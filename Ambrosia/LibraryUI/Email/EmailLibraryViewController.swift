@@ -268,6 +268,16 @@ final class EmailLibraryViewController: NSViewController {
         observeDisplayController()
     }
 
+    private var needsSidebarSyncWhenVisible = false
+
+    override func viewWillAppear() {
+        super.viewWillAppear()
+        if needsSidebarSyncWhenVisible {
+            needsSidebarSyncWhenVisible = false
+            syncSidebarFromDisplayController()
+        }
+    }
+
     private func observeDisplayController() {
         withObservationTracking {
             _ = self.displayController.items
@@ -282,7 +292,11 @@ final class EmailLibraryViewController: NSViewController {
         } onChange: {
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                self.syncSidebarFromDisplayController()
+                if self.view.isHidden || self.view.window == nil {
+                    self.needsSidebarSyncWhenVisible = true
+                } else {
+                    self.syncSidebarFromDisplayController()
+                }
                 self.observeDisplayController()
             }
         }
@@ -290,6 +304,7 @@ final class EmailLibraryViewController: NSViewController {
 
     private func syncSidebarFromDisplayController() {
         guard let sidebar = sidebarVC else { return }
+        needsSidebarSyncWhenVisible = false
         sidebar.applySnapshot(EmailSidebarViewController.Snapshot(
             items: displayController.items,
             bookStates: displayController.bookStates,

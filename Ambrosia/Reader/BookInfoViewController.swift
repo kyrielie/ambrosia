@@ -170,15 +170,13 @@ private struct BookInfoSheetView: View {
         themeStore.resolvedAccentColor(isDark: effectiveIsDark)
     }
 
-    private var realCoverImage: NSImage? {
+    @State private var loadedCoverImage: NSImage?
+
+    private var coverFileURL: URL? {
         let libraryRoot = session?.activePath.map(URL.init(fileURLWithPath:))
             ?? AppDelegate.shared?.session.activePath.map(URL.init(fileURLWithPath:))
-        guard let libraryRoot,
-              let coverURL = book.coverURL(libraryRoot: libraryRoot),
-              FileManager.default.fileExists(atPath: coverURL.path) else {
-            return nil
-        }
-        return NSImage(contentsOf: coverURL)
+        guard let libraryRoot else { return nil }
+        return book.coverURL(libraryRoot: libraryRoot)
     }
 
     private var formattedSummary: String {
@@ -192,6 +190,16 @@ private struct BookInfoSheetView: View {
                 .padding(.horizontal, 20)
                 .padding(.top, 18)
                 .padding(.bottom, 14)
+                .task(id: book.id) {
+                    let targetURL = coverFileURL
+                    let image = await Task.detached(priority: .utility) { () -> NSImage? in
+                        guard let targetURL, FileManager.default.fileExists(atPath: targetURL.path) else {
+                            return nil
+                        }
+                        return NSImage(contentsOf: targetURL)
+                    }.value
+                    loadedCoverImage = image
+                }
 
             Divider()
 
@@ -220,7 +228,7 @@ private struct BookInfoSheetView: View {
 
     private var headerSection: some View {
         HStack(alignment: .top, spacing: 14) {
-            if let cover = realCoverImage {
+            if let cover = loadedCoverImage {
                 Image(nsImage: cover)
                     .resizable()
                     .scaledToFill()

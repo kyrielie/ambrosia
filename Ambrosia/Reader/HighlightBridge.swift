@@ -9,10 +9,25 @@ enum HighlightBridge {
 
     static var selectionListenerJS: String { ReaderScriptBundle.selectionListener }
 
+    private nonisolated(unsafe) static var annotationEngineAssocKey: UInt8 = 0
+
     private static func hasAnnotationEngineUserScript(in webView: WKWebView) -> Bool {
-        webView.configuration.userContentController.userScripts.contains {
+        let controller = webView.configuration.userContentController
+        if objc_getAssociatedObject(controller, &annotationEngineAssocKey) != nil {
+            return true
+        }
+        let found = controller.userScripts.contains {
             $0.source.contains("__ambrosiaAnnotationEngineInstalled")
         }
+        if found {
+            objc_setAssociatedObject(
+                controller,
+                &annotationEngineAssocKey,
+                NSNumber(value: true),
+                .OBJC_ASSOCIATION_RETAIN_NONATOMIC
+            )
+        }
+        return found
     }
 
     static func injectSelectionListener(into webView: WKWebView) {
@@ -186,6 +201,7 @@ enum HighlightBridge {
         let clearJS = """
         (function() {
             var spans = Array.from(document.querySelectorAll('[data-ambrosia-highlight="1"]'));
+            if (spans.length === 0) return;
             spans.forEach(function(span) {
                 var parent = span.parentNode;
                 if (!parent) return;

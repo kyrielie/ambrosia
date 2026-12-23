@@ -107,7 +107,17 @@ final class ThemePaletteStore {
         }
     }
 
+    private struct DerivedSurfaceCacheKey: Equatable {
+        let hue: Double
+        let tintStrength: Double
+        let harmony: AccentHarmony
+        let isDark: Bool
+    }
+
     private var isSyncingLegacySurface = false
+    @ObservationIgnored private var isUpdatingSeedAtomically = false
+    @ObservationIgnored private var lightDerivedCache: (key: DerivedSurfaceCacheKey, surface: OKLCHDerivedSurface)?
+    @ObservationIgnored private var darkDerivedCache: (key: DerivedSurfaceCacheKey, surface: OKLCHDerivedSurface)?
 
     var seedHue: Double {
         didSet {
@@ -117,6 +127,9 @@ final class ThemePaletteStore {
                 return
             }
             guard oldValue != seedHue else { return }
+            lightDerivedCache = nil
+            darkDerivedCache = nil
+            guard !isUpdatingSeedAtomically else { return }
             userDefaults.set(seedHue, forKey: Keys.seedHue)
             if self === Self.shared {
                 syncThreadSafeSurfaceSnapshot()
@@ -134,7 +147,38 @@ final class ThemePaletteStore {
                 return
             }
             guard oldValue != tintStrength else { return }
+            lightDerivedCache = nil
+            darkDerivedCache = nil
+            guard !isUpdatingSeedAtomically else { return }
             userDefaults.set(tintStrength, forKey: Keys.tintStrength)
+            if self === Self.shared {
+                syncThreadSafeSurfaceSnapshot()
+            }
+            NotificationCenter.default.post(name: .surfacePaletteDidChange, object: self)
+            NotificationCenter.default.post(name: .appAccentDidChange, object: self)
+        }
+    }
+
+    /// Updates `seedHue` and `tintStrength` atomically with a single snapshot sync
+    /// and notification pair. Set `persist: false` during interactive wheel drags
+    /// and commit with `persist: true` on gesture end.
+    func setSeed(hue: Double, tintStrength newTint: Double, persist: Bool = true) {
+        let normalizedHue = OKLCHColorEngine.normalizeHue(hue)
+        let clampedTint = OKLCHColorEngine.clampTintStrength(newTint)
+        let changed = (seedHue != normalizedHue) || (tintStrength != clampedTint)
+        if changed {
+            isUpdatingSeedAtomically = true
+            seedHue = normalizedHue
+            tintStrength = clampedTint
+            isUpdatingSeedAtomically = false
+            lightDerivedCache = nil
+            darkDerivedCache = nil
+        }
+        if persist {
+            userDefaults.set(seedHue, forKey: Keys.seedHue)
+            userDefaults.set(tintStrength, forKey: Keys.tintStrength)
+        }
+        if changed {
             if self === Self.shared {
                 syncThreadSafeSurfaceSnapshot()
             }
@@ -462,12 +506,37 @@ final class ThemePaletteStore {
     // MARK: - Resolved Surface & Accent Colors
 
     func resolvedDerivedSurface(isDark: Bool) -> OKLCHDerivedSurface {
-        OKLCHColorEngine.deriveSurface(
+        let key = DerivedSurfaceCacheKey(
             hue: seedHue,
             tintStrength: tintStrength,
             harmony: accentHarmony,
             isDark: isDark
         )
+        if isDark {
+            if let cached = darkDerivedCache, cached.key == key {
+                return cached.surface
+            }
+            let derived = OKLCHColorEngine.deriveSurface(
+                hue: key.hue,
+                tintStrength: key.tintStrength,
+                harmony: key.harmony,
+                isDark: true
+            )
+            darkDerivedCache = (key, derived)
+            return derived
+        } else {
+            if let cached = lightDerivedCache, cached.key == key {
+                return cached.surface
+            }
+            let derived = OKLCHColorEngine.deriveSurface(
+                hue: key.hue,
+                tintStrength: key.tintStrength,
+                harmony: key.harmony,
+                isDark: false
+            )
+            lightDerivedCache = (key, derived)
+            return derived
+        }
     }
 
     func resolvedSurfaceHexSet(isDark: Bool) -> SurfacePalette.HexSet? {

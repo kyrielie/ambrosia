@@ -1389,7 +1389,8 @@ actor CalibreLibrary {
         query: SearchQuery,
         filter: FilterExpression?,
         restrictIDs: [Int]?,
-        filterTagExpansions: [String: [String]] = [:]
+        filterTagExpansions: [String: [String]] = [:],
+        ordered: Bool = true
     ) -> [Int] {
         var conditions: [String] = []
         var args: [Binding?] = []
@@ -1421,12 +1422,13 @@ actor CalibreLibrary {
             .contains { $0.field == .comment } == true
         let commentJoin = needsCommentJoin ? "LEFT JOIN comments c ON c.book = b.id" : ""
         let groupBy = needsCommentJoin ? "GROUP BY b.id" : ""
+        let orderBy = ordered ? "ORDER BY b.title ASC, b.id ASC" : ""
         let sql = """
             SELECT b.id FROM books b
             \(commentJoin)
             \(whereSQL)
             \(groupBy)
-            ORDER BY b.title ASC, b.id ASC
+            \(orderBy)
             """
         guard let rows = try? db.prepare(sql, args).map({ $0 }) else { return [] }
         return rows.compactMap { ($0[0] as? Int64).map(Int.init) }

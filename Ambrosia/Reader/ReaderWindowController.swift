@@ -178,7 +178,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
         configureToolbar(window: window)
 
         vc.onReadingProgressChanged = { [weak self] in
-            self?.updateToolbarState()
+            self?.updateNavigationToolbarState()
             AppDelegate.shared?.updateReaderMenuState()
         }
 
@@ -512,6 +512,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
         label.textColor = .secondaryLabelColor
         label.alignment = .center
         label.setContentCompressionResistancePriority(.required, for: .horizontal)
+        label.widthAnchor.constraint(greaterThanOrEqualToConstant: 56).isActive = true
         self.pageLabel = label
 
         let next = NSButton(
@@ -685,13 +686,29 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
     }
 
     @MainActor
-    func updateToolbarState() {
+    func updateNavigationToolbarState() {
         guard let readerVC = readerViewController else { return }
 
         let progress = readerVC.pageProgress
-        pageLabel?.stringValue = progress.displayText
+        if pageLabel?.stringValue != progress.displayText {
+            pageLabel?.stringValue = progress.displayText
+        }
         prevButton?.isEnabled = readerVC.canGoPrevious
         nextButton?.isEnabled = readerVC.canGoNext
+
+        if case .series(let series) = target {
+            let calibreID = readerVC.activeCalibreID
+            let nextSubtitle = series.works.first(where: { $0.id == calibreID })?.displayTitle ?? series.seriesName
+            if window?.subtitle != nextSubtitle {
+                window?.subtitle = nextSubtitle
+            }
+        }
+    }
+
+    @MainActor
+    func updateToolbarState() {
+        updateNavigationToolbarState()
+        guard let readerVC = readerViewController else { return }
 
         guard let session = AppDelegate.shared?.session else { return }
         let calibreID = readerVC.activeCalibreID

@@ -20,8 +20,8 @@ final class CacheRegistry {
             queue: .main
         )
         source.setEventHandler { [weak self] in
-            guard let self else { return }
-            let event = source.data
+            guard let self, let activeSource = self.pressureSource else { return }
+            let event = activeSource.data
             let level: MemoryPressureLevel = event.contains(.critical) ? .critical : .warning
             Task { @MainActor in
                 await self.handleMemoryPressure(level)

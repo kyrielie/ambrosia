@@ -281,8 +281,16 @@ final class LibrarySession {
         let libraryContentRevision: Int
     }
 
+    private struct RawVisibilitySignature: Equatable {
+        let enabledRules: [VisibilityRule]
+        let visibilityInputsRevision: Int
+        let libraryContentRevision: Int
+    }
+
     private var libraryContentRevision: Int = 0
     private var lastVisibilityRecomputeSignature: VisibilityRecomputeSignature?
+    private var lastRawVisibilitySignature: RawVisibilitySignature?
+    private var cachedRawBlockedIDs: Set<Int> = []
 
     @discardableResult
     func recomputeBlockedIDs(explicitProtectedIDs: Set<Int>? = nil) async -> Bool {
@@ -320,20 +328,32 @@ final class LibrarySession {
             return false
         }
 
+        let rawSignature = RawVisibilitySignature(
+            enabledRules: enabledRules,
+            visibilityInputsRevision: metaRevision,
+            libraryContentRevision: libraryContentRevision
+        )
+
         let newResult: (blockedIDs: Set<Int>, protectedCount: Int)
         if enabledBlockRules.isEmpty || library == nil {
+            cachedRawBlockedIDs = []
+            lastRawVisibilitySignature = rawSignature
             newResult = ([], 0)
+        } else if rawSignature == lastRawVisibilitySignature {
+            let protectedMatches = keepInteracted ? cachedRawBlockedIDs.intersection(protectedIDs) : []
+            let effectiveBlocked = keepInteracted ? cachedRawBlockedIDs.subtracting(protectedIDs) : cachedRawBlockedIDs
+            newResult = (effectiveBlocked, protectedMatches.count)
         } else {
             let inputs = await visibilityWorkInputs()
             let tagExpansions = await TagExpansionResolver.visibilityTagExpansions(for: rules, metaDB: metaDB)
-            newResult = await Task.detached(priority: .userInitiated) {
+            let rawBlocked = await Task.detached(priority: .userInitiated) {
                 VisibilityRuleEngine.evaluateBlockedIDs(
                     works: inputs,
                     rules: rules,
-                    protectedIDs: protectedIDs,
-                    keepInteractedWorksVisible: keepInteracted,
+                    protectedIDs: [],
+                    keepInteractedWorksVisible: false,
                     tagExpansions: tagExpansions
-                )
+                ).blockedIDs
             }.value
 
             guard self.library === expectedLibrary,
@@ -341,6 +361,12 @@ final class LibrarySession {
                   ReaderPreferences.shared.keepInteractedWorksVisible == keepInteracted else {
                 return false
             }
+
+            cachedRawBlockedIDs = rawBlocked
+            lastRawVisibilitySignature = rawSignature
+            let protectedMatches = keepInteracted ? rawBlocked.intersection(protectedIDs) : []
+            let effectiveBlocked = keepInteracted ? rawBlocked.subtracting(protectedIDs) : rawBlocked
+            newResult = (effectiveBlocked, protectedMatches.count)
         }
 
         let changed = cachedBlockedIDs != newResult.blockedIDs
@@ -1767,15 +1793,11 @@ final class LibrarySession {
                                 checked += 1
                                 let html = try parser.rawXHTML(for: item, archive: archive)
                                 guard let doc = try? SwiftSoup.parse(html) else { continue }
-                                if let res = FanFicFareParser.parse(document: doc), case .nonAO3Source(_, let source) = res {
-                                    detectedNonAO3Reason = "non-AO3 source (\(source))"
-                                } else if let res = FicLabParser.parse(document: doc), case .nonAO3Source(_, let source) = res {
-                                    detectedNonAO3Reason = "non-AO3 source (\(source))"
-                                } else if let res = FicHubParser.parse(document: doc), case .nonAO3Source(_, let source) = res {
+                                let outcome = AO3MetadataExtractor.extractDetailed(from: doc)
+                                if case .nonAO3Source(let source) = outcome {
                                     detectedNonAO3Reason = "non-AO3 source (\(source))"
                                 }
-
-                                if var metadata = AO3MetadataExtractor.extract(from: doc) {
+                                if case .ao3(var metadata) = outcome {
                                     AO3MetadataExtractor.applyOPFFallbacks(to: &metadata, parser: parser)
                                     spineItemsChecked = checked
                                     let prefaceIndex = checked - 1

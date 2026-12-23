@@ -599,8 +599,13 @@ extension AmbrosiaMetaDB {
                 try writeBookIndex(record, calibreID: calibreID)
             }
         }
-        for (_, calibreID) in records {
-            invalidateAO3MetadataCaches(for: calibreID)
+        if !records.isEmpty {
+            for (_, calibreID) in records {
+                ao3MetadataCache.removeValue(forKey: calibreID)
+                seriesEntriesCache.removeValue(forKey: calibreID)
+            }
+            seriesEntriesByKeyCache.removeAll()
+            singletonWarningsCache.removeAll()
         }
         for diagnostic in diagnostics {
             ao3DiagnosticsCache.removeValue(forKey: diagnostic.calibreID)

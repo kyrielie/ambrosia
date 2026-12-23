@@ -31,6 +31,10 @@ extension EPUBParser {
         let tmp = FileManager.default.temporaryDirectory
             .appendingPathComponent("ambrosia")
             .appendingPathComponent("\(calibreID)-\(shortHash)")
+        let sentinelURL = tmp.appendingPathComponent(".ambrosia-images-complete")
+        if FileManager.default.fileExists(atPath: sentinelURL.path) {
+            return tmp
+        }
         try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
 
         let imageExtensions: Set<String> = ["jpg", "jpeg", "png", "gif", "svg", "webp", "bmp", "avif"]
@@ -59,6 +63,7 @@ extension EPUBParser {
             _ = try archive.extract(entry, to: dest)
             cumulativeBytes += entry.uncompressedSize
         }
+        FileManager.default.createFile(atPath: sentinelURL.path, contents: Data())
         return tmp
     }
 
@@ -71,27 +76,27 @@ extension EPUBParser {
     /// original relative hrefs.
     ///
     /// Not private: called from EPUBParser+Rendering.swift's mergedHTML(...).
+    private static let imageRewriteRegexes: [NSRegularExpression] = [
+        #"(<img[^>]+src\s*=\s*")(?!file://|https?://|data:)([^"]+)(")"#,
+        #"(<img[^>]+src\s*=\s*')(?!file://|https?://|data:)([^']+)(')"#,
+        #"(<image[^>]+xlink:href\s*=\s*")(?!file://|https?://|data:)([^"]+)(")"#,
+        #"(<image[^>]+xlink:href\s*=\s*')(?!file://|https?://|data:)([^']+)(')"#
+    ].compactMap { try? NSRegularExpression(pattern: $0) }
+
     static func rewriteImageReferences(in html: String, imageBaseURL: URL) -> String {
+        guard html.range(of: "<img", options: .caseInsensitive) != nil
+                || html.range(of: "<image", options: .caseInsensitive) != nil else {
+            return html
+        }
         guard let encodedBase = imageBaseURL.path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) else {
             return html
         }
+        let template = "$1file://\(encodedBase)/$2$3"
         var result = html
-        result = result.replacingOccurrences(
-            of: #"(<img[^>]+src\s*=\s*")(?!file://|https?://|data:)([^"]+)(")"#,
-            with: "$1file://\(encodedBase)/$2$3",
-            options: .regularExpression)
-        result = result.replacingOccurrences(
-            of: #"(<img[^>]+src\s*=\s*')(?!file://|https?://|data:)([^']+)(')"#,
-            with: "$1file://\(encodedBase)/$2$3",
-            options: .regularExpression)
-        result = result.replacingOccurrences(
-            of: #"(<image[^>]+xlink:href\s*=\s*")(?!file://|https?://|data:)([^"]+)(")"#,
-            with: "$1file://\(encodedBase)/$2$3",
-            options: .regularExpression)
-        result = result.replacingOccurrences(
-            of: #"(<image[^>]+xlink:href\s*=\s*')(?!file://|https?://|data:)([^']+)(')"#,
-            with: "$1file://\(encodedBase)/$2$3",
-            options: .regularExpression)
+        for regex in imageRewriteRegexes {
+            let fullRange = NSRange(result.startIndex..<result.endIndex, in: result)
+            result = regex.stringByReplacingMatches(in: result, range: fullRange, withTemplate: template)
+        }
         return result
     }
 
@@ -159,6 +164,13 @@ extension EPUBParser {
     ///
     /// Not private: called from EPUBParser.swift's parse().
     static func parseTOC(archive: Archive, opfParser: FullOPFParser, spine: [SpineItem], opfBasePath: String) -> [TOCEntry] {
+        var spineIndexByDecodedHref: [String: Int] = Dictionary(minimumCapacity: spine.count)
+        for item in spine {
+            let decodedHref = item.href.removingPercentEncoding ?? item.href
+            if spineIndexByDecodedHref[decodedHref] == nil {
+                spineIndexByDecodedHref[decodedHref] = item.index
+            }
+        }
         func resolvedPath(_ href: String) -> String {
             opfBasePath.isEmpty ? href : "\(opfBasePath)/\(href)"
         }
@@ -166,7 +178,7 @@ extension EPUBParser {
             let stripped = href.components(separatedBy: "#").first ?? href
             let decoded = stripped.removingPercentEncoding ?? stripped
             let resolved = resolvedPath(decoded)
-            return spine.first(where: { ($0.href.removingPercentEncoding ?? $0.href) == resolved })?.index
+            return spineIndexByDecodedHref[resolved]
         }
         var rawHTMLCache: [Int: String] = [:]
         func rawHTML(at index: Int) -> String? {
@@ -206,7 +218,7 @@ extension EPUBParser {
                     let strippedForMatch = String(standardized.dropFirst())
                     let stripped = strippedForMatch.components(separatedBy: "#").first ?? strippedForMatch
                     let decoded = stripped.removingPercentEncoding ?? stripped
-                    guard let idx = spine.first(where: { ($0.href.removingPercentEncoding ?? $0.href) == decoded })?.index,
+                    guard let idx = spineIndexByDecodedHref[decoded],
                           !isTitleCard(at: idx) else { continue }
                     let rawFrag = item.href.components(separatedBy: "#").dropFirst().first
                     let frag = (rawFrag?.isEmpty == false) ? rawFrag : nil
@@ -243,6 +255,7 @@ extension EPUBParser {
     }
 
     private static func isAO3TitleCard(_ rawHTML: String) -> Bool {
+        guard rawHTML.contains("preface"), rawHTML.contains("byline") else { return false }
         guard let doc = try? SwiftSoup.parse(rawHTML) else { return false }
         return isAO3TitleCard(doc)
     }

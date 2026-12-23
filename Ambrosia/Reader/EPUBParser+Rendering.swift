@@ -700,26 +700,40 @@ extension EPUBParser {
         return true
     }
 
-    /// Adds `spacerParagraphClass` to every blank `<p>` and non-structural leaf spacer `<div>`.
-    private static func markSpacerParagraphsDOM(in doc: Document) {
-        if let paragraphs = try? doc.select("p") {
-            for paragraph in paragraphs where isBlankBlock(paragraph) {
-                _ = try? paragraph.addClass(spacerParagraphClass)
+    private static let blockChildTagNames: Set<String> = [
+        "p", "div", "h1", "h2", "h3", "h4", "h5", "h6",
+        "blockquote", "ul", "ol", "li", "table", "hr", "section", "article"
+    ]
+
+    private static func hasBlockDescendant(_ element: Element) -> Bool {
+        for child in element.children().array() {
+            if blockChildTagNames.contains(child.tagName().lowercased()) {
+                return true
+            }
+            if hasBlockDescendant(child) {
+                return true
             }
         }
-        let blockChildSelector = "p, div, h1, h2, h3, h4, h5, h6, blockquote, ul, ol, li, table, hr, section, article"
-        if let divs = try? doc.select("div") {
-            for div in divs {
-                let divID = div.id()
-                if divID == "preface" || divID == "afterword" { continue }
-                if div.hasClass("ambrosia-series-break") || div.hasClass("ao3-title-divider") { continue }
-                guard !div.getChildNodes().isEmpty else { continue }
-                if let blockChildren = try? div.select(blockChildSelector),
-                   blockChildren.array().contains(where: { $0 !== div }) {
-                    continue
+        return false
+    }
+
+    /// Adds `spacerParagraphClass` to every blank `<p>` and non-structural leaf spacer `<div>`.
+    private static func markSpacerParagraphsDOM(in doc: Document) {
+        guard let allElements = try? doc.getAllElements() else { return }
+        for element in allElements.array() {
+            let tag = element.tagName().lowercased()
+            if tag == "p" {
+                if isBlankBlock(element) {
+                    _ = try? element.addClass(spacerParagraphClass)
                 }
-                if isBlankBlock(div) {
-                    _ = try? div.addClass(spacerParagraphClass)
+            } else if tag == "div" {
+                let divID = element.id()
+                if divID == "preface" || divID == "afterword" { continue }
+                if element.hasClass("ambrosia-series-break") || element.hasClass("ao3-title-divider") { continue }
+                guard !element.getChildNodes().isEmpty else { continue }
+                if hasBlockDescendant(element) { continue }
+                if isBlankBlock(element) {
+                    _ = try? element.addClass(spacerParagraphClass)
                 }
             }
         }

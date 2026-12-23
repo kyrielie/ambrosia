@@ -603,13 +603,16 @@ extension ReaderPreferences {
         body > div:first-child > *:first-child {
             break-before: avoid !important;
         }
-        * {
-            max-width: 100% !important;
+        body {
             overflow-wrap: break-word !important;
             word-break: break-word !important;
-        }
-        *:not(pre):not(code) {
             white-space: normal !important;
+        }
+        pre, code {
+            white-space: pre-wrap !important;
+        }
+        img, svg, video, table, pre, figure {
+            max-width: 100% !important;
         }
         table {
             table-layout: fixed !important;

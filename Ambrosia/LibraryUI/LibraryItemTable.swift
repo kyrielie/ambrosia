@@ -55,6 +55,7 @@ struct LibraryItemTable<Row: View>: NSViewRepresentable {
     let useInsetCards: Bool
     let rowDensity: RowDensity
     let hairlineColor: Color
+    let layoutVersion: Int
     let contentVersion: Int
     let scrollResetKey: String
     let listBackground: Color
@@ -123,8 +124,11 @@ struct LibraryItemTable<Row: View>: NSViewRepresentable {
         if tableView.appearance != appearance {
             tableView.appearance = appearance
         }
-        scrollView.backgroundColor = NSColor(listBackground)
-        scrollView.needsDisplay = true
+        let desiredBackground = NSColor(listBackground)
+        if scrollView.backgroundColor != desiredBackground {
+            scrollView.backgroundColor = desiredBackground
+            scrollView.needsDisplay = true
+        }
         let desiredSpacing = NSSize(width: 0, height: useInsetCards ? rowDensity.insetCardSpacing : 0)
         if tableView.intercellSpacing != desiredSpacing {
             tableView.intercellSpacing = desiredSpacing
@@ -133,21 +137,29 @@ struct LibraryItemTable<Row: View>: NSViewRepresentable {
         if tableView.gridStyleMask != desiredGrid {
             tableView.gridStyleMask = desiredGrid
         }
-        tableView.gridColor = NSColor(hairlineColor)
+        let desiredGridColor = NSColor(hairlineColor)
+        if tableView.gridColor != desiredGridColor {
+            tableView.gridColor = desiredGridColor
+        }
 
         let width = coordinator.effectiveRowWidth()
         let itemsChanged = coordinator.items != items
-        let versionChanged = coordinator.contentVersion != contentVersion
+        let layoutChanged = coordinator.layoutVersion != layoutVersion
+        let visualChanged = coordinator.contentVersion != contentVersion
         let widthChanged = LibraryItemTableLayoutMath.shouldInvalidateHeights(
             previousWidth: coordinator.measuredWidth,
             newWidth: width
         )
 
-        if itemsChanged || versionChanged || widthChanged {
+        if itemsChanged || layoutChanged || widthChanged {
             coordinator.items = items
+            coordinator.layoutVersion = layoutVersion
             coordinator.contentVersion = contentVersion
             coordinator.measuredWidth = width
             coordinator.precomputeHeights(width: CGFloat(width))
+            tableView.reloadData()
+        } else if visualChanged {
+            coordinator.contentVersion = contentVersion
             tableView.reloadData()
         }
 
@@ -170,15 +182,17 @@ struct LibraryItemTable<Row: View>: NSViewRepresentable {
         weak var scrollView: NSScrollView?
 
         var items: [LibraryItem] = []
+        var layoutVersion: Int = -1
         var contentVersion: Int = -1
         var measuredWidth: Int = 0
         var lastScrollResetKey: String = ""
 
         private var heightCache: [HeightCacheKey: CGFloat] = [:]
+        private var heightCacheOrder: [HeightCacheKey] = []
         private let measuringHost = NSHostingView(rootView: AnyView(EmptyView()))
         private var isSyncingSelection = false
         private var resizeObserver: NSObjectProtocol?
-        private var resizeUpdateScheduled = false
+        private let resizeDebouncer = DebounceTimer(delay: 0.08)
 
         init(_ parent: LibraryItemTable) {
             self.parent = parent
@@ -221,12 +235,8 @@ struct LibraryItemTable<Row: View>: NSViewRepresentable {
                 previousWidth: measuredWidth,
                 newWidth: width
             ) else { return }
-            guard !resizeUpdateScheduled else { return }
-            resizeUpdateScheduled = true
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                self.resizeUpdateScheduled = false
-                guard let tableView = self.tableView, !self.items.isEmpty else { return }
+            resizeDebouncer.schedule { [weak self] in
+                guard let self, let tableView = self.tableView, !self.items.isEmpty else { return }
                 let latestWidth = self.effectiveRowWidth()
                 guard LibraryItemTableLayoutMath.shouldInvalidateHeights(
                     previousWidth: self.measuredWidth,
@@ -248,13 +258,10 @@ struct LibraryItemTable<Row: View>: NSViewRepresentable {
 
         func precomputeHeights(width: CGFloat) {
             let quantizedWidth = Int(floor(width))
-            // Keep cache bounded to the active page + recent widths.
-            if heightCache.count > 400 {
-                heightCache.removeAll(keepingCapacity: true)
-            }
+            let maxHeightEntries = 400
 
             for item in items {
-                let key = HeightCacheKey(id: item.id, width: quantizedWidth, version: contentVersion)
+                let key = HeightCacheKey(id: item.id, width: quantizedWidth, version: layoutVersion)
                 if heightCache[key] != nil { continue }
 
                 measuringHost.appearance = parent.appearance
@@ -267,6 +274,15 @@ struct LibraryItemTable<Row: View>: NSViewRepresentable {
                 measuringHost.layoutSubtreeIfNeeded()
                 let height = measuringHost.fittingSize.height
                 heightCache[key] = max(44, ceil(height))
+                heightCacheOrder.append(key)
+            }
+
+            if heightCacheOrder.count > maxHeightEntries {
+                let overflow = heightCacheOrder.count - maxHeightEntries
+                for oldKey in heightCacheOrder.prefix(overflow) {
+                    heightCache.removeValue(forKey: oldKey)
+                }
+                heightCacheOrder.removeFirst(overflow)
             }
         }
 
@@ -277,7 +293,7 @@ struct LibraryItemTable<Row: View>: NSViewRepresentable {
         func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
             guard row >= 0, row < items.count else { return 80 }
             let width = effectiveRowWidth()
-            let key = HeightCacheKey(id: items[row].id, width: width, version: contentVersion)
+            let key = HeightCacheKey(id: items[row].id, width: width, version: layoutVersion)
             if let cached = heightCache[key] {
                 return cached
             }

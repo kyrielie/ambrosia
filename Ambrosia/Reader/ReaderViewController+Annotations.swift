@@ -397,13 +397,37 @@ extension ReaderViewController {
             guard let self else { return }
             self.onAnnotationsChanged?(merged)
             if injectHighlights || self.didPaginatedSpineLoadForCurrentLoad {
-                HighlightBridge.clearHighlights(from: self.webView) { [weak self] in
-                    guard let self else { return }
-                    self.restoreVisibleHighlights(from: merged)
+                let visibleRanged = merged.filter {
+                    !$0.isPointAnnotation && (self.currentMode != .paginated || self.annotationBelongsToCurrentSpineItem($0))
+                }
+                let nextSignature = Self.highlightSignature(for: visibleRanged)
+                let alreadyMatchesInjected = self.didPaginatedSpineLoadForCurrentLoad
+                    && !injectHighlights
+                    && nextSignature == self.lastInjectedHighlightSignature
+                if !alreadyMatchesInjected {
+                    let shouldClear = self.hasInjectedHighlightsForCurrentLoad
+                    self.lastInjectedHighlightSignature = nextSignature
+                    self.hasInjectedHighlightsForCurrentLoad = !visibleRanged.isEmpty
+                    if shouldClear {
+                        HighlightBridge.clearHighlights(from: self.webView) { [weak self] in
+                            guard let self else { return }
+                            if !visibleRanged.isEmpty {
+                                self.restoreVisibleHighlights(from: merged)
+                            }
+                        }
+                    } else if !visibleRanged.isEmpty {
+                        self.restoreVisibleHighlights(from: merged)
+                    }
                 }
             }
             self.refreshSidebarIfVisible()
             self.refreshTOCSidebarIfVisible()
+        }
+    }
+
+    static func highlightSignature(for annotations: [Annotation]) -> [String] {
+        annotations.map { item in
+            "\(item.id.uuidString)|\(item.startChar)|\(item.endChar)|\(item.colorKey)|\(item.hasHighlight)|\(item.replacementText ?? "")"
         }
     }
 

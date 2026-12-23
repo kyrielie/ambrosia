@@ -17,10 +17,11 @@ rendered, see `reader.md`.
 4. Produces stripped, merged HTML with injected user CSS:
    - Modernized in Phase 3 to execute a unified, single-pass DOM walk using `SwiftSoup` (stripping publisher CSS, style blocks, inline style attributes, and active scripts/event handlers in one pass, with regex fallback for severely malformed markup).
    - Multi-chapter spine extraction in `mergedHTML` is parallelized across CPU cores using `DispatchQueue.concurrentPerform`, cutting load times significantly on multi-chapter works.
-   - Tags blank spacer paragraphs (when `collapseSpacerParagraphs` is on) and strips AO3 preface headings, following Honeycrisp patterns.
+   - Tags blank spacer paragraphs (when `collapseSpacerParagraphs` is on) using a single-walk short-circuiting block-descendant check and strips AO3 preface headings, following Honeycrisp patterns.
+   - Rewrites image references using a fast-path check and precompiled static regular expressions.
 5. Provides plain text for offset arithmetic.
-6. Extracts images to `/tmp/ambrosia/<calibreID>/`.
-7. Builds `toc: [TOCEntry]` via `parseTOC` (in `EPUBParser+ImagesAndTOC.swift`).
+6. Extracts images to `/tmp/ambrosia/<calibreID>/` with a `.ambrosia-images-complete` sentinel to skip re-extraction on reopen.
+7. Builds `toc: [TOCEntry]` via `parseTOC` (in `EPUBParser+ImagesAndTOC.swift`) using an O(T+S) decoded-href index map.
 
 TOC resolution order: EPUB3 nav document, then EPUB2 NCX, then a synthesized one-entry-per-spine-item list titled "Chapter N". An entry whose href does not match any spine item is dropped rather than defaulted to index 0. Each `TOCEntry` carries a spine-local `spineIndex`; `ReaderViewController.globalTOC` converts these to global indices (see `reader.md`).
 

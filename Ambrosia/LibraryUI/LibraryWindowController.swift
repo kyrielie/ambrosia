@@ -550,6 +550,23 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
 
     // MARK: - NSMenuItemValidation
 
+    private static let readerMenuActions: Set<Selector> = [
+        #selector(showBookInfoAction(_:)),
+        #selector(toggleLikeCurrentWork(_:)),
+        #selector(toggleReadLaterCurrentWork(_:)),
+        #selector(goToPreviousPageAction(_:)),
+        #selector(goToNextPageAction(_:)),
+        #selector(previousChapterAction(_:)),
+        #selector(nextChapterAction(_:)),
+        #selector(toggleFindBarAction(_:)),
+        #selector(findNextAction(_:)),
+        #selector(findPreviousAction(_:)),
+        #selector(addAnnotation(_:)),
+        #selector(toggleReadingMode(_:)),
+        #selector(goToBeginningOfWorkAction(_:)),
+        #selector(goToEndOfWorkAction(_:))
+    ]
+
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         if menuItem.action == #selector(openFTSSearch) {
             return shouldShowFTSToolbarItem
@@ -557,24 +574,8 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
         if menuItem.action == #selector(reshuffleSort) {
             return toolbarState?.sortField == .random
         }
-        let readerActions: [Selector] = [
-            #selector(showBookInfoAction(_:)),
-            #selector(toggleLikeCurrentWork(_:)),
-            #selector(toggleReadLaterCurrentWork(_:)),
-            #selector(goToPreviousPageAction(_:)),
-            #selector(goToNextPageAction(_:)),
-            #selector(previousChapterAction(_:)),
-            #selector(nextChapterAction(_:)),
-            #selector(toggleFindBarAction(_:)),
-            #selector(findNextAction(_:)),
-            #selector(findPreviousAction(_:)),
-            #selector(addAnnotation(_:)),
-            #selector(toggleReadingMode(_:)),
-            #selector(goToBeginningOfWorkAction(_:)),
-            #selector(goToEndOfWorkAction(_:))
-        ]
         guard let action = menuItem.action else { return true }
-        if readerActions.contains(action) {
+        if Self.readerMenuActions.contains(action) {
             guard toolbarState?.viewMode == .email, let currentReaderVC else {
                 return false
             }

@@ -122,7 +122,7 @@ struct AO3FilterPopupView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
         }
-        .task(id: FacetReloadKey(searchText: toolbarState.searchText, baseIDs: facetController.baseIDs)) {
+        .task(id: FacetReloadKey(searchText: toolbarState.searchText, baseIDsToken: facetController.baseIDsToken)) {
             refreshFacets()
         }
         .frame(minWidth: 300, minHeight: 400)
@@ -180,7 +180,7 @@ struct AO3FilterPopupView: View {
     // uses an ID-list-free query instead, cached per visibilityVersion.
     private struct FacetReloadKey: Equatable {
         let searchText: String
-        let baseIDs: Set<Int>
+        let baseIDsToken: UUID
     }
 
     private func refreshFacets() {

@@ -126,7 +126,9 @@ extension ReaderViewController {
             contentHeight: screenRect.height,
             styleMask: target.styleMask
         )
-        target.setFrame(newFrame, display: true)
+        if target.frame != newFrame {
+            target.setFrame(newFrame, display: target.frame.size != newFrame.size)
+        }
     }
 
     func removeReaderWindowObservers() {
@@ -281,7 +283,9 @@ extension ReaderViewController {
             contentHeight: screenRect.height,
             styleMask: target.styleMask
         )
-        target.setFrame(newFrame, display: true)
+        if target.frame != newFrame {
+            target.setFrame(newFrame, display: target.frame.size != newFrame.size)
+        }
     }
 
     func removeTOCWindowObservers() {

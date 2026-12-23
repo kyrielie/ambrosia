@@ -318,13 +318,45 @@ extension ReaderViewController {
             }
             return
         }
-        do {
-            currentHTML = try buildScrollHTML()
-            loadCurrentHTML()
-        } catch {
-            #if DEBUG
-            print("[ReaderVC] reloadHTML error: \(error)")
-            #endif
+        let prefs = ReaderPreferences.shared
+        builtCSSRuleGate = prefs.cssRuleGate
+        let targetSnapshot = target
+        let parsersSnapshot = workParsers
+        let imageBasesSnapshot = workImageBaseURLs
+        let ao3RecordsSnapshot = workAO3Records
+        let userCSS = prefs.css
+        let removeIndents = prefs.removeParagraphIndents
+        let collapseSpacers = prefs.collapseSpacerParagraphs
+        let ao3Order = prefs.ao3WorkLayoutOrder
+        let hideAfterword = !prefs.showStandardAO3Afterword
+
+        renderGeneration &+= 1
+        let generation = renderGeneration
+        renderTask?.cancel()
+        renderTask = Task.detached(priority: .userInitiated) { [weak self] in
+            do {
+                let html = try Self.buildScrollHTML(
+                    target: targetSnapshot,
+                    workParsers: parsersSnapshot,
+                    workImageBaseURLs: imageBasesSnapshot,
+                    workAO3Records: ao3RecordsSnapshot,
+                    userCSS: userCSS,
+                    removeParagraphIndents: removeIndents,
+                    collapseSpacerParagraphs: collapseSpacers,
+                    ao3Order: ao3Order,
+                    hideStandardAO3Afterword: hideAfterword
+                )
+                guard !Task.isCancelled else { return }
+                await MainActor.run { [weak self] in
+                    guard let self, !self.isTornDown, self.renderGeneration == generation, self.currentMode == .scroll else { return }
+                    self.currentHTML = html
+                    self.loadCurrentHTML()
+                }
+            } catch {
+                #if DEBUG
+                print("[ReaderVC] reloadHTML error: \(error)")
+                #endif
+            }
         }
     }
 
@@ -336,7 +368,9 @@ extension ReaderViewController {
         if currentMode == .paginated {
             loadPaginatedHTML()
         } else {
-            webView.loadHTMLString(currentHTML, baseURL: workImageBaseURLs.first)
+            let htmlToLoad = currentHTML
+            currentHTML = ""
+            webView.loadHTMLString(htmlToLoad, baseURL: workImageBaseURLs.first)
         }
     }
 
@@ -401,40 +435,64 @@ extension ReaderViewController {
         bookStates[calibreID] = state
 
         let item = workParser.spine[ref.localIndex]
-        do {
-            let bounds = webView.bounds
-            let colCSS = ReaderPreferences.shared.paginatedColumnCSS(
-                viewportWidth: bounds.width,
-                viewportHeight: bounds.height
-            )
-            #if DEBUG
-            let backingScale = view.window?.backingScaleFactor ?? -1
-            print("""
-            [Pagination] loadSpineItem globalIndex=\(index) work=\(ref.workIndex) \
-            local=\(ref.localIndex) bounds=\(bounds) backingScale=\(backingScale) \
-            restorePosition=\(restorePosition)
-            """)
-            #endif
-            builtCSSRuleGate = ReaderPreferences.shared.cssRuleGate
-            let baseCSS = ReaderPreferences.shared.css(paginated: true)
-            let combinedCSS = baseCSS + "\n" + colCSS
+        let bounds = webView.bounds
+        lastPaginatedViewportSize = CGSize(
+            width: bounds.width.rounded(),
+            height: bounds.height.rounded()
+        )
+        let prefs = ReaderPreferences.shared
+        let colCSS = prefs.paginatedColumnCSS(
+            viewportWidth: bounds.width,
+            viewportHeight: bounds.height
+        )
+        #if DEBUG
+        let backingScale = view.window?.backingScaleFactor ?? -1
+        print("""
+        [Pagination] loadSpineItem globalIndex=\(index) work=\(ref.workIndex) \
+        local=\(ref.localIndex) bounds=\(bounds) backingScale=\(backingScale) \
+        restorePosition=\(restorePosition)
+        """)
+        #endif
+        builtCSSRuleGate = prefs.cssRuleGate
+        let baseCSS = prefs.css(paginated: true)
+        let combinedCSS = baseCSS + "\n" + colCSS
+        let removeIndents = prefs.removeParagraphIndents
+        let collapseSpacers = prefs.collapseSpacerParagraphs
+        let ao3Order = prefs.ao3WorkLayoutOrder
+        let hideAfterword = !prefs.showStandardAO3Afterword
+        let colsPerScreen = prefs.colsPerScreen
+        let imageBase = workImageBaseURLs.indices.contains(ref.workIndex) ? workImageBaseURLs[ref.workIndex] : nil
 
-            let html = try workParser.html(
-                for: item,
-                userCSS: combinedCSS,
-                globalSpineIndex: index,
-                removeParagraphIndents: ReaderPreferences.shared.removeParagraphIndents,
-                collapseSpacerParagraphs: ReaderPreferences.shared.collapseSpacerParagraphs,
-                ao3Order: ReaderPreferences.shared.ao3WorkLayoutOrder,
-                hideStandardAO3Afterword: !ReaderPreferences.shared.showStandardAO3Afterword
-            )
-            isReaderContentReady = false
-            paginationEngine?.setColsPerScreen(ReaderPreferences.shared.colsPerScreen)
-            pendingRestorePosition = restorePosition
-            let imageBase = workImageBaseURLs.indices.contains(ref.workIndex) ? workImageBaseURLs[ref.workIndex] : nil
-            webView.loadHTMLString(html, baseURL: imageBase)
-        } catch {
-            showError(error.localizedDescription)
+        isReaderContentReady = false
+        paginationEngine?.setColsPerScreen(colsPerScreen)
+        pendingRestorePosition = restorePosition
+
+        renderGeneration &+= 1
+        let generation = renderGeneration
+        renderTask?.cancel()
+        renderTask = Task.detached(priority: .userInitiated) { [weak self] in
+            do {
+                let html = try workParser.html(
+                    for: item,
+                    userCSS: combinedCSS,
+                    globalSpineIndex: index,
+                    removeParagraphIndents: removeIndents,
+                    collapseSpacerParagraphs: collapseSpacers,
+                    ao3Order: ao3Order,
+                    hideStandardAO3Afterword: hideAfterword
+                )
+                guard !Task.isCancelled else { return }
+                await MainActor.run { [weak self] in
+                    guard let self, !self.isTornDown, self.renderGeneration == generation, self.currentMode == .paginated else { return }
+                    self.webView.loadHTMLString(html, baseURL: imageBase)
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                await MainActor.run { [weak self] in
+                    guard let self, !self.isTornDown, self.renderGeneration == generation else { return }
+                    self.showError(error.localizedDescription)
+                }
+            }
         }
     }
 
@@ -455,7 +513,10 @@ extension ReaderViewController {
                     self.webView.underPageBackgroundColor = bg
                     self.view.layer?.backgroundColor = bg.cgColor
                 }
-                self.applyCosmeticCSSUpdate()
+                self.cosmeticCSSDebounce.schedule { [weak self] in
+                    guard let self, !self.isTornDown else { return }
+                    self.applyCosmeticCSSUpdate()
+                }
                 // The variables above are live, but a `p` rule that was not
                 // emitted at build time (alignment or indent moving off or
                 // onto its default) can only appear via a rebuild.
@@ -509,6 +570,9 @@ extension ReaderViewController {
                 document.head.appendChild(style);
             }
             style.textContent = ':root {' + \(jsStringLiteral) + '}';
+            if (window.ambrosiaRefreshColumnCount) {
+                window.ambrosiaRefreshColumnCount();
+            }
         })();
         """
         webView.evaluateJavaScript(js, completionHandler: nil)

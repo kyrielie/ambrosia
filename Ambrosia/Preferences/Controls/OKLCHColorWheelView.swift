@@ -90,79 +90,30 @@ struct OKLCHColorWheelView: View {
         )
 
         return ZStack {
-            Canvas { context, size in
-                let center = CGPoint(x: size.width / 2, y: size.height / 2)
-                let maxR = min(size.width, size.height) / 2 - 4
-                let rings = 10
-                let slices = 72
-                let sliceAngle = (2.0 * Double.pi) / Double(slices)
-                let baseL = isDark ? 0.58 : 0.74
-
-                for ring in 0..<rings {
-                    let innerR = maxR * CGFloat(ring) / CGFloat(rings)
-                    let outerR = maxR * CGFloat(ring + 1) / CGFloat(rings)
-                    let frac = (Double(ring) + 0.5) / Double(rings)
-                    let chroma = 0.01 + 0.145 * frac
-
-                    for slice in 0..<slices {
-                        let startRad = Double(slice) * sliceAngle
-                        let endRad = startRad + sliceAngle + 0.012
-                        let hueDeg = (Double(slice) + 0.5) * (360.0 / Double(slices))
-                        let hex = OKLCHColorEngine.oklchToHex(
-                            lightness: baseL,
-                            chroma: chroma,
-                            hueDegrees: hueDeg
-                        )
-                        var path = Path()
-                        path.addArc(
-                            center: center,
-                            radius: outerR,
-                            startAngle: .radians(startRad),
-                            endAngle: .radians(endRad),
-                            clockwise: false
-                        )
-                        path.addArc(
-                            center: center,
-                            radius: innerR,
-                            startAngle: .radians(endRad),
-                            endAngle: .radians(startRad),
-                            clockwise: true
-                        )
-                        path.closeSubpath()
-                        context.fill(path, with: .color(Color(hex: hex) ?? .gray))
-                    }
-                }
-
-                let neutralCircle = Path(ellipseIn: CGRect(
-                    x: center.x - 14,
-                    y: center.y - 14,
-                    width: 28,
-                    height: 28
-                ))
-                context.fill(
-                    neutralCircle,
-                    with: .color(isDark ? Color(white: 0.20) : Color(white: 0.96))
+            OKLCHColorWheelBackdrop(isDark: isDark)
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { value in
+                            let dx = Double(value.location.x - radius)
+                            let dy = Double(value.location.y - radius)
+                            let result = OKLCHColorEngine.polarToWheel(
+                                dx: dx,
+                                dy: dy,
+                                radius: Double(radius - 10)
+                            )
+                            themeStore.setSeed(hue: result.hue, tintStrength: result.tintStrength, persist: false)
+                        }
+                        .onEnded { value in
+                            let dx = Double(value.location.x - radius)
+                            let dy = Double(value.location.y - radius)
+                            let result = OKLCHColorEngine.polarToWheel(
+                                dx: dx,
+                                dy: dy,
+                                radius: Double(radius - 10)
+                            )
+                            themeStore.setSeed(hue: result.hue, tintStrength: result.tintStrength, persist: true)
+                        }
                 )
-            }
-            .clipShape(Circle())
-            .overlay(
-                Circle()
-                    .strokeBorder(Color.primary.opacity(0.14), lineWidth: 1)
-            )
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { value in
-                        let dx = Double(value.location.x - radius)
-                        let dy = Double(value.location.y - radius)
-                        let result = OKLCHColorEngine.polarToWheel(
-                            dx: dx,
-                            dy: dy,
-                            radius: Double(radius - 10)
-                        )
-                        themeStore.seedHue = result.hue
-                        themeStore.tintStrength = result.tintStrength
-                    }
-            )
 
             ForEach(activePins) { pin in
                 let offset = OKLCHColorEngine.wheelToPolar(
@@ -280,5 +231,72 @@ struct OKLCHColorWheelView: View {
         return shortestHueDelta < 2.0
             && abs(themeStore.tintStrength - pin.tint) < 2.0
             && themeStore.accentHarmony == pin.harmony
+    }
+}
+
+private struct OKLCHColorWheelBackdrop: View, Equatable {
+    let isDark: Bool
+
+    var body: some View {
+        Canvas { context, size in
+            let center = CGPoint(x: size.width / 2, y: size.height / 2)
+            let maxR = min(size.width, size.height) / 2 - 4
+            let rings = 10
+            let slices = 72
+            let sliceAngle = (2.0 * Double.pi) / Double(slices)
+            let baseL = isDark ? 0.58 : 0.74
+
+            for ring in 0..<rings {
+                let innerR = maxR * CGFloat(ring) / CGFloat(rings)
+                let outerR = maxR * CGFloat(ring + 1) / CGFloat(rings)
+                let frac = (Double(ring) + 0.5) / Double(rings)
+                let chroma = 0.01 + 0.145 * frac
+
+                for slice in 0..<slices {
+                    let startRad = Double(slice) * sliceAngle
+                    let endRad = startRad + sliceAngle + 0.012
+                    let hueDeg = (Double(slice) + 0.5) * (360.0 / Double(slices))
+                    let hex = OKLCHColorEngine.oklchToHex(
+                        lightness: baseL,
+                        chroma: chroma,
+                        hueDegrees: hueDeg
+                    )
+                    var path = Path()
+                    path.addArc(
+                        center: center,
+                        radius: outerR,
+                        startAngle: .radians(startRad),
+                        endAngle: .radians(endRad),
+                        clockwise: false
+                    )
+                    path.addArc(
+                        center: center,
+                        radius: innerR,
+                        startAngle: .radians(endRad),
+                        endAngle: .radians(startRad),
+                        clockwise: true
+                    )
+                    path.closeSubpath()
+                    context.fill(path, with: .color(Color(hex: hex) ?? .gray))
+                }
+            }
+
+            let neutralCircle = Path(ellipseIn: CGRect(
+                x: center.x - 14,
+                y: center.y - 14,
+                width: 28,
+                height: 28
+            ))
+            context.fill(
+                neutralCircle,
+                with: .color(isDark ? Color(white: 0.20) : Color(white: 0.96))
+            )
+        }
+        .drawingGroup()
+        .clipShape(Circle())
+        .overlay(
+            Circle()
+                .strokeBorder(Color.primary.opacity(0.14), lineWidth: 1)
+        )
     }
 }

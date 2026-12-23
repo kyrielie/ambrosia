@@ -58,33 +58,66 @@ final class LibraryIndexManager {
     /// and deletes their cached metadata directories in Application Support.
     func pruneStaleTestLibraries(force: Bool = false) {
         guard !AppEnvironment.isRunningTests || force else { return }
-        guard let data = try? Data(contentsOf: indexURL()),
-              let raw = try? JSONDecoder().decode([LibraryIndexEntry].self, from: data) else { return }
-        for entry in raw {
-            let url = URL(fileURLWithPath: entry.lastKnownPath)
-            if AppEnvironment.isTestLibraryURL(url) {
-                remove(hash: entry.hash, deleteAppSupportMetadata: true)
+        let staleHashes: [String]
+        lock.lock()
+        if let data = try? Data(contentsOf: indexURL()),
+           let raw = try? JSONDecoder().decode([LibraryIndexEntry].self, from: data) {
+            var kept: [LibraryIndexEntry] = []
+            var removed: [String] = []
+            kept.reserveCapacity(raw.count)
+            for entry in raw {
+                let url = URL(fileURLWithPath: entry.lastKnownPath)
+                if AppEnvironment.isTestLibraryURL(url) {
+                    removed.append(entry.hash)
+                } else {
+                    kept.append(entry)
+                }
+            }
+            if !removed.isEmpty {
+                write(kept)
+            }
+            staleHashes = removed
+        } else {
+            staleHashes = []
+        }
+        lock.unlock()
+
+        for hash in staleHashes {
+            do {
+                let dir = try librariesBaseDirectory().appendingPathComponent(hash)
+                if fm.fileExists(atPath: dir.path) {
+                    try fm.removeItem(at: dir)
+                }
+            } catch {
+                #if DEBUG
+                print("[LibraryIndexManager] Failed to remove metadata directory for \(hash): \(error)")
+                #endif
             }
         }
     }
 
-    func record(url: URL) {
+    func record(url: URL, calibreUUID: String? = nil) {
         if !AppEnvironment.isRunningTests && AppEnvironment.isTestLibraryURL(url) {
             return
         }
         lock.lock()
         defer { lock.unlock() }
         let hash = libraryHash(for: url)
+        let resolvedPath = url.resolvingSymlinksInPath().path
         var current = entries()
+        let existingIndex = current.firstIndex(where: { $0.hash == hash })
         let bookmark = try? url.bookmarkData(
             options: .suitableForBookmarkFile,
             includingResourceValuesForKeys: nil,
             relativeTo: nil
         )
-        let uuid = Self.fetchCalibreUUID(libraryURL: url)
+        let cachedUUID: String? = existingIndex.flatMap { idx in
+            current[idx].lastKnownPath == resolvedPath ? current[idx].calibreUUID : nil
+        }
+        let uuid = calibreUUID ?? cachedUUID ?? Self.fetchCalibreUUID(libraryURL: url)
         let entry = LibraryIndexEntry(
             hash: hash,
-            lastKnownPath: url.resolvingSymlinksInPath().path,
+            lastKnownPath: resolvedPath,
             displayName: url.lastPathComponent,
             lastOpened: Date.ISO8601FormatStyle().format(Date()),
             bookmarkData: bookmark,

@@ -69,6 +69,9 @@ final class ReaderInputMonitor {
                     return nil
                 }
                 return isHorizontal ? nil : event
+            case .cancelled:
+                self.swipeAccumulatedDeltaX = 0
+                return event
             default:
                 if !event.momentumPhase.isEmpty && isHorizontal {
                     return nil

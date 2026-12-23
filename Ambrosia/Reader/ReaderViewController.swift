@@ -180,6 +180,9 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
 
     // Resize debounce
     let resizeDebounce = DebounceTimer(delay: 0.3)
+    var lastPaginatedViewportSize: CGSize?
+    var lastInjectedHighlightSignature: [String] = []
+    var hasInjectedHighlightsForCurrentLoad: Bool = false
     var annotationPersistence: AnnotationPersistence { annotationCoordinator.persistence }
 
     // Annotation sidebar
@@ -224,6 +227,7 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
     // Preferences subscription
     var prefsCancellables: Set<AnyCancellable> = []
     let preferencesReloadDebounce = DebounceTimer(delay: 0.15)
+    let cosmeticCSSDebounce = DebounceTimer(delay: 0.06)
     /// Optional CSS rules present in the currently loaded document; compared
     /// against the live preferences on every cosmetic change. See
     /// `ReaderPreferences.CSSRuleGate`.
@@ -241,6 +245,10 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
     let autoSaveDebouncer = DebounceTimer(delay: 2.0)
     var dirtyWorkIDs: Set<Int> = []
     var loadTask: Task<Void, Never>?
+    var renderTask: Task<Void, Never>?
+    var renderGeneration: UInt64 = 0
+    var workSearchTask: Task<Void, Never>?
+    var spinePlainTextCache: [String: String] = [:]
     var isTornDown: Bool = false
     var readingHistorySessionID: Int64?
     var readingHistoryCalibreID: Int?
@@ -352,6 +360,11 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
             injectionTime: .atDocumentEnd,
             forMainFrameOnly: true
         ))
+        config.userContentController.addUserScript(WKUserScript(
+            source: PaginationJS.script,
+            injectionTime: .atDocumentEnd,
+            forMainFrameOnly: true
+        ))
 
         let container = NSView()
         container.wantsLayer = true
@@ -393,8 +406,12 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
             return spine.indices.contains(currentRef.localIndex) ? spine[currentRef.localIndex].href : ""
         }()
         let localIdx = currentRef?.localIndex ?? self.currentSpineIndex
-        HighlightBridge.restoreHighlights(ranged, into: self.webView) { [weak self] report in
-            self?.handleBatchRenderReport(report, spineIndex: localIdx, spineHref: currentHref)
+        self.lastInjectedHighlightSignature = Self.highlightSignature(for: ranged)
+        self.hasInjectedHighlightsForCurrentLoad = !ranged.isEmpty
+        if !ranged.isEmpty {
+            HighlightBridge.restoreHighlights(ranged, into: self.webView) { [weak self] report in
+                self?.handleBatchRenderReport(report, spineIndex: localIdx, spineHref: currentHref)
+            }
         }
             self.performPendingAnnotationJumpIfNeeded()
             if let fragment = self.pendingLinkFragment {
@@ -515,6 +532,13 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
             #endif
             return
         }
+        let currentRoundedSize = CGSize(
+            width: webView.bounds.width.rounded(),
+            height: webView.bounds.height.rounded()
+        )
+        if let lastSize = lastPaginatedViewportSize, lastSize == currentRoundedSize {
+            return
+        }
         resizeDebounce.schedule { [weak self] in
             guard let self, !self.isTornDown, self.currentMode == .paginated else { return }
             self.paginationEngine?.currentFraction { fraction in
@@ -534,6 +558,10 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
         super.viewWillDisappear()
         loadTask?.cancel()
         loadTask = nil
+        renderTask?.cancel()
+        renderTask = nil
+        workSearchTask?.cancel()
+        workSearchTask = nil
         autoSaveDebouncer.cancel()
         resizeDebounce.cancel()
         preferencesReloadDebounce.cancel()
@@ -557,14 +585,28 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
         isTornDown = true
         loadTask?.cancel()
         loadTask = nil
+        renderTask?.cancel()
+        renderTask = nil
+        workSearchTask?.cancel()
+        workSearchTask = nil
+        spinePlainTextCache.removeAll()
         autoSaveDebouncer.cancel()
         resizeDebounce.cancel()
         preferencesReloadDebounce.cancel()
+        cosmeticCSSDebounce.cancel()
         searchDebounceTimer?.invalidate()
         searchDebounceTimer = nil
+        removeReaderWindowObservers()
+        removeTOCWindowObservers()
         webView.stopLoading()
+        webView.navigationDelegate = nil
         webView.configuration.userContentController.removeAllScriptMessageHandlers()
         webView.loadHTMLString("", baseURL: nil)
+        currentHTML = ""
+        workParsers.removeAll()
+        bookStates.removeAll()
+        lastInjectedHighlightSignature.removeAll()
+        hasInjectedHighlightsForCurrentLoad = false
     }
 
     // MARK: - WKNavigationDelegate
@@ -586,6 +628,8 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
         webView.evaluateJavaScript(consoleBridgeJS, completionHandler: nil)
         #endif
 
+        hasInjectedHighlightsForCurrentLoad = false
+        lastInjectedHighlightSignature.removeAll()
         if currentMode == .paginated {
             didPaginatedSpineLoadForCurrentLoad = false
             // CSS was pre-loaded. Just inject JS and restore position.
@@ -859,21 +903,19 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
             if let col = json["column"] as? Int, let total = json["totalColumns"] as? Int {
                 self.currentColumn = col
                 self.totalColumns = max(1, total)
-                self.onReadingProgressChanged?()
             }
 
-            // Paginated mode's own progress tracking posts "fraction" as a
-            // whole-book value historically; keep that path untouched. Scroll
-            // mode's injectScrollTracker now posts spineIndex/fraction
-            // (spine-relative, matching paginated mode's unit, and globally
-            // unique across a series merge — Task 2c step 9) plus a
-            // separate whole-book "percent" for totalReadPercent/progress UI.
+            // Scroll mode posts spineIndex/fraction plus a whole-book "percent".
+            // Paginated mode posts spine-local "fraction", so convert to an
+            // equal-weight whole-book estimate rather than overwriting totalReadPercent
+            // with chapter-local progress.
             if json["spineIndex"] != nil, let fraction = Self.double(from: json["fraction"]) {
                 if let globalSpineIndex = json["spineIndex"] as? Int {
                     applySpineProgress(globalIndex: globalSpineIndex, fraction: fraction, totalPercent: Self.double(from: json["percent"]))
                 }
             } else if let fraction = Self.double(from: json["fraction"]) {
-                applySpineProgress(globalIndex: currentSpineIndex, fraction: fraction, totalPercent: fraction)
+                let wholeBookPercent = estimatedWholeBookPercent(globalIndex: currentSpineIndex, fraction: fraction)
+                applySpineProgress(globalIndex: currentSpineIndex, fraction: fraction, totalPercent: wholeBookPercent)
             } else if let percent = Self.double(from: json["percent"]) {
                 let cid = activeCalibreID
                 var st = bookState(for: cid)

@@ -1,4 +1,4 @@
-Ambrosia test run: 2026-12-23T01:08:43Z
+Ambrosia test run: 2026-12-23T02:16:34Z
 Command: ./test.sh 
 
 === SwiftLint ===
@@ -30,11 +30,11 @@ SwiftLint passed
   "environmentDescription" : "AmbrosiaLogicTests · Built with macOS 15.8.3",
   "expectedFailures" : 0,
   "failedTests" : 0,
-  "finishTime" : 1797988131.349,
+  "finishTime" : 1797992198.699,
   "passedTests" : 40,
   "result" : "Passed",
   "skippedTests" : 0,
-  "startTime" : 1797988127.217,
+  "startTime" : 1797992195.689,
   "statistics" : [
 
   ],
@@ -63,7 +63,7 @@ SwiftLint passed
       },
       "expectedFailures" : 0,
       "failedTests" : 0,
-      "passedTests" : 1315,
+      "passedTests" : 1322,
       "skippedTests" : 5,
       "testPlanConfiguration" : {
         "configurationId" : "1",
@@ -74,11 +74,11 @@ SwiftLint passed
   "environmentDescription" : "Ambrosia · Built with macOS 15.8.3",
   "expectedFailures" : 0,
   "failedTests" : 0,
-  "finishTime" : 1797988275.162,
-  "passedTests" : 1315,
+  "finishTime" : 1797992325.603,
+  "passedTests" : 1322,
   "result" : "Passed",
   "skippedTests" : 5,
-  "startTime" : 1797988132.893,
+  "startTime" : 1797992200.013,
   "statistics" : [
 
   ],
@@ -90,9 +90,9 @@ SwiftLint passed
     {
       "category" : "Longest Test Runs",
       "impact" : "88% of duration",
-      "text" : "51 longest test runs with outlier durations exceeding 1.26s (three standard deviations)"
+      "text" : "51 longest test runs with outlier durations exceeding 1.27s (three standard deviations)"
     }
   ],
-  "totalTestCount" : 1320
+  "totalTestCount" : 1327
 }
 

@@ -34,6 +34,7 @@ struct AnnotationSidebarView: View {
     }
 
     var body: some View {
+        let items = sorted
         VStack(spacing: 0) {
 
             // Header
@@ -43,7 +44,7 @@ struct AnnotationSidebarView: View {
                 Text("Annotations")
                     .font(.headline)
                 Spacer()
-                Text("\(sorted.count)")
+                Text("\(items.count)")
                     .font(.caption)
                     .foregroundStyle(.tertiary)
             }
@@ -62,7 +63,7 @@ struct AnnotationSidebarView: View {
 
             Divider()
 
-            if sorted.isEmpty {
+            if items.isEmpty {
                 ContentUnavailableView {
                     Label(
                         filterQuery.isEmpty ? "No annotations yet" : "No matching annotations",
@@ -76,7 +77,7 @@ struct AnnotationSidebarView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List {
-                    ForEach(sorted) { annotation in
+                    ForEach(items) { annotation in
                         AnnotationRow(
                             annotation: annotation,
                             onJump: onJump,

@@ -35,6 +35,14 @@ enum HTMLStripper {
     static func strip(_ html: String) -> String {
         guard !html.isEmpty else { return "" }
 
+        // Fast path for plain text without markup or HTML entities.
+        if !html.contains("<") && !html.contains("&") {
+            let collapsed = html.contains("\n\n\n")
+                ? html.replacingOccurrences(of: "\n{3,}", with: "\n\n", options: .regularExpression)
+                : html
+            return collapsed.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+
         let key = html as NSString
         if let cached = cache.object(forKey: key) {
             return cached as String

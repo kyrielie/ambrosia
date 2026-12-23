@@ -1071,6 +1071,11 @@ final class ReaderPreferences {
     }
 
     func resetReaderToDefaults() {
+        suppressCosmeticBroadcast = true
+        defer {
+            suppressCosmeticBroadcast = false
+            preferenceChangeKind.send(.structural)
+        }
         fontFamily            = Defaults.fontFamily
         fontSize              = Defaults.fontSize
         lineHeight            = Defaults.lineHeight

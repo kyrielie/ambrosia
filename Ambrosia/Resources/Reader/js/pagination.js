@@ -1,9 +1,13 @@
     (function () {
     'use strict';
+    if (window.__ambrosiaPaginationInstalled) return;
+    window.__ambrosiaPaginationInstalled = true;
 
     // ─── Layout metrics (read from computed style, not from Swift) ────────────
 
     var _colAndGap     = 0;
+    var _colGap        = 0;
+    var _totalColumns  = 0;
     var _colsPerScreen = 1;
     var _ready         = false;
 
@@ -19,14 +23,15 @@
     // These are set by the pre-loaded CSS, so they are already correct.
     var cs = window.getComputedStyle(document.documentElement);
     var colWidth = parseFloat(cs.columnWidth) || window.innerWidth;
-    var colGap   = parseFloat(cs.columnGap)   || 0;
-    _colAndGap   = colWidth + colGap;
+    _colGap      = parseFloat(cs.columnGap)   || 0;
+    _colAndGap   = colWidth + _colGap;
 
     if (_colAndGap <= 0) {
     // Fallback: divide viewport by colsPerScreen
     _colAndGap = window.innerWidth / _colsPerScreen;
     }
 
+    _totalColumns = 0;
     _ready = true;
     window._colAndGap = _colAndGap;
 
@@ -59,12 +64,20 @@
     // `scrollWidth` is `n * colAndGap - gap`, so `window.scrollX` reaches the
     // final column exactly with no trailing-padding clamp.
 
-    window.ambrosiaColumnCount = function () {
+    window.ambrosiaColumnCount = function (force) {
     if (!_ready || _colAndGap <= 0) return 1;
-    var cs  = window.getComputedStyle(document.documentElement);
-    var gap = parseFloat(cs.columnGap) || 0;
-    var sw  = document.documentElement.scrollWidth;
-    return Math.max(1, Math.round((sw + gap) / _colAndGap));
+    if (!force && _totalColumns > 0) return _totalColumns;
+    var sw = document.documentElement.scrollWidth;
+    _totalColumns = Math.max(1, Math.round((sw + _colGap) / _colAndGap));
+    return _totalColumns;
+    };
+
+    window.ambrosiaRefreshColumnCount = function () {
+    if (!_ready || _colAndGap <= 0) return 1;
+    var total = window.ambrosiaColumnCount(true);
+    var cur = Math.min(window.ambrosiaCurrentColumn(), total - 1);
+    _postPositionUpdate(cur, total);
+    return total;
     };
 
     // ─── Current column ───────────────────────────────────────────────────────
@@ -79,14 +92,16 @@
 
     // ─── Scroll to column n ───────────────────────────────────────────────────
 
-    window.ambrosiaScrollToColumn = function (n) {
-    if (!_ready) return;
-    var max = window.ambrosiaColumnCount() - 1;
+    window.ambrosiaScrollToColumn = function (n, knownTotal) {
+    if (!_ready) return 0;
+    var total = (typeof knownTotal === 'number' && knownTotal > 0) ? knownTotal : window.ambrosiaColumnCount();
+    var max = total - 1;
     var col = Math.max(0, Math.min(Math.round(n), max));
     var target = col * _colAndGap;
     window.scrollTo({ left: target, top: 0, behavior: 'instant' });
-    document.documentElement.style.transform = '';
-    document.body.style.transform = '';
+    if (document.documentElement.style.transform) document.documentElement.style.transform = '';
+    if (document.body.style.transform) document.body.style.transform = '';
+    return col;
     };
 
     // ─── Progress fraction (0–1) ──────────────────────────────────────────────
@@ -117,8 +132,8 @@
     _postPageAction('nextSpineItem');
     return;
     }
-    window.ambrosiaScrollToColumn(next);
-    _postPositionUpdate();
+    var landed = window.ambrosiaScrollToColumn(next, total);
+    _postPositionUpdate(landed, total);
     };
 
     window.ambrosiaPrevPage = function () {
@@ -128,8 +143,9 @@
     _postPageAction('prevSpineItem');
     return;
     }
-    window.ambrosiaScrollToColumn(Math.max(0, cur - _colsPerScreen));
-    _postPositionUpdate();
+    var total = window.ambrosiaColumnCount();
+    var landed = window.ambrosiaScrollToColumn(Math.max(0, cur - _colsPerScreen), total);
+    _postPositionUpdate(landed, total);
     };
 
     // ─── Navigate to char offset ──────────────────────────────────────────────
@@ -140,36 +156,42 @@
 
     window.ambrosiaNavigateToOffset = function (charOffset) {
     if (!_ready) return;
-    document.documentElement.style.transform = '';
-    document.body.style.transform = '';
+    if (document.documentElement.style.transform) document.documentElement.style.transform = '';
+    if (document.body.style.transform) document.body.style.transform = '';
     var pos = _nodeAtChar(charOffset);
     if (!pos) return;
     var range = document.createRange();
     range.setStart(pos.node, pos.localOffset);
     range.collapse(true);
-    var marker = document.createElement('span');
-    marker.style.cssText = 'display:inline;font-size:0;line-height:0;';
-    range.insertNode(marker);
-    var docX = marker.getBoundingClientRect().left + window.scrollX;
-    marker.parentNode.removeChild(marker);
-    var padLeft = parseFloat(getComputedStyle(document.documentElement).paddingLeft) || 0;
-    var col = _colAndGap > 0 ? Math.max(0, Math.floor((docX - padLeft) / _colAndGap)) : 0;
-    window.ambrosiaScrollToColumn(col);
-    _postPositionUpdate();
+    var rect = range.getBoundingClientRect();
+    var docX;
+    if (rect && (rect.width > 0 || rect.height > 0 || rect.left !== 0 || rect.top !== 0)) {
+        docX = rect.left + window.scrollX;
+    } else {
+        var marker = document.createElement('span');
+        marker.style.cssText = 'display:inline;font-size:0;line-height:0;';
+        range.insertNode(marker);
+        docX = marker.getBoundingClientRect().left + window.scrollX;
+        marker.parentNode.removeChild(marker);
+    }
+    var col = _colAndGap > 0 ? Math.max(0, Math.floor(docX / _colAndGap)) : 0;
+    var total = window.ambrosiaColumnCount();
+    var landed = window.ambrosiaScrollToColumn(col, total);
+    _postPositionUpdate(landed, total);
     };
 
     window.ambrosiaScrollToAnchor = function (id) {
     if (!_ready) return;
-    document.documentElement.style.transform = '';
-    document.body.style.transform = '';
+    if (document.documentElement.style.transform) document.documentElement.style.transform = '';
+    if (document.body.style.transform) document.body.style.transform = '';
     var el = document.getElementById(id)
     || document.getElementsByName(id)[0];
     if (!el) return;
     var docX = el.getBoundingClientRect().left + window.scrollX;
-    var padLeft = parseFloat(getComputedStyle(document.documentElement).paddingLeft) || 0;
-    var col = _colAndGap > 0 ? Math.max(0, Math.floor((docX - padLeft) / _colAndGap)) : 0;
-    window.ambrosiaScrollToColumn(col);
-    _postPositionUpdate();
+    var col = _colAndGap > 0 ? Math.max(0, Math.floor(docX / _colAndGap)) : 0;
+    var total = window.ambrosiaColumnCount();
+    var landed = window.ambrosiaScrollToColumn(col, total);
+    _postPositionUpdate(landed, total);
     };
 
     // ─── Highlight (find / bookmark flash) ───────────────────────────────────
@@ -277,12 +299,15 @@
     );
     }
 
-    function _postPositionUpdate() {
+    function _postPositionUpdate(knownCol, knownTotal) {
+    var total = (typeof knownTotal === 'number' && knownTotal > 0) ? knownTotal : window.ambrosiaColumnCount();
+    var col = (typeof knownCol === 'number' && knownCol >= 0) ? knownCol : window.ambrosiaCurrentColumn();
+    var frac = total <= _colsPerScreen ? 1.0 : Math.min(1.0, col / (total - _colsPerScreen));
     window.webkit.messageHandlers.positionUpdate.postMessage(
     JSON.stringify({
-    fraction:     window.ambrosiaProgressFraction(),
-    column:       window.ambrosiaCurrentColumn(),
-    totalColumns: window.ambrosiaColumnCount()
+    fraction:     frac,
+    column:       col,
+    totalColumns: total
     })
     );
     }

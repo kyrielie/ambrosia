@@ -18,8 +18,11 @@ struct FlowLayout: Layout {
     }
 
     func updateCache(_ cache: inout Cache, subviews: Subviews) {
-        cache.subviewSizes = subviews.map { $0.sizeThatFits(.unspecified) }
-        cache.lastWidth = -1
+        let nextSizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        if nextSizes != cache.subviewSizes {
+            cache.subviewSizes = nextSizes
+            cache.lastWidth = -1
+        }
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
@@ -98,9 +101,11 @@ private let ymdDateParseStrategy = Date.ParseStrategy(
     timeZone: .current
 )
 
+private let iso8601DateFormatStyle = Date.ISO8601FormatStyle()
+
 func parseISODate(_ value: String?) -> Date? {
     guard let value, !value.isEmpty else { return nil }
-    if let date = try? Date.ISO8601FormatStyle().parse(value) { return date }
+    if let date = try? iso8601DateFormatStyle.parse(value) { return date }
     return try? Date(value, strategy: ymdDateParseStrategy)
 }
 
@@ -171,11 +176,14 @@ func assignSeriesItems(
     singletonWarningsByCalibreID: [Int: [SingletonSeriesWarning]] = [:],
     anthologyIDs: Set<Int> = []
 ) -> [LibraryItem] {
+    var entriesByBookID: [Int: [SeriesCacheEntry]] = Dictionary(minimumCapacity: pageBooks.count)
+    for entry in entries where !anthologyIDs.contains(entry.calibreID) {
+        entriesByBookID[entry.calibreID, default: []].append(entry)
+    }
     var nextItems: [LibraryItem] = []
     var emittedSeries = Set<String>()
     for book in pageBooks {
-        let bookEntries = entries
-            .filter { $0.calibreID == book.id && !anthologyIDs.contains($0.calibreID) }
+        let bookEntries = (entriesByBookID[book.id] ?? [])
             .sorted { $0.seriesKey < $1.seriesKey }
         let warningsBySeriesKey = LibraryQueryHelpers.indexed(
             (singletonWarningsByCalibreID[book.id] ?? []).map { ($0.seriesKey, $0) }

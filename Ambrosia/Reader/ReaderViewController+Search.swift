@@ -397,17 +397,24 @@ extension ReaderViewController: SearchBarDelegate {
         let titleMap = Dictionary(globalTOC.map { ($0.spineIndex, $0.title) }, uniquingKeysWith: { first, _ in first })
         let parsersSnapshot = workParsers
         let spineMapSnapshot = spineMap
+        let cachedTexts = spinePlainTextCache
 
-        DispatchQueue.global(qos: .userInitiated).async { [weak self, weak bar] in
-            let results = Self.collectWorkSearchResults(
+        workSearchTask?.cancel()
+        workSearchTask = Task.detached(priority: .userInitiated) { [weak self, weak bar] in
+            let (results, updatedTexts) = Self.collectWorkSearchResults(
                 for: query,
                 limit: 250,
                 parsers: parsersSnapshot,
-                spineMap: spineMapSnapshot
+                spineMap: spineMapSnapshot,
+                cachedPlainText: cachedTexts
             )
+            guard !Task.isCancelled else { return }
 
-            DispatchQueue.main.async { [weak self, weak bar] in
-                guard let self, let bar, self.pendingSearchTerm == query else { return }
+            await MainActor.run { [weak self, weak bar] in
+                guard let self, !self.isTornDown, let bar, self.pendingSearchTerm == query else { return }
+                if !updatedTexts.isEmpty {
+                    self.spinePlainTextCache.merge(updatedTexts) { _, latest in latest }
+                }
                 bar.showResults(results, chapterTitles: titleMap)
                 self.findSearchText = query
                 self.findMatchTotal = results.count
@@ -424,13 +431,27 @@ extension ReaderViewController: SearchBarDelegate {
         for query: String,
         limit: Int,
         parsers: [EPUBParser],
-        spineMap: SeriesSpineMap
-    ) -> [BookSearchResult] {
+        spineMap: SeriesSpineMap,
+        cachedPlainText: [String: String]
+    ) -> ([BookSearchResult], [String: String]) {
         var results: [BookSearchResult] = []
+        var newlyCached: [String: String] = [:]
         for (workIndex, parser) in parsers.enumerated() {
+            if Task.isCancelled { return ([], newlyCached) }
+            let workID = spineMap.workIDs.indices.contains(workIndex) ? spineMap.workIDs[workIndex] : workIndex
             for item in parser.spine {
-                guard let globalIdx = spineMap.globalIndex(workIndex: workIndex, localIndex: item.index),
-                      let text = try? parser.plainText(for: item) else { continue }
+                if Task.isCancelled { return ([], newlyCached) }
+                guard let globalIdx = spineMap.globalIndex(workIndex: workIndex, localIndex: item.index) else { continue }
+                let cacheKey = "\(workID):\(item.index)"
+                let text: String
+                if let cached = cachedPlainText[cacheKey] {
+                    text = cached
+                } else if let extracted = try? parser.plainText(for: item) {
+                    text = extracted
+                    newlyCached[cacheKey] = extracted
+                } else {
+                    continue
+                }
                 let nsText = text as NSString
                 var searchRange = NSRange(location: 0, length: nsText.length)
                 while searchRange.length > 0 && results.count < limit {
@@ -451,7 +472,7 @@ extension ReaderViewController: SearchBarDelegate {
             }
             if results.count >= limit { break }
         }
-        return results
+        return (results, newlyCached)
     }
 
     func searchBar(_ bar: SearchBarViewController, didSelect result: BookSearchResult) {

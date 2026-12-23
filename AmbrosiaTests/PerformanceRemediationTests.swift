@@ -1,0 +1,119 @@
+import XCTest
+@testable import Ambrosia
+
+final class PerformanceRemediationTests: XCTestCase {
+
+    func testFirstRegexCaptureCachesAndMatchesRepeatedCalls() {
+        let pattern = #"work_([0-9]+)"#
+        XCTAssertEqual(String.firstRegexCapture(in: "https://example.org/work_42819", pattern: pattern), "42819")
+        XCTAssertEqual(String.firstRegexCapture(in: "https://example.org/work_99", pattern: pattern), "99")
+        XCTAssertNil(String.firstRegexCapture(in: "no match here", pattern: pattern))
+        XCTAssertNil(String.firstRegexCapture(in: "anything", pattern: "[invalid"))
+    }
+
+    func testHTMLStripperPlainTextFastPath() {
+        let plain = "  First paragraph\n\n\n\nSecond paragraph  "
+        XCTAssertEqual(HTMLStripper.strip(plain), "First paragraph\n\nSecond paragraph")
+
+        let simplePlain = "  Just a plain summary.  "
+        XCTAssertEqual(HTMLStripper.strip(simplePlain), "Just a plain summary.")
+
+        let markup = "<p>Hello &amp; welcome<br/>back.</p>"
+        XCTAssertEqual(HTMLStripper.strip(markup), "Hello & welcome\nback.")
+    }
+
+    @MainActor
+    func testWidgetSnapshotQuoteWhitespaceCollapse() {
+        let summary = WidgetSnapshotWriter.extractSummaryQuote(
+            from: "<p>Summary:   A    story   with\n\t  irregular   spacing   and enough text.</p>"
+        )
+        XCTAssertEqual(summary, "A story with irregular spacing and enough text.")
+
+        let passage = WidgetSnapshotWriter.cleanPassageQuote(
+            "   The   rain   fell   steadily   across\n\tthe   harbor   all   through   the   long   night.   "
+        )
+        XCTAssertEqual(passage, "The rain fell steadily across the harbor all through the long night.")
+    }
+
+    func testLibraryIndexManagerBatchPruneRemovesStaleTestEntries() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ambrosia-perf-index-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let manager = LibraryIndexManager.makeForTesting(directory: tempDir)
+        let staleEntry = LibraryIndexEntry(
+            hash: "stale-hash",
+            lastKnownPath: "/tmp/ambrosia_test_library_1",
+            displayName: "Stale Test",
+            lastOpened: "2026-01-01T00:00:00Z",
+            bookmarkData: nil,
+            calibreUUID: nil
+        )
+        let keepEntry = LibraryIndexEntry(
+            hash: "keep-hash",
+            lastKnownPath: "/Users/reader/CalibreLibrary",
+            displayName: "Main Library",
+            lastOpened: "2026-01-02T00:00:00Z",
+            bookmarkData: nil,
+            calibreUUID: "uuid-keep"
+        )
+        let indexData = try JSONEncoder().encode([staleEntry, keepEntry])
+        try indexData.write(to: tempDir.appendingPathComponent("index.json"))
+
+        let staleDir = tempDir.appendingPathComponent("stale-hash", isDirectory: true)
+        try FileManager.default.createDirectory(at: staleDir, withIntermediateDirectories: true)
+
+        manager.pruneStaleTestLibraries(force: true)
+
+        let remaining = manager.entries()
+        XCTAssertEqual(remaining.map(\.hash), ["keep-hash"])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: staleDir.path))
+    }
+
+    @MainActor
+    func testThemePaletteStoreDerivedSurfaceMemoizationAndAtomicSeed() {
+        let store = ThemePaletteStore()
+        store.setSeed(hue: 210, tintStrength: 45, persist: false)
+        XCTAssertEqual(store.seedHue, 210, accuracy: 0.001)
+        XCTAssertEqual(store.tintStrength, 45, accuracy: 0.001)
+
+        let firstLight = store.resolvedDerivedSurface(isDark: false)
+        let secondLight = store.resolvedDerivedSurface(isDark: false)
+        XCTAssertEqual(firstLight, secondLight)
+
+        store.setSeed(hue: 45, tintStrength: 80, persist: false)
+        let updatedLight = store.resolvedDerivedSurface(isDark: false)
+        XCTAssertNotEqual(firstLight, updatedLight)
+    }
+
+    func testFTSOccurrenceExtractorIncrementalUTF16Offsets() throws {
+        let prefix = "Start "
+        let middle = "alpha beta gamma "
+        let text = prefix + middle + "alpha end"
+        let query = try XCTUnwrap(FTSQuery.make("alpha"))
+        let result = FTSOccurrenceExtractor.extract(
+            text: text,
+            textRowID: 1,
+            bookID: 10,
+            format: "EPUB",
+            query: query,
+            maxSnippets: 5
+        )
+        XCTAssertEqual(result.totalOccurrences, 2)
+        XCTAssertEqual(result.snippets.count, 2)
+        XCTAssertEqual(result.snippets[0].charOffset, prefix.utf16.count)
+        XCTAssertEqual(result.snippets[1].charOffset, (prefix + middle).utf16.count)
+    }
+
+    func testVectorStoreWriteAndReadRoundTrip() throws {
+        let tempURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ambrosia-vec-\(UUID().uuidString).bin")
+        defer { try? FileManager.default.removeItem(at: tempURL) }
+
+        let matrix = EmbeddingMatrix(rows: 2, dimension: 3, values: [1, 0, 0, 0, 1, 0])
+        try VectorStore.write(matrix, to: tempURL)
+        let loaded = VectorStore.read(from: tempURL)
+        XCTAssertEqual(loaded, matrix)
+    }
+}

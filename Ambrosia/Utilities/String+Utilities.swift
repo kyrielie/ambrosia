@@ -9,11 +9,26 @@ extension String {
         return trimmed.isEmpty ? nil : trimmed
     }
 
+    private nonisolated(unsafe) static let regexCache: NSCache<NSString, NSRegularExpression> = {
+        let cache = NSCache<NSString, NSRegularExpression>()
+        cache.countLimit = 128
+        return cache
+    }()
+
     /// Returns the first capture group (group 1) matching `pattern` in `string`,
     /// or `nil` when the pattern is invalid or does not match.
     static func firstRegexCapture(in string: String, pattern: String) -> String? {
-        guard let regex = try? NSRegularExpression(pattern: pattern),
-              let match = regex.firstMatch(
+        let key = pattern as NSString
+        let regex: NSRegularExpression
+        if let cached = regexCache.object(forKey: key) {
+            regex = cached
+        } else if let compiled = try? NSRegularExpression(pattern: pattern) {
+            regexCache.setObject(compiled, forKey: key)
+            regex = compiled
+        } else {
+            return nil
+        }
+        guard let match = regex.firstMatch(
                   in: string,
                   range: NSRange(string.startIndex..., in: string)
               ),

@@ -1087,22 +1087,27 @@ final class EmailBookCellView: NSTableCellView {
         let store = ThemePaletteStore.shared
         let palette = store.badgeColorPalette
         let accent = store.appAccentPalette
+        let maxSidebarPills = 12
         var seen = Set<String>()
-        let pills = [
-            (series.allRatings, AO3TagRole.rating),
-            (series.allFandoms, AO3TagRole.fandom),
-            (series.allRelationships, AO3TagRole.relationship),
-            (series.allCharacters, AO3TagRole.character),
-            (series.allCategories, AO3TagRole.category),
-            (series.allWarnings, AO3TagRole.warning),
-            (series.allAdditionalTags, AO3TagRole.freeform),
-            (series.allTags, AO3TagRole.freeform)
-        ].flatMap { values, role in
-            values.compactMap { value -> (String, BadgeColorTable.ResolvedColors)? in
+        var pills: [(String, BadgeColorTable.ResolvedColors)] = []
+        pills.reserveCapacity(maxSidebarPills)
+        let buckets: [([String], AO3TagRole)] = [
+            (series.allRatings, .rating),
+            (series.allFandoms, .fandom),
+            (series.allRelationships, .relationship),
+            (series.allCharacters, .character),
+            (series.allCategories, .category),
+            (series.allWarnings, .warning),
+            (series.allAdditionalTags, .freeform),
+            (series.allTags, .freeform)
+        ]
+        outer: for (values, role) in buckets {
+            for value in values {
                 let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !trimmed.isEmpty, seen.insert(trimmed).inserted else { return nil }
+                guard !trimmed.isEmpty, seen.insert(trimmed).inserted else { continue }
                 let resolved = BadgeColorTable.colors(for: trimmed, role: role, palette: palette, accent: accent)
-                return (trimmed, resolved)
+                pills.append((trimmed, resolved))
+                if pills.count >= maxSidebarPills { break outer }
             }
         }
         metadataClip.isHidden = pills.isEmpty

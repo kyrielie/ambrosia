@@ -340,8 +340,24 @@ struct LibraryRootView: View {
             : Color(nsColor: .separatorColor)
     }
 
+    private var rowLayoutVersion: Int {
+        var hasher = Hasher()
+        hasher.combine(themeStore.useInsetCards)
+        hasher.combine(themeStore.rowDensity)
+        hasher.combine(themeStore.summaryLineLimit)
+        hasher.combine(themeStore.maxVisibleTags)
+        hasher.combine(themeStore.showRowStats)
+        hasher.combine(prefs.hideFanworksTagPill)
+        hasher.combine(prefs.correctCalibreAmpEntities)
+        hasher.combine(activeCollectionID)
+        hasher.combine(session.collectionVersion)
+        hasher.combine(session.visibilityVersion)
+        return hasher.finalize()
+    }
+
     private var rowContentVersion: Int {
         var hasher = Hasher()
+        hasher.combine(rowLayoutVersion)
         hasher.combine(effectiveIsDark)
         hasher.combine(prefs.libraryAppearanceMode)
         hasher.combine(prefs.libraryColorMode)
@@ -350,9 +366,7 @@ struct LibraryRootView: View {
         hasher.combine(prefs.libraryLightTextColor)
         hasher.combine(prefs.libraryDarkTextColor)
         hasher.combine(displayController.rowContentEpoch)
-        hasher.combine(themeStore.useInsetCards)
         hasher.combine(themeStore.showCardBorder)
-        hasher.combine(themeStore.rowDensity)
         hasher.combine(themeStore.seedHue)
         hasher.combine(themeStore.tintStrength)
         hasher.combine(themeStore.accentHarmony)
@@ -360,16 +374,8 @@ struct LibraryRootView: View {
         hasher.combine(themeStore.badgePillStyle)
         hasher.combine(themeStore.distinguishPlatonic)
         hasher.combine(themeStore.firstShipMarker)
-        hasher.combine(themeStore.summaryLineLimit)
-        hasher.combine(themeStore.maxVisibleTags)
-        hasher.combine(themeStore.showRowStats)
         hasher.combine(themeStore.showLastOpenedIndicator)
         hasher.combine(lastOpenedBookID)
-        hasher.combine(prefs.hideFanworksTagPill)
-        hasher.combine(prefs.correctCalibreAmpEntities)
-        hasher.combine(activeCollectionID)
-        hasher.combine(session.collectionVersion)
-        hasher.combine(session.visibilityVersion)
         return hasher.finalize()
     }
 
@@ -380,6 +386,7 @@ struct LibraryRootView: View {
             useInsetCards: themeStore.useInsetCards,
             rowDensity: themeStore.rowDensity,
             hairlineColor: libraryHairlineColor,
+            layoutVersion: rowLayoutVersion,
             contentVersion: rowContentVersion,
             scrollResetKey: scrollResetKey,
             listBackground: listContainerBackground,
