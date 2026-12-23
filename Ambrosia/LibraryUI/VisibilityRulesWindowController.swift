@@ -1136,6 +1136,19 @@ struct VisibilityRulesView: View {
         value: String,
         matchMode: VisibilityMatchMode
     ) {
+        let tempID = nextOptimisticRuleID
+        nextOptimisticRuleID -= 1
+        let optimistic = VisibilityRule(
+            id: tempID,
+            ruleType: ruleType,
+            field: field,
+            value: value,
+            matchMode: matchMode,
+            createdAt: Date(),
+            enabled: true
+        )
+        rules.insert(optimistic, at: 0)
+
         Task { @MainActor in
             do {
                 if let saved = try await session.metaDB?.addVisibilityRule(
@@ -1144,13 +1157,18 @@ struct VisibilityRulesView: View {
                     value: value,
                     matchMode: matchMode
                 ) {
-                    if !rules.contains(where: { $0.id == saved.id }) {
+                    if let idx = rules.firstIndex(where: { $0.id == tempID }) {
+                        rules[idx] = saved
+                    } else if !rules.contains(where: { $0.id == saved.id }) {
                         rules.insert(saved, at: 0)
                     }
+                } else {
+                    rules.removeAll { $0.id == tempID }
                 }
                 await session.refreshVisibilityRules()
                 await reload(refreshInputs: false)
             } catch {
+                rules.removeAll { $0.id == tempID }
                 let alert = NSAlert()
                 alert.messageText = "Could Not Add Visibility Rule"
                 alert.informativeText = error.localizedDescription
@@ -1173,12 +1191,21 @@ struct VisibilityRulesView: View {
     }
 
     private func toggleRuleEnabled(_ rule: VisibilityRule, enabled: Bool) {
+        let previousEnabled = rule.enabled
+        if let idx = rules.firstIndex(where: { $0.id == rule.id }) {
+            rules[idx].enabled = enabled
+        }
+        guard rule.id >= 0 else { return }
+
         Task { @MainActor in
             do {
                 try await session.metaDB?.setVisibilityRuleEnabled(id: rule.id, enabled: enabled)
                 await session.refreshVisibilityRules()
                 await reload(refreshInputs: false)
             } catch {
+                if let idx = rules.firstIndex(where: { $0.id == rule.id }) {
+                    rules[idx].enabled = previousEnabled
+                }
                 let alert = NSAlert()
                 alert.messageText = "Could Not Update Visibility Rule"
                 alert.informativeText = error.localizedDescription
@@ -1253,16 +1280,24 @@ struct VisibilityRulesView: View {
     }
 
     private func clearAllRules() {
+        let previousRules = rules
         let targetIDs = rules.filter { $0.id >= 0 }.map(\.id)
         dismissBlockUndo()
         rules = []
         guard !targetIDs.isEmpty else { return }
         Task { @MainActor in
-            for ruleID in targetIDs {
-                try? await session.metaDB?.deleteVisibilityRule(id: ruleID)
+            do {
+                try await session.metaDB?.deleteVisibilityRules(ids: targetIDs)
+                await session.refreshVisibilityRules()
+                await reload(refreshInputs: false)
+            } catch {
+                rules = previousRules
+                let alert = NSAlert()
+                alert.messageText = "Could Not Clear Visibility Rules"
+                alert.informativeText = error.localizedDescription
+                alert.alertStyle = .warning
+                await WindowSheetPresenter.presentAlert(alert)
             }
-            await session.refreshVisibilityRules()
-            await reload(refreshInputs: false)
         }
     }
 

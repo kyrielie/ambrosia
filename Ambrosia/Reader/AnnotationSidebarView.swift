@@ -13,19 +13,30 @@ struct AnnotationSidebarView: View {
     let annotations: [Annotation]
     let onJump: (Annotation) -> Void
     let onDelete: (UUID) -> Void
+    private let sortedAnnotations: [Annotation]
 
     @State private var filterQuery = ""
 
-    private var sorted: [Annotation] {
-        let base = annotations.sorted {
+    init(
+        annotations: [Annotation],
+        onJump: @escaping (Annotation) -> Void,
+        onDelete: @escaping (UUID) -> Void
+    ) {
+        self.annotations = annotations
+        self.onJump = onJump
+        self.onDelete = onDelete
+        self.sortedAnnotations = annotations.sorted {
             if $0.spineIndex != $1.spineIndex { return $0.spineIndex < $1.spineIndex }
             return $0.startChar < $1.startChar
         }
-        let trimmed = filterQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !trimmed.isEmpty else { return base }
-        return base.filter {
-            $0.selectedText.lowercased().contains(trimmed)
-                || ($0.note?.lowercased().contains(trimmed) ?? false)
+    }
+
+    private var sorted: [Annotation] {
+        let trimmed = filterQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return sortedAnnotations }
+        return sortedAnnotations.filter {
+            $0.selectedText.localizedCaseInsensitiveContains(trimmed)
+                || ($0.note?.localizedCaseInsensitiveContains(trimmed) ?? false)
         }
     }
 

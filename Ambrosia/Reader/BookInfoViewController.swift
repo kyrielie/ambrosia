@@ -5,15 +5,26 @@ import SwiftUI
 /// Formats raw HTML book summaries into clean multi-paragraph plain text,
 /// preserving `<p>`, `</p>`, `<br>`, and `</div>` paragraph boundaries.
 enum BookInfoSummaryFormatter {
+    private static let brRegex = try? NSRegularExpression(pattern: #"<\s*br\s*/?\s*>"#, options: .caseInsensitive)
+    private static let blockCloseRegex = try? NSRegularExpression(pattern: #"</\s*(p|div|blockquote|li)\s*>"#, options: .caseInsensitive)
+    private static let blockOpenRegex = try? NSRegularExpression(pattern: #"<\s*(p|div|blockquote|li)(\s+[^>]*)?>"#, options: .caseInsensitive)
+    private static let tagStripRegex = try? NSRegularExpression(pattern: #"<[^>]+>"#, options: [])
+
+    private static func replace(_ regex: NSRegularExpression?, in text: String, with template: String) -> String {
+        guard let regex else { return text }
+        let range = NSRange(text.startIndex..., in: text)
+        return regex.stringByReplacingMatches(in: text, options: [], range: range, withTemplate: template)
+    }
+
     static func format(_ raw: String) -> String {
         guard !raw.isEmpty else { return "" }
         var text = raw
             .replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")
-            .replacingOccurrences(of: #"(?i)<\s*br\s*/?\s*>"#, with: "\n", options: .regularExpression)
-            .replacingOccurrences(of: #"(?i)</\s*(p|div|blockquote|li)\s*>"#, with: "\n\n", options: .regularExpression)
-            .replacingOccurrences(of: #"(?i)<\s*(p|div|blockquote|li)(\s+[^>]*)?>"#, with: "", options: .regularExpression)
-            .replacingOccurrences(of: #"<[^>]+>"#, with: "", options: .regularExpression)
+        text = replace(brRegex, in: text, with: "\n")
+        text = replace(blockCloseRegex, in: text, with: "\n\n")
+        text = replace(blockOpenRegex, in: text, with: "")
+        text = replace(tagStripRegex, in: text, with: "")
 
         let entities: [(String, String)] = [
             ("&nbsp;", " "),
@@ -171,6 +182,7 @@ private struct BookInfoSheetView: View {
     }
 
     @State private var loadedCoverImage: NSImage?
+    @State private var cachedSummary: String?
 
     private var coverFileURL: URL? {
         let libraryRoot = session?.activePath.map(URL.init(fileURLWithPath:))
@@ -180,6 +192,7 @@ private struct BookInfoSheetView: View {
     }
 
     private var formattedSummary: String {
+        if let cachedSummary { return cachedSummary }
         guard let raw = book.displayComment, !raw.isEmpty else { return "" }
         return BookInfoSummaryFormatter.format(raw)
     }
@@ -191,6 +204,11 @@ private struct BookInfoSheetView: View {
                 .padding(.top, 18)
                 .padding(.bottom, 14)
                 .task(id: book.id) {
+                    if let raw = book.displayComment, !raw.isEmpty {
+                        cachedSummary = BookInfoSummaryFormatter.format(raw)
+                    } else {
+                        cachedSummary = ""
+                    }
                     let targetURL = coverFileURL
                     let image = await Task.detached(priority: .utility) { () -> NSImage? in
                         guard let targetURL, FileManager.default.fileExists(atPath: targetURL.path) else {

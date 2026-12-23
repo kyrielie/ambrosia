@@ -138,6 +138,8 @@ struct BookListRow: View, Equatable {
     let includeContextMenu: Bool
     let secondaryTextColor: Color
     let accentColor: Color
+    let likedColor: Color
+    let readLaterColor: Color
     let isLastOpened: Bool
     let summaryLineLimit: Int
     let maxVisibleTags: Int
@@ -172,6 +174,8 @@ struct BookListRow: View, Equatable {
             && lhs.activeCollectionID          == rhs.activeCollectionID
             && lhs.secondaryTextColor          == rhs.secondaryTextColor
             && lhs.accentColor                 == rhs.accentColor
+            && lhs.likedColor                  == rhs.likedColor
+            && lhs.readLaterColor              == rhs.readLaterColor
             && lhs.isLastOpened                == rhs.isLastOpened
             && lhs.summaryLineLimit            == rhs.summaryLineLimit
             && lhs.maxVisibleTags              == rhs.maxVisibleTags
@@ -207,6 +211,8 @@ struct BookListRow: View, Equatable {
          includeContextMenu: Bool = true,
          secondaryTextColor: Color = .secondary,
          accentColor: Color = .accentColor,
+         likedColor: Color? = nil,
+         readLaterColor: Color? = nil,
          isLastOpened: Bool = false,
          summaryLineLimit: Int = 10,
          maxVisibleTags: Int = 30,
@@ -239,6 +245,8 @@ struct BookListRow: View, Equatable {
         self.includeContextMenu = includeContextMenu
         self.secondaryTextColor = secondaryTextColor
         self.accentColor = accentColor
+        self.likedColor = likedColor ?? ThemePaletteStore.shared.likedColor
+        self.readLaterColor = readLaterColor ?? ThemePaletteStore.shared.readLaterColor
         self.isLastOpened = isLastOpened
         self.summaryLineLimit = summaryLineLimit
         self.maxVisibleTags = maxVisibleTags
@@ -376,7 +384,7 @@ struct BookListRow: View, Equatable {
             }, label: {
                 Image(systemName: effectiveLiked ? "heart.fill" : "heart")
                     .font(.system(size: 14))
-                    .foregroundStyle(effectiveLiked ? ThemePaletteStore.shared.likedColor : Color.secondary)
+                    .foregroundStyle(effectiveLiked ? likedColor : Color.secondary)
                     .frame(width: 24, height: 24)
                     .contentShape(Rectangle())
             })
@@ -390,7 +398,7 @@ struct BookListRow: View, Equatable {
             }, label: {
                 Image(systemName: effectiveReadLater ? "bookmark.fill" : "bookmark")
                     .font(.system(size: 14))
-                    .foregroundStyle(effectiveReadLater ? ThemePaletteStore.shared.readLaterColor : Color.secondary)
+                    .foregroundStyle(effectiveReadLater ? readLaterColor : Color.secondary)
                     .frame(width: 24, height: 24)
                     .contentShape(Rectangle())
             })

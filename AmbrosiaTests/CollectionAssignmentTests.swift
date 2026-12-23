@@ -434,4 +434,72 @@ final class CollectionAssignmentTests: XCTestCase {
         XCTAssertFalse(after.contains(1))
         XCTAssertFalse(after.contains(2))
     }
+
+    func testMarkReadAndResetProgressBatchPersistAndNotifyOptimistically() async throws {
+        guard let store = session.collectionStore, let metaDB = session.metaDB else {
+            XCTFail("Session store or metaDB was nil")
+            return
+        }
+
+        let targetIDs = [1, 2]
+        var notifiedPercents: [Int: Double] = [:]
+        let observer = NotificationCenter.default.addObserver(
+            forName: .bookStateDidChange,
+            object: nil,
+            queue: .main
+        ) { note in
+            if let id = note.userInfo?["calibreID"] as? Int,
+               let pct = note.userInfo?["totalReadPercent"] as? Double {
+                notifiedPercents[id] = pct
+            }
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+
+        var markDone = false
+        CollectionAssignment.markRead(calibreIDs: targetIDs, session: session) {
+            markDone = true
+        }
+        // Optimistic notification fires synchronously before SQLite persistence completes.
+        XCTAssertEqual(notifiedPercents[1], 1.0)
+        XCTAssertEqual(notifiedPercents[2], 1.0)
+
+        try await waitUntil { markDone }
+        let finishedMembers = Set(try await store.members(of: SystemCollectionID.finished))
+        XCTAssertTrue(Set(targetIDs).isSubset(of: finishedMembers))
+        let statesAfterMark = await metaDB.bookStates(for: targetIDs)
+        XCTAssertEqual(statesAfterMark[1]?.totalReadPercent ?? 0, 1.0, accuracy: 0.001)
+        XCTAssertEqual(statesAfterMark[2]?.totalReadPercent ?? 0, 1.0, accuracy: 0.001)
+
+        var resetDone = false
+        CollectionAssignment.resetProgress(calibreIDs: targetIDs, session: session) {
+            resetDone = true
+        }
+        XCTAssertEqual(notifiedPercents[1], 0.0)
+        XCTAssertEqual(notifiedPercents[2], 0.0)
+
+        try await waitUntil { resetDone }
+        let finishedAfterReset = Set(try await store.members(of: SystemCollectionID.finished))
+        XCTAssertFalse(finishedAfterReset.contains(1))
+        XCTAssertFalse(finishedAfterReset.contains(2))
+        let statesAfterReset = await metaDB.bookStates(for: targetIDs)
+        XCTAssertEqual(statesAfterReset[1]?.totalReadPercent ?? -1, 0.0, accuracy: 0.001)
+        XCTAssertEqual(statesAfterReset[2]?.totalReadPercent ?? -1, 0.0, accuracy: 0.001)
+    }
+
+    func testSkipPersistsSkippedAndClearsReadLater() async throws {
+        guard let store = session.collectionStore else {
+            XCTFail("CollectionStore was nil")
+            return
+        }
+
+        _ = try await store.setWorkFlags(collectionID: SystemCollectionID.readLater, desired: [1: true, 2: true])
+        try await store.skip(calibreIDs: [1, 2])
+
+        let skipped = Set(try await store.members(of: SystemCollectionID.skipped))
+        let readLater = Set(try await store.members(of: SystemCollectionID.readLater))
+        XCTAssertTrue(skipped.contains(1))
+        XCTAssertTrue(skipped.contains(2))
+        XCTAssertFalse(readLater.contains(1))
+        XCTAssertFalse(readLater.contains(2))
+    }
 }

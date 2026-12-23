@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import Ambrosia
 
@@ -161,5 +162,114 @@ final class PerformanceRemediationTests: XCTestCase {
         XCTAssertTrue(controller.cachedFilterTagExpansions.isEmpty)
         XCTAssertNil(controller.activeFullTextPhrase)
         XCTAssertEqual(toolbarState.searchText.trimmingCharacters(in: .whitespaces), "fluff")
+    }
+
+    func testBookInfoSummaryFormatterStripsHTMLAndDecodesEntities() {
+        let raw = "<p>First &amp; second<br/>line &quot;quoted&quot;.</p><p>Third &nbsp; paragraph.</p>"
+        let formatted = BookInfoSummaryFormatter.format(raw)
+        XCTAssertEqual(formatted, "First & second\nline \"quoted\".\n\nThird   paragraph.")
+    }
+
+    func testEPUBArchivePoolHandlesMissingFileAndClearAll() {
+        let pool = EPUBArchivePool()
+        let missingURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ambrosia-missing-\(UUID().uuidString).epub")
+        XCTAssertThrowsError(try pool.withArchive(for: missingURL) { _ in 42 })
+        pool.removeAll()
+    }
+
+    @MainActor
+    func testBookListRowEquatableIncludesLikedAndReadLaterColors() {
+        let book = CalibreBook(id: 101, title: "Equatable Test", relativePath: "a/101", authors: ["Author"])
+        let base = BookListRow(
+            book: book,
+            bookState: nil,
+            ao3Metadata: nil,
+            ao3ExtractionDiagnostic: nil,
+            singletonSeriesWarnings: [],
+            isLiked: true,
+            hideFanworksTagPill: false,
+            correctCalibreAmpEntities: false,
+            onTagTap: { _, _ in },
+            onAuthorTap: { _ in },
+            onOpen: {},
+            isInReadLater: true,
+            onReadLaterToggle: {},
+            onLikeToggle: {},
+            onSkip: {},
+            onMarkRead: {},
+            onResetProgress: {},
+            onCollectionChanged: {},
+            activeCollectionID: nil,
+            onRemoveFromCollection: { _ in },
+            likedColor: .red,
+            readLaterColor: .blue
+        )
+        let sameColors = BookListRow(
+            book: book,
+            bookState: nil,
+            ao3Metadata: nil,
+            ao3ExtractionDiagnostic: nil,
+            singletonSeriesWarnings: [],
+            isLiked: true,
+            hideFanworksTagPill: false,
+            correctCalibreAmpEntities: false,
+            onTagTap: { _, _ in },
+            onAuthorTap: { _ in },
+            onOpen: {},
+            isInReadLater: true,
+            onReadLaterToggle: {},
+            onLikeToggle: {},
+            onSkip: {},
+            onMarkRead: {},
+            onResetProgress: {},
+            onCollectionChanged: {},
+            activeCollectionID: nil,
+            onRemoveFromCollection: { _ in },
+            likedColor: .red,
+            readLaterColor: .blue
+        )
+        let differentLiked = BookListRow(
+            book: book,
+            bookState: nil,
+            ao3Metadata: nil,
+            ao3ExtractionDiagnostic: nil,
+            singletonSeriesWarnings: [],
+            isLiked: true,
+            hideFanworksTagPill: false,
+            correctCalibreAmpEntities: false,
+            onTagTap: { _, _ in },
+            onAuthorTap: { _ in },
+            onOpen: {},
+            isInReadLater: true,
+            onReadLaterToggle: {},
+            onLikeToggle: {},
+            onSkip: {},
+            onMarkRead: {},
+            onResetProgress: {},
+            onCollectionChanged: {},
+            activeCollectionID: nil,
+            onRemoveFromCollection: { _ in },
+            likedColor: .pink,
+            readLaterColor: .blue
+        )
+        XCTAssertEqual(base, sameColors)
+        XCTAssertNotEqual(base, differentLiked)
+    }
+
+    func testVisibilityRuleBatchDeleteRemovesRequestedIDsOnly() async throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ambrosia-vis-batch-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let metaDB = try AmbrosiaMetaDB(libraryURL: tempDir)
+        let r1 = try await metaDB.addVisibilityRule(ruleType: .block, field: .tag, value: "TagA", matchMode: .exact)
+        let r2 = try await metaDB.addVisibilityRule(ruleType: .block, field: .tag, value: "TagB", matchMode: .exact)
+        let r3 = try await metaDB.addVisibilityRule(ruleType: .allow, field: .author, value: "AuthorC", matchMode: .exact)
+
+        try await metaDB.deleteVisibilityRules(ids: [r1.id, r2.id])
+        let remaining = await metaDB.allVisibilityRules()
+        XCTAssertEqual(remaining.map(\.id), [r3.id])
     }
 }

@@ -465,6 +465,54 @@ actor CollectionStore {
         return true
     }
 
+    func syncReadingCollections(calibreIDs: [Int], isFinished: Bool) async throws {
+        guard !calibreIDs.isEmpty else { return }
+        let now = Date.ISO8601FormatStyle().format(Date())
+        try await db.transaction { db in
+            for calibreID in calibreIDs {
+                if isFinished {
+                    try db.run(
+                        "INSERT OR IGNORE INTO collection_members VALUES (?, ?, ?)",
+                        [SystemCollectionID.finished, calibreID, now]
+                    )
+                    if db.db.changes > 0 {
+                        try Self.recordCollectionEvent(
+                            db: db,
+                            kind: .collectionAdd,
+                            collectionID: SystemCollectionID.finished,
+                            calibreID: calibreID
+                        )
+                    }
+                } else {
+                    try db.run(
+                        "DELETE FROM collection_members WHERE collection_id = ? AND calibre_id = ?",
+                        [SystemCollectionID.finished, calibreID]
+                    )
+                    if db.db.changes > 0 {
+                        try Self.recordCollectionEvent(
+                            db: db,
+                            kind: .collectionRemove,
+                            collectionID: SystemCollectionID.finished,
+                            calibreID: calibreID
+                        )
+                    }
+                }
+                try db.run(
+                    "DELETE FROM collection_members WHERE collection_id = ? AND calibre_id = ?",
+                    [SystemCollectionID.inProgress, calibreID]
+                )
+                if db.db.changes > 0 {
+                    try Self.recordCollectionEvent(
+                        db: db,
+                        kind: .collectionRemove,
+                        collectionID: SystemCollectionID.inProgress,
+                        calibreID: calibreID
+                    )
+                }
+            }
+        }
+    }
+
     func members(of collectionID: String) async throws -> [Int] {
         let hasFlags = try await db.hasSeriesFlags()
         let readSignpost = LaunchSignposts.begin(hasFlags ? "collection.read.effectiveView" : "collection.read.explicitRows")

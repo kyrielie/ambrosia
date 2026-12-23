@@ -201,12 +201,41 @@
     if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
     }
 
-    function _renderOverlayFlash(id, startOffset, endOffset, rectStyle, holdMs, fadeMs, root) {
+    function _buildTextIndex(scope) {
+    if (window.ambrosiaAnnotationEngine && window.ambrosiaAnnotationEngine.buildTextIndex) {
+    return window.ambrosiaAnnotationEngine.buildTextIndex(scope || document.body);
+    }
+    var walker = document.createTreeWalker(scope || document.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, _textIndexFilter);
+    var nodes = [], offsets = [], total = 0, n;
+    while ((n = walker.nextNode()) !== null) {
+    if (n.nodeType !== 3) continue;
+    nodes.push(n);
+    offsets.push(total);
+    total += n.length;
+    }
+    return { nodes: nodes, offsets: offsets, length: total };
+    }
+
+    function _nodeAtCharInIndex(idx, globalOffset) {
+    if (!idx || idx.nodes.length === 0) return null;
+    var clamped = Math.max(0, Math.min(globalOffset, idx.length));
+    for (var i = 0; i < idx.nodes.length; i++) {
+    var start = idx.offsets[i];
+    var end = start + idx.nodes[i].length;
+    if (clamped <= end) {
+    return { node: idx.nodes[i], localOffset: clamped - start };
+    }
+    }
+    var last = idx.nodes[idx.nodes.length - 1];
+    return { node: last, localOffset: last.length };
+    }
+
+    function _renderOverlayFlash(id, startOffset, endOffset, rectStyle, holdMs, fadeMs, root, prebuiltIndex) {
     _clearOverlay(id);
     var scope = root || document.body;
-    var total = _countAllChars(scope);
-    var pos = _nodeAtChar(Math.max(0, Math.min(startOffset, total)), scope);
-    var endPos = _nodeAtChar(Math.max(0, Math.min(endOffset, total)), scope);
+    var idx = prebuiltIndex || _buildTextIndex(scope);
+    var pos = _nodeAtCharInIndex(idx, startOffset);
+    var endPos = _nodeAtCharInIndex(idx, endOffset);
     if (!pos || !endPos) return false;
     var range = document.createRange();
     range.setStart(pos.node, pos.localOffset);
@@ -247,7 +276,8 @@
     if (window.ambrosiaNavigateToOffset) {
     window.ambrosiaNavigateToOffset(offset);
     }
-    var endOffset = Math.min(offset + 80, _countAllChars(root));
+    var idx = _buildTextIndex(root);
+    var endOffset = Math.min(offset + 80, idx.length);
     _renderOverlayFlash(
     '__ambrosia_highlight__',
     offset,
@@ -255,7 +285,8 @@
     'background-color:rgba(255,214,10,0.45);border-radius:2px;',
     500,
     1500,
-    root
+    root,
+    idx
     );
     };
 
@@ -263,8 +294,9 @@
     var root = (spineIndex !== undefined && spineIndex !== null)
     ? (document.querySelector('section[data-spine-index="' + spineIndex + '"]') || document.body)
     : document.body;
+    var idx = _buildTextIndex(root);
     var targetLength = (length > 0) ? Math.min(length, 300) : 100;
-    var endOffset = Math.min(offset + targetLength, _countAllChars(root));
+    var endOffset = Math.min(offset + targetLength, idx.length);
     if (!_renderOverlayFlash(
     '__ambrosia_passage_glow__',
     offset,
@@ -272,7 +304,8 @@
     'background-color:rgba(255,200,0,0.35);box-shadow:0 0 8px rgba(255,200,0,0.45);border-radius:4px;',
     1500,
     2000,
-    root
+    root,
+    idx
     )) {
     window.ambrosiaHighlight(offset, spineIndex);
     }
@@ -314,28 +347,29 @@
 
     var _textIndexFilter = {
     acceptNode: function (node) {
-    var parent = node.parentElement;
-    if (!parent) return NodeFilter.FILTER_ACCEPT;
-    var tag = parent.tagName;
+    if (node.nodeType === 1) {
+    var tag = node.tagName;
     if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT') {
     return NodeFilter.FILTER_REJECT;
     }
-    if (parent.closest && parent.closest('[data-ambrosia-ornament]')) {
+    if (node.hasAttribute && node.hasAttribute('data-ambrosia-ornament')) {
     return NodeFilter.FILTER_REJECT;
+    }
+    return NodeFilter.FILTER_SKIP;
     }
     return NodeFilter.FILTER_ACCEPT;
     }
     };
 
     function _countAllChars(root) {
-    var walker = document.createTreeWalker(root || document.body, NodeFilter.SHOW_TEXT, _textIndexFilter);
+    var walker = document.createTreeWalker(root || document.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, _textIndexFilter);
     var n, total = 0;
     while ((n = walker.nextNode()) !== null) total += n.length;
     return total;
     }
 
     function _nodeAtChar(globalOffset, root) {
-    var walker = document.createTreeWalker(root || document.body, NodeFilter.SHOW_TEXT, _textIndexFilter);
+    var walker = document.createTreeWalker(root || document.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, _textIndexFilter);
     var rem = globalOffset, n, lastNode = null;
     while ((n = walker.nextNode()) !== null) {
     lastNode = n;

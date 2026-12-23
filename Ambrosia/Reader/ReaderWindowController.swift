@@ -76,9 +76,17 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
     private var pageLabel: NSTextField?
     private var prevButton: NSButton?
     private var nextButton: NSButton?
+    private struct ToolbarButtonVisualKey: Equatable {
+        let symbol: String
+        let tint: NSColor?
+        let toolTip: String
+    }
+
     private var likeButton: NSButton?
     private var readLaterButton: NSButton?
     private var appearanceButton: NSButton?
+    private var lastLikeVisualKey: ToolbarButtonVisualKey?
+    private var lastReadLaterVisualKey: ToolbarButtonVisualKey?
 
     @MainActor
     static func open(
@@ -610,9 +618,11 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
             CollectionAssignment.toggleLiked(series: series, session: session) {
                 await session.refreshCollectionSnapshots()
             }
+            AppDelegate.shared?.updateReaderMenuState()
         } else {
             readerViewController?.toggleLikeCurrentWork(nil)
         }
+        updateToolbarState()
     }
 
     @objc private func readLaterClicked() {
@@ -621,9 +631,11 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
             CollectionAssignment.toggleReadLater(series: series, session: session) {
                 await session.refreshCollectionSnapshots()
             }
+            AppDelegate.shared?.updateReaderMenuState()
         } else {
             readerViewController?.toggleReadLaterCurrentWork(nil)
         }
+        updateToolbarState()
     }
 
     @objc func infoClicked() {
@@ -721,45 +733,77 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
             let likeState = session.seriesLikeState(for: series, collectionID: SystemCollectionID.liked)
             if let likeButton {
                 let symbol = likeState == .none ? "heart" : "heart.fill"
-                likeButton.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Like Series")?
-                    .withSymbolConfiguration(Self.toolbarSymbolConfig)
-                likeButton.contentTintColor = likeState == .full
+                let tint: NSColor? = likeState == .full
                     ? likedColor
                     : (likeState == .partial ? likedColor.withAlphaComponent(0.55) : nil)
-                likeButton.toolTip = likeState == .full ? "Unlike Series" : "Like Series"
+                let tip = likeState == .full ? "Unlike Series" : "Like Series"
+                applyToolbarButtonVisuals(
+                    likeButton,
+                    key: ToolbarButtonVisualKey(symbol: symbol, tint: tint, toolTip: tip),
+                    accessibilityDescription: "Like Series",
+                    cache: &lastLikeVisualKey
+                )
             }
 
             let readLaterState = session.seriesLikeState(for: series, collectionID: SystemCollectionID.readLater)
             if let readLaterButton {
                 let symbol = readLaterState == .none ? "bookmark" : "bookmark.fill"
-                readLaterButton.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Read Later Series")?
-                    .withSymbolConfiguration(Self.toolbarSymbolConfig)
-                readLaterButton.contentTintColor = readLaterState == .full
+                let tint: NSColor? = readLaterState == .full
                     ? readLaterColor
                     : (readLaterState == .partial ? readLaterColor.withAlphaComponent(0.55) : nil)
-                readLaterButton.toolTip = readLaterState == .full ? "Remove Series from Read Later" : "Add Series to Read Later"
+                let tip = readLaterState == .full ? "Remove Series from Read Later" : "Add Series to Read Later"
+                applyToolbarButtonVisuals(
+                    readLaterButton,
+                    key: ToolbarButtonVisualKey(symbol: symbol, tint: tint, toolTip: tip),
+                    accessibilityDescription: "Read Later Series",
+                    cache: &lastReadLaterVisualKey
+                )
             }
         } else {
             window?.subtitle = ""
 
             let isLiked = session.effectiveLikedIDs.contains(calibreID)
             if let likeButton {
-                let symbol = isLiked ? "heart.fill" : "heart"
-                likeButton.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Like")?
-                    .withSymbolConfiguration(Self.toolbarSymbolConfig)
-                likeButton.contentTintColor = isLiked ? likedColor : nil
-                likeButton.toolTip = isLiked ? "Liked (Click to unlike)" : "Like this work"
+                applyToolbarButtonVisuals(
+                    likeButton,
+                    key: ToolbarButtonVisualKey(
+                        symbol: isLiked ? "heart.fill" : "heart",
+                        tint: isLiked ? likedColor : nil,
+                        toolTip: isLiked ? "Liked (Click to unlike)" : "Like this work"
+                    ),
+                    accessibilityDescription: "Like",
+                    cache: &lastLikeVisualKey
+                )
             }
 
             let isReadLater = session.effectiveReadLaterIDs.contains(calibreID)
             if let readLaterButton {
-                let symbol = isReadLater ? "bookmark.fill" : "bookmark"
-                readLaterButton.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Read Later")?
-                    .withSymbolConfiguration(Self.toolbarSymbolConfig)
-                readLaterButton.contentTintColor = isReadLater ? readLaterColor : nil
-                readLaterButton.toolTip = isReadLater ? "In Read Later (Click to remove)" : "Add to Read Later"
+                applyToolbarButtonVisuals(
+                    readLaterButton,
+                    key: ToolbarButtonVisualKey(
+                        symbol: isReadLater ? "bookmark.fill" : "bookmark",
+                        tint: isReadLater ? readLaterColor : nil,
+                        toolTip: isReadLater ? "In Read Later (Click to remove)" : "Add to Read Later"
+                    ),
+                    accessibilityDescription: "Read Later",
+                    cache: &lastReadLaterVisualKey
+                )
             }
         }
+    }
+
+    private func applyToolbarButtonVisuals(
+        _ button: NSButton,
+        key: ToolbarButtonVisualKey,
+        accessibilityDescription: String,
+        cache: inout ToolbarButtonVisualKey?
+    ) {
+        guard cache != key else { return }
+        cache = key
+        button.image = NSImage(systemSymbolName: key.symbol, accessibilityDescription: accessibilityDescription)?
+            .withSymbolConfiguration(Self.toolbarSymbolConfig)
+        button.contentTintColor = key.tint
+        button.toolTip = key.toolTip
     }
 
     private func scheduleSessionObservation() {

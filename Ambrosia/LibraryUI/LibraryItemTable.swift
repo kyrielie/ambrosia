@@ -58,6 +58,7 @@ struct LibraryItemTable<Row: View>: NSViewRepresentable {
     let layoutVersion: Int
     let contentVersion: Int
     let scrollResetKey: String
+    var isActive: Bool = true
     let listBackground: Color
     let appearance: NSAppearance?
     let popoverController: LibraryRowPopoverController
@@ -142,19 +143,29 @@ struct LibraryItemTable<Row: View>: NSViewRepresentable {
             tableView.gridColor = desiredGridColor
         }
 
+        let itemsChanged = coordinator.items != items
+        let layoutChanged = coordinator.layoutVersion != layoutVersion
+        let visualChanged = coordinator.contentVersion != contentVersion
+
+        if !isActive {
+            if itemsChanged || layoutChanged || visualChanged {
+                coordinator.needsReloadWhenActive = true
+            }
+            return
+        }
+
         let rawWidth = max(
             tableView.tableColumns.first?.width ?? 0,
             scrollView.contentSize.width
         )
-        let itemsChanged = coordinator.items != items
-        let layoutChanged = coordinator.layoutVersion != layoutVersion
-        let visualChanged = coordinator.contentVersion != contentVersion
+        let pendingActivationReload = coordinator.needsReloadWhenActive
 
         if rawWidth <= 1 {
             coordinator.items = items
             coordinator.layoutVersion = layoutVersion
             coordinator.contentVersion = contentVersion
             coordinator.measuredWidth = 0
+            coordinator.needsReloadWhenActive = true
         } else {
             let width = coordinator.effectiveRowWidth()
             let widthChanged = LibraryItemTableLayoutMath.shouldInvalidateHeights(
@@ -162,16 +173,17 @@ struct LibraryItemTable<Row: View>: NSViewRepresentable {
                 newWidth: width
             )
 
-            if itemsChanged || layoutChanged || widthChanged {
+            if itemsChanged || layoutChanged || widthChanged || pendingActivationReload {
                 coordinator.items = items
                 coordinator.layoutVersion = layoutVersion
                 coordinator.contentVersion = contentVersion
                 coordinator.measuredWidth = width
+                coordinator.needsReloadWhenActive = false
                 coordinator.precomputeHeights(width: CGFloat(width))
                 tableView.reloadData()
             } else if visualChanged {
                 coordinator.contentVersion = contentVersion
-                tableView.reloadData()
+                coordinator.reloadVisibleRows()
             }
         }
 
@@ -198,6 +210,7 @@ struct LibraryItemTable<Row: View>: NSViewRepresentable {
         var contentVersion: Int = -1
         var measuredWidth: Int = 0
         var lastScrollResetKey: String = ""
+        var needsReloadWhenActive: Bool = false
 
         private var heightCache: [HeightCacheKey: CGFloat] = [:]
         private var heightCacheOrder: [HeightCacheKey] = []
@@ -241,6 +254,10 @@ struct LibraryItemTable<Row: View>: NSViewRepresentable {
         }
 
         func handleContainerResize() {
+            guard parent.isActive else {
+                needsReloadWhenActive = true
+                return
+            }
             guard !items.isEmpty, let tableView else { return }
             let rawWidth = max(
                 tableView.tableColumns.first?.width ?? 0,
@@ -280,27 +297,47 @@ struct LibraryItemTable<Row: View>: NSViewRepresentable {
             handleContainerResize()
         }
 
-        func precomputeHeights(width: CGFloat) {
-            let quantizedWidth = Int(floor(width))
-            let maxHeightEntries = 400
+        func reloadVisibleRows() {
+            guard let tableView else { return }
+            let visibleRows = tableView.rows(in: tableView.visibleRect)
+            guard visibleRows.location != NSNotFound,
+                  visibleRows.length > 0,
+                  visibleRows.location >= 0,
+                  visibleRows.location < tableView.numberOfRows,
+                  tableView.numberOfColumns > 0 else { return }
+            let upperBound = min(visibleRows.location + visibleRows.length, tableView.numberOfRows)
+            guard upperBound > visibleRows.location else { return }
+            tableView.reloadData(
+                forRowIndexes: IndexSet(integersIn: visibleRows.location..<upperBound),
+                columnIndexes: IndexSet(integersIn: 0..<tableView.numberOfColumns)
+            )
+        }
 
-            for item in items {
-                let key = HeightCacheKey(id: item.id, width: quantizedWidth, version: layoutVersion)
-                if heightCache[key] != nil { continue }
-
-                measuringHost.appearance = parent.appearance
-                measuringHost.rootView = AnyView(
-                    parent.rowBuilder(item)
-                        .frame(width: width, alignment: .leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                )
-                measuringHost.frame = NSRect(x: 0, y: 0, width: width, height: 10_000)
-                measuringHost.layoutSubtreeIfNeeded()
-                let height = measuringHost.fittingSize.height
-                heightCache[key] = max(44, ceil(height))
-                heightCacheOrder.append(key)
+        private func measureAndCacheRowHeight(
+            for item: LibraryItem,
+            width: CGFloat,
+            quantizedWidth: Int
+        ) -> CGFloat {
+            let key = HeightCacheKey(id: item.id, width: quantizedWidth, version: layoutVersion)
+            if let cached = heightCache[key] {
+                return cached
             }
+            measuringHost.appearance = parent.appearance
+            measuringHost.rootView = AnyView(
+                parent.rowBuilder(item)
+                    .frame(width: width, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            )
+            measuringHost.frame = NSRect(x: 0, y: 0, width: width, height: 10_000)
+            measuringHost.layoutSubtreeIfNeeded()
+            let height = max(44, ceil(measuringHost.fittingSize.height))
+            heightCache[key] = height
+            heightCacheOrder.append(key)
+            return height
+        }
 
+        private func trimHeightCacheIfNeeded() {
+            let maxHeightEntries = max(600, items.count * 2)
             if heightCacheOrder.count > maxHeightEntries {
                 let overflow = heightCacheOrder.count - maxHeightEntries
                 for oldKey in heightCacheOrder.prefix(overflow) {
@@ -308,6 +345,14 @@ struct LibraryItemTable<Row: View>: NSViewRepresentable {
                 }
                 heightCacheOrder.removeFirst(overflow)
             }
+        }
+
+        func precomputeHeights(width: CGFloat) {
+            let quantizedWidth = Int(floor(width))
+            for item in items {
+                _ = measureAndCacheRowHeight(for: item, width: width, quantizedWidth: quantizedWidth)
+            }
+            trimHeightCacheIfNeeded()
         }
 
         func numberOfRows(in tableView: NSTableView) -> Int {
@@ -321,8 +366,13 @@ struct LibraryItemTable<Row: View>: NSViewRepresentable {
             if let cached = heightCache[key] {
                 return cached
             }
-            precomputeHeights(width: CGFloat(width))
-            return heightCache[key] ?? 80
+            let measured = measureAndCacheRowHeight(
+                for: items[row],
+                width: CGFloat(width),
+                quantizedWidth: width
+            )
+            trimHeightCacheIfNeeded()
+            return measured
         }
 
         func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {

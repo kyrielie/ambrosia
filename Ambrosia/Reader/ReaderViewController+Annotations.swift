@@ -23,16 +23,19 @@ extension ReaderViewController {
             // document.body already contains only the active work's own
             // spine item). See ambrosia_series_fix_plan.md Task 2c.
             var workRoot = document.querySelector('[data-work-calibre-id="\(calibreID)"]') || document.body;
-            var walker = document.createTreeWalker(workRoot, NodeFilter.SHOW_TEXT, null);
+            var nodes;
+            if (window.ambrosiaAnnotationEngine && window.ambrosiaAnnotationEngine.buildTextIndex) {
+                nodes = window.ambrosiaAnnotationEngine.buildTextIndex(workRoot).nodes;
+            } else {
+                nodes = [];
+                var walker = document.createTreeWalker(workRoot, NodeFilter.SHOW_TEXT, null);
+                var n;
+                while ((n = walker.nextNode()) !== null) nodes.push(n);
+            }
             var remaining = target;
-            var node;
-            while ((node = walker.nextNode()) !== null) {
+            for (var nodeIdx = 0; nodeIdx < nodes.length; nodeIdx++) {
+                var node = nodes[nodeIdx];
                 if (remaining <= node.length) {
-                    var nodes = [];
-                    var bw = document.createTreeWalker(workRoot, NodeFilter.SHOW_TEXT, null);
-                    var n;
-                    while ((n = bw.nextNode()) !== null) nodes.push(n);
-                    var nodeIdx = nodes.indexOf(node);
                     var charIdx = remaining;
                     var collected = '', charPos = charIdx - 1, ni = nodeIdx;
                     while (ni >= 0 && collected.length < 150) {

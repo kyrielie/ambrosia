@@ -28,8 +28,12 @@ final class LibraryDisplayController {
     private(set) var items: [LibraryItem] = []
     private(set) var books: [CalibreBook] = []
     private(set) var bookStates: [Int: BookState] = [:] {
-        didSet { rowContentEpoch &+= 1 }
+        didSet {
+            rowContentEpoch &+= 1
+            recomputeLastOpenedBookID()
+        }
     }
+    private(set) var lastOpenedBookID: Int?
     private(set) var rowContentEpoch: Int = 0
     private(set) var ao3Metadata: [Int: AO3MetadataRecord] = [:]
     private(set) var ao3ExtractionDiagnostics: [Int: AO3ExtractionDiagnostic] = [:]
@@ -98,6 +102,7 @@ final class LibraryDisplayController {
     nonisolated(unsafe) private var fullTextTask: Task<Void, Never>?
     nonisolated(unsafe) private var rebuildTask: Task<Void, Never>?
     nonisolated(unsafe) private var bookStatesTask: Task<Void, Never>?
+    nonisolated(unsafe) private var coalescedVisibilityRefreshTask: Task<Void, Never>?
     nonisolated(unsafe) private var groupAwareCountTask: Task<Void, Never>?
     private var cancellables: Set<AnyCancellable> = []
     private let debouncer = DebounceTimer(delay: 0.4)
@@ -157,6 +162,7 @@ final class LibraryDisplayController {
         fullTextTask?.cancel()
         rebuildTask?.cancel()
         bookStatesTask?.cancel()
+        coalescedVisibilityRefreshTask?.cancel()
         groupAwareCountTask?.cancel()
         debouncer.cancel()
     }
@@ -486,16 +492,14 @@ final class LibraryDisplayController {
         NotificationCenter.default.publisher(for: .seriesOrMergedCollectionDidChange)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
-                guard let self else { return }
-                Task { await self.refreshVisibilitySnapshots(resetPage: false) }
+                self?.scheduleCoalescedVisibilityRefresh()
             }
             .store(in: &cancellables)
 
         NotificationCenter.default.publisher(for: .libraryContentsDidChange)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
-                guard let self else { return }
-                Task { await self.refreshVisibilitySnapshots(resetPage: false) }
+                self?.scheduleCoalescedVisibilityRefresh()
             }
             .store(in: &cancellables)
 
@@ -533,6 +537,7 @@ final class LibraryDisplayController {
                     self.fullTextTask?.cancel()
                     self.rebuildTask?.cancel()
                     self.bookStatesTask?.cancel()
+                    self.coalescedVisibilityRefreshTask?.cancel()
                     self.groupAwareCountTask?.cancel()
                     self.debouncer.cancel()
                     self.cachedAO3FacetController = nil
@@ -664,6 +669,30 @@ final class LibraryDisplayController {
 
     func refreshBookStates() {
         loadBookStatesForCurrentPage()
+    }
+
+    private func recomputeLastOpenedBookID() {
+        var latestID: Int?
+        var latestDate = Date(timeIntervalSince1970: 0)
+        for (bookID, state) in bookStates {
+            guard state.lastOpenedDate.timeIntervalSince1970 > 0 else { continue }
+            if state.lastOpenedDate > latestDate {
+                latestDate = state.lastOpenedDate
+                latestID = bookID
+            }
+        }
+        if lastOpenedBookID != latestID {
+            lastOpenedBookID = latestID
+        }
+    }
+
+    private func scheduleCoalescedVisibilityRefresh() {
+        coalescedVisibilityRefreshTask?.cancel()
+        coalescedVisibilityRefreshTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(30))
+            guard !Task.isCancelled, let self else { return }
+            await self.refreshVisibilitySnapshots(resetPage: false)
+        }
     }
 
     func refreshVisibilitySnapshots(resetPage: Bool = true) async {

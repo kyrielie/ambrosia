@@ -74,6 +74,16 @@ extension AmbrosiaMetaDB {
         visibilityInputsRevision &+= 1
     }
 
+    func deleteVisibilityRules(ids: [Int64]) throws {
+        guard !ids.isEmpty else { return }
+        try db.transaction {
+            for id in ids {
+                try db.run("DELETE FROM visibility_rules WHERE id = ?", [id as Binding?])
+            }
+        }
+        visibilityInputsRevision &+= 1
+    }
+
     private static func decodeVisibilityRule(from row: Statement.Element) -> VisibilityRule? {
         guard let id = row[0] as? Int64,
               let rawType = row[1] as? String,

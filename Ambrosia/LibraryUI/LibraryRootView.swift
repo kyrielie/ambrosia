@@ -69,19 +69,6 @@ struct LibraryRootView: View {
         }
     }
 
-    private var lastOpenedBookID: Int? {
-        var latestID: Int?
-        var latestDate = Date(timeIntervalSince1970: 0)
-        for (bookID, state) in displayController.bookStates {
-            guard state.lastOpenedDate.timeIntervalSince1970 > 0 else { continue }
-            if state.lastOpenedDate > latestDate {
-                latestDate = state.lastOpenedDate
-                latestID = bookID
-            }
-        }
-        return latestID
-    }
-
     var displayCount: Int {
         toolbarState.activeFilterResult?.totalCount ?? displayController.filteredCount ?? session.totalCount
     }
@@ -352,7 +339,6 @@ struct LibraryRootView: View {
         hasher.combine(prefs.hideFanworksTagPill)
         hasher.combine(prefs.correctCalibreAmpEntities)
         hasher.combine(activeCollectionID)
-        hasher.combine(session.collectionVersion)
         hasher.combine(session.visibilityVersion)
         return hasher.finalize()
     }
@@ -360,6 +346,7 @@ struct LibraryRootView: View {
     private var rowContentVersion: Int {
         var hasher = Hasher()
         hasher.combine(rowLayoutVersion)
+        hasher.combine(session.collectionVersion)
         hasher.combine(effectiveIsDark)
         hasher.combine(prefs.libraryAppearanceMode)
         hasher.combine(prefs.libraryColorMode)
@@ -377,7 +364,9 @@ struct LibraryRootView: View {
         hasher.combine(themeStore.distinguishPlatonic)
         hasher.combine(themeStore.firstShipMarker)
         hasher.combine(themeStore.showLastOpenedIndicator)
-        hasher.combine(lastOpenedBookID)
+        if themeStore.showLastOpenedIndicator {
+            hasher.combine(displayController.lastOpenedBookID)
+        }
         return hasher.finalize()
     }
 
@@ -391,6 +380,7 @@ struct LibraryRootView: View {
             layoutVersion: rowLayoutVersion,
             contentVersion: rowContentVersion,
             scrollResetKey: scrollResetKey,
+            isActive: toolbarState.viewMode == .list,
             listBackground: listContainerBackground,
             appearance: prefs.resolvedLibraryNSAppearance,
             popoverController: popoverController,
@@ -704,7 +694,9 @@ struct LibraryRootView: View {
             includeContextMenu: false,
             secondaryTextColor: librarySecondaryTextColor,
             accentColor: themeStore.resolvedAccentColor(isDark: effectiveIsDark),
-            isLastOpened: themeStore.showLastOpenedIndicator && (book.id == lastOpenedBookID),
+            likedColor: themeStore.likedColor,
+            readLaterColor: themeStore.readLaterColor,
+            isLastOpened: themeStore.showLastOpenedIndicator && (book.id == displayController.lastOpenedBookID),
             summaryLineLimit: themeStore.summaryLineLimit,
             maxVisibleTags: themeStore.maxVisibleTags,
             showRowStats: themeStore.showRowStats
@@ -773,6 +765,8 @@ struct LibraryRootView: View {
             },
             includeContextMenu: false,
             secondaryTextColor: librarySecondaryTextColor,
+            likedColor: themeStore.likedColor,
+            readLaterColor: themeStore.readLaterColor,
             summaryLineLimit: themeStore.summaryLineLimit,
             maxVisibleTags: themeStore.maxVisibleTags,
             showRowStats: themeStore.showRowStats
@@ -856,29 +850,44 @@ struct LibraryRootView: View {
 
     private func addToReadLater(_ books: [CalibreBook]) {
         let ids = books.map(\.id)
-        Task { @MainActor in
-            do {
-                _ = try await session.collectionStore?.setWorkFlags(
-                    collectionID: SystemCollectionID.readLater,
-                    desired: Dictionary(uniqueKeysWithValues: ids.map { ($0, true) })
-                )
-                await displayController.refreshVisibilitySnapshots(resetPage: false)
-            } catch {
-                let alert = NSAlert()
-                alert.messageText = "Could Not Update Read Later"
-                alert.informativeText = error.localizedDescription
-                alert.alertStyle = .warning
-                await WindowSheetPresenter.presentAlert(alert)
-            }
+        guard !ids.isEmpty else { return }
+        CollectionAssignment.toggleReadLater(
+            calibreIDs: ids,
+            session: session,
+            desiredState: true
+        ) {
+            await displayController.refreshVisibilitySnapshots(resetPage: false)
         }
     }
 
     private func skip(_ books: [CalibreBook]) {
+        let ids = books.map(\.id)
+        guard !ids.isEmpty else { return }
+        let targetStore = session.collectionStore
+        let prevSkipped = session.cachedSkippedIDs
+        let prevExplicitRL = session.explicitReadLaterIDs
+        let prevEffectiveRL = session.effectiveReadLaterIDs
+
+        session.cachedSkippedIDs.formUnion(ids)
+        session.explicitReadLaterIDs.subtract(ids)
+        session.effectiveReadLaterIDs.subtract(ids)
+        session.bumpVisibilityVersion()
+        session.bumpCollectionVersion()
+
         Task { @MainActor in
             do {
-                try await session.collectionStore?.skip(calibreIDs: books.map(\.id))
+                try await targetStore?.skip(calibreIDs: ids)
+                guard session.collectionStore === targetStore else { return }
                 await displayController.refreshVisibilitySnapshots(resetPage: false)
             } catch {
+                if session.collectionStore === targetStore {
+                    session.cachedSkippedIDs = prevSkipped
+                    session.explicitReadLaterIDs = prevExplicitRL
+                    session.effectiveReadLaterIDs = prevEffectiveRL
+                    session.bumpVisibilityVersion()
+                    session.bumpCollectionVersion()
+                    await displayController.refreshVisibilitySnapshots(resetPage: false)
+                }
                 let alert = NSAlert()
                 alert.messageText = "Could Not Skip Works"
                 alert.informativeText = error.localizedDescription

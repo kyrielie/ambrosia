@@ -180,8 +180,8 @@ struct TOCSidebarView: View {
 
     private func initializeExpandedWorks() {
         if isGroupedSeries {
-            // Expand all works by default
-            let allIDs = Set(entries.compactMap(\.workTitle))
+            // Expand all works by default using the same group IDs rendered by workGroups
+            let allIDs = Set(workGroups.map(\.id))
             if !allIDs.isEmpty {
                 expandedWorkIDs = allIDs
             }

@@ -44,7 +44,7 @@ extension ReaderViewController {
                 var maxScroll = Math.max(1, doc.scrollHeight - window.innerHeight);
                 var globalPercent = Math.max(0, Math.min(1, window.scrollY / maxScroll));
                 var spine = ambrosiaSpineFraction(window.scrollY);
-                var bestSection = document.querySelector('section[data-spine-index="' + spine.spineIndex + '"]');
+                var bestSection = spine.element || document.querySelector('section[data-spine-index="' + spine.spineIndex + '"]');
                 var workEl = bestSection ? bestSection.closest('.ambrosia-work') : null;
                 var reportedPercent = globalPercent;
                 if (workEl) {
@@ -370,17 +370,39 @@ extension ReaderViewController {
                 \(Self.spineFractionJS)
                 var targetY = window.scrollY + 20;
                 var spine = ambrosiaSpineFraction(targetY);
-                var bestSection = document.querySelector('section[data-spine-index="' + spine.spineIndex + '"]');
+                var bestSection = spine.element || document.querySelector('section[data-spine-index="' + spine.spineIndex + '"]');
                 var workRoot = ambrosiaWorkRootFor(bestSection || document.body);
-                var walker = document.createTreeWalker(workRoot, NodeFilter.SHOW_TEXT, null);
+                var indexObj = (window.ambrosiaAnnotationEngine && window.ambrosiaAnnotationEngine.buildTextIndex)
+                    ? window.ambrosiaAnnotationEngine.buildTextIndex(workRoot)
+                    : null;
+                var allNodes = indexObj ? indexObj.nodes : null;
+                var allOffsets = indexObj ? indexObj.offsets : null;
+                var cumulative = indexObj ? indexObj.length : 0;
+                if (!allNodes) {
+                    allNodes = [];
+                    allOffsets = [];
+                    var walker = document.createTreeWalker(workRoot, NodeFilter.SHOW_TEXT, null);
+                    var node;
+                    while ((node = walker.nextNode()) !== null) {
+                        if (node.length === 0) continue;
+                        allNodes.push(node);
+                        allOffsets.push(cumulative);
+                        cumulative += node.length;
+                    }
+                }
                 var nodes = [];
                 var cumStarts = [];
-                var cumulative = 0, node;
-                while ((node = walker.nextNode()) !== null) {
-                    if (node.length === 0) continue;
-                    nodes.push(node);
-                    cumStarts.push(cumulative);
-                    cumulative += node.length;
+                if (bestSection && workRoot !== bestSection) {
+                    for (var si = 0; si < allNodes.length; si++) {
+                        if (bestSection.contains(allNodes[si])) {
+                            nodes.push(allNodes[si]);
+                            cumStarts.push(allOffsets[si]);
+                        }
+                    }
+                }
+                if (nodes.length === 0) {
+                    nodes = allNodes;
+                    cumStarts = allOffsets;
                 }
                 if (nodes.length === 0) {
                     return { spineIndex: spine.spineIndex, fraction: spine.fraction, charOffset: 0 };

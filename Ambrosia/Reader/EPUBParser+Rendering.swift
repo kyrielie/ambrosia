@@ -43,9 +43,10 @@ extension EPUBParser {
         removeParagraphIndents: Bool = false,
         collapseSpacerParagraphs: Bool = false,
         ao3Order: AO3WorkLayoutOrder = .ao3Web,
-        hideStandardAO3Afterword: Bool = false
+        hideStandardAO3Afterword: Bool = false,
+        archive preopenedArchive: Archive? = nil
     ) throws -> String {
-        let archive = try openArchive()
+        let archive = try preopenedArchive ?? openArchive()
         guard let entry = archive[item.href],
               let data  = Self.extract(entry, from: archive)
         else { throw EPUBError.missingSpineItem(item.href) }
@@ -302,8 +303,12 @@ extension EPUBParser {
     /// counting convention in PaginationJS and HighlightBridge.
     /// Pass `options` to apply the same rendered DOM transforms used by
     /// `sanitise` / `extractBodyContent` so UTF-16 offsets stay aligned (Invariant 5).
-    func plainText(for item: SpineItem, options: DOMTransformOptions? = nil) throws -> String {
-        let archive = try openArchive()
+    func plainText(
+        for item: SpineItem,
+        options: DOMTransformOptions? = nil,
+        archive preopenedArchive: Archive? = nil
+    ) throws -> String {
+        let archive = try preopenedArchive ?? openArchive()
         guard let entry = archive[item.href],
               let data  = Self.extract(entry, from: archive)
         else { throw EPUBError.missingSpineItem(item.href) }

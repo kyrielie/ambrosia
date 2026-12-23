@@ -363,20 +363,10 @@ final class EmailLibraryViewController: NSViewController {
     private func startObservingPreferences() {
         observeAppearancePreference()
         startObservingEmailPillsPreference()
+        // Theme notifications (.surfacePaletteDidChange, .badgePaletteDidChange,
+        // .appAccentDidChange) are observed directly by EmailSidebarViewController
+        // so sidebarVC.reloadAppearance() only runs once per change.
         preferenceCancellables.removeAll()
-        let themeNotifications: [Notification.Name] = [
-            .surfacePaletteDidChange,
-            .badgePaletteDidChange,
-            .appAccentDidChange
-        ]
-        for name in themeNotifications {
-            NotificationCenter.default.publisher(for: name)
-                .receive(on: DispatchQueue.main)
-                .sink { [weak self] _ in
-                    self?.sidebarVC?.reloadAppearance()
-                }
-                .store(in: &preferenceCancellables)
-        }
     }
 
     private func observeAppearancePreference() {

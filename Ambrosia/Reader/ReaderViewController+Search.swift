@@ -153,9 +153,18 @@ extension ReaderViewController {
         (function() {
             var target = \(offset);
             var workRoot = \(workRootJS);
-            var walker = document.createTreeWalker(workRoot, NodeFilter.SHOW_TEXT, null);
-            var remaining = target, node;
-            while ((node = walker.nextNode()) !== null) {
+            var nodes;
+            if (window.ambrosiaAnnotationEngine && window.ambrosiaAnnotationEngine.buildTextIndex) {
+                nodes = window.ambrosiaAnnotationEngine.buildTextIndex(workRoot).nodes;
+            } else {
+                nodes = [];
+                var walker = document.createTreeWalker(workRoot, NodeFilter.SHOW_TEXT, null);
+                var wNode;
+                while ((wNode = walker.nextNode()) !== null) nodes.push(wNode);
+            }
+            var remaining = target;
+            for (var i = 0; i < nodes.length; i++) {
+                var node = nodes[i];
                 if (remaining <= node.length) {
                     var range = document.createRange();
                     range.setStart(node, remaining);
@@ -325,6 +334,25 @@ extension ReaderViewController {
     func updateLiteralMatchCount(for query: String, completion: @escaping (Int) -> Void) {
         findCountToken += 1
         let token = findCountToken
+        if currentMode == .paginated,
+           let ref = spineMap.ref(atGlobalIndex: currentSpineIndex),
+           spineMap.workIDs.indices.contains(ref.workIndex) {
+            let cacheKey = "\(spineMap.workIDs[ref.workIndex]):\(ref.localIndex)"
+            if let cachedText = spinePlainTextCache[cacheKey] {
+                let nsText = cachedText as NSString
+                var count = 0
+                var searchRange = NSRange(location: 0, length: nsText.length)
+                while searchRange.length > 0 {
+                    let match = nsText.range(of: query, options: [.caseInsensitive, .diacriticInsensitive], range: searchRange)
+                    guard match.location != NSNotFound, match.length > 0 else { break }
+                    count += 1
+                    let next = NSMaxRange(match)
+                    searchRange = NSRange(location: next, length: nsText.length - next)
+                }
+                completion(count)
+                return
+            }
+        }
         guard let data = try? JSONSerialization.data(withJSONObject: [query]),
               let json = String(data: data, encoding: .utf8) else {
             completion(0)
@@ -356,11 +384,16 @@ extension ReaderViewController {
         }
     }
 
-    func performFindAndJump(_ text: String) {
-        guard #available(macOS 13.0, *), !text.isEmpty else { return }
+    func performFindAndJump(_ text: String, completion: (() -> Void)? = nil) {
+        guard #available(macOS 13.0, *), !text.isEmpty else {
+            completion?()
+            return
+        }
         let config = WKFindConfiguration()
         config.caseSensitive = false; config.wraps = true; config.backwards = false
-        webView.find(text, configuration: config) { _ in }
+        webView.find(text, configuration: config) { _ in
+            completion?()
+        }
     }
 
     func publishLocalFindState() {
@@ -398,6 +431,11 @@ extension ReaderViewController: SearchBarDelegate {
         let parsersSnapshot = workParsers
         let spineMapSnapshot = spineMap
         let cachedTexts = spinePlainTextCache
+        let prefs = ReaderPreferences.shared
+        let removeIndents = prefs.removeParagraphIndents
+        let collapseSpacers = prefs.collapseSpacerParagraphs
+        let ao3Order = prefs.ao3WorkLayoutOrder
+        let hideAfterword = !prefs.showStandardAO3Afterword
 
         workSearchTask?.cancel()
         workSearchTask = Task.detached(priority: .userInitiated) { [weak self, weak bar] in
@@ -406,15 +444,22 @@ extension ReaderViewController: SearchBarDelegate {
                 limit: 250,
                 parsers: parsersSnapshot,
                 spineMap: spineMapSnapshot,
-                cachedPlainText: cachedTexts
+                cachedPlainText: cachedTexts,
+                removeParagraphIndents: removeIndents,
+                collapseSpacerParagraphs: collapseSpacers,
+                ao3Order: ao3Order,
+                hideStandardAO3Afterword: hideAfterword
             )
+            if !updatedTexts.isEmpty {
+                await MainActor.run { [weak self] in
+                    guard let self, !self.isTornDown else { return }
+                    self.spinePlainTextCache.merge(updatedTexts) { _, latest in latest }
+                }
+            }
             guard !Task.isCancelled else { return }
 
             await MainActor.run { [weak self, weak bar] in
                 guard let self, !self.isTornDown, let bar, self.pendingSearchTerm == query else { return }
-                if !updatedTexts.isEmpty {
-                    self.spinePlainTextCache.merge(updatedTexts) { _, latest in latest }
-                }
                 bar.showResults(results, chapterTitles: titleMap)
                 self.findSearchText = query
                 self.findMatchTotal = results.count
@@ -432,13 +477,18 @@ extension ReaderViewController: SearchBarDelegate {
         limit: Int,
         parsers: [EPUBParser],
         spineMap: SeriesSpineMap,
-        cachedPlainText: [String: String]
+        cachedPlainText: [String: String],
+        removeParagraphIndents: Bool = false,
+        collapseSpacerParagraphs: Bool = false,
+        ao3Order: AO3WorkLayoutOrder = .ao3Web,
+        hideStandardAO3Afterword: Bool = false
     ) -> ([BookSearchResult], [String: String]) {
         var results: [BookSearchResult] = []
         var newlyCached: [String: String] = [:]
         for (workIndex, parser) in parsers.enumerated() {
             if Task.isCancelled { return ([], newlyCached) }
             let workID = spineMap.workIDs.indices.contains(workIndex) ? spineMap.workIDs[workIndex] : workIndex
+            let openedArchive = try? parser.openArchive()
             for item in parser.spine {
                 if Task.isCancelled { return ([], newlyCached) }
                 guard let globalIdx = spineMap.globalIndex(workIndex: workIndex, localIndex: item.index) else { continue }
@@ -446,11 +496,22 @@ extension ReaderViewController: SearchBarDelegate {
                 let text: String
                 if let cached = cachedPlainText[cacheKey] {
                     text = cached
-                } else if let extracted = try? parser.plainText(for: item) {
-                    text = extracted
-                    newlyCached[cacheKey] = extracted
                 } else {
-                    continue
+                    let opts = EPUBParser.DOMTransformOptions(
+                        isFirstSpineItem: item.index == 0,
+                        removeParagraphIndents: removeParagraphIndents,
+                        collapseSpacerParagraphs: collapseSpacerParagraphs,
+                        ao3Order: ao3Order,
+                        hideStandardAO3Afterword: hideStandardAO3Afterword,
+                        ao3Record: parser.ao3Record,
+                        seriesNavigation: parser.seriesNavigation
+                    )
+                    if let extracted = try? parser.plainText(for: item, options: opts, archive: openedArchive) {
+                        text = extracted
+                        newlyCached[cacheKey] = extracted
+                    } else {
+                        continue
+                    }
                 }
                 let nsText = text as NSString
                 var searchRange = NSRange(location: 0, length: nsText.length)
@@ -492,8 +553,9 @@ extension ReaderViewController: SearchBarDelegate {
             } else {
                 scrollToCharOffset(result.characterOffset, spineIndex: result.spineIndex)
             }
-            performFindAndJump(query)
-            snapFoundSelectionToColumn()
+            performFindAndJump(query) { [weak self] in
+                self?.snapFoundSelectionToColumn()
+            }
         }
     }
 

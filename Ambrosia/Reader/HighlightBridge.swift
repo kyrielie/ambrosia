@@ -185,13 +185,15 @@ enum HighlightBridge {
             var single = document.getElementById('hl-' + baseID);
             if (single && !spans.includes(single)) spans.push(single);
 
+            var parents = [];
             spans.forEach(function(span) {
                 var parent = span.parentNode;
                 if (!parent) return;
                 while (span.firstChild) parent.insertBefore(span.firstChild, span);
                 parent.removeChild(span);
+                if (parents.indexOf(parent) === -1) parents.push(parent);
             });
-            document.body.normalize();
+            parents.forEach(function(parent) { parent.normalize(); });
         })();
         """
         webView.evaluateJavaScript(removeJS, completionHandler: nil)
@@ -202,13 +204,15 @@ enum HighlightBridge {
         (function() {
             var spans = Array.from(document.querySelectorAll('[data-ambrosia-highlight="1"]'));
             if (spans.length === 0) return;
+            var parents = [];
             spans.forEach(function(span) {
                 var parent = span.parentNode;
                 if (!parent) return;
                 while (span.firstChild) parent.insertBefore(span.firstChild, span);
                 parent.removeChild(span);
+                if (parents.indexOf(parent) === -1) parents.push(parent);
             });
-            document.body.normalize();
+            parents.forEach(function(parent) { parent.normalize(); });
         })();
         """
         webView.evaluateJavaScript(clearJS) { _, _ in completion?() }

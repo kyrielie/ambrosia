@@ -146,11 +146,25 @@ enum CollectionAssignment {
         session: LibrarySession,
         onFinished: @escaping () -> Void
     ) {
+        guard !calibreIDs.isEmpty else { return }
+        for calibreID in calibreIDs {
+            NotificationCenter.default.post(
+                name: .bookStateDidChange,
+                object: nil,
+                userInfo: ["calibreID": calibreID, "totalReadPercent": 1.0]
+            )
+        }
         let targetStore = session.collectionStore
         Task { @MainActor in
             if let metaDB = session.metaDB {
-                for calibreID in calibreIDs {
-                    try? await metaDB.markBookRead(calibreID: calibreID)
+                do {
+                    try await metaDB.markBooksRead(calibreIDs: calibreIDs)
+                } catch {
+                    _ = try? await metaDB.logError(
+                        subsystem: "Collections",
+                        operation: "markRead",
+                        message: error.localizedDescription
+                    )
                 }
             }
             guard session.collectionStore === targetStore else { return }
@@ -169,11 +183,25 @@ enum CollectionAssignment {
         session: LibrarySession,
         onFinished: @escaping () -> Void
     ) {
+        guard !calibreIDs.isEmpty else { return }
+        for calibreID in calibreIDs {
+            NotificationCenter.default.post(
+                name: .bookStateDidChange,
+                object: nil,
+                userInfo: ["calibreID": calibreID, "totalReadPercent": 0.0]
+            )
+        }
         let targetStore = session.collectionStore
         Task { @MainActor in
             if let metaDB = session.metaDB {
-                for calibreID in calibreIDs {
-                    try? await metaDB.resetReadingProgress(calibreID: calibreID)
+                do {
+                    try await metaDB.resetReadingProgress(calibreIDs: calibreIDs)
+                } catch {
+                    _ = try? await metaDB.logError(
+                        subsystem: "Collections",
+                        operation: "resetProgress",
+                        message: error.localizedDescription
+                    )
                 }
             }
             guard session.collectionStore === targetStore else { return }
@@ -185,28 +213,37 @@ enum CollectionAssignment {
     }
 
     /// Removes the books from the collection with the given display name. Liked and
-    /// Read Later are flag-backed, so they are cleared through `setWorkFlags`; every
-    /// other collection uses `bulkRemove`. Does nothing if no collection has that
-    /// name. `onRefresh` runs after the collection version bump.
+    /// Read Later are flag-backed, so they route through the optimistic toggle
+    /// helpers; every other collection uses `bulkRemove`. Does nothing if no
+    /// collection has that name. `onRefresh` runs after the collection version bump.
     static func removeFromCollection(
         named collectionName: String,
         calibreIDs: [Int],
         session: LibrarySession,
         onRefresh: @escaping () async -> Void
     ) {
+        guard !calibreIDs.isEmpty else { return }
         let targetStore = session.collectionStore
         Task { @MainActor in
             guard let collections = try? await targetStore?.collections(),
                   let match = collections.first(where: { $0.name == collectionName }) else { return }
             guard session.collectionStore === targetStore else { return }
-            if match.id == SystemCollectionID.liked || match.id == SystemCollectionID.readLater {
-                let desired = Dictionary(calibreIDs.map { ($0, false) }, uniquingKeysWith: { first, _ in first })
-                _ = try? await targetStore?.setWorkFlags(
-                    collectionID: match.id,
-                    desired: desired
+            if match.id == SystemCollectionID.liked {
+                toggleLiked(calibreIDs: calibreIDs, session: session, desiredState: false, onRefresh: onRefresh)
+                return
+            }
+            if match.id == SystemCollectionID.readLater {
+                toggleReadLater(calibreIDs: calibreIDs, session: session, desiredState: false, onRefresh: onRefresh)
+                return
+            }
+            do {
+                try await targetStore?.bulkRemove(calibreIDs: calibreIDs, from: match.id)
+            } catch {
+                _ = try? await session.metaDB?.logError(
+                    subsystem: "Collections",
+                    operation: "removeFromCollection",
+                    message: error.localizedDescription
                 )
-            } else {
-                try? await targetStore?.bulkRemove(calibreIDs: calibreIDs, from: match.id)
             }
             guard session.collectionStore === targetStore else { return }
             didAssign(session: session) {
@@ -222,16 +259,16 @@ enum CollectionAssignment {
         session: LibrarySession,
         isFinished: Bool
     ) async {
-        for calibreID in calibreIDs {
-            _ = try? await session.collectionStore?.syncAutomatedCollection(
-                collectionID: SystemCollectionID.finished,
-                calibreID: calibreID,
-                shouldBeMember: isFinished
+        do {
+            try await session.collectionStore?.syncReadingCollections(
+                calibreIDs: calibreIDs,
+                isFinished: isFinished
             )
-            _ = try? await session.collectionStore?.syncAutomatedCollection(
-                collectionID: SystemCollectionID.inProgress,
-                calibreID: calibreID,
-                shouldBeMember: false
+        } catch {
+            _ = try? await session.metaDB?.logError(
+                subsystem: "Collections",
+                operation: "syncReadingCollections",
+                message: error.localizedDescription
             )
         }
     }

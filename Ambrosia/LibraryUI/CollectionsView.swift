@@ -93,7 +93,8 @@ struct CollectionsView: View {
         .onReceive(NotificationCenter.default.publisher(for: .bookStateDidChange)) { note in
             if let calibreID = note.userInfo?["calibreID"] as? Int,
                let percent = note.userInfo?["totalReadPercent"] as? Double,
-               memberBooks.contains(where: { $0.id == calibreID }) {
+               let selectedID = selectedCollectionID,
+               membership[selectedID]?.contains(calibreID) == true {
                 memberProgress[calibreID] = percent
             }
         }
@@ -111,14 +112,25 @@ struct CollectionsView: View {
             presenting: pendingDeleteCollection
         ) { collection in
             Button("Delete", role: .destructive) {
+                let prevCollections = collections
+                let prevMembership = membership
+                let prevSelected = selectedCollectionID
+                let prevRenaming = renamingID
+                collections.removeAll { $0.id == collection.id }
+                membership.removeValue(forKey: collection.id)
+                if renamingID == collection.id { renamingID = nil }
+                if selectedCollectionID == collection.id { selectedCollectionID = nil }
+
                 Task {
                     do {
                         try await session.collectionStore?.deleteCollection(id: collection.id)
                         session.bumpCollectionVersion()
-                        if renamingID == collection.id { renamingID = nil }
-                        if selectedCollectionID == collection.id { selectedCollectionID = nil }
                         await reload()
                     } catch {
+                        collections = prevCollections
+                        membership = prevMembership
+                        selectedCollectionID = prevSelected
+                        renamingID = prevRenaming
                         _ = try? await session.metaDB?.logError(
                             subsystem: "Collections",
                             operation: "deleteCollection",
@@ -246,11 +258,35 @@ struct CollectionsView: View {
             let ids = str.split(separator: ",").compactMap { Int($0) }
             guard !ids.isEmpty else { return }
             Task { @MainActor in
-                if targetCollectionID == SystemCollectionID.liked || targetCollectionID == SystemCollectionID.readLater {
-                    let desired = Dictionary(ids.map { ($0, true) }, uniquingKeysWith: { _, new in new })
-                    _ = try? await session.collectionStore?.setWorkFlags(collectionID: targetCollectionID, desired: desired)
-                } else {
-                    try? await session.collectionStore?.bulkAdd(calibreIDs: ids, to: targetCollectionID)
+                membership[targetCollectionID, default: []].formUnion(ids)
+                if targetCollectionID == SystemCollectionID.liked {
+                    CollectionAssignment.toggleLiked(
+                        calibreIDs: ids,
+                        session: session,
+                        desiredState: true
+                    ) {
+                        await reload()
+                    }
+                    return
+                }
+                if targetCollectionID == SystemCollectionID.readLater {
+                    CollectionAssignment.toggleReadLater(
+                        calibreIDs: ids,
+                        session: session,
+                        desiredState: true
+                    ) {
+                        await reload()
+                    }
+                    return
+                }
+                do {
+                    try await session.collectionStore?.bulkAdd(calibreIDs: ids, to: targetCollectionID)
+                } catch {
+                    _ = try? await session.metaDB?.logError(
+                        subsystem: "Collections",
+                        operation: "handleDrop",
+                        message: error.localizedDescription
+                    )
                 }
                 session.bumpCollectionVersion()
                 await session.refreshCollectionSnapshots()
@@ -861,12 +897,21 @@ struct CollectionSearchPickerView: View {
     }
 
     private func toggleMembership(_ collection: CollectionRow) {
+        guard let store = session.collectionStore else { return }
+        let selected = Set(calibreIDs)
+        let previousMembers = membership[collection.id] ?? []
+        let shouldRemove = selected.isSubset(of: previousMembers)
+
+        // Optimistically update the picker checkmark before SQLite write finishes.
+        if shouldRemove {
+            membership[collection.id] = previousMembers.subtracting(selected)
+        } else {
+            membership[collection.id] = previousMembers.union(selected)
+        }
+
         Task {
-            guard let store = session.collectionStore else { return }
-            let selected = Set(calibreIDs)
-            let members = membership[collection.id] ?? []
             do {
-                if selected.isSubset(of: members) {
+                if shouldRemove {
                     try await store.bulkRemove(calibreIDs: calibreIDs, from: collection.id)
                 } else {
                     try await store.bulkAdd(calibreIDs: calibreIDs, to: collection.id)
@@ -875,6 +920,7 @@ struct CollectionSearchPickerView: View {
                 await reload()
                 await onChange?()
             } catch {
+                membership[collection.id] = previousMembers
                 _ = try? await session.metaDB?.logError(
                     subsystem: "collections",
                     operation: "toggleMembership",

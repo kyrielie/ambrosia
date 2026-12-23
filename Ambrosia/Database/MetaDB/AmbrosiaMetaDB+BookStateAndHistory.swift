@@ -503,6 +503,52 @@ extension AmbrosiaMetaDB {
         bookStateCache.removeValue(forKey: calibreID)
     }
 
+    public func markBooksRead(calibreIDs: [Int], date: Date = Date()) throws {
+        guard !calibreIDs.isEmpty else { return }
+        let ts = Int64(date.timeIntervalSince1970)
+        let stmt = """
+        INSERT INTO book_state (calibre_id, total_read_percent, updated_at)
+        VALUES (?, 1.0, ?)
+        ON CONFLICT(calibre_id) DO UPDATE SET
+            total_read_percent = 1.0,
+            updated_at = excluded.updated_at;
+        """
+        try db.transaction {
+            for calibreID in calibreIDs {
+                try db.run(stmt, calibreID, ts)
+            }
+        }
+        for calibreID in calibreIDs {
+            bookStateCache.removeValue(forKey: calibreID)
+        }
+    }
+
+    public func resetReadingProgress(calibreIDs: [Int]) throws {
+        guard !calibreIDs.isEmpty else { return }
+        let stmt = """
+        INSERT INTO book_state (
+            calibre_id, total_read_percent, last_spine_index, last_character_offset,
+            last_scroll_offset, last_opened_date, total_reading_time_seconds, updated_at
+        ) VALUES (?, 0.0, 0, 0, 0.0, 0, 0.0, strftime('%s', 'now'))
+        ON CONFLICT(calibre_id) DO UPDATE SET
+            total_read_percent = 0.0,
+            last_spine_index = 0,
+            last_character_offset = 0,
+            last_scroll_offset = 0.0,
+            last_opened_date = 0,
+            total_reading_time_seconds = 0.0,
+            updated_at = strftime('%s', 'now');
+        """
+        try db.transaction {
+            for calibreID in calibreIDs {
+                try db.run(stmt, calibreID)
+            }
+        }
+        for calibreID in calibreIDs {
+            bookStateCache.removeValue(forKey: calibreID)
+        }
+    }
+
     // MARK: - Duplicate Book State Migration
 
     /// Transfers all user data (reading progress, reading sessions, highlights,

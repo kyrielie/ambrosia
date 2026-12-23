@@ -72,19 +72,43 @@
             };
         }
 
+        function _isHeadingTag(el) {
+            if (!el || el.nodeType !== 1) return false;
+            var t = el.tagName;
+            return t === 'H1' || t === 'H2' || t === 'H3' || t === 'H4';
+        }
+
+        function _lastHeadingInSubtree(root) {
+            if (!root || root.nodeType !== 1) return null;
+            if (_isHeadingTag(root)) {
+                var own = (root.textContent || '').trim();
+                if (own.length > 0) return own;
+            }
+            var list = root.querySelectorAll ? root.querySelectorAll('h1, h2, h3, h4') : [];
+            for (var i = list.length - 1; i >= 0; i--) {
+                var txt = (list[i].textContent || '').trim();
+                if (txt.length > 0) return txt;
+            }
+            return null;
+        }
+
         function findNearestChapterTitle(node) {
             if (!node || typeof document === 'undefined') return null;
-            var target = node.nodeType === 3 ? node.parentElement : node;
-            var headings = Array.from(document.querySelectorAll('h1, h2, h3, h4'));
-            var best = null;
-            for (var i = 0; i < headings.length; i++) {
-                var h = headings[i];
-                if (h === target || (h.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING)) {
-                    var txt = (h.textContent || '').trim();
-                    if (txt.length > 0) best = txt;
+            var cur = node.nodeType === 3 ? node.parentElement : node;
+            while (cur && cur !== document.documentElement) {
+                if (_isHeadingTag(cur)) {
+                    var selfText = (cur.textContent || '').trim();
+                    if (selfText.length > 0) return selfText;
                 }
+                var sib = cur.previousElementSibling;
+                while (sib) {
+                    var found = _lastHeadingInSubtree(sib);
+                    if (found) return found;
+                    sib = sib.previousElementSibling;
+                }
+                cur = cur.parentElement;
             }
-            return best;
+            return null;
         }
 
         function suffixSimilarity(expected, actual) {
@@ -611,9 +635,8 @@
             return document.body;
         }
 
-        function _nodeAtCharInScope(offset, scope) {
-            var idx = buildTextIndex(scope || document.body);
-            if (idx.nodes.length === 0) return null;
+        function _nodeAtCharInIndex(offset, idx) {
+            if (!idx || idx.nodes.length === 0) return null;
             var clamped = Math.max(0, Math.min(offset, idx.length));
             for (var i = 0; i < idx.nodes.length; i++) {
                 var nStart = idx.offsets[i];
@@ -626,11 +649,12 @@
             return { node: last, localOffset: last.length, total: idx.length };
         }
 
-        function _renderOverlayFlash(id, startOffset, endOffset, rectStyle, holdMs, fadeMs, root) {
+        function _renderOverlayFlash(id, startOffset, endOffset, rectStyle, holdMs, fadeMs, root, prebuiltIndex) {
             _clearOverlay(id);
             var scope = root || document.body;
-            var pos = _nodeAtCharInScope(startOffset, scope);
-            var endPos = _nodeAtCharInScope(endOffset, scope);
+            var idx = prebuiltIndex || buildTextIndex(scope);
+            var pos = _nodeAtCharInIndex(startOffset, idx);
+            var endPos = _nodeAtCharInIndex(endOffset, idx);
             if (!pos || !endPos) return false;
             var range = document.createRange();
             range.setStart(pos.node, pos.localOffset);
@@ -679,7 +703,8 @@
                     'background-color:rgba(255,214,10,0.45);border-radius:2px;',
                     500,
                     1500,
-                    root
+                    root,
+                    idx
                 );
             };
         }
@@ -697,7 +722,8 @@
                     'background-color:rgba(255,200,0,0.35);box-shadow:0 0 8px rgba(255,200,0,0.45);border-radius:4px;',
                     1500,
                     2000,
-                    root
+                    root,
+                    idx
                 )) {
                     window.ambrosiaHighlight(offset, spineIndex);
                 }

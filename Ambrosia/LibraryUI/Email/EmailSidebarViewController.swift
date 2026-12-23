@@ -78,6 +78,15 @@ final class EmailSidebarViewController: NSViewController,
 
     func applySnapshot(_ snapshot: Snapshot) {
         let oldItems = self.items
+        let oldBookStates = self.bookStates
+        let oldAO3Metadata = self.ao3Metadata
+        let oldSearchMatchBadges = self.searchMatchBadges
+        let oldLikedIDs = self.likedIDs
+        let oldReadLaterIDs = self.readLaterIDs
+        let oldLikedSeriesFlags = self.likedSeriesFlags
+        let oldReadLaterSeriesFlags = self.readLaterSeriesFlags
+        let oldCollectionMembership = self.collectionMembership
+        let oldActiveCollectionID = self.activeCollectionID
         let structureChanged = EmailSidebarNavigationLogic.shouldReloadRowStructure(
             oldIDs: oldItems.map(\.id),
             newIDs: snapshot.items.map(\.id)
@@ -100,8 +109,30 @@ final class EmailSidebarViewController: NSViewController,
         }
         if structureChanged {
             reloadItemsPreservingSingleSelection(from: oldItems)
+            reloadVisibleRows()
+            return
         }
-        reloadVisibleRows()
+        let nonFlagVisualChanged = oldBookStates != snapshot.bookStates
+            || oldAO3Metadata != snapshot.ao3Metadata
+            || oldSearchMatchBadges != snapshot.searchMatchBadges
+            || oldCollectionMembership != snapshot.collectionMembership
+            || oldActiveCollectionID != snapshot.activeCollectionID
+        if nonFlagVisualChanged {
+            reloadVisibleRows()
+            return
+        }
+        let flagsChanged = oldLikedIDs != snapshot.likedIDs
+            || oldReadLaterIDs != snapshot.readLaterIDs
+            || oldLikedSeriesFlags != snapshot.likedSeriesFlags
+            || oldReadLaterSeriesFlags != snapshot.readLaterSeriesFlags
+        if flagsChanged {
+            reloadVisibleRowsWithChangedFlags(
+                oldLikedIDs: oldLikedIDs,
+                oldReadLaterIDs: oldReadLaterIDs,
+                oldLikedSeriesFlags: oldLikedSeriesFlags,
+                oldReadLaterSeriesFlags: oldReadLaterSeriesFlags
+            )
+        }
     }
 
     // MARK: - Private
@@ -689,6 +720,42 @@ final class EmailSidebarViewController: NSViewController,
         )
     }
 
+    private func reloadVisibleRowsWithChangedFlags(
+        oldLikedIDs: Set<Int>,
+        oldReadLaterIDs: Set<Int>,
+        oldLikedSeriesFlags: [Int: SeriesCollectionFlag],
+        oldReadLaterSeriesFlags: [Int: SeriesCollectionFlag]
+    ) {
+        guard let tableView else { return }
+        let visibleRows = tableView.rows(in: tableView.visibleRect)
+        guard visibleRows.location != NSNotFound,
+              visibleRows.length > 0,
+              visibleRows.location >= 0,
+              visibleRows.location < tableView.numberOfRows,
+              tableView.numberOfColumns > 0 else { return }
+        let upperBound = min(visibleRows.location + visibleRows.length, min(tableView.numberOfRows, items.count))
+        guard upperBound > visibleRows.location else { return }
+        var changed = IndexSet()
+        for row in visibleRows.location..<upperBound {
+            let item = items[row]
+            let primaryID = item.primaryBook.id
+            let likedChanged = oldLikedIDs.contains(primaryID) != likedIDs.contains(primaryID)
+            let readLaterChanged = oldReadLaterIDs.contains(primaryID) != readLaterIDs.contains(primaryID)
+            let seriesLikeChanged = seriesState(item, flags: oldLikedSeriesFlags, effectiveIDs: oldLikedIDs)
+                != seriesState(item, flags: likedSeriesFlags, effectiveIDs: likedIDs)
+            let seriesReadLaterChanged = seriesState(item, flags: oldReadLaterSeriesFlags, effectiveIDs: oldReadLaterIDs)
+                != seriesState(item, flags: readLaterSeriesFlags, effectiveIDs: readLaterIDs)
+            if likedChanged || readLaterChanged || seriesLikeChanged || seriesReadLaterChanged {
+                changed.insert(row)
+            }
+        }
+        guard !changed.isEmpty else { return }
+        tableView.reloadData(
+            forRowIndexes: changed,
+            columnIndexes: IndexSet(integersIn: 0..<tableView.numberOfColumns)
+        )
+    }
+
     deinit {
         NotificationCenter.default.removeObserver(self)
         themeObservers.forEach { NotificationCenter.default.removeObserver($0) }
@@ -887,6 +954,9 @@ final class EmailBookCellView: NSTableCellView {
     }
 
     private var progressWidthConstraint: NSLayoutConstraint?
+    private var lastProgressFraction: CGFloat = -1
+    private var pillPool: [NSTextField] = []
+    private var lastPillSignature: [String] = []
 
     /// Row content for `configure(content:onToggleLiked:onToggleReadLater:)`.
     /// Groups what would otherwise be 7 leading parameters into one value,
@@ -934,37 +1004,29 @@ final class EmailBookCellView: NSTableCellView {
             titleLabel.stringValue = book.displayTitle
             authorLabel.stringValue = book.displayAuthors
             if showCollectionPills {
-                configureCollectionPills(collectionPills)
+                configureCollectionPills(collectionPills, searchBadge: content.searchBadge)
             } else {
-                configureMetadataPills(ao3Metadata)
+                configureMetadataPills(ao3Metadata, searchBadge: content.searchBadge)
             }
         case .series(let series):
             titleLabel.stringValue = series.seriesName
             authorLabel.stringValue = series.displayAuthors
             if showCollectionPills {
-                configureCollectionPills(collectionPills)
+                configureCollectionPills(collectionPills, searchBadge: content.searchBadge)
             } else {
-                configureSeriesPills(series)
+                configureSeriesPills(series, searchBadge: content.searchBadge)
             }
         case .orphanedSeriesEntry(let book, _):
             titleLabel.stringValue = book.displayTitle
             authorLabel.stringValue = book.displayAuthors
             if showCollectionPills {
-                configureCollectionPills(collectionPills)
+                configureCollectionPills(collectionPills, searchBadge: content.searchBadge)
             } else {
-                configureMetadataPills(ao3Metadata)
+                configureMetadataPills(ao3Metadata, searchBadge: content.searchBadge)
             }
         }
         configureStatsRow(Self.stats(for: item, ao3Metadata: ao3Metadata))
         configureSeriesInfo(Self.seriesInfoAttributedString(for: item))
-
-        if let searchBadge = content.searchBadge {
-            metadataClip.isHidden = false
-            metadataStack.insertArrangedSubview(
-                Self.metadataPill(label: searchBadge.label, color: searchBadge.nsColor),
-                at: 0
-            )
-        }
 
         hasReadingProgress = readPercent > 0.01
         if hasReadingProgress {
@@ -974,19 +1036,28 @@ final class EmailBookCellView: NSTableCellView {
             progressLabel.stringValue = "Unread"
         }
 
-        progressWidthConstraint?.isActive = false
         if hasReadingProgress {
             progressFill.isHidden = false
-            let prop = NSLayoutConstraint(
-                item: progressFill, attribute: .width,
-                relatedBy: .equal,
-                toItem: progressTrack, attribute: .width,
-                multiplier: CGFloat(min(readPercent, 1.0)), constant: 0
-            )
-            prop.isActive = true
-            progressWidthConstraint = prop
+            let fraction = CGFloat(min(readPercent, 1.0))
+            if progressWidthConstraint == nil || abs(fraction - lastProgressFraction) > 0.005 {
+                progressWidthConstraint?.isActive = false
+                let prop = NSLayoutConstraint(
+                    item: progressFill, attribute: .width,
+                    relatedBy: .equal,
+                    toItem: progressTrack, attribute: .width,
+                    multiplier: fraction, constant: 0
+                )
+                prop.isActive = true
+                progressWidthConstraint = prop
+                lastProgressFraction = fraction
+            }
         } else {
             progressFill.isHidden = true
+            if progressWidthConstraint != nil {
+                progressWidthConstraint?.isActive = false
+                progressWidthConstraint = nil
+                lastProgressFraction = -1
+            }
         }
         updateColorsForBackgroundStyle()
     }
@@ -1063,34 +1134,81 @@ final class EmailBookCellView: NSTableCellView {
         if let representedItem { onToggleReadLater?(representedItem) }
     }
 
-    private func configureCollectionPills(_ names: [String]) {
-        metadataStack.arrangedSubviews.forEach { view in
-            metadataStack.removeArrangedSubview(view)
-            view.removeFromSuperview()
+    private struct PillSpec {
+        let label: String
+        let foreground: NSColor
+        let background: CGColor
+        let key: String
+    }
+
+    private func applyPillSpecs(_ specs: [PillSpec]) {
+        metadataClip.isHidden = specs.isEmpty
+        let signature = specs.map(\.key)
+        if signature == lastPillSignature, pillPool.count >= specs.count {
+            return
         }
-        metadataClip.isHidden = names.isEmpty
-        let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        let accentNS = ThemePaletteStore.shared.resolvedNSAccentColor(isDark: isDark)
-        for name in names {
-            metadataStack.addArrangedSubview(
-                Self.metadataPill(label: name, color: accentNS)
-            )
+        lastPillSignature = signature
+
+        while pillPool.count < specs.count {
+            let pill = Self.makeReusablePill()
+            pillPool.append(pill)
+            metadataStack.addArrangedSubview(pill)
+        }
+        for (index, pill) in pillPool.enumerated() {
+            if index < specs.count {
+                let spec = specs[index]
+                pill.stringValue = spec.label
+                pill.textColor = spec.foreground
+                pill.layer?.backgroundColor = spec.background
+                pill.isHidden = false
+            } else {
+                pill.isHidden = true
+            }
         }
     }
 
-    private func configureSeriesPills(_ series: SeriesGroup) {
-        metadataStack.arrangedSubviews.forEach { view in
-            metadataStack.removeArrangedSubview(view)
-            view.removeFromSuperview()
+    private func configureCollectionPills(_ names: [String], searchBadge: SearchMatchBadge?) {
+        let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let accentNS = ThemePaletteStore.shared.resolvedNSAccentColor(isDark: isDark)
+        let themeKey = "\(isDark ? 1 : 0)|\(ThemePaletteStore.shared.appAccentPalette.rawValue)"
+        var specs: [PillSpec] = []
+        specs.reserveCapacity(names.count + (searchBadge == nil ? 0 : 1))
+        if let searchBadge {
+            specs.append(PillSpec(
+                label: searchBadge.label,
+                foreground: searchBadge.nsColor,
+                background: searchBadge.nsColor.withAlphaComponent(0.16).cgColor,
+                key: "badge|\(searchBadge.label)"
+            ))
         }
+        for name in names {
+            specs.append(PillSpec(
+                label: name,
+                foreground: accentNS,
+                background: accentNS.withAlphaComponent(0.16).cgColor,
+                key: "col|\(themeKey)|\(name)"
+            ))
+        }
+        applyPillSpecs(specs)
+    }
 
+    private func configureSeriesPills(_ series: SeriesGroup, searchBadge: SearchMatchBadge?) {
         let store = ThemePaletteStore.shared
         let palette = store.badgeColorPalette
         let accent = store.appAccentPalette
+        let themeKey = "\(palette.rawValue)|\(accent.rawValue)"
         let maxSidebarPills = 12
         var seen = Set<String>()
-        var pills: [(String, BadgeColorTable.ResolvedColors)] = []
-        pills.reserveCapacity(maxSidebarPills)
+        var specs: [PillSpec] = []
+        specs.reserveCapacity(maxSidebarPills + (searchBadge == nil ? 0 : 1))
+        if let searchBadge {
+            specs.append(PillSpec(
+                label: searchBadge.label,
+                foreground: searchBadge.nsColor,
+                background: searchBadge.nsColor.withAlphaComponent(0.16).cgColor,
+                key: "badge|\(searchBadge.label)"
+            ))
+        }
         let buckets: [([String], AO3TagRole)] = [
             (series.allRatings, .rating),
             (series.allFandoms, .fandom),
@@ -1101,53 +1219,61 @@ final class EmailBookCellView: NSTableCellView {
             (series.allAdditionalTags, .freeform),
             (series.allTags, .freeform)
         ]
+        var count = 0
         outer: for (values, role) in buckets {
             for value in values {
                 let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !trimmed.isEmpty, seen.insert(trimmed).inserted else { continue }
                 let resolved = BadgeColorTable.colors(for: trimmed, role: role, palette: palette, accent: accent)
-                pills.append((trimmed, resolved))
-                if pills.count >= maxSidebarPills { break outer }
+                specs.append(PillSpec(
+                    label: trimmed,
+                    foreground: resolved.nsForeground,
+                    background: resolved.nsBackground.cgColor,
+                    key: "ser|\(themeKey)|\(role)|\(trimmed)"
+                ))
+                count += 1
+                if count >= maxSidebarPills { break outer }
             }
         }
-        metadataClip.isHidden = pills.isEmpty
-        for (label, resolved) in pills {
-            metadataStack.addArrangedSubview(Self.metadataPill(label: label, resolved: resolved))
-        }
+        applyPillSpecs(specs)
     }
 
-    private func configureMetadataPills(_ metadata: AO3MetadataRecord?) {
-        metadataStack.arrangedSubviews.forEach { view in
-            metadataStack.removeArrangedSubview(view)
-            view.removeFromSuperview()
+    private func configureMetadataPills(_ metadata: AO3MetadataRecord?, searchBadge: SearchMatchBadge?) {
+        var specs: [PillSpec] = []
+        if let searchBadge {
+            specs.append(PillSpec(
+                label: searchBadge.label,
+                foreground: searchBadge.nsColor,
+                background: searchBadge.nsColor.withAlphaComponent(0.16).cgColor,
+                key: "badge|\(searchBadge.label)"
+            ))
         }
-
-        guard let metadata else {
-            metadataClip.isHidden = true
-            return
-        }
-
-        let store = ThemePaletteStore.shared
-        let palette = store.badgeColorPalette
-        let accent = store.appAccentPalette
-        var seen = Set<String>()
-        let pills = [
-            (metadata.fandoms, AO3TagRole.fandom),
-            (metadata.relationships, AO3TagRole.relationship),
-            (metadata.characters, AO3TagRole.character)
-        ].flatMap { values, role in
-            values.compactMap { value -> (String, BadgeColorTable.ResolvedColors)? in
-                let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !trimmed.isEmpty, seen.insert(trimmed).inserted else { return nil }
-                let resolved = BadgeColorTable.colors(for: trimmed, role: role, palette: palette, accent: accent)
-                return (trimmed, resolved)
+        if let metadata {
+            let store = ThemePaletteStore.shared
+            let palette = store.badgeColorPalette
+            let accent = store.appAccentPalette
+            let themeKey = "\(palette.rawValue)|\(accent.rawValue)"
+            var seen = Set<String>()
+            let buckets: [([String], AO3TagRole)] = [
+                (metadata.fandoms, .fandom),
+                (metadata.relationships, .relationship),
+                (metadata.characters, .character)
+            ]
+            for (values, role) in buckets {
+                for value in values {
+                    let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !trimmed.isEmpty, seen.insert(trimmed).inserted else { continue }
+                    let resolved = BadgeColorTable.colors(for: trimmed, role: role, palette: palette, accent: accent)
+                    specs.append(PillSpec(
+                        label: trimmed,
+                        foreground: resolved.nsForeground,
+                        background: resolved.nsBackground.cgColor,
+                        key: "meta|\(themeKey)|\(role)|\(trimmed)"
+                    ))
+                }
             }
         }
-
-        metadataClip.isHidden = pills.isEmpty
-        for (label, resolved) in pills {
-            metadataStack.addArrangedSubview(Self.metadataPill(label: label, resolved: resolved))
-        }
+        applyPillSpecs(specs)
     }
 
     private func configureStatsRow(_ stats: LibraryStats) {
@@ -1304,6 +1430,20 @@ final class EmailBookCellView: NSTableCellView {
         chip.setContentCompressionResistancePriority(.required, for: .horizontal)
         chip.setContentHuggingPriority(.required, for: .horizontal)
         return chip
+    }
+
+    private static func makeReusablePill() -> NSTextField {
+        let pill = NSTextField(labelWithString: "")
+        pill.font = NSFont.systemFont(ofSize: 10)
+        pill.lineBreakMode = .byTruncatingTail
+        pill.maximumNumberOfLines = 1
+        pill.drawsBackground = false
+        pill.isBezeled = false
+        pill.wantsLayer = true
+        pill.layer?.cornerRadius = 7
+        pill.setContentCompressionResistancePriority(.required, for: .horizontal)
+        pill.setContentHuggingPriority(.required, for: .horizontal)
+        return pill
     }
 
     private static func metadataPill(label: String, color: NSColor) -> NSTextField {

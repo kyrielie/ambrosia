@@ -193,4 +193,76 @@ final class PaginationOverlayAndStylesTests: XCTestCase {
         XCTAssertFalse(transformed.contains("Preface"))
         XCTAssertTrue(transformed.contains("<p>Indented line</p>"))
     }
+
+    func testScrollTrackerCachesSectionsAndReturnsElementInSpineFraction() async throws {
+        let webView = WKWebView(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
+        let waiter = NavigationWaiter()
+        let html = """
+        <!DOCTYPE html>
+        <html>
+        <head><meta charset="utf-8"/><style>section { min-height: 700px; }</style></head>
+        <body>
+            <section data-spine-index="0"><p>Chapter 1</p></section>
+            <section data-spine-index="1"><p>Chapter 2</p></section>
+        </body>
+        </html>
+        """
+        await waiter.load(html, in: webView)
+        _ = try await webView.evaluateJavaScript(ReaderScriptBundle.scrollTracker + "\nvoid 0;")
+
+        let hasElement = try await webView.evaluateJavaScript("""
+            (() => {
+                const r = window.ambrosiaSpineFraction();
+                return r && r.spineIndex === 0 && r.element && r.element.getAttribute('data-spine-index') === '0';
+            })()
+            """) as? Bool
+        XCTAssertEqual(hasElement, true)
+
+        // Append a new section, invalidate cache, and confirm cache refreshes cleanly.
+        let invalidatedOK = try await webView.evaluateJavaScript("""
+            (() => {
+                const s = document.createElement('section');
+                s.setAttribute('data-spine-index', '2');
+                s.innerHTML = '<p>Chapter 3</p>';
+                document.body.appendChild(s);
+                window.ambrosiaInvalidateSectionCache();
+                return window.ambrosiaSpineFraction() !== null;
+            })()
+            """) as? Bool
+        XCTAssertEqual(invalidatedOK, true)
+    }
+
+    func testAnnotationEngineFiltersScriptsAndFindsNearestChapterTitle() async throws {
+        let webView = WKWebView(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
+        let waiter = NavigationWaiter()
+        let html = """
+        <!DOCTYPE html>
+        <html>
+        <head><meta charset="utf-8"/></head>
+        <body>
+            <section data-spine-index="0">
+                <h2>Chapter One: Arrival</h2>
+                <script>var hiddenScriptText = 'do not index';</script>
+                <style>.hiddenStyle { color: red; }</style>
+                <p id="target-p">Visible narrative text inside chapter one.</p>
+            </section>
+        </body>
+        </html>
+        """
+        await waiter.load(html, in: webView)
+        _ = try await webView.evaluateJavaScript(ReaderScriptBundle.annotationEngine)
+
+        let indexedText = try await webView.evaluateJavaScript(
+            "window.ambrosiaAnnotationEngine.buildTextIndex(document.body).fullText"
+        ) as? String
+        XCTAssertNotNil(indexedText)
+        XCTAssertTrue(indexedText?.contains("Visible narrative text") == true)
+        XCTAssertFalse(indexedText?.contains("do not index") == true)
+        XCTAssertFalse(indexedText?.contains("hiddenStyle") == true)
+
+        let nearestTitle = try await webView.evaluateJavaScript(
+            "window.ambrosiaAnnotationEngine.findNearestChapterTitle(document.getElementById('target-p').firstChild)"
+        ) as? String
+        XCTAssertEqual(nearestTitle, "Chapter One: Arrival")
+    }
 }

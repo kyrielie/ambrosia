@@ -1,6 +1,32 @@
 import Foundation
 import ZIPFoundation
 
+/// Thread-safe cache of opened ZIPFoundation `Archive` handles keyed by EPUB URL,
+/// avoiding central-directory re-parses on every paginated chapter turn or resize.
+final class EPUBArchivePool: @unchecked Sendable {
+    private let lock = NSLock()
+    private var archives: [URL: Archive] = [:]
+
+    func withArchive<T>(for url: URL, _ body: (Archive) throws -> T) throws -> T {
+        lock.lock()
+        defer { lock.unlock() }
+        let archive: Archive
+        if let cached = archives[url] {
+            archive = cached
+        } else {
+            archive = try Archive(url: url, accessMode: .read)
+            archives[url] = archive
+        }
+        return try body(archive)
+    }
+
+    func removeAll() {
+        lock.lock()
+        archives.removeAll()
+        lock.unlock()
+    }
+}
+
 // MARK: - Character Offset Invariant
 //
 // ALL character offset values in this project use the following convention:

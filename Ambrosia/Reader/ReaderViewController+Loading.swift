@@ -86,6 +86,8 @@ extension ReaderViewController {
                 self.workParsers       = loaded.parsers
                 self.workImageBaseURLs = loaded.imageBaseURLs
                 self.workAO3Records    = loaded.ao3Records
+                self.archivePool.removeAll()
+                self.cachedGlobalTOC = nil
                 self.spineMap = SeriesSpineMap(
                     workIDs: loaded.workIDs,
                     spineCounts: loaded.parsers.map { $0.spine.count }
@@ -166,26 +168,58 @@ extension ReaderViewController {
             let metaDB = await MainActor.run { AppDelegate.shared?.session.metaDB }
             let recordMap = (try? await metaDB?.ao3Metadata(for: allIDs)) ?? [:]
 
-            var parsers: [EPUBParser] = []
-            var imageBases: [URL] = []
-            var records: [AO3MetadataRecord?] = []
-            for work in series.works {
-                try Task.checkCancellation()
-                let resolvedURL = await resolveEPUBURL(for: work, libraryRoot: libraryRoot)
-                guard let epubURL = resolvedURL,
-                      FileManager.default.fileExists(atPath: epubURL.path) else {
-                    throw NSError(domain: "Ambrosia.Reader", code: 2, userInfo: [NSLocalizedDescriptionKey: "EPUB file not found: \(work.displayTitle)"])
-                }
-                var parser = EPUBParser(epubURL: epubURL)
-                try parser.parse()
-                let record = recordMap[work.id]
-                parser.ao3Record = record
-                let imageBase = try EPUBParser.extractImages(from: epubURL, calibreID: work.id)
-                parsers.append(parser)
-                imageBases.append(imageBase)
-                records.append(record)
+            struct LoadedSeriesWork: Sendable {
+                let index: Int
+                let parser: EPUBParser
+                let imageBase: URL
+                let record: AO3MetadataRecord?
             }
-            return LoadedWorks(parsers: parsers, imageBaseURLs: imageBases, ao3Records: records, workIDs: series.works.map(\.id))
+            let works = series.works
+            let maxConcurrency = 4
+            var loadedByIndex: [Int: LoadedSeriesWork] = [:]
+            loadedByIndex.reserveCapacity(works.count)
+            try await withThrowingTaskGroup(of: LoadedSeriesWork.self) { group in
+                var nextIndex = 0
+                func enqueue(_ idx: Int) {
+                    let work = works[idx]
+                    let record = recordMap[work.id]
+                    group.addTask {
+                        try Task.checkCancellation()
+                        let resolvedURL = await self.resolveEPUBURL(for: work, libraryRoot: libraryRoot)
+                        guard let epubURL = resolvedURL,
+                              FileManager.default.fileExists(atPath: epubURL.path) else {
+                            throw NSError(
+                                domain: "Ambrosia.Reader",
+                                code: 2,
+                                userInfo: [NSLocalizedDescriptionKey: "EPUB file not found: \(work.displayTitle)"]
+                            )
+                        }
+                        var parser = EPUBParser(epubURL: epubURL)
+                        try parser.parse()
+                        parser.ao3Record = record
+                        let imageBase = try EPUBParser.extractImages(from: epubURL, calibreID: work.id)
+                        return LoadedSeriesWork(index: idx, parser: parser, imageBase: imageBase, record: record)
+                    }
+                }
+                while nextIndex < min(maxConcurrency, works.count) {
+                    enqueue(nextIndex)
+                    nextIndex += 1
+                }
+                for try await result in group {
+                    loadedByIndex[result.index] = result
+                    if nextIndex < works.count {
+                        enqueue(nextIndex)
+                        nextIndex += 1
+                    }
+                }
+            }
+            let ordered = (0..<works.count).compactMap { loadedByIndex[$0] }
+            return LoadedWorks(
+                parsers: ordered.map(\.parser),
+                imageBaseURLs: ordered.map(\.imageBase),
+                ao3Records: ordered.map(\.record),
+                workIDs: works.map(\.id)
+            )
         }
     }
 
@@ -469,18 +503,22 @@ extension ReaderViewController {
 
         renderGeneration &+= 1
         let generation = renderGeneration
+        let archivePool = self.archivePool
         renderTask?.cancel()
         renderTask = Task.detached(priority: .userInitiated) { [weak self] in
             do {
-                let html = try workParser.html(
-                    for: item,
-                    userCSS: combinedCSS,
-                    globalSpineIndex: index,
-                    removeParagraphIndents: removeIndents,
-                    collapseSpacerParagraphs: collapseSpacers,
-                    ao3Order: ao3Order,
-                    hideStandardAO3Afterword: hideAfterword
-                )
+                let html = try archivePool.withArchive(for: workParser.epubURL) { archive in
+                    try workParser.html(
+                        for: item,
+                        userCSS: combinedCSS,
+                        globalSpineIndex: index,
+                        removeParagraphIndents: removeIndents,
+                        collapseSpacerParagraphs: collapseSpacers,
+                        ao3Order: ao3Order,
+                        hideStandardAO3Afterword: hideAfterword,
+                        archive: archive
+                    )
+                }
                 guard !Task.isCancelled else { return }
                 await MainActor.run { [weak self] in
                     guard let self, !self.isTornDown, self.renderGeneration == generation, self.currentMode == .paginated else { return }
@@ -558,9 +596,29 @@ extension ReaderViewController {
     /// Invariant 8, this call needs no return value, so completionHandler is
     /// nil.
     func applyCosmeticCSSUpdate() {
-        let declarations = ReaderPreferences.shared.cssVariableDeclarations
+        let prefs = ReaderPreferences.shared
+        let declarations = prefs.cssVariableDeclarations
+        let geometryKey = [
+            prefs.fontFamily,
+            "\(prefs.fontSize)",
+            "\(prefs.lineHeight)",
+            "\(prefs.paragraphSpacing)",
+            "\(prefs.paddingH)",
+            "\(prefs.paddingV)",
+            "\(prefs.maxWidth)",
+            "\(prefs.paragraphIndent)",
+            prefs.textAlignment.rawValue
+        ].joined(separator: "|")
+        let geometryChanged = lastCosmeticGeometryKey != nil && lastCosmeticGeometryKey != geometryKey
+        lastCosmeticGeometryKey = geometryKey
         guard let data = try? JSONEncoder().encode(declarations),
               let jsStringLiteral = String(data: data, encoding: .utf8) else { return }
+        let refreshJS = geometryChanged
+            ? """
+            if (window.ambrosiaRefreshColumnCount) { window.ambrosiaRefreshColumnCount(); }
+            if (window.ambrosiaInvalidateSectionCache) { window.ambrosiaInvalidateSectionCache(); }
+            """
+            : ""
         let js = """
         (function() {
             var style = document.getElementById('ambrosia-vars');
@@ -570,9 +628,7 @@ extension ReaderViewController {
                 document.head.appendChild(style);
             }
             style.textContent = ':root {' + \(jsStringLiteral) + '}';
-            if (window.ambrosiaRefreshColumnCount) {
-                window.ambrosiaRefreshColumnCount();
-            }
+            \(refreshJS)
         })();
         """
         webView.evaluateJavaScript(js, completionHandler: nil)

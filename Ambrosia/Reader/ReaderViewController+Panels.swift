@@ -316,6 +316,7 @@ extension ReaderViewController {
     /// for `.singleBook` every entry's `workTitle` is nil and the sidebar
     /// renders a flat list, identical to a standalone read.
     var globalTOC: [TOCPanelEntry] {
+        if let cached = cachedGlobalTOC { return cached }
         guard !workParsers.isEmpty else { return [] }
         var seriesWorks: [CalibreBook]?
         if case .series(let series) = target { seriesWorks = series.works }
@@ -337,6 +338,7 @@ extension ReaderViewController {
                 ))
             }
         }
+        cachedGlobalTOC = result
         return result
     }
 

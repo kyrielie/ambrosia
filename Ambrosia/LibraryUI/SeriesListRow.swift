@@ -78,12 +78,19 @@ struct SeriesListRow: View, Equatable {
     var onShowCollectionPicker: (() -> Void)?
     var includeContextMenu: Bool = true
     var secondaryTextColor: Color = .secondary
+    var likedColor: Color = ThemePaletteStore.shared.likedColor
+    var readLaterColor: Color = ThemePaletteStore.shared.readLaterColor
     var summaryLineLimit: Int = 10
     var maxVisibleTags: Int = 30
     var showRowStats: Bool = true
 
     @State private var showIndex = false
     @State private var showCollectionPicker = false
+    @State private var optimisticLikeState: SeriesLikeState?
+    @State private var optimisticReadLaterState: SeriesLikeState?
+
+    private var effectiveLikeState: SeriesLikeState { optimisticLikeState ?? likeState }
+    private var effectiveReadLaterState: SeriesLikeState { optimisticReadLaterState ?? readLaterState }
 
     // Closures are excluded (functions aren't Equatable); everything that
     // actually varies the rendered content is included. Mirrors BookListRow's
@@ -97,6 +104,8 @@ struct SeriesListRow: View, Equatable {
             && lhs.activeCollectionID  == rhs.activeCollectionID
             && lhs.isSelected          == rhs.isSelected
             && lhs.secondaryTextColor  == rhs.secondaryTextColor
+            && lhs.likedColor          == rhs.likedColor
+            && lhs.readLaterColor      == rhs.readLaterColor
             && lhs.summaryLineLimit    == rhs.summaryLineLimit
             && lhs.maxVisibleTags      == rhs.maxVisibleTags
             && lhs.showRowStats        == rhs.showRowStats
@@ -136,36 +145,42 @@ struct SeriesListRow: View, Equatable {
                     .help(series.missingIndices.isEmpty ? "Show series index" : "Missing works")
                     .accessibilityLabel(series.missingIndices.isEmpty ? "Show series index" : "Missing works")
                 }
-                Button(action: onLikeToggle) {
-                    Image(systemName: likeState == .none ? "heart" : "heart.fill")
+                Button {
+                    optimisticLikeState = effectiveLikeState == .full ? .none : .full
+                    onLikeToggle()
+                } label: {
+                    Image(systemName: effectiveLikeState == .none ? "heart" : "heart.fill")
                         .font(.system(size: 14))
                         .foregroundStyle(
-                            likeState == .full
-                                ? ThemePaletteStore.shared.likedColor
-                                : (likeState == .partial ? ThemePaletteStore.shared.likedColor.opacity(0.55) : Color.secondary)
+                            effectiveLikeState == .full
+                                ? likedColor
+                                : (effectiveLikeState == .partial ? likedColor.opacity(0.55) : Color.secondary)
                         )
                         .frame(width: 24, height: 24)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
                 .disabled(!series.isFlaggable)
-                .help(likeState == .full ? "Unlike Series" : "Like Series")
-                .accessibilityLabel(likeState == .full ? "Unlike Series" : "Like Series")
-                Button(action: onReadLaterToggle) {
-                    Image(systemName: readLaterState == .none ? "bookmark" : "bookmark.fill")
+                .help(effectiveLikeState == .full ? "Unlike Series" : "Like Series")
+                .accessibilityLabel(effectiveLikeState == .full ? "Unlike Series" : "Like Series")
+                Button {
+                    optimisticReadLaterState = effectiveReadLaterState == .full ? .none : .full
+                    onReadLaterToggle()
+                } label: {
+                    Image(systemName: effectiveReadLaterState == .none ? "bookmark" : "bookmark.fill")
                         .font(.system(size: 14))
                         .foregroundStyle(
-                            readLaterState == .full
-                                ? ThemePaletteStore.shared.readLaterColor
-                                : (readLaterState == .partial ? ThemePaletteStore.shared.readLaterColor.opacity(0.55) : Color.secondary)
+                            effectiveReadLaterState == .full
+                                ? readLaterColor
+                                : (effectiveReadLaterState == .partial ? readLaterColor.opacity(0.55) : Color.secondary)
                         )
                         .frame(width: 24, height: 24)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
                 .disabled(!series.isFlaggable)
-                .help(readLaterState == .full ? "Remove Series from Read Later" : "Add Series to Read Later")
-                .accessibilityLabel(readLaterState == .full ? "Remove Series from Read Later" : "Add Series to Read Later")
+                .help(effectiveReadLaterState == .full ? "Remove Series from Read Later" : "Add Series to Read Later")
+                .accessibilityLabel(effectiveReadLaterState == .full ? "Remove Series from Read Later" : "Add Series to Read Later")
             }
             Text(series.displayAuthors)
                 .font(.subheadline)
@@ -196,6 +211,16 @@ struct SeriesListRow: View, Equatable {
                     .onTapGesture(count: 2, perform: onOpen)
             }
         }
+        .onChange(of: series.id) { _, _ in
+            optimisticLikeState = nil
+            optimisticReadLaterState = nil
+        }
+        .onChange(of: likeState) { _, newState in
+            optimisticLikeState = newState
+        }
+        .onChange(of: readLaterState) { _, newState in
+            optimisticReadLaterState = newState
+        }
 
         if includeContextMenu {
             content
@@ -212,10 +237,15 @@ struct SeriesListRow: View, Equatable {
                         AppDelegate.shared?.revealInFinder(books: series.works)
                     }
                     Divider()
-                    Button(likeState == .full ? "Unlike Series" : "Like Series", action: onLikeToggle)
+                    Button(effectiveLikeState == .full ? "Unlike Series" : "Like Series") {
+                        optimisticLikeState = effectiveLikeState == .full ? .none : .full
+                        onLikeToggle()
+                    }
                         .disabled(!series.isFlaggable)
-                    Button(readLaterState == .full ? "Remove Series from Read Later" : "Add Series to Read Later",
-                           action: onReadLaterToggle)
+                    Button(effectiveReadLaterState == .full ? "Remove Series from Read Later" : "Add Series to Read Later") {
+                        optimisticReadLaterState = effectiveReadLaterState == .full ? .none : .full
+                        onReadLaterToggle()
+                    }
                         .disabled(!series.isFlaggable)
                     Button("Mark Series as Read", action: onMarkRead)
                     Button("Reset Series Reading Progress", action: onResetProgress)

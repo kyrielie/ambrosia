@@ -109,6 +109,9 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
     /// Flattens workParsers' spines into one global ordering. Rebuilt once,
     /// whenever workParsers changes (i.e. in loadEPUB()).
     var spineMap = SeriesSpineMap(workIDs: [], spineCounts: [])
+    let archivePool = EPUBArchivePool()
+    var cachedGlobalTOC: [TOCPanelEntry]?
+    var lastCosmeticGeometryKey: String?
     /// Optional host callback (used by Email Split View) to open another local work in place
     /// instead of spawning a detached reader window when clicking AO3 or inline series links.
     var onRequestOpenLocalBook: ((CalibreBook) -> Void)?
@@ -423,6 +426,7 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
                 self.paginationEngine?.scrollToOffset(offset)
             }
             if let query = self.pendingSearchTerm, !query.isEmpty {
+                self.pendingSearchTerm = nil
                 let config = WKFindConfiguration()
                 config.caseSensitive = false
                 config.wraps = true
@@ -597,8 +601,22 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
         cosmeticCSSDebounce.cancel()
         searchDebounceTimer?.invalidate()
         searchDebounceTimer = nil
+        prefsCancellables.removeAll()
+        inputMonitor.removeAll()
+        sidebarAppearanceSync?.stop()
+        sidebarAppearanceSync = nil
+        tocAppearanceSync?.stop()
+        tocAppearanceSync = nil
+        sidebarPanel?.close()
+        sidebarPanel = nil
+        tocPanel?.close()
+        tocPanel = nil
+        annotationPopover?.close()
+        annotationPopover = nil
         removeReaderWindowObservers()
         removeTOCWindowObservers()
+        archivePool.removeAll()
+        cachedGlobalTOC = nil
         webView.stopLoading()
         webView.navigationDelegate = nil
         webView.configuration.userContentController.removeAllScriptMessageHandlers()
@@ -1041,18 +1059,23 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
     @objc func toggleLikeCurrentWork(_ sender: Any?) {
         guard let session = AppDelegate.shared?.session else { return }
         CollectionAssignment.toggleLiked(calibreIDs: [activeCalibreID], session: session)
+        (view.window?.windowController as? ReaderWindowController)?.updateToolbarState()
+        AppDelegate.shared?.updateReaderMenuState()
     }
 
     /// Toggles Read Later on whichever work is currently on screen.
     @objc func toggleReadLaterCurrentWork(_ sender: Any?) {
         guard let session = AppDelegate.shared?.session else { return }
         CollectionAssignment.toggleReadLater(calibreIDs: [activeCalibreID], session: session)
+        (view.window?.windowController as? ReaderWindowController)?.updateToolbarState()
+        AppDelegate.shared?.updateReaderMenuState()
     }
 
     @objc func toggleLikeCurrentSeries(_ sender: Any?) {
         guard case .series(let series) = target,
               let session = AppDelegate.shared?.session else { return }
         CollectionAssignment.toggleLiked(series: series, session: session)
+        (view.window?.windowController as? ReaderWindowController)?.updateToolbarState()
         AppDelegate.shared?.updateReaderMenuState()
     }
 
@@ -1060,6 +1083,7 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
         guard case .series(let series) = target,
               let session = AppDelegate.shared?.session else { return }
         CollectionAssignment.toggleReadLater(series: series, session: session)
+        (view.window?.windowController as? ReaderWindowController)?.updateToolbarState()
         AppDelegate.shared?.updateReaderMenuState()
     }
 
