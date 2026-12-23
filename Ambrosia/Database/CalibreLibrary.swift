@@ -72,6 +72,8 @@ actor CalibreLibrary {
     /// `LibraryVisibilityPolicy.duplicateLoserIDs` when the "Deduplicate
     /// books" preference is on.
     private(set) var duplicateLoserIDCache: Set<Int> = []
+    private var anthologyIDCache: Set<Int>?
+    private var ao3PublisherIDCache: Set<Int>?
 
     /// In-memory cache for fast, nonisolated autocomplete suggestions across tags, authors, and series.
     nonisolated let suggestionStore = SuggestionStore()
@@ -139,6 +141,8 @@ actor CalibreLibrary {
         pageCache.removeAll()
         countCache.removeAll()
         groupAwareCountCache.removeAll()
+        anthologyIDCache = nil
+        ao3PublisherIDCache = nil
         invalidateSortedIDs()
     }
 
@@ -346,44 +350,57 @@ actor CalibreLibrary {
     }
 
     func anthologyBookIDs() -> Set<Int> {
+        if let cached = anthologyIDCache {
+            return cached
+        }
         // Cheap SQL prefilter: loose, unanchored candidate net over the raw HTML
-        // comment column. Comment blobs are large, so we don't want to fetch every
-        // one — this LIKE is still a cheap single-column scan.
-        let rows = (try? db.prepare(
+        // comment column, streamed row-by-row to avoid materializing large blobs.
+        var result = Set<Int>()
+        if let stmt = try? db.prepare(
             """
             SELECT book, text
             FROM comments
             WHERE LOWER(text) LIKE '%anthology%'
             """
-        ).map { $0 }) ?? []
-        var result = Set<Int>()
-        for row in rows {
-            guard let text = row[1] as? String else { continue }
-            let bookID: Int?
-            if let value = row[0] as? Int64 { bookID = Int(value) } else { bookID = row[0] as? Int }
-            guard let id = bookID else { continue }
-            // Real, accurate check against HTML-stripped text, using the same
-            // anchored detector CalibreBook.isDescriptionAnthology uses, so the
-            // two checks can never drift apart.
-            if AnthologyDetector.isAnthology(rawComment: text) {
-                result.insert(id)
+        ) {
+            defer { stmt.reset() }
+            while let row = try? stmt.failableNext() {
+                guard let text = row[1] as? String else { continue }
+                let bookID: Int?
+                if let value = row[0] as? Int64 { bookID = Int(value) } else { bookID = row[0] as? Int }
+                guard let id = bookID else { continue }
+                if AnthologyDetector.isAnthology(rawComment: text) {
+                    result.insert(id)
+                }
             }
         }
+        anthologyIDCache = result
         return result
     }
 
     func ao3PublisherBookIDs() -> Set<Int> {
+        if let cached = ao3PublisherIDCache {
+            return cached
+        }
         let sql = """
         SELECT bpl.book
         FROM books_publishers_link bpl
         JOIN publishers p ON p.id = bpl.publisher
         WHERE TRIM(p.name) = 'Archive of Our Own'
         """
-        let rows = (try? db.prepare(sql).map { $0 }) ?? []
-        return Set(rows.compactMap { row in
-            if let value = row[0] as? Int64 { return Int(value) }
-            return row[0] as? Int
-        })
+        var result = Set<Int>()
+        if let stmt = try? db.prepare(sql) {
+            defer { stmt.reset() }
+            while let row = try? stmt.failableNext() {
+                if let value = row[0] as? Int64 {
+                    result.insert(Int(value))
+                } else if let value = row[0] as? Int {
+                    result.insert(value)
+                }
+            }
+        }
+        ao3PublisherIDCache = result
+        return result
     }
 
     // MARK: - §6: Crossover book IDs

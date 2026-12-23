@@ -57,6 +57,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Reopen last used library silently on launch
         VolumeMonitor.shared.startMonitoring(session: session)
+        session.prepareReopenIfNeeded()
         reopenTask = Task { await session.reopenIfNeeded() }
 
         libraryWindowController = LibraryWindowController(

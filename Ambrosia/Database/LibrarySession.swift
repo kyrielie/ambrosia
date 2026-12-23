@@ -38,6 +38,11 @@ final class LibrarySession {
     /// The open library connection. Nil until the user picks a folder.
     private(set) var library: CalibreLibrary?
 
+    /// True while a library open or startup reopen is in flight, preventing
+    /// the UI from flashing the empty "No Library Open" state.
+    private(set) var isOpening: Bool = false
+    @ObservationIgnored private var openGeneration: UInt64 = 0
+
     /// State flags for removable volume disconnects and relocated libraries
     private(set) var isVolumeDisconnected: Bool = false
     private(set) var disconnectedVolumeName: String?
@@ -150,14 +155,15 @@ final class LibrarySession {
         var resolvedLikedSeriesFlags: [Int: SeriesCollectionFlag]
         var resolvedReadLaterSeriesFlags: [Int: SeriesCollectionFlag]
         do {
-            collections = try await collectionStore.collections()
-            membershipByID = try await collectionStore.membershipByCollectionID()
-            currentLiked = try await collectionStore.likedIDs()
-            currentReadLater = Set(try await collectionStore.members(of: SystemCollectionID.readLater))
-            currentExplicitLiked = Set(try await collectionStore.explicitMembers(of: SystemCollectionID.liked))
-            currentExplicitReadLater = Set(try await collectionStore.explicitMembers(of: SystemCollectionID.readLater))
-            resolvedLikedSeriesFlags = try await collectionStore.seriesFlagSnapshot(collectionID: SystemCollectionID.liked)
-            resolvedReadLaterSeriesFlags = try await collectionStore.seriesFlagSnapshot(collectionID: SystemCollectionID.readLater)
+            let bundle = try await collectionStore.snapshotBundle()
+            collections = bundle.collections
+            membershipByID = bundle.membershipByID
+            currentLiked = bundle.likedIDs
+            currentReadLater = bundle.readLaterIDs
+            currentExplicitLiked = bundle.explicitLikedIDs
+            currentExplicitReadLater = bundle.explicitReadLaterIDs
+            resolvedLikedSeriesFlags = bundle.likedSeriesFlags
+            resolvedReadLaterSeriesFlags = bundle.readLaterSeriesFlags
         } catch {
             // Preserve last known good snapshots on transient SQLite errors instead of blanking UI state.
             #if DEBUG
@@ -287,6 +293,19 @@ final class LibrarySession {
         let libraryContentRevision: Int
     }
 
+    private struct PersistedRawBlockedCache: Codable {
+        let rules: [VisibilityRule]
+        let visibilityInputsRevision: Int
+        let fileModified: Int
+        let fileSize: Int
+        let bookCount: Int
+        let maxBookID: Int
+        let maxLastModified: String
+        let blockedIDs: [Int]
+    }
+
+    private static let rawBlockedCacheStateKey = "visibility_raw_blocked_cache_v1"
+
     private var libraryContentRevision: Int = 0
     private var lastVisibilityRecomputeSignature: VisibilityRecomputeSignature?
     private var lastRawVisibilitySignature: RawVisibilitySignature?
@@ -344,17 +363,57 @@ final class LibrarySession {
             let effectiveBlocked = keepInteracted ? cachedRawBlockedIDs.subtracting(protectedIDs) : cachedRawBlockedIDs
             newResult = (effectiveBlocked, protectedMatches.count)
         } else {
-            let inputs = await visibilityWorkInputs()
-            let tagExpansions = await TagExpansionResolver.visibilityTagExpansions(for: rules, metaDB: metaDB)
-            let rawBlocked = await Task.detached(priority: .userInitiated) {
-                VisibilityRuleEngine.evaluateBlockedIDs(
-                    works: inputs,
-                    rules: rules,
-                    protectedIDs: [],
-                    keepInteractedWorksVisible: false,
-                    tagExpansions: tagExpansions
-                ).blockedIDs
-            }.value
+            let fingerprint = await expectedLibrary?.libraryFingerprint()
+            let cachedPersistedRaw: Set<Int>? = await {
+                guard let fingerprint,
+                      let rawJSON = await metaDB?.libraryState(Self.rawBlockedCacheStateKey),
+                      let data = rawJSON.data(using: .utf8),
+                      let decoded = try? JSONDecoder().decode(PersistedRawBlockedCache.self, from: data),
+                      decoded.visibilityInputsRevision == metaRevision,
+                      decoded.fileModified == fingerprint.fileModified,
+                      decoded.fileSize == fingerprint.fileSize,
+                      decoded.bookCount == fingerprint.bookCount,
+                      decoded.maxBookID == fingerprint.maxBookID,
+                      decoded.maxLastModified == fingerprint.maxLastModified,
+                      decoded.rules == enabledRules else {
+                    return nil
+                }
+                return Set(decoded.blockedIDs)
+            }()
+
+            let rawBlocked: Set<Int>
+            if let cachedPersistedRaw {
+                rawBlocked = cachedPersistedRaw
+            } else {
+                let inputs = await visibilityWorkInputs()
+                let tagExpansions = await TagExpansionResolver.visibilityTagExpansions(for: rules, metaDB: metaDB)
+                rawBlocked = await Task.detached(priority: .userInitiated) {
+                    VisibilityRuleEngine.evaluateBlockedIDs(
+                        works: inputs,
+                        rules: rules,
+                        protectedIDs: [],
+                        keepInteractedWorksVisible: false,
+                        tagExpansions: tagExpansions
+                    ).blockedIDs
+                }.value
+
+                if let fingerprint, let metaDB = self.metaDB, self.library === expectedLibrary {
+                    let payload = PersistedRawBlockedCache(
+                        rules: enabledRules,
+                        visibilityInputsRevision: metaRevision,
+                        fileModified: fingerprint.fileModified,
+                        fileSize: fingerprint.fileSize,
+                        bookCount: fingerprint.bookCount,
+                        maxBookID: fingerprint.maxBookID,
+                        maxLastModified: fingerprint.maxLastModified,
+                        blockedIDs: Array(rawBlocked)
+                    )
+                    if let data = try? JSONEncoder().encode(payload),
+                       let text = String(data: data, encoding: .utf8) {
+                        try? await metaDB.setLibraryState(Self.rawBlockedCacheStateKey, text)
+                    }
+                }
+            }
 
             guard self.library === expectedLibrary,
                   self.cachedVisibilityRules == rules,
@@ -528,7 +587,9 @@ final class LibrarySession {
     private func loadLastView(url: URL) async -> LastViewState? {
         guard LastViewStore.restoreLastView else { return nil }
         let names: Set<String>?
-        if let collectionStore, let rows = try? await collectionStore.collections() {
+        if !collectionMembershipByName.isEmpty {
+            names = Set(collectionMembershipByName.keys)
+        } else if let collectionStore, let rows = try? await collectionStore.collections() {
             names = Set(rows.map(\.name))
         } else {
             names = nil
@@ -838,10 +899,27 @@ final class LibrarySession {
 
     // MARK: - Opening / closing
 
+    /// Synchronously marks `isOpening` before `showWindow(nil)` when a saved library
+    /// path will be reopened on launch, preventing a flash of the empty library screen.
+    func prepareReopenIfNeeded() {
+        guard library == nil,
+              let path = LibraryRegistry.shared.activePath,
+              !path.isEmpty else { return }
+        isOpening = true
+    }
+
     /// Open a Calibre library at the given URL.
     func open(url: URL) async {
         let openSignpost = LaunchSignposts.begin("LibrarySession.open")
-        defer { LaunchSignposts.end("LibrarySession.open", openSignpost) }
+        openGeneration &+= 1
+        let myOpenGeneration = openGeneration
+        isOpening = true
+        defer {
+            if openGeneration == myOpenGeneration {
+                isOpening = false
+            }
+            LaunchSignposts.end("LibrarySession.open", openSignpost)
+        }
         if let prevPath = activePath, prevPath != url.path {
             ReaderWindowController.closeAllWindows()
             AppDelegate.shared?.libraryWindowController?.libraryViewController?.activeEmailVC?.clearSelectionForLibrarySwitch()
@@ -867,8 +945,12 @@ final class LibrarySession {
         lastVisibilityRecomputeSignature = nil
         installActivationObserverIfNeeded()
         do {
-            let newLibrary = try CalibreLibrary(root: url)
-            let newMetaDB = try AmbrosiaMetaDB(libraryURL: url)
+            let (newLibrary, newMetaDB) = try await Task.detached(priority: .userInitiated) {
+                let cal = try CalibreLibrary(root: url)
+                let meta = try AmbrosiaMetaDB(libraryURL: url)
+                return (cal, meta)
+            }.value
+            guard openGeneration == myOpenGeneration else { return }
             library    = newLibrary
             metaDB = newMetaDB
             collectionStore = CollectionStore(db: newMetaDB)
@@ -983,26 +1065,17 @@ final class LibrarySession {
     /// before the first list load.
     private func loadAO3MetaCaches(library: CalibreLibrary, metaDB: AmbrosiaMetaDB) async {
         let bulkSignpost = LaunchSignposts.begin("refreshAO3MetaCaches.bulkLoads")
-        async let wordCounts = metaDB.allAO3WordCounts()
-        async let kudos = metaDB.allAO3Kudos()
-        async let dates = metaDB.allAO3Dates()
-        async let crossoverIDs = metaDB.allCrossoverBookIDs()
-        async let workIDs = metaDB.allAO3WorkIDs()
-        let resolvedWordCounts = await wordCounts
-        let resolvedKudos = await kudos
-        let resolvedDates = await dates
-        let resolvedCrossoverIDs = await crossoverIDs
-        let resolvedWorkIDs = await workIDs
+        let snapshot = await metaDB.allAO3MetaCacheSnapshot()
         LaunchSignposts.end("refreshAO3MetaCaches.bulkLoads", bulkSignpost)
         guard self.library === library else { return }
         let pushSignpost = LaunchSignposts.begin("refreshAO3MetaCaches.pushToLibrary")
-        self.hasKudosData = !resolvedKudos.isEmpty
+        self.hasKudosData = !snapshot.kudos.isEmpty
         await library.updateAO3MetaCaches(
-            wordCounts: resolvedWordCounts,
-            kudos: resolvedKudos,
-            dates: resolvedDates,
-            crossoverIDs: resolvedCrossoverIDs,
-            workIDs: resolvedWorkIDs
+            wordCounts: snapshot.wordCounts,
+            kudos: snapshot.kudos,
+            dates: snapshot.dates,
+            crossoverIDs: snapshot.crossoverIDs,
+            workIDs: snapshot.workIDs
         )
         LaunchSignposts.end("refreshAO3MetaCaches.pushToLibrary", pushSignpost)
     }
@@ -1467,7 +1540,11 @@ final class LibrarySession {
     func reopenIfNeeded() async {
         guard library == nil,
               let path = LibraryRegistry.shared.activePath,
-              !path.isEmpty else { return }
+              !path.isEmpty else {
+            isOpening = false
+            return
+        }
+        isOpening = true
         let url = URL(fileURLWithPath: path)
         if LibraryRegistry.shared.isValid(path) {
             await open(url: url)
@@ -1489,12 +1566,14 @@ final class LibrarySession {
             let volName = comps[2]
             let volURL = URL(fileURLWithPath: "/Volumes/\(volName)")
             if !FileManager.default.fileExists(atPath: volURL.path) {
+                isOpening = false
                 isVolumeDisconnected = true
                 disconnectedVolumeName = volName
                 return
             }
         }
 
+        isOpening = false
         isLibraryMissing = true
         missingLibraryName = url.lastPathComponent
     }
@@ -2017,7 +2096,9 @@ final class LibrarySession {
         }
         trackBackgroundTask(task)
     }
+}
 
+extension LibrarySession {
     private func seedCalibreSeriesCache(seriesSyncGeneration: Int? = nil) {
         let generation = seriesSyncGeneration ?? beginCoordinatedSeriesSync(awaiting: 1)
         guard let library, let metaDB else {

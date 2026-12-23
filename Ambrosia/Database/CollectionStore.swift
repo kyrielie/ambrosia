@@ -546,6 +546,84 @@ actor CollectionStore {
         }
     }
 
+    struct CollectionSnapshotBundle: Sendable {
+        let collections: [CollectionRow]
+        let membershipByID: [String: Set<Int>]
+        let likedIDs: Set<Int>
+        let readLaterIDs: Set<Int>
+        let explicitLikedIDs: Set<Int>
+        let explicitReadLaterIDs: Set<Int>
+        let likedSeriesFlags: [Int: SeriesCollectionFlag]
+        let readLaterSeriesFlags: [Int: SeriesCollectionFlag]
+    }
+
+    /// Reads all collection snapshot sets needed by `LibrarySession.refreshCollectionSnapshots()`
+    /// while avoiding duplicate full scans of `effective_collection_members` / `collection_members`.
+    func snapshotBundle() async throws -> CollectionSnapshotBundle {
+        let hasFlags = try await db.hasSeriesFlags()
+        let allCollections = try await collections()
+        let source = hasFlags ? "effective_collection_members" : "collection_members"
+        let membershipRows = try await db.prepare(
+            """
+            SELECT collection_id, calibre_id
+            FROM \(source)
+            ORDER BY collection_id
+            """
+        )
+        let membershipByID = membershipRows.reduce(into: [String: Set<Int>]()) { partial, row in
+            guard let id = row[safe: 0] as? String else { return }
+            let calibreID = (row[safe: 1] as? Int64).map(Int.init) ?? (row[safe: 1] as? Int)
+            guard let calibreID else { return }
+            partial[id, default: []].insert(calibreID)
+        }
+        let liked = membershipByID[SystemCollectionID.liked] ?? []
+        let readLater = membershipByID[SystemCollectionID.readLater] ?? []
+        if !hasFlags {
+            return CollectionSnapshotBundle(
+                collections: allCollections,
+                membershipByID: membershipByID,
+                likedIDs: liked,
+                readLaterIDs: readLater,
+                explicitLikedIDs: liked,
+                explicitReadLaterIDs: readLater,
+                likedSeriesFlags: [:],
+                readLaterSeriesFlags: [:]
+            )
+        }
+        let explicitRows = try await db.prepare(
+            """
+            SELECT collection_id, calibre_id
+            FROM collection_members
+            WHERE collection_id IN (?, ?)
+            """,
+            [SystemCollectionID.liked, SystemCollectionID.readLater]
+        )
+        var explicitLiked: Set<Int> = []
+        var explicitReadLater: Set<Int> = []
+        for row in explicitRows {
+            guard let cid = row[safe: 0] as? String else { continue }
+            let bookID = (row[safe: 1] as? Int64).map(Int.init) ?? (row[safe: 1] as? Int)
+            guard let bookID else { continue }
+            if cid == SystemCollectionID.liked {
+                explicitLiked.insert(bookID)
+            } else if cid == SystemCollectionID.readLater {
+                explicitReadLater.insert(bookID)
+            }
+        }
+        let likedFlags = try await seriesFlagSnapshot(collectionID: SystemCollectionID.liked)
+        let readLaterFlags = try await seriesFlagSnapshot(collectionID: SystemCollectionID.readLater)
+        return CollectionSnapshotBundle(
+            collections: allCollections,
+            membershipByID: membershipByID,
+            likedIDs: liked,
+            readLaterIDs: readLater,
+            explicitLikedIDs: explicitLiked,
+            explicitReadLaterIDs: explicitReadLater,
+            likedSeriesFlags: likedFlags,
+            readLaterSeriesFlags: readLaterFlags
+        )
+    }
+
     func membershipByCollectionID() async throws -> [String: Set<Int>] {
         let hasFlags = try await db.hasSeriesFlags()
         let readSignpost = LaunchSignposts.begin(hasFlags ? "collection.byID.effectiveView" : "collection.byID.explicitRows")

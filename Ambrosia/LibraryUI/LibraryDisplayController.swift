@@ -135,6 +135,7 @@ final class LibraryDisplayController {
         self.lastObservedGroupBySeries = toolbarState.groupBySeries
         self.lastObservedFilterExpression = toolbarState.filterExpression
         self.lastObservedReloadToken = toolbarState.activeFilterResult?.reloadToken
+        self.lastObservedLibraryHash = session.isOpen ? session.activeLibraryHash : nil
 
         startObserving()
         if session.isOpen {
@@ -269,9 +270,17 @@ final class LibraryDisplayController {
         }
         let currentToken = toolbarState.activeFilterResult?.reloadToken
         if currentToken != lastObservedReloadToken {
+            let hadPreviousToken = lastObservedReloadToken != nil
             lastObservedReloadToken = currentToken
             if let currentToken, currentToken != lastHandledReloadToken {
                 lastHandledReloadToken = currentToken
+                offsetState.resetForNewFilter()
+                scheduleLoadPage()
+            } else if currentToken == nil && hadPreviousToken && lastHandledReloadToken != nil {
+                lastHandledReloadToken = nil
+                filteredCount = nil
+                visibleTotalCount = nil
+                cachedFilterTagExpansions = [:]
                 offsetState.resetForNewFilter()
                 scheduleLoadPage()
             }
@@ -432,7 +441,7 @@ final class LibraryDisplayController {
                 self.lastObservedHideBlocked = hideBlocked
                 self.lastObservedKeepInteracted = keepInteracted
 
-                if self.session.snapshotsReady {
+                if self.session.snapshotsReady && self.lastObservedLibraryHash == self.session.activeLibraryHash {
                     if snapshotPrefChanged {
                         await self.refreshVisibilitySnapshots()
                     } else if keepInteractedChanged {
@@ -548,7 +557,11 @@ final class LibraryDisplayController {
                 }
 
                 if !self.applyRestoredLastViewIfNeeded() {
-                    Task { await self.refreshVisibilitySnapshots(resetPage: isNewLibrary) }
+                    if self.toolbarState.filterExpression.hasCompleteRules {
+                        self.applyFilterRules(resetPage: isNewLibrary)
+                    } else {
+                        self.scheduleLoadPage()
+                    }
                 }
             }
             .store(in: &cancellables)
@@ -714,14 +727,29 @@ final class LibraryDisplayController {
         filterComputeTask = nil
         filterCountTask?.cancel()
         filterCountTask = nil
+        searchCountTask?.cancel()
+        searchCountTask = nil
         fullTextTask?.cancel()
         fullTextTask = nil
+        debouncer.cancel()
+        filteredCount = nil
+        visibleTotalCount = nil
+        cachedFilterTagExpansions = [:]
+        toolbarState.clearPendingFullTextSearch()
+        if activeFullTextPhrase != nil {
+            let updatedSearch = SearchQueryParser.removingFulltext(from: toolbarState.searchText)
+            toolbarState.searchText = updatedSearch
+            lastObservedSearchText = updatedSearch
+        }
         toolbarState.filterExpression = FilterExpression()
         lastObservedFilterExpression = toolbarState.filterExpression
         toolbarState.activeFilterResult = nil
         lastHandledReloadToken = nil
         lastObservedReloadToken = nil
+        lastObservedSortField = toolbarState.sortField
+        lastObservedAscending = toolbarState.ascending
         toolbarState.cancelLibraryFilterApplication()
+        pinCollectionSnapshot()
         offsetState.resetForNewFilter()
         scheduleLoadPage()
     }
@@ -803,7 +831,15 @@ final class LibraryDisplayController {
         }
 
         guard toolbarState.filterExpression.hasCompleteRules else {
+            filteredCount = nil
+            visibleTotalCount = nil
+            cachedFilterTagExpansions = [:]
+            toolbarState.clearPendingFullTextSearch()
             toolbarState.activeFilterResult = nil
+            lastHandledReloadToken = nil
+            lastObservedReloadToken = nil
+            lastObservedSortField = toolbarState.sortField
+            lastObservedAscending = toolbarState.ascending
             toolbarState.cancelLibraryFilterApplication()
             if resetPage { offsetState.resetForNewFilter() }
             scheduleLoadPage()
@@ -1697,7 +1733,9 @@ final class LibraryDisplayController {
             return (ranking, badges)
         }
     }
+}
 
+extension LibraryDisplayController {
     private func computeSearchMatchBadges(
         query: SearchQuery,
         fused: [HybridSearchResult]? = nil,

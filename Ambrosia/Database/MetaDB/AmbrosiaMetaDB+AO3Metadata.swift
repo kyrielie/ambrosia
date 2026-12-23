@@ -722,6 +722,68 @@ extension AmbrosiaMetaDB {
     // and pushes the results into `CalibreLibrary`'s in-memory caches via
     // `updateAO3MetaCaches`.
 
+    struct AO3MetaCacheSnapshot: Sendable {
+        let wordCounts: [Int: Int]
+        let kudos: [Int: Int]
+        let dates: [Int: (published: String?, updated: String?)]
+        let crossoverIDs: Set<Int>
+        let workIDs: [Int: String]
+    }
+
+    /// Loads all five AO3 bulk caches in a single streaming pass over `book_index`
+    /// and `ao3_metadata` instead of five separate full-table scans.
+    func allAO3MetaCacheSnapshot() -> AO3MetaCacheSnapshot {
+        var wordCounts: [Int: Int] = [:]
+        var kudos: [Int: Int] = [:]
+        var dates: [Int: (published: String?, updated: String?)] = [:]
+        var crossoverIDs: Set<Int> = []
+        var workIDs: [Int: String] = [:]
+
+        let indexSQL = "SELECT calibre_id, word_count FROM book_index WHERE word_count IS NOT NULL AND word_count > 0"
+        if let stmt = try? readDB.prepare(indexSQL) {
+            defer { stmt.reset() }
+            while let row = try? stmt.failableNext() {
+                if let id64 = row[0] as? Int64, let wc64 = row[1] as? Int64 {
+                    wordCounts[Int(id64)] = Int(wc64)
+                }
+            }
+        }
+
+        let ao3SQL = """
+            SELECT calibre_id, word_count, kudos_count, published_date, updated_date, ao3_work_id,
+                   CASE WHEN json_valid(fandoms_json) AND json_array_length(fandoms_json) > 1 THEN 1 ELSE 0 END
+            FROM ao3_metadata
+            """
+        if let stmt = try? readDB.prepare(ao3SQL) {
+            defer { stmt.reset() }
+            while let row = try? stmt.failableNext() {
+                guard let id64 = row[0] as? Int64 else { continue }
+                let cid = Int(id64)
+                if let wc64 = row[1] as? Int64 {
+                    wordCounts[cid] = Int(wc64)
+                }
+                if let kc64 = row[2] as? Int64 {
+                    kudos[cid] = Int(kc64)
+                }
+                dates[cid] = (row[3] as? String, row[4] as? String)
+                if let workID = row[5] as? String, !workID.isEmpty {
+                    workIDs[cid] = workID
+                }
+                if let isCrossover = row[6] as? Int64, isCrossover != 0 {
+                    crossoverIDs.insert(cid)
+                }
+            }
+        }
+
+        return AO3MetaCacheSnapshot(
+            wordCounts: wordCounts,
+            kudos: kudos,
+            dates: dates,
+            crossoverIDs: crossoverIDs,
+            workIDs: workIDs
+        )
+    }
+
     func allAO3WordCounts() -> [Int: Int] {
         var result: [Int: Int] = [:]
         // Base: non-AO3 EPUB word counts from book_index

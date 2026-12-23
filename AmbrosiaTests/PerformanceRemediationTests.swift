@@ -137,4 +137,29 @@ final class PerformanceRemediationTests: XCTestCase {
         XCTAssertTrue(first === firstStillCached)
         XCTAssertTrue(cache.matchesRegex(pattern: "^gamma$", in: "GAMMA"))
     }
+
+    @MainActor
+    func testClearAllFiltersResetsFilterStateAndFulltext() {
+        let session = LibrarySession()
+        let toolbarState = LibraryToolbarState()
+        let controller = LibraryDisplayController(session: session, toolbarState: toolbarState)
+
+        var expr = FilterExpression()
+        expr.groups[0].rules = [FilterRule(field: .tag, op: .equals, value: "angst")]
+        toolbarState.filterExpression = expr
+        toolbarState.activeFilterResult = FilterResult(calibreIDs: [1, 2], totalCount: 2)
+        toolbarState.searchText = "fulltext:\"quiet storm\" fluff"
+        toolbarState.pendingFullTextSearch = PendingFullTextSearch(token: UUID(), phrase: "quiet storm", source: .searchText)
+
+        controller.clearAllFilters()
+
+        XCTAssertFalse(toolbarState.filterExpression.hasCompleteRules)
+        XCTAssertNil(toolbarState.activeFilterResult)
+        XCTAssertNil(toolbarState.pendingFullTextSearch)
+        XCTAssertNil(controller.filteredCount)
+        XCTAssertNil(controller.visibleTotalCount)
+        XCTAssertTrue(controller.cachedFilterTagExpansions.isEmpty)
+        XCTAssertNil(controller.activeFullTextPhrase)
+        XCTAssertEqual(toolbarState.searchText.trimmingCharacters(in: .whitespaces), "fluff")
+    }
 }

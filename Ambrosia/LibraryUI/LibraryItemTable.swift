@@ -142,25 +142,37 @@ struct LibraryItemTable<Row: View>: NSViewRepresentable {
             tableView.gridColor = desiredGridColor
         }
 
-        let width = coordinator.effectiveRowWidth()
+        let rawWidth = max(
+            tableView.tableColumns.first?.width ?? 0,
+            scrollView.contentSize.width
+        )
         let itemsChanged = coordinator.items != items
         let layoutChanged = coordinator.layoutVersion != layoutVersion
         let visualChanged = coordinator.contentVersion != contentVersion
-        let widthChanged = LibraryItemTableLayoutMath.shouldInvalidateHeights(
-            previousWidth: coordinator.measuredWidth,
-            newWidth: width
-        )
 
-        if itemsChanged || layoutChanged || widthChanged {
+        if rawWidth <= 1 {
             coordinator.items = items
             coordinator.layoutVersion = layoutVersion
             coordinator.contentVersion = contentVersion
-            coordinator.measuredWidth = width
-            coordinator.precomputeHeights(width: CGFloat(width))
-            tableView.reloadData()
-        } else if visualChanged {
-            coordinator.contentVersion = contentVersion
-            tableView.reloadData()
+            coordinator.measuredWidth = 0
+        } else {
+            let width = coordinator.effectiveRowWidth()
+            let widthChanged = LibraryItemTableLayoutMath.shouldInvalidateHeights(
+                previousWidth: coordinator.measuredWidth,
+                newWidth: width
+            )
+
+            if itemsChanged || layoutChanged || widthChanged {
+                coordinator.items = items
+                coordinator.layoutVersion = layoutVersion
+                coordinator.contentVersion = contentVersion
+                coordinator.measuredWidth = width
+                coordinator.precomputeHeights(width: CGFloat(width))
+                tableView.reloadData()
+            } else if visualChanged {
+                coordinator.contentVersion = contentVersion
+                tableView.reloadData()
+            }
         }
 
         coordinator.syncTableSelection(to: selection)
@@ -229,12 +241,24 @@ struct LibraryItemTable<Row: View>: NSViewRepresentable {
         }
 
         func handleContainerResize() {
-            guard !items.isEmpty else { return }
+            guard !items.isEmpty, let tableView else { return }
+            let rawWidth = max(
+                tableView.tableColumns.first?.width ?? 0,
+                scrollView?.contentSize.width ?? 0
+            )
+            guard rawWidth > 1 else { return }
             let width = effectiveRowWidth()
             guard LibraryItemTableLayoutMath.shouldInvalidateHeights(
                 previousWidth: measuredWidth,
                 newWidth: width
             ) else { return }
+            if measuredWidth == 0 {
+                resizeDebouncer.cancel()
+                measuredWidth = width
+                precomputeHeights(width: CGFloat(width))
+                tableView.reloadData()
+                return
+            }
             resizeDebouncer.schedule { [weak self] in
                 guard let self, let tableView = self.tableView, !self.items.isEmpty else { return }
                 let latestWidth = self.effectiveRowWidth()

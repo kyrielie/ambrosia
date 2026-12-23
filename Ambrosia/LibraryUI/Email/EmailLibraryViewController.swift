@@ -146,11 +146,7 @@ final class EmailLibraryViewController: NSViewController {
             self?.toolbarState.showFilterDrawer = true
         }
         sidebarVC.onClearFilter = { [weak self] in
-            guard let self else { return }
-            self.toolbarState.filterExpression = FilterExpression()
-            self.toolbarState.activeFilterResult = nil
-            self.toolbarState.cancelLibraryFilterApplication()
-            self.displayController.scheduleLoadPage()
+            self?.displayController.clearAllFilters()
         }
         sidebarVC.onContextMenuOpen = { books in
             for book in books {

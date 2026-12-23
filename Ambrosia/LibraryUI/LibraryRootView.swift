@@ -167,6 +167,8 @@ struct LibraryRootView: View {
                 disconnectedVolumeState
             } else if session.isLibraryMissing {
                 missingLibraryState
+            } else if session.isOpening {
+                loadingState
             } else if !session.isOpen {
                 emptyLibraryState
             } else if displayController.books.isEmpty && toolbarState.searchText.isEmpty && !toolbarState.hasActiveFilter {
@@ -1151,8 +1153,7 @@ struct LibraryRootView: View {
             if hasActiveFilters {
                 Button("Clear Filters") {
                     toolbarState.searchText = ""
-                    toolbarState.filterExpression = FilterExpression()
-                    toolbarState.activeFilterResult = nil
+                    displayController.clearAllFilters()
                 }
             }
             Spacer()

@@ -1247,11 +1247,13 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
     }
 
     @objc func clearAllFilters() {
-        toolbarState?.filterExpression = FilterExpression()
-        toolbarState?.activeFilterResult = nil
-        toolbarState?.cancelLibraryFilterApplication()
-        if let lvc = contentViewController as? LibraryViewController {
-            lvc.displayController.scheduleLoadPage()
+        if let lvc = libraryViewController ?? (contentViewController as? LibraryViewController) {
+            lvc.displayController.clearAllFilters()
+        } else {
+            toolbarState?.filterExpression = FilterExpression()
+            toolbarState?.activeFilterResult = nil
+            toolbarState?.clearPendingFullTextSearch()
+            toolbarState?.cancelLibraryFilterApplication()
         }
     }
 
@@ -1515,10 +1517,11 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
                     displayController.applyFilterRules()
                 },
                 onClear: {
-                    toolbarState.filterExpression = FilterExpression()
-                    toolbarState.activeFilterResult = nil
-                    toolbarState.cancelLibraryFilterApplication()
-                    displayController.scheduleLoadPage()
+                    if toolbarState.filterExpression.hasCompleteRules {
+                        displayController.applyFilterRules()
+                    } else {
+                        displayController.clearAllFilters()
+                    }
                 },
                 onDismiss: { [weak self] in
                     self?.toolbarState?.showFilterDrawer = false
