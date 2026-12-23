@@ -281,7 +281,9 @@ struct FilterRuleRow: View {
     let onDelete: () -> Void
 
     @Environment(LibrarySession.self) private var session
+    @Environment(\.colorScheme) private var colorScheme
     @Bindable private var prefs = ReaderPreferences.shared
+    @Bindable private var themeStore = ThemePaletteStore.shared
     @State private var collections: [CollectionRow] = []
     @State private var collectionSearchText = ""
     @State private var showCollectionPicker = false
@@ -327,7 +329,7 @@ struct FilterRuleRow: View {
         }
         .padding(.bottom, rule.regexValidationError == nil ? 0 : 12)
         .padding(.vertical, 3).padding(.horizontal, 6)
-        .background(Color(NSColor.windowBackgroundColor).opacity(0.6))
+        .surfaceBackground(.card, fallback: Color(NSColor.windowBackgroundColor), opacity: 0.6)
         .clipShape(RoundedRectangle(cornerRadius: 5))
         .onAppear {
             normalizeOperator()
@@ -492,24 +494,12 @@ struct FilterRuleRow: View {
         .buttonStyle(.plain)
         .popover(isPresented: $showCollectionPicker, arrowEdge: .bottom) {
             VStack(spacing: 0) {
-                HStack {
-                    Image(systemName: "magnifyingglass")
-                        .foregroundStyle(.secondary)
-                    TextField("Search collections", text: $collectionSearchText)
-                        .textFieldStyle(.plain)
-                        .focused($collectionSearchFocused)
-                    if !collectionSearchText.isEmpty {
-                        Button {
-                            collectionSearchText = ""
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .foregroundStyle(.secondary)
-                        }
-                        .buttonStyle(.borderless)
-                    }
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 8)
+                AmbrosiaSearchField(
+                    placeholder: "Search collections",
+                    text: $collectionSearchText,
+                    style: .plain,
+                    focus: $collectionSearchFocused
+                )
                 Divider()
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
@@ -551,7 +541,7 @@ struct FilterRuleRow: View {
                 Spacer()
                 if isSelected {
                     Image(systemName: "checkmark")
-                        .foregroundStyle(ThemePaletteStore.shared.appAccentPalette.primaryColor)
+                        .foregroundStyle(themeStore.resolvedAccentColor(systemColorScheme: colorScheme))
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

@@ -149,6 +149,14 @@ final class EPUBImportSheetViewModel {
 }
 
 struct EPUBImportConfirmationSheet: View {
+    @Environment(\.colorScheme) private var colorScheme
+    @Bindable private var themeStore = ThemePaletteStore.shared
+    @Bindable private var prefs = ReaderPreferences.shared
+
+    private var resolvedAccent: Color {
+        _ = prefs.libraryAppearanceMode
+        return themeStore.resolvedAccentColor(systemColorScheme: colorScheme)
+    }
     let urls: [URL]
     let session: LibrarySession
     let onDismiss: () -> Void
@@ -272,6 +280,7 @@ struct EPUBImportConfirmationSheet: View {
             }
         }
         .listStyle(.inset(alternatesRowBackgrounds: true))
+        .scrollContentBackground(.hidden)
     }
 
     private func sectionHeader(category: ImportTriageCategory, count: Int) -> some View {
@@ -318,7 +327,7 @@ struct EPUBImportConfirmationSheet: View {
                             .font(.caption2)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
-                            .background(ThemePaletteStore.shared.appAccentPalette.primaryColor.opacity(0.12))
+                            .background(resolvedAccent.opacity(0.12))
                             .clipShape(Capsule())
                     }
                 }

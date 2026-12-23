@@ -202,6 +202,22 @@ extension AmbrosiaMetaDB {
         return keys
     }
 
+    // MARK: - Persisted Library Health Summary
+
+    func savedLibraryHealthSummary() -> LibraryHealthSummary? {
+        LibraryHealthSummary.decode(libraryState(LibraryStateKey.libraryHealthSummary))
+    }
+
+    func saveLibraryHealthSummary(_ summary: LibraryHealthSummary) throws {
+        let encoded = summary.encoded()
+        guard !encoded.isEmpty else { return }
+        try setLibraryState(LibraryStateKey.libraryHealthSummary, encoded)
+    }
+
+    func clearLibraryHealthSummary() throws {
+        try removeLibraryState(LibraryStateKey.libraryHealthSummary)
+    }
+
     // MARK: - Deletion & Re-Extraction Cleanup
     func invalidateAO3Metadata(for calibreID: Int) throws {
         try db.transaction {
@@ -213,6 +229,7 @@ extension AmbrosiaMetaDB {
             try db.run("DELETE FROM book_index WHERE calibre_id = ?", calibreID)
             try invalidateSeriesSeedMarker()
             try removeLibraryState(LibraryStateKey.extractionScanFingerprint)
+            try removeLibraryState(LibraryStateKey.libraryHealthSummary)
         }
         bookTagsRevision &+= 1
         visibilityInputsRevision &+= 1

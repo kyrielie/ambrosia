@@ -524,6 +524,21 @@ final class ThemePaletteStore {
         return Color(nsColor: .windowBackgroundColor)
     }
 
+    func resolvedNSWindowBackground(isDark: Bool) -> NSColor {
+        if let hex = resolvedSurfaceHexSet(isDark: isDark)?.windowBackground,
+           let color = NSColor(cssHex: hex) {
+            return color
+        }
+        return .windowBackgroundColor
+    }
+
+    func resolvedAccentColor(
+        systemColorScheme: ColorScheme,
+        scope: AmbrosiaAppearanceScope = .library
+    ) -> Color {
+        resolvedAccentColor(isDark: scope.isDark(systemColorScheme: systemColorScheme))
+    }
+
     func resolvedListBackground(isDark: Bool) -> Color {
         if let hex = resolvedSurfaceHexSet(isDark: isDark)?.listBackground,
            let color = Color(hex: hex) {
@@ -598,6 +613,140 @@ final class ThemePaletteStore {
     }
 }
 
+enum AmbrosiaAppearanceScope {
+    case library
+    case reader
+
+    @MainActor
+    var resolvedNSAppearance: NSAppearance? {
+        switch self {
+        case .library: return ReaderPreferences.shared.resolvedLibraryNSAppearance
+        case .reader:  return ReaderPreferences.shared.resolvedReaderNSAppearance
+        }
+    }
+
+    @MainActor
+    var resolvedColorScheme: ColorScheme? {
+        switch self {
+        case .library: return ReaderPreferences.shared.resolvedLibraryColorScheme
+        case .reader:  return ReaderPreferences.shared.resolvedReaderColorScheme
+        }
+    }
+
+    @MainActor
+    func isDark(systemColorScheme: ColorScheme) -> Bool {
+        switch self {
+        case .library:
+            switch ReaderPreferences.shared.libraryAppearanceMode {
+            case .system: return systemColorScheme == .dark
+            case .light:  return false
+            case .dark:   return true
+            }
+        case .reader:
+            switch ReaderPreferences.shared.appearanceMode {
+            case .system: return systemColorScheme == .dark
+            case .light:  return false
+            case .dark:   return true
+            }
+        }
+    }
+
+    @MainActor
+    func isDark(for window: NSWindow?) -> Bool {
+        let isSystemDark = {
+            let appearance = window?.effectiveAppearance ?? NSApp?.effectiveAppearance
+            return appearance?.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        }
+        switch self {
+        case .library:
+            switch ReaderPreferences.shared.libraryAppearanceMode {
+            case .light:  return false
+            case .dark:   return true
+            case .system: return isSystemDark()
+            }
+        case .reader:
+            switch ReaderPreferences.shared.appearanceMode {
+            case .light:  return false
+            case .dark:   return true
+            case .system: return isSystemDark()
+            }
+        }
+    }
+}
+
+/// Live AppKit window appearance and OKLCH surface background synchronizer.
+/// Keeps any NSWindow or NSPanel in sync with system dark/light mode changes
+/// as well as live appearance and surface palette edits in Settings.
+@MainActor
+final class AmbrosiaWindowAppearanceSync {
+    private weak var window: NSWindow?
+    private let scope: AmbrosiaAppearanceScope
+    private let applyWindowBackground: Bool
+    private var appAppearanceObservation: NSKeyValueObservation?
+    private var isStopped = false
+
+    init(
+        window: NSWindow,
+        scope: AmbrosiaAppearanceScope = .library,
+        applyWindowBackground: Bool = true
+    ) {
+        self.window = window
+        self.scope = scope
+        self.applyWindowBackground = applyWindowBackground
+        apply()
+        observeSettings()
+        if let app = NSApp {
+            appAppearanceObservation = app.observe(\.effectiveAppearance, options: [.new]) { [weak self] _, _ in
+                Task { @MainActor [weak self] in
+                    self?.apply()
+                }
+            }
+        }
+    }
+
+    deinit {
+        appAppearanceObservation?.invalidate()
+    }
+
+    func stop() {
+        isStopped = true
+        appAppearanceObservation?.invalidate()
+        appAppearanceObservation = nil
+    }
+
+    func apply() {
+        guard !isStopped, let window else { return }
+        window.appearance = scope.resolvedNSAppearance
+        if applyWindowBackground {
+            let isDark = scope.isDark(for: window)
+            window.backgroundColor = ThemePaletteStore.shared.resolvedNSWindowBackground(isDark: isDark)
+        }
+    }
+
+    private func observeSettings() {
+        guard !isStopped, window != nil else { return }
+        withObservationTracking {
+            let prefs = ReaderPreferences.shared
+            switch scope {
+            case .library: _ = prefs.libraryAppearanceMode
+            case .reader:  _ = prefs.appearanceMode
+            }
+            let store = ThemePaletteStore.shared
+            _ = store.seedHue
+            _ = store.tintStrength
+            _ = store.accentHarmony
+            _ = store.surfacePalette
+            _ = store.appAccentPalette
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, !self.isStopped, self.window != nil else { return }
+                self.apply()
+                self.observeSettings()
+            }
+        }
+    }
+}
+
 enum SurfacePaletteRole {
     case window
     case sidebar
@@ -610,17 +759,16 @@ private struct SurfaceBackgroundModifier: ViewModifier {
     let role: SurfacePaletteRole
     let fallback: Color
     let opacity: Double
+    let scope: AmbrosiaAppearanceScope
 
     @Bindable private var themeStore = ThemePaletteStore.shared
     @Bindable private var prefs = ReaderPreferences.shared
     @Environment(\.colorScheme) private var systemColorScheme
 
     private var isDark: Bool {
-        switch prefs.libraryAppearanceMode {
-        case .system: return systemColorScheme == .dark
-        case .light:  return false
-        case .dark:   return true
-        }
+        _ = prefs.libraryAppearanceMode
+        _ = prefs.appearanceMode
+        return scope.isDark(systemColorScheme: systemColorScheme)
     }
 
     private var resolvedColor: Color {
@@ -641,21 +789,99 @@ private struct SurfaceBackgroundModifier: ViewModifier {
     }
 }
 
+private struct AmbrosiaWindowStylingModifier: ViewModifier {
+    let role: SurfacePaletteRole
+    let fallback: Color
+    let scope: AmbrosiaAppearanceScope
+
+    @Bindable private var prefs = ReaderPreferences.shared
+
+    func body(content: Content) -> some View {
+        _ = prefs.libraryAppearanceMode
+        _ = prefs.appearanceMode
+        return content
+            .surfaceBackground(role, fallback: fallback, scope: scope)
+            .appAccentTint(scope: scope)
+            .preferredColorScheme(scope.resolvedColorScheme)
+    }
+}
+
 extension View {
     func surfaceBackground(
         _ role: SurfacePaletteRole,
         fallback: Color = Color(nsColor: .windowBackgroundColor),
-        opacity: Double = 1.0
+        opacity: Double = 1.0,
+        scope: AmbrosiaAppearanceScope = .library
     ) -> some View {
-        modifier(SurfaceBackgroundModifier(role: role, fallback: fallback, opacity: opacity))
+        modifier(SurfaceBackgroundModifier(role: role, fallback: fallback, opacity: opacity, scope: scope))
     }
 
-    func appAccentTint() -> some View {
-        modifier(AppAccentTintModifier())
+    func appAccentTint(scope: AmbrosiaAppearanceScope = .library) -> some View {
+        modifier(AppAccentTintModifier(scope: scope))
+    }
+
+    func ambrosiaWindowStyling(
+        role: SurfacePaletteRole = .window,
+        fallback: Color = Color(nsColor: .windowBackgroundColor),
+        scope: AmbrosiaAppearanceScope = .library
+    ) -> some View {
+        modifier(AmbrosiaWindowStylingModifier(role: role, fallback: fallback, scope: scope))
     }
 
     func filterBarBackground(forcedDark: Bool? = nil) -> some View {
         modifier(FilterBarBackgroundModifier(forcedDark: forcedDark))
+    }
+
+    /// Unified Ambrosia card chrome using `DesignTokens.Radius`, the active
+    /// surface palette card fill, and hairline border.
+    func ambrosiaCard(
+        radius: CGFloat = DesignTokens.Radius.md,
+        bordered: Bool = true,
+        opacity: Double = 1.0,
+        scope: AmbrosiaAppearanceScope = .library
+    ) -> some View {
+        modifier(AmbrosiaCardModifier(radius: radius, bordered: bordered, opacity: opacity, scope: scope))
+    }
+}
+
+private struct AmbrosiaCardModifier: ViewModifier {
+    let radius: CGFloat
+    let bordered: Bool
+    let opacity: Double
+    let scope: AmbrosiaAppearanceScope
+
+    @Bindable private var themeStore = ThemePaletteStore.shared
+    @Bindable private var prefs = ReaderPreferences.shared
+    @Environment(\.colorScheme) private var systemColorScheme
+
+    private var isDark: Bool {
+        _ = prefs.libraryAppearanceMode
+        _ = prefs.appearanceMode
+        return scope.isDark(systemColorScheme: systemColorScheme)
+    }
+
+    private var fillColor: Color {
+        themeStore.hasCustomSurface
+            ? themeStore.resolvedCardBackground(isDark: isDark)
+            : Color(nsColor: .controlBackgroundColor)
+    }
+
+    private var borderColor: Color {
+        themeStore.hasCustomSurface
+            ? themeStore.resolvedHairline(isDark: isDark)
+            : Color(nsColor: .separatorColor).opacity(0.4)
+    }
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        content
+            .background(fillColor.opacity(opacity), in: shape)
+            .clipShape(shape)
+            .overlay {
+                if bordered {
+                    shape.stroke(borderColor, lineWidth: 1)
+                }
+            }
     }
 }
 
@@ -667,11 +893,8 @@ private struct FilterBarBackgroundModifier: ViewModifier {
 
     private var isDark: Bool {
         if let forcedDark { return forcedDark }
-        switch prefs.libraryAppearanceMode {
-        case .system: return systemColorScheme == .dark
-        case .light:  return false
-        case .dark:   return true
-        }
+        _ = prefs.libraryAppearanceMode
+        return AmbrosiaAppearanceScope.library.isDark(systemColorScheme: systemColorScheme)
     }
 
     private var hasSurfacePalette: Bool {
@@ -731,16 +954,15 @@ private struct FilterBarBackgroundModifier: ViewModifier {
 }
 
 private struct AppAccentTintModifier: ViewModifier {
+    let scope: AmbrosiaAppearanceScope
     @Bindable private var themeStore = ThemePaletteStore.shared
     @Bindable private var prefs = ReaderPreferences.shared
     @Environment(\.colorScheme) private var systemColorScheme
 
     private var isDark: Bool {
-        switch prefs.libraryAppearanceMode {
-        case .system: return systemColorScheme == .dark
-        case .light:  return false
-        case .dark:   return true
-        }
+        _ = prefs.libraryAppearanceMode
+        _ = prefs.appearanceMode
+        return scope.isDark(systemColorScheme: systemColorScheme)
     }
 
     func body(content: Content) -> some View {
@@ -842,5 +1064,121 @@ final class AccentIndeterminateBarView: NSView {
         anim.repeatCount = .infinity
         anim.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
         thumbLayer.add(anim, forKey: "slide")
+    }
+}
+
+// MARK: - Shared Custom Search Field
+
+enum AmbrosiaSearchFieldStyle: Sendable {
+    /// Rounded card surface with hairline border for standard sidebars, FTS, and facet browsing.
+    case bordered
+    /// Compact caption-sized rounded surface for dense filter popups.
+    case compact
+    /// Borderless input for popovers that sit directly above a Divider.
+    case plain
+}
+
+/// Shared custom SwiftUI search field used across LibraryUI and Reader sidebars.
+/// Preserves the focus-ring-free HStack style while centralizing Escape-to-clear,
+/// clear-button accessibility, palette scoping, and optional focus/submit/clear hooks.
+struct AmbrosiaSearchField: View {
+    let placeholder: String
+    @Binding var text: String
+    var style: AmbrosiaSearchFieldStyle = .bordered
+    var scope: AmbrosiaAppearanceScope = .library
+    var focus: FocusState<Bool>.Binding?
+    var onSubmit: (() -> Void)?
+    var onClear: (() -> Void)?
+
+    private var iconFont: Font {
+        switch style {
+        case .bordered: return .caption
+        case .compact:  return .caption2
+        case .plain:    return .body
+        }
+    }
+
+    private var textFont: Font {
+        switch style {
+        case .bordered: return .callout
+        case .compact:  return .caption
+        case .plain:    return .body
+        }
+    }
+
+    private var spacing: CGFloat {
+        style == .compact ? 4 : 6
+    }
+
+    private func performClear() {
+        text = ""
+        onClear?()
+    }
+
+    @ViewBuilder
+    private var textField: some View {
+        let base = TextField(placeholder, text: $text)
+            .textFieldStyle(.plain)
+            .font(textFont)
+            .onSubmit {
+                onSubmit?()
+            }
+            .onKeyPress(.escape) {
+                guard !text.isEmpty else { return .ignored }
+                performClear()
+                return .handled
+            }
+
+        if let focus {
+            base.focused(focus)
+        } else {
+            base
+        }
+    }
+
+    var body: some View {
+        let row = HStack(spacing: spacing) {
+            Image(systemName: "magnifyingglass")
+                .font(iconFont)
+                .foregroundStyle(.secondary)
+
+            textField
+
+            if !text.isEmpty {
+                Button {
+                    performClear()
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(iconFont)
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("Clear search")
+                .accessibilityLabel("Clear search")
+            }
+        }
+
+        switch style {
+        case .bordered:
+            row
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .surfaceBackground(.card, fallback: Color(nsColor: .controlBackgroundColor), scope: scope)
+                .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Radius.sm))
+                .overlay(
+                    RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
+                        .stroke(Color.primary.opacity(0.12), lineWidth: 1)
+                )
+        case .compact:
+            row
+                .padding(.horizontal, 6)
+                .padding(.vertical, 3)
+                .surfaceBackground(.card, fallback: Color(nsColor: .controlBackgroundColor), scope: scope)
+                .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Radius.xs))
+        case .plain:
+            row
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+        }
     }
 }

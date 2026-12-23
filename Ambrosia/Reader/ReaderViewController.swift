@@ -186,11 +186,13 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
     var sidebarPanel: NSPanel?
     var sidebarHostingView: NSHostingView<AnnotationSidebarView>?
     var sidebarPanelObservers: [NSObjectProtocol] = []
+    var sidebarAppearanceSync: AmbrosiaWindowAppearanceSync?
 
     // Table of contents sidebar
     var tocPanel: NSPanel?
     var tocHostingView: NSHostingView<TOCSidebarView>?
     var tocPanelObservers: [NSObjectProtocol] = []
+    var tocAppearanceSync: AmbrosiaWindowAppearanceSync?
 
     // Pending annotation captured at mouseup
     var pendingAnnotation: Annotation? {
@@ -239,6 +241,7 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
     let autoSaveDebouncer = DebounceTimer(delay: 2.0)
     var dirtyWorkIDs: Set<Int> = []
     var loadTask: Task<Void, Never>?
+    var isTornDown: Bool = false
     var readingHistorySessionID: Int64?
     var readingHistoryCalibreID: Int?
     var bookStates: [Int: BookState] = [:]
@@ -472,6 +475,7 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
 
     override func viewDidLayout() {
         super.viewDidLayout()
+        guard !isTornDown else { return }
         if !isLayoutReady {
             isLayoutReady = true
             if let pending = pendingSpineLoad {
@@ -512,9 +516,9 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
             return
         }
         resizeDebounce.schedule { [weak self] in
-            guard let self, self.currentMode == .paginated else { return }
+            guard let self, !self.isTornDown, self.currentMode == .paginated else { return }
             self.paginationEngine?.currentFraction { fraction in
-                guard self.currentMode == .paginated else { return }
+                guard !self.isTornDown, self.currentMode == .paginated else { return }
                 #if DEBUG
                 print("[ReaderVC] viewDidLayout: resize reload -> loadSpineItem index=\(self.currentSpineIndex) fraction=\(fraction)")
                 #endif
@@ -550,6 +554,7 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
 
     /// Releases WebKit script message handlers and loaded document memory when the reader is torn down.
     func teardownWebView() {
+        isTornDown = true
         loadTask?.cancel()
         loadTask = nil
         autoSaveDebouncer.cancel()
@@ -565,6 +570,7 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
     // MARK: - WKNavigationDelegate
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard !isTornDown else { return }
         #if DEBUG
         let consoleBridgeJS = """
         (function() {

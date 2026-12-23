@@ -444,7 +444,6 @@ final class FTSSearchViewModel {
 // MARK: - Search Results View
 
 struct FTSSearchResultsView: View {
-    @Environment(\.colorScheme) private var colorScheme
     @Bindable var viewModel: FTSSearchViewModel
     @FocusState private var isSearchFieldFocused: Bool
     @State private var readLaterIDs: Set<Int> = AppDelegate.shared?.session.effectiveReadLaterIDs ?? []
@@ -490,11 +489,7 @@ struct FTSSearchResultsView: View {
     // MARK: - Top Control Bar
 
     private var topControlBar: some View {
-        let isDark = colorScheme == .dark
-        let searchFieldFill = ThemePaletteStore.shared.resolvedSurfaceHexSet(isDark: isDark)
-            .flatMap { Color(hex: $0.searchFieldBackground) }
-            ?? Color(nsColor: .controlBackgroundColor)
-        return HStack(spacing: 10) {
+        HStack(spacing: 10) {
             if viewModel.isSemanticAvailable {
                 Picker("Mode", selection: $viewModel.mode) {
                     ForEach(FTSSearchMode.allCases) { searchMode in
@@ -509,42 +504,16 @@ struct FTSSearchResultsView: View {
                 }
             }
 
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass")
-                    .foregroundColor(.secondary)
-
-                TextField(placeholderText, text: $viewModel.queryText)
-                    .textFieldStyle(.plain)
-                    .focused($isSearchFieldFocused)
-                    .onSubmit {
-                        viewModel.performSearch()
-                    }
-                    .onExitCommand {
-                        if !viewModel.queryText.isEmpty {
-                            viewModel.queryText = ""
-                            viewModel.performSearch()
-                        }
-                    }
-
-                if !viewModel.queryText.isEmpty {
-                    Button {
-                        viewModel.queryText = ""
-                        viewModel.performSearch()
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundColor(.secondary)
-                    }
-                    .buttonStyle(.plain)
+            AmbrosiaSearchField(
+                placeholder: placeholderText,
+                text: $viewModel.queryText,
+                focus: $isSearchFieldFocused,
+                onSubmit: {
+                    viewModel.performSearch()
+                },
+                onClear: {
+                    viewModel.performSearch()
                 }
-            }
-            .padding(7)
-            .background(
-                RoundedRectangle(cornerRadius: 6)
-                    .fill(searchFieldFill)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 6)
-                    .stroke(Color(nsColor: .separatorColor).opacity(0.5), lineWidth: 1)
             )
 
             Picker("Scope", selection: $viewModel.scope) {

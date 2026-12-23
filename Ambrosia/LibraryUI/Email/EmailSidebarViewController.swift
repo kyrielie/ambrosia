@@ -423,6 +423,14 @@ final class EmailSidebarViewController: NSViewController,
         openItem.representedObject = selectedBooks
         menu.addItem(openItem)
 
+        // Book Info (single item)
+        if !isBulk {
+            let infoItem = NSMenuItem(title: "Book Info…", action: #selector(contextBookInfo(_:)), keyEquivalent: "")
+            infoItem.target = self
+            infoItem.representedObject = book
+            menu.addItem(infoItem)
+        }
+
         // Reveal in Finder
         let revealTitle = isBulk ? "Reveal Selected in Finder" : "Reveal in Finder"
         let revealItem = NSMenuItem(title: revealTitle, action: #selector(contextRevealInFinder(_:)), keyEquivalent: "")
@@ -529,6 +537,26 @@ final class EmailSidebarViewController: NSViewController,
     @objc private func contextOpen(_ sender: NSMenuItem) {
         guard let books = sender.representedObject as? [CalibreBook] else { return }
         onContextMenuOpen?(books)
+    }
+
+    @objc private func contextBookInfo(_ sender: NSMenuItem) {
+        guard let book = sender.representedObject as? CalibreBook,
+              let window = view.window else { return }
+        let libraryWC = window.windowController as? LibraryWindowController
+        BookInfoPresenter.present(
+            book: book,
+            ao3Record: ao3Metadata[book.id],
+            session: AppDelegate.shared?.session,
+            in: window,
+            onFilterTag: libraryWC.map { wc in
+                { [weak wc] tag, field in
+                    wc?.filterLibraryByTag(tag, field: field)
+                }
+            },
+            onOpenInReader: {
+                AppDelegate.shared?.openReaderWindow(book: book)
+            }
+        )
     }
 
     @objc private func contextRevealInFinder(_ sender: NSMenuItem) {
@@ -692,8 +720,17 @@ final class EmailBookCellView: NSTableCellView {
     private var representedItem: LibraryItem?
     private var isLocallyLiked: Bool = false
     private var isLocallyReadLater: Bool = false
+    private var currentLikeState: SeriesLikeState = .none
+    private var currentReadLaterState: SeriesLikeState = .none
+    private var hasReadingProgress: Bool = false
     private var onToggleLiked: ((LibraryItem) -> Void)?
     private var onToggleReadLater: ((LibraryItem) -> Void)?
+
+    override var backgroundStyle: NSView.BackgroundStyle {
+        didSet {
+            updateColorsForBackgroundStyle()
+        }
+    }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -792,7 +829,7 @@ final class EmailBookCellView: NSTableCellView {
         addSubview(progressTrack)
 
         progressFill.wantsLayer = true
-        progressFill.layer?.backgroundColor = ThemePaletteStore.shared.appAccentPalette.nsPrimaryColor.cgColor
+        progressFill.layer?.backgroundColor = ThemePaletteStore.shared.resolvedNSAccentColor(isDark: false).cgColor
         progressFill.layer?.cornerRadius = 2
         progressFill.translatesAutoresizingMaskIntoConstraints = false
         progressTrack.addSubview(progressFill)
@@ -872,14 +909,10 @@ final class EmailBookCellView: NSTableCellView {
         onToggleLiked: @escaping (LibraryItem) -> Void,
         onToggleReadLater: @escaping (LibraryItem) -> Void
     ) {
-        let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        // Keep the cell layer transparent so NSTableRowView's native full-row
+        // selection highlight remains visible under custom OKLCH surface palettes.
         wantsLayer = true
-        if let hex = ThemePaletteStore.shared.resolvedSurfaceHexSet(isDark: isDark)?.cardBackground,
-           let cardColor = NSColor(cssHex: hex) {
-            layer?.backgroundColor = cardColor.cgColor
-        } else {
-            layer?.backgroundColor = nil
-        }
+        layer?.backgroundColor = nil
 
         let item = content.item
         let readPercent = content.readPercent
@@ -933,19 +966,16 @@ final class EmailBookCellView: NSTableCellView {
             )
         }
 
-        let accentNS = ThemePaletteStore.shared.appAccentPalette.nsPrimaryColor
-        if readPercent > 0.01 {
+        hasReadingProgress = readPercent > 0.01
+        if hasReadingProgress {
             let pct = Int((min(readPercent, 1.0) * 100).rounded())
             progressLabel.stringValue = "\(pct)% read"
-            progressLabel.textColor   = accentNS
         } else {
             progressLabel.stringValue = "Unread"
-            progressLabel.textColor   = .tertiaryLabelColor
         }
 
         progressWidthConstraint?.isActive = false
-        if readPercent > 0.01 {
-            progressFill.layer?.backgroundColor = accentNS.cgColor
+        if hasReadingProgress {
             progressFill.isHidden = false
             let prop = NSLayoutConstraint(
                 item: progressFill, attribute: .width,
@@ -958,30 +988,65 @@ final class EmailBookCellView: NSTableCellView {
         } else {
             progressFill.isHidden = true
         }
+        updateColorsForBackgroundStyle()
+    }
+
+    private func updateColorsForBackgroundStyle() {
+        let isEmphasized = backgroundStyle == .emphasized
+        let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let store = ThemePaletteStore.shared
+        let accentNS = store.resolvedNSAccentColor(isDark: isDark)
+
+        if isEmphasized {
+            titleLabel.textColor = .white
+            authorLabel.textColor = NSColor.white.withAlphaComponent(0.84)
+            seriesInfoLabel.textColor = NSColor.white.withAlphaComponent(0.84)
+            progressLabel.textColor = NSColor.white.withAlphaComponent(hasReadingProgress ? 0.92 : 0.72)
+            progressTrack.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.28).cgColor
+            progressFill.layer?.backgroundColor = NSColor.white.cgColor
+        } else {
+            titleLabel.textColor = .labelColor
+            authorLabel.textColor = .secondaryLabelColor
+            seriesInfoLabel.textColor = .secondaryLabelColor
+            progressLabel.textColor = hasReadingProgress ? accentNS : .tertiaryLabelColor
+            let hairlineColor = store.resolvedSurfaceHexSet(isDark: isDark).flatMap { NSColor(cssHex: $0.hairline) }
+                ?? NSColor.separatorColor.withAlphaComponent(0.45)
+            progressTrack.layer?.backgroundColor = hairlineColor.cgColor
+            progressFill.layer?.backgroundColor = accentNS.cgColor
+        }
+        applyActionButtonTints(isEmphasized: isEmphasized)
+    }
+
+    private func applyActionButtonTints(isEmphasized: Bool) {
+        let inactiveTint: NSColor = isEmphasized ? NSColor.white.withAlphaComponent(0.82) : .secondaryLabelColor
+        let likedColor = ThemePaletteStore.shared.nsLikedColor
+        likeButton.contentTintColor = currentLikeState == .full
+            ? likedColor
+            : (currentLikeState == .partial ? likedColor.withAlphaComponent(0.55) : inactiveTint)
+        let readLaterColor = ThemePaletteStore.shared.nsReadLaterColor
+        readLaterButton.contentTintColor = currentReadLaterState == .full
+            ? readLaterColor
+            : (currentReadLaterState == .partial ? readLaterColor.withAlphaComponent(0.55) : inactiveTint)
     }
 
     private func updateLikeButtonVisuals(state: SeriesLikeState) {
+        currentLikeState = state
         let liked = state == .full
         let symbol = state == .none ? "heart" : "heart.fill"
         likeButton.image = NSImage(systemSymbolName: symbol, accessibilityDescription: liked ? "Unlike" : "Like")?
             .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 16, weight: .regular))
-        let likedColor = ThemePaletteStore.shared.nsLikedColor
-        likeButton.contentTintColor = state == .full
-            ? likedColor
-            : (state == .partial ? likedColor.withAlphaComponent(0.55) : .secondaryLabelColor)
+        applyActionButtonTints(isEmphasized: backgroundStyle == .emphasized)
     }
 
     private func updateReadLaterButtonVisuals(state: SeriesLikeState) {
+        currentReadLaterState = state
         let readLater = state == .full
         readLaterButton.image = NSImage(
             systemSymbolName: state == .none ? "bookmark" : "bookmark.fill",
             accessibilityDescription: readLater ? "Remove from Read Later" : "Add to Read Later"
         )?
             .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 16, weight: .regular))
-        let readLaterColor = ThemePaletteStore.shared.nsReadLaterColor
-        readLaterButton.contentTintColor = state == .full
-            ? readLaterColor
-            : (state == .partial ? readLaterColor.withAlphaComponent(0.55) : .secondaryLabelColor)
+        applyActionButtonTints(isEmphasized: backgroundStyle == .emphasized)
     }
 
     @objc private func toggleLiked() {
@@ -1004,9 +1069,11 @@ final class EmailBookCellView: NSTableCellView {
             view.removeFromSuperview()
         }
         metadataClip.isHidden = names.isEmpty
+        let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let accentNS = ThemePaletteStore.shared.resolvedNSAccentColor(isDark: isDark)
         for name in names {
             metadataStack.addArrangedSubview(
-                Self.metadataPill(label: name, color: ThemePaletteStore.shared.appAccentPalette.nsPrimaryColor)
+                Self.metadataPill(label: name, color: accentNS)
             )
         }
     }
@@ -1323,11 +1390,20 @@ extension EmailSidebarViewController {
         case .orphanedSeriesEntry(let selectedBook, _): book = selectedBook
         }
         guard let book else { return }
+        let libraryWC = window.windowController as? LibraryWindowController
         BookInfoPresenter.present(
             book: book,
-            ao3Record: nil,
+            ao3Record: ao3Metadata[book.id],
             session: AppDelegate.shared?.session,
-            in: window
+            in: window,
+            onFilterTag: libraryWC.map { wc in
+                { [weak wc] tag, field in
+                    wc?.filterLibraryByTag(tag, field: field)
+                }
+            },
+            onOpenInReader: {
+                AppDelegate.shared?.openReaderWindow(book: book)
+            }
         )
     }
 }
@@ -1354,8 +1430,8 @@ final class SidebarTableView: NSTableView {
         case 36 where modifiers == .control, 76 where modifiers == .control,
              109 where modifiers == .shift, 110 where modifiers.isEmpty: // Ctrl+Return / Shift+F10 / Menu
             openContextMenuForSelectedRow()
-        case 49 where modifiers.isEmpty: // Spacebar -> Quick Info
-            sidebarVC?.quickLookSelectedItem()
+        case 49 where modifiers.isEmpty: // Spacebar -> Open in Reader
+            sidebarVC?.openSelectedItemInReader()
         case 125 where modifiers.isEmpty: // Down Arrow -> Next row (including grouped series)
             sidebarVC?.stepSelection(by: 1)
         case 126 where modifiers.isEmpty: // Up Arrow -> Previous row (including grouped series)

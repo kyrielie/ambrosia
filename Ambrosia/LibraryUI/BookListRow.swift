@@ -299,6 +299,24 @@ struct BookListRow: View, Equatable {
                     Button("Open") {
                         onOpen()
                     }
+                    Button("Book Info…") {
+                        guard let window = AppDelegate.shared?.libraryWindowController?.window ?? NSApp.keyWindow else { return }
+                        let libraryWC = window.windowController as? LibraryWindowController
+                        BookInfoPresenter.present(
+                            book: book,
+                            ao3Record: nil,
+                            session: AppDelegate.shared?.session,
+                            in: window,
+                            onFilterTag: libraryWC.map { wc in
+                                { [weak wc] tag, field in
+                                    wc?.filterLibraryByTag(tag, field: field)
+                                }
+                            },
+                            onOpenInReader: {
+                                AppDelegate.shared?.openReaderWindow(book: book)
+                            }
+                        )
+                    }
                     Button("Reveal in Finder") {
                         AppDelegate.shared?.revealInFinder(book: book)
                     }

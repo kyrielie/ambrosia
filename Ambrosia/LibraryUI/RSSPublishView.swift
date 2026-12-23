@@ -194,7 +194,7 @@ struct ManageFeedsView: View {
                 .disabled(isExcluded)
             }
             .padding(8)
-            .background(Color(NSColor.controlBackgroundColor))
+            .surfaceBackground(.card, fallback: Color(NSColor.controlBackgroundColor))
             .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Radius.sm, style: .continuous))
 
             // Publish Search action (only relevant for the search target)

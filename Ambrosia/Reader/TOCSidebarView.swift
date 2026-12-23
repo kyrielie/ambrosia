@@ -91,31 +91,10 @@ struct TOCSidebarView: View {
             .padding(.vertical, 12)
 
             // Search filter field
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass")
-                    .foregroundStyle(.tertiary)
-                    .font(.caption)
-                TextField("Filter chapters…", text: $filterQuery)
-                    .textFieldStyle(.plain)
-                    .font(.callout)
-                if !filterQuery.isEmpty {
-                    Button {
-                        filterQuery = ""
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(.secondary)
-                            .font(.caption)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
-            .background(Color(nsColor: .controlBackgroundColor))
-            .clipShape(RoundedRectangle(cornerRadius: 6))
-            .overlay(
-                RoundedRectangle(cornerRadius: 6)
-                    .stroke(Color.primary.opacity(0.1), lineWidth: 0.5)
+            AmbrosiaSearchField(
+                placeholder: "Filter chapters…",
+                text: $filterQuery,
+                scope: .reader
             )
             .padding(.horizontal, 14)
             .padding(.bottom, 8)
@@ -190,7 +169,7 @@ struct TOCSidebarView: View {
             }
         }
         .frame(minWidth: 220, idealWidth: 280, maxWidth: .infinity)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .ambrosiaWindowStyling(role: .sidebar, fallback: Color(nsColor: .windowBackgroundColor), scope: .reader)
         .onAppear {
             initializeExpandedWorks()
         }
@@ -215,6 +194,15 @@ private struct TOCRow: View {
     let isCurrent: Bool
     let onJump: (TOCPanelEntry) -> Void
 
+    @Environment(\.colorScheme) private var colorScheme
+    @Bindable private var themeStore = ThemePaletteStore.shared
+    @Bindable private var prefs = ReaderPreferences.shared
+
+    private var resolvedAccent: Color {
+        _ = prefs.appearanceMode
+        return themeStore.resolvedAccentColor(systemColorScheme: colorScheme, scope: .reader)
+    }
+
     var body: some View {
         Button {
             onJump(entry)
@@ -222,7 +210,7 @@ private struct TOCRow: View {
             HStack(spacing: 6) {
                 if isCurrent {
                     Circle()
-                        .fill(ThemePaletteStore.shared.appAccentPalette.primaryColor)
+                        .fill(resolvedAccent)
                         .frame(width: 5, height: 5)
                 } else {
                     Spacer().frame(width: 5)
@@ -240,7 +228,7 @@ private struct TOCRow: View {
             .padding(.horizontal, 6)
             .background(
                 RoundedRectangle(cornerRadius: 5)
-                    .fill(isCurrent ? ThemePaletteStore.shared.appAccentPalette.primaryColor.opacity(0.12) : Color.clear)
+                    .fill(isCurrent ? resolvedAccent.opacity(0.12) : Color.clear)
             )
             .contentShape(Rectangle())
         }

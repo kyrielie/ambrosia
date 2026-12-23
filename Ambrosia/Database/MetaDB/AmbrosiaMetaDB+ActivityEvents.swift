@@ -145,6 +145,15 @@ extension AmbrosiaMetaDB {
         return counts
     }
 
+    /// Deletes a single activity feed entry without modifying `reading_history`,
+    /// `book_state`, collections, or annotations.
+    public func deleteActivityEvent(id: Int64) throws {
+        try run(
+            "DELETE FROM activity_events WHERE id = ?",
+            [id]
+        )
+    }
+
     /// Clears the unified activity feed and search log while preserving reading stats,
     /// `book_state` positions, collections, and annotations.
     public func clearActivityAndSearchHistory() throws {

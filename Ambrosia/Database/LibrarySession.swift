@@ -94,6 +94,8 @@ final class LibrarySession {
     var cachedBlockedIDs: Set<Int> = []
     var cachedBlockedProtectedCount: Int = 0
     var cachedVisibilityRules: [VisibilityRule] = []
+    var cachedHealthSummary: LibraryHealthSummary?
+    var isHealthSummaryOutdated: Bool = false
 
     /// Work-level membership currently equals explicit state. These accessors
     /// give query and presentation code the effective-state vocabulary needed
@@ -754,6 +756,7 @@ final class LibrarySession {
     private func adoptFingerprintIfUnknown(_ fingerprint: LibraryFingerprint, library: CalibreLibrary) {
         guard self.library === library, knownFingerprint == nil else { return }
         knownFingerprint = fingerprint
+        updateHealthSummaryOutdatedFlag()
     }
 
     /// Picks up works added or edited in Calibre while the app runs. Runs on
@@ -778,6 +781,7 @@ final class LibrarySession {
         // A replaced file has unknown contents even if the aggregates match.
         if reopened { change = .content }
         knownFingerprint = current
+        updateHealthSummaryOutdatedFlag()
         guard change != .none else { return }
         LaunchSignposts.event("libraryChange.detected")
         libraryContentRevision &+= 1
@@ -877,6 +881,8 @@ final class LibrarySession {
             cachedBlockedIDs = []
             cachedBlockedProtectedCount = 0
             cachedVisibilityRules = []
+            cachedHealthSummary = nil
+            isHealthSummaryOutdated = false
             collectionMembershipByName = [:]
             LibraryRegistry.shared.register(url)
             LibraryIndexManager.shared.record(url: url)
@@ -2099,6 +2105,47 @@ final class LibrarySession {
             #if DEBUG
             print("[LibrarySession] Series or Merged sync failed: \(error)")
             #endif
+        }
+    }
+}
+
+extension LibrarySession {
+    /// Loads the persisted Library Health summary from `AmbrosiaMetaDB` and
+    /// compares its stored fingerprint against the live library fingerprint.
+    func refreshCachedHealthSummary() async {
+        guard let metaDB else {
+            cachedHealthSummary = nil
+            isHealthSummaryOutdated = false
+            return
+        }
+        let summary = await metaDB.savedLibraryHealthSummary()
+        if knownFingerprint == nil, let library {
+            if let fp = await library.libraryFingerprint(), self.library === library {
+                knownFingerprint = fp
+            }
+        }
+        cachedHealthSummary = summary
+        updateHealthSummaryOutdatedFlag()
+    }
+
+    /// Updates in-memory cached health summary immediately after a completed scan.
+    func applyHealthSummary(_ summary: LibraryHealthSummary, currentFingerprint: LibraryFingerprint?) {
+        if let currentFingerprint {
+            knownFingerprint = currentFingerprint
+        }
+        cachedHealthSummary = summary
+        updateHealthSummaryOutdatedFlag()
+    }
+
+    fileprivate func updateHealthSummaryOutdatedFlag() {
+        guard let summary = cachedHealthSummary else {
+            isHealthSummaryOutdated = false
+            return
+        }
+        if let known = knownFingerprint {
+            isHealthSummaryOutdated = !summary.isUpToDate(for: known)
+        } else {
+            isHealthSummaryOutdated = false
         }
     }
 }

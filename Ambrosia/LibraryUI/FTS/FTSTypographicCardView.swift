@@ -128,10 +128,8 @@ struct FTSTypographicCardView: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
-        .background(
-            RoundedRectangle(cornerRadius: 6)
-                .fill(Color(nsColor: .textBackgroundColor).opacity(0.6))
-        )
+        .surfaceBackground(.card, fallback: Color(nsColor: .textBackgroundColor), opacity: 0.6)
+        .clipShape(RoundedRectangle(cornerRadius: 6))
         .overlay(
             RoundedRectangle(cornerRadius: 6)
                 .stroke(Color(nsColor: .separatorColor).opacity(0.4), lineWidth: 1)

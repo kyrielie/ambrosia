@@ -499,31 +499,16 @@ struct DirectionalTagFacetSection: View {
                 // 4. Authentic AO3 inline search box placed at the bottom
                 Divider().padding(.vertical, 2)
 
-                HStack(spacing: 4) {
-                    Image(systemName: "magnifyingglass")
-                        .foregroundStyle(.secondary)
-                        .font(.caption2)
-                    TextField("Search other \(field.sectionLabel.lowercased())…", text: $searchText)
-                        .textFieldStyle(.plain)
-                        .font(.caption)
-                    if !searchText.isEmpty {
-                        Button {
-                            searchTask?.cancel()
-                            searchTask = nil
-                            searchText = ""
-                            searchResults = []
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .foregroundStyle(.secondary)
-                                .font(.caption2)
-                        }
-                        .buttonStyle(.plain)
+                AmbrosiaSearchField(
+                    placeholder: "Search other \(field.sectionLabel.lowercased())…",
+                    text: $searchText,
+                    style: .compact,
+                    onClear: {
+                        searchTask?.cancel()
+                        searchTask = nil
+                        searchResults = []
                     }
-                }
-                .padding(.horizontal, 6)
-                .padding(.vertical, 3)
-                .background(Color(NSColor.controlBackgroundColor))
-                .clipShape(RoundedRectangle(cornerRadius: 4))
+                )
                 .padding(.top, 2)
                 .onChange(of: searchText) { _, newValue in
                     performSearch(query: newValue)

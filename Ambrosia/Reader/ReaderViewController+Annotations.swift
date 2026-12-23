@@ -234,7 +234,7 @@ extension ReaderViewController {
         let popover = NSPopover()
         popover.appearance = ReaderPreferences.shared.resolvedReaderNSAppearance
         popover.contentViewController = NSHostingController(
-            rootView: popoverView.preferredColorScheme(ReaderPreferences.shared.resolvedReaderColorScheme)
+            rootView: popoverView.ambrosiaWindowStyling(role: .window, fallback: .clear, scope: .reader)
         )
         popover.behavior = .semitransient
         annotationPopover = popover
@@ -340,7 +340,7 @@ extension ReaderViewController {
         let popover = NSPopover()
         popover.appearance = ReaderPreferences.shared.resolvedReaderNSAppearance
         popover.contentViewController = NSHostingController(
-            rootView: popoverView.preferredColorScheme(ReaderPreferences.shared.resolvedReaderColorScheme)
+            rootView: popoverView.ambrosiaWindowStyling(role: .window, fallback: .clear, scope: .reader)
         )
         popover.behavior = .semitransient
         annotationPopover = popover

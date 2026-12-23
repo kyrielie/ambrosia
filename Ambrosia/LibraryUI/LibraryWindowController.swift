@@ -13,6 +13,7 @@ extension NSToolbarItem.Identifier {
     static let librarySort          = NSToolbarItem.Identifier("ambrosia.library.sort")
     static let libraryCollections   = NSToolbarItem.Identifier("ambrosia.library.collections")
     static let libraryReadingGoal   = NSToolbarItem.Identifier("ambrosia.library.readinggoal")
+    static let libraryActivity      = NSToolbarItem.Identifier("ambrosia.library.activity")
     static let libraryExport        = NSToolbarItem.Identifier("ambrosia.library.export")
     static let libraryViewMode      = NSToolbarItem.Identifier("ambrosia.library.viewmode")
     static let libraryTitle         = NSToolbarItem.Identifier("ambrosia.library.title")
@@ -314,14 +315,14 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
         items.append(contentsOf: [
             .libraryFilter, .libraryAO3Filter, .librarySort,
             .flexibleSpace,
-            .libraryCollections, .libraryViewMode
+            .libraryCollections, .libraryActivity, .libraryViewMode
         ])
         return items
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         [.librarySidebarToggle, .librarySearch, .libraryFTSSearch, .libraryFilter, .libraryAO3Filter, .librarySort,
-         .libraryCollections, .libraryReadingGoal, .libraryExport,
+         .libraryCollections, .libraryReadingGoal, .libraryActivity, .libraryExport,
          .libraryViewMode, .libraryTitle,
          .space, .flexibleSpace]
     }
@@ -385,6 +386,12 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
             return makeIconItem(identifier, label: "Goal",
                                 image: "target", action: #selector(showReadingGoal))
 
+        case .libraryActivity:
+            let item = makeIconItem(identifier, label: "Activity",
+                                    image: "clock.arrow.circlepath", action: #selector(showActivity))
+            item.toolTip = "Activity (⌘Y)"
+            return item
+
         case .libraryExport:
             return makeExportMenuItem(identifier)
 
@@ -433,7 +440,6 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
                              accessibilityDescription: "Export")?.withSymbolConfiguration(Self.toolbarSymbolConfig)
         item.showsIndicator = true
         item.menu = makeExportMenu()
-        item.isEnabled = (toolbarState?.viewMode != .ranking)
         exportMenuToolbarItem = item
         return item
     }
@@ -604,8 +610,7 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
         let seg = NSSegmentedControl(
             images: [
                 toolbarSegmentImage(systemSymbolName: "list.bullet", accessibilityDescription: "List View"),
-                toolbarSegmentImage(systemSymbolName: "rectangle.split.2x1", accessibilityDescription: "Split Reading View"),
-                toolbarSegmentImage(systemSymbolName: "clock", accessibilityDescription: "Activity")
+                toolbarSegmentImage(systemSymbolName: "rectangle.split.2x1", accessibilityDescription: "Split Reading View")
             ],
             trackingMode: .selectOne,
             target: self,
@@ -613,7 +618,6 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
         )
         seg.setToolTip("List View", forSegment: 0)
         seg.setToolTip("Split Reading View", forSegment: 1)
-        seg.setToolTip("Activity", forSegment: 2)
         seg.selectedSegment = 0
         viewModeControl = seg
         let item = NSToolbarItem(itemIdentifier: identifier)
@@ -705,12 +709,10 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
 
     private func syncViewModeSegment() {
         guard let mode = toolbarState?.viewMode else { return }
-        exportMenuToolbarItem?.isEnabled = (mode != .ranking)
         let segment: Int
         switch mode {
         case .list: segment = 0
         case .email: segment = 1
-        case .ranking: segment = 2
         }
         if viewModeControl?.selectedSegment != segment {
             viewModeControl?.selectedSegment = segment
@@ -1349,13 +1351,24 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
             return currentReaderVC?.activeBook ?? libraryViewController?.activeEmailVC?.selectedBook
         case .list:
             return libraryViewController?.displayController.selectedBook
-        case .ranking, nil:
+        case nil:
             return nil
         }
     }
 
     @objc func showBookInfoAction(_ sender: Any?) {
         showBookInfoSheet()
+    }
+
+    func filterLibraryByTag(_ tag: String, field: FilterField) {
+        guard let displayController = libraryViewController?.displayController else { return }
+        guard !LibraryQueryHelpers.hasCompleteRule(
+            field: field,
+            value: tag,
+            in: displayController.toolbarState.filterExpression
+        ) else { return }
+        let rule = FilterRuleFactory.tagPillRule(label: tag, field: field)
+        displayController.addOrReplaceRule(rule)
     }
 
     func showBookInfoSheet() {
@@ -1365,7 +1378,13 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
             book: currentBook,
             ao3Record: currentReaderVC?.activeAO3Metadata,
             session: session,
-            in: window
+            in: window,
+            onFilterTag: { [weak self] tag, field in
+                self?.filterLibraryByTag(tag, field: field)
+            },
+            onOpenInReader: {
+                AppDelegate.shared?.openReaderWindow(book: currentBook)
+            }
         )
     }
 
@@ -1461,6 +1480,7 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
 
     @objc func showCollections() { showCollectionsSheet() }
     @objc func showReadingGoal() { showReadingGoalSheet() }
+    @objc func showActivity() { showActivityWindow() }
     @objc func showErrorLog() { showErrorLogSheet() }
 
     private func startObservingFilterDrawer() {
@@ -1528,6 +1548,30 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
     func showReadingGoalSheet() {
         guard let session else { return }
         ReadingGoalWindowController.show(session: session)
+    }
+
+    @MainActor
+    func showActivityWindow() {
+        guard let session else { return }
+        ActivityWindowController.show(
+            session: session,
+            onApplySearch: { [weak self] searchText, filterExpression in
+                guard let self, let toolbarState = self.toolbarState else { return }
+                toolbarState.searchText = searchText
+                toolbarState.filterExpression = filterExpression
+                let lvc = self.libraryViewController ?? (self.contentViewController as? LibraryViewController)
+                lvc?.displayController.applyFilterRules()
+                self.window?.makeKeyAndOrderFront(nil)
+            },
+            onFilterTag: { [weak self] tagValue, field in
+                guard let self else { return }
+                let lvc = self.libraryViewController ?? (self.contentViewController as? LibraryViewController)
+                lvc?.displayController.addOrReplaceRule(
+                    FilterRule(field: field, op: .equals, value: tagValue)
+                )
+                self.window?.makeKeyAndOrderFront(nil)
+            }
+        )
     }
 
     @MainActor
@@ -1765,7 +1809,6 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
     @objc private func viewModeSegmentChanged(_ sender: NSSegmentedControl) {
         switch sender.selectedSegment {
         case 1:  toolbarState?.viewMode = .email
-        case 2:  toolbarState?.viewMode = .ranking
         default: toolbarState?.viewMode = .list
         }
     }

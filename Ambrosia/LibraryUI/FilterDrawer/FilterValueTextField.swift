@@ -20,96 +20,16 @@ struct FilterValueTextField: View {
     /// whose trimmed text equals this, preventing the panel reopening after
     /// a selection even if an in-flight Task delivers results asynchronously.
     @State private var lastSelectedValue: String = ""
-    @State private var showingFacetPopover = false
-    @State private var popoverCategory: FacetBrowseCategory = .additionalTags
 
     private static let minimumQueryLength = 2
     private static let suggestionLimit    = 7
 
-    private var browseCategories: [FacetBrowseCategory] {
-        guard metaDB != nil else { return [] }
-        return FacetBrowseCategory.categories(for: field)
-    }
-
     var body: some View {
-        HStack(spacing: 4) {
-            if supportsAutocomplete {
-                autocompleteTextField
-            } else {
-                plainTextField
-            }
-
-            if !browseCategories.isEmpty {
-                browseFacetButton
-            }
+        if supportsAutocomplete {
+            autocompleteTextField
+        } else {
+            plainTextField
         }
-    }
-
-    private var browseFacetButton: some View {
-        Button {
-            if !browseCategories.contains(popoverCategory), let first = browseCategories.first {
-                popoverCategory = first
-            }
-            showSuggestions = false
-            showingFacetPopover.toggle()
-        } label: {
-            Image(systemName: "tag")
-                .font(.caption)
-        }
-        .buttonStyle(.bordered)
-        .controlSize(.small)
-        .help("Browse library values with counts")
-        .popover(isPresented: $showingFacetPopover, arrowEdge: .bottom) {
-            VStack(alignment: .leading, spacing: 10) {
-                if browseCategories.count > 1 {
-                    Picker("Category", selection: $popoverCategory) {
-                        ForEach(browseCategories) { cat in
-                            Text(cat.displayName).tag(cat)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                } else if let only = browseCategories.first {
-                    Text(only.displayName)
-                        .font(.headline)
-                }
-
-                LibraryFacetBrowserView(
-                    category: popoverCategory,
-                    metaDB: metaDB,
-                    pageSize: 50,
-                    activeBadge: { value in
-                        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard !trimmed.isEmpty,
-                              value.caseInsensitiveCompare(trimmed) == .orderedSame else {
-                            return nil
-                        }
-                        return ("Selected", .accentColor)
-                    },
-                    customActionLabel: { query in
-                        "Use \"\(query)\""
-                    },
-                    onSelectValue: { selected in
-                        applyFacetSelection(selected)
-                    },
-                    onAddCustomValue: { custom in
-                        applyFacetSelection(custom)
-                    }
-                )
-            }
-            .padding(12)
-            .frame(width: 420, height: 380)
-        }
-    }
-
-    private func applyFacetSelection(_ value: String) {
-        fetchTask?.cancel()
-        fetchTask = nil
-        lastSelectedValue = value
-        showSuggestions = false
-        suggestions = []
-        showingFacetPopover = false
-        onSelect(value)
     }
 
     private var plainTextField: some View {

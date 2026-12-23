@@ -74,4 +74,32 @@ final class LibraryFingerprintTests: XCTestCase {
     func testContentWinsOverFileChange() {
         XCTAssertEqual(LibraryChange.classify(known: make(), current: make(modified: 200, count: 51)), .content)
     }
+
+    // MARK: - LibraryHealthSummary
+
+    func testHealthSummaryEncodeDecodeAndUpToDateCheck() {
+        let fp = make(count: 120, maxID: 145)
+        let scannedAt = Date(timeIntervalSince1970: 1_760_000_000)
+        let summary = LibraryHealthSummary(
+            fingerprint: fp,
+            includeNonAO3Works: false,
+            scannedAt: scannedAt,
+            duplicateClusterCount: 3,
+            duplicateLoserCount: 4,
+            staleWIPCount: 12,
+            seriesGapCount: 5,
+            unlinkedSeriesCount: 2,
+            sequelQueueCount: 9
+        )
+
+        let decoded = LibraryHealthSummary.decode(summary.encoded())
+        XCTAssertEqual(decoded, summary)
+        XCTAssertTrue(summary.isUpToDate(for: fp))
+        XCTAssertFalse(summary.isUpToDate(for: make(count: 121, maxID: 146)))
+        XCTAssertFalse(summary.isUpToDate(for: nil))
+
+        var future = summary
+        future.version = LibraryHealthSummary.currentVersion + 1
+        XCTAssertNil(LibraryHealthSummary.decode(future.encoded()))
+    }
 }

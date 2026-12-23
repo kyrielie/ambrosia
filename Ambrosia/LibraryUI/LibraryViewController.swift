@@ -17,7 +17,6 @@ class LibraryViewController: NSViewController {
     /// Tracks the view controller for email mode so we can toggle isHidden on mode switch.
     private var emailVC: EmailLibraryViewController?
     /// Tracks ranking view controller if created.
-    private var rankingVC: NSViewController?
     private var appearanceCancellable: AnyCancellable?
 
     var hasEmbeddedReader: Bool {
@@ -152,7 +151,6 @@ class LibraryViewController: NSViewController {
         switch mode {
         case .list:
             emailVC?.view.isHidden = true
-            rankingVC?.view.isHidden = true
             if let hv = listHostingView {
                 hv.isHidden = false
             } else {
@@ -178,7 +176,6 @@ class LibraryViewController: NSViewController {
 
         case .email:
             listHostingView?.isHidden = true
-            rankingVC?.view.isHidden = true
             if let evc = emailVC {
                 evc.view.isHidden = false
             } else {
@@ -200,31 +197,6 @@ class LibraryViewController: NSViewController {
                 emailVC = childVC
             }
 
-        case .ranking:
-            listHostingView?.isHidden = true
-            emailVC?.view.isHidden = true
-            if let rvc = rankingVC {
-                rvc.view.isHidden = false
-            } else {
-                let placeholder = AnyView(
-                    ActivityFeedView(session: session)
-                        .environment(session)
-                        .environment(toolbarState)
-                )
-                let childVC = NSHostingController(rootView: placeholder)
-                childVC.sizingOptions = []
-                addChild(childVC)
-                childVC.view.appearance = ReaderPreferences.shared.resolvedLibraryNSAppearance
-                childVC.view.translatesAutoresizingMaskIntoConstraints = false
-                view.addSubview(childVC.view, positioned: .below, relativeTo: dropTargetView)
-                NSLayoutConstraint.activate([
-                    childVC.view.topAnchor.constraint(equalTo: view.topAnchor),
-                    childVC.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-                    childVC.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-                    childVC.view.trailingAnchor.constraint(equalTo: view.trailingAnchor)
-                ])
-                rankingVC = childVC
-            }
         }
     }
 
@@ -246,9 +218,6 @@ class LibraryViewController: NSViewController {
         }
     }
 }
-
-// ReadingHistoryView, ReadingHistoryDisplayRow, ReadingHistoryRow, and HistoryPill
-// were removed in Phase 22. The .ranking view mode now hosts ActivityFeedView.
 
 private final class EPUBDropTargetView: NSView {
     private let onDropURLs: ([URL]) -> Void

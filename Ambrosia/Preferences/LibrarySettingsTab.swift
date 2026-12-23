@@ -69,6 +69,9 @@ struct LibraryTab: View {
         }
         .formStyle(.grouped)
         .padding(.bottom, 8)
+        .task(id: session.activePath) {
+            await session.refreshCachedHealthSummary()
+        }
     }
 
     private var libraryHealthInfographicCard: some View {
@@ -143,10 +146,15 @@ struct LibraryTab: View {
                     LibraryHealthWindowController.show(tab: .duplicates)
                 }
 
+                let summary = session.cachedHealthSummary
+                let isOutdated = session.isHealthSummaryOutdated
+
                 infographTile(
                     title: "Stale WIPs",
-                    value: "Scan",
-                    subtitle: "Check updates",
+                    value: summary.map { "\($0.staleWIPCount)" } ?? "Scan",
+                    subtitle: summary == nil
+                        ? "Run first scan"
+                        : (isOutdated ? "Outdated · update" : "Over 1 year old"),
                     tint: .blue
                 ) {
                     LibraryHealthWindowController.show(tab: .staleWIPs)
@@ -154,13 +162,37 @@ struct LibraryTab: View {
 
                 infographTile(
                     title: "Series Gaps",
-                    value: "Scan",
-                    subtitle: "Missing parts",
+                    value: summary.map { "\($0.seriesGapCount)" } ?? "Scan",
+                    subtitle: summary == nil
+                        ? "Run first scan"
+                        : (isOutdated ? "Outdated · update" : "Missing parts"),
                     tint: .purple
                 ) {
                     LibraryHealthWindowController.show(tab: .seriesGaps)
                 }
             }
+
+            HStack(spacing: 6) {
+                if let summary = session.cachedHealthSummary {
+                    Circle()
+                        .fill(session.isHealthSummaryOutdated ? Color.orange : Color.green)
+                        .frame(width: 6, height: 6)
+                    Text(session.isHealthSummaryOutdated
+                         ? "Last scanned \(summary.scannedAt.formatted(.relative(presentation: .named))) · Library changed"
+                         : "Last scanned \(summary.scannedAt.formatted(.relative(presentation: .named))) · Up to date")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Circle()
+                        .fill(Color.secondary.opacity(0.45))
+                        .frame(width: 6, height: 6)
+                    Text("Not scanned yet · Open Library Health to scan")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+            }
+            .padding(.top, 2)
         }
         .padding(.vertical, 4)
     }

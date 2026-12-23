@@ -50,6 +50,18 @@ struct ReadingGoalView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(LibrarySession.self) private var session
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
+    @Bindable private var themeStore = ThemePaletteStore.shared
+    @Bindable private var prefs = ReaderPreferences.shared
+
+    private var effectiveIsDark: Bool {
+        _ = prefs.libraryAppearanceMode
+        return AmbrosiaAppearanceScope.library.isDark(systemColorScheme: colorScheme)
+    }
+
+    private var resolvedAccent: Color {
+        themeStore.resolvedAccentColor(isDark: effectiveIsDark)
+    }
 
     var onDismiss: (() -> Void)?
 
@@ -82,6 +94,7 @@ struct ReadingGoalView: View {
             contentBody
         }
         .frame(minWidth: 680, minHeight: 520)
+        .surfaceBackground(.window, fallback: Color(NSColor.windowBackgroundColor))
         .preventInitialButtonFocus()
         .task {
             await loadData()
@@ -96,7 +109,7 @@ struct ReadingGoalView: View {
     private var headerBar: some View {
         HStack {
             Image(systemName: "target")
-                .foregroundStyle(ThemePaletteStore.shared.appAccentPalette.primaryColor)
+                .foregroundStyle(resolvedAccent)
                 .font(.title3)
             Text("Reading Goals & Insights")
                 .font(.headline)
@@ -163,7 +176,7 @@ struct ReadingGoalView: View {
                     HStack(spacing: 6) {
                         Text(activeGoal == nil ? "Annual Reading Challenge" : "Active Reading Goal")
                             .font(.caption.bold())
-                            .foregroundStyle(ThemePaletteStore.shared.appAccentPalette.primaryColor)
+                            .foregroundStyle(resolvedAccent)
                             .textCase(.uppercase)
                         if activeGoal == nil {
                             Text("• Default")
@@ -183,14 +196,14 @@ struct ReadingGoalView: View {
                 // Circular Progress Ring
                 ZStack {
                     Circle()
-                        .stroke(ThemePaletteStore.shared.appAccentPalette.primaryColor.opacity(0.15), lineWidth: 9)
+                        .stroke(resolvedAccent.opacity(0.15), lineWidth: 9)
                     Circle()
                         .trim(from: 0, to: progress)
                         .stroke(
                             LinearGradient(
                                 colors: [
-                                    ThemePaletteStore.shared.appAccentPalette.primaryColor,
-                                    ThemePaletteStore.shared.appAccentPalette.primaryColor.opacity(0.8)
+                                    resolvedAccent,
+                                    resolvedAccent.opacity(0.8)
                                 ],
                                 startPoint: .topLeading,
                                 endPoint: .bottomTrailing
@@ -211,7 +224,7 @@ struct ReadingGoalView: View {
             }
 
             ProgressView(value: progress)
-                .tint(ThemePaletteStore.shared.appAccentPalette.primaryColor)
+                .tint(resolvedAccent)
 
             HStack {
                 if let goal = activeGoal {
@@ -235,9 +248,7 @@ struct ReadingGoalView: View {
             }
         }
         .padding(16)
-        .surfaceBackground(.card, fallback: Color(NSColor.windowBackgroundColor))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(NSColor.separatorColor).opacity(0.4), lineWidth: 0.5))
+        .ambrosiaCard(radius: DesignTokens.Radius.lg)
     }
 
     private func goalPacingText(booksRead: Int, target: Int) -> String {
@@ -288,7 +299,7 @@ struct ReadingGoalView: View {
                 title: "Words Read (\(insightsHorizon.rawValue))",
                 value: formatWords(words),
                 icon: "character.book.closed.fill",
-                color: .accentColor
+                color: resolvedAccent
             )
             metricCard(
                 title: "Reading Velocity",
@@ -402,7 +413,7 @@ struct ReadingGoalView: View {
                                 .fill(wedge.color)
                         }
                         Circle()
-                            .fill(Color(NSColor.windowBackgroundColor))
+                            .fill(themeStore.resolvedCardBackground(isDark: effectiveIsDark))
                             .frame(width: 52, height: 52)
                     }
                     .frame(width: 104, height: 104)
@@ -441,15 +452,13 @@ struct ReadingGoalView: View {
             }
         }
         .padding(16)
-        .surfaceBackground(.card, fallback: Color(NSColor.windowBackgroundColor))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(NSColor.separatorColor).opacity(0.4), lineWidth: 0.5))
+        .ambrosiaCard(radius: DesignTokens.Radius.lg)
     }
 
     private var relationshipBarColor: Color {
         let store = ThemePaletteStore.shared
         if store.badgeColorPalette == .monochrome || store.badgeColorPalette == .semantic {
-            return store.appAccentPalette.primaryColor
+            return resolvedAccent
         }
         return BadgeColorTable.colors(
             for: "",
@@ -526,9 +535,7 @@ struct ReadingGoalView: View {
             }
         }
         .padding(16)
-        .surfaceBackground(.card, fallback: Color(NSColor.windowBackgroundColor))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(NSColor.separatorColor).opacity(0.4), lineWidth: 0.5))
+        .ambrosiaCard(radius: DesignTokens.Radius.lg)
     }
 
     private var tropesCard: some View {
@@ -566,9 +573,7 @@ struct ReadingGoalView: View {
             }
         }
         .padding(16)
-        .surfaceBackground(.card, fallback: Color(NSColor.windowBackgroundColor))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(NSColor.separatorColor).opacity(0.4), lineWidth: 0.5))
+        .ambrosiaCard(radius: DesignTokens.Radius.lg)
     }
 
     private func metricCard(title: String, value: String, icon: String, color: Color) -> some View {
@@ -590,9 +595,7 @@ struct ReadingGoalView: View {
             Spacer()
         }
         .padding(14)
-        .surfaceBackground(.card, fallback: Color(NSColor.windowBackgroundColor))
-        .clipShape(RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(NSColor.separatorColor).opacity(0.4), lineWidth: 0.5))
+        .ambrosiaCard(radius: DesignTokens.Radius.md)
     }
 
     private var recentSessionsCard: some View {
@@ -616,7 +619,7 @@ struct ReadingGoalView: View {
                     ForEach(Array(historyEntries.prefix(5))) { entry in
                         HStack(spacing: 10) {
                             Circle()
-                                .fill(ThemePaletteStore.shared.appAccentPalette.primaryColor.opacity(0.7))
+                                .fill(resolvedAccent.opacity(0.7))
                                 .frame(width: 6, height: 6)
 
                             VStack(alignment: .leading, spacing: 2) {
@@ -654,9 +657,7 @@ struct ReadingGoalView: View {
             }
         }
         .padding(14)
-        .surfaceBackground(.card, fallback: Color(NSColor.windowBackgroundColor))
-        .clipShape(RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(NSColor.separatorColor).opacity(0.4), lineWidth: 0.5))
+        .ambrosiaCard(radius: DesignTokens.Radius.md)
     }
 
     // MARK: - Trends & Heatmap Section
@@ -774,9 +775,7 @@ struct ReadingGoalView: View {
             .padding(.vertical, 4)
         }
         .padding(16)
-        .surfaceBackground(.card, fallback: Color(NSColor.windowBackgroundColor))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(NSColor.separatorColor).opacity(0.4), lineWidth: 0.5))
+        .ambrosiaCard(radius: DesignTokens.Radius.lg)
     }
 
     private func heatmapMonthHeaders(
@@ -807,13 +806,13 @@ struct ReadingGoalView: View {
             return Color.secondary.opacity(0.12)
         }
         if fraction < 0.25 {
-            return ThemePaletteStore.shared.appAccentPalette.primaryColor.opacity(0.35)
+            return resolvedAccent.opacity(0.35)
         } else if fraction < 0.5 {
-            return ThemePaletteStore.shared.appAccentPalette.primaryColor.opacity(0.6)
+            return resolvedAccent.opacity(0.6)
         } else if fraction < 0.75 {
-            return ThemePaletteStore.shared.appAccentPalette.primaryColor.opacity(0.8)
+            return resolvedAccent.opacity(0.8)
         } else {
-            return ThemePaletteStore.shared.appAccentPalette.primaryColor
+            return resolvedAccent
         }
     }
 
@@ -839,7 +838,7 @@ struct ReadingGoalView: View {
                             .frame(height: 10)
 
                         RoundedRectangle(cornerRadius: 3)
-                            .fill(words > 0 ? ThemePaletteStore.shared.appAccentPalette.primaryColor : Color.secondary.opacity(0.15))
+                            .fill(words > 0 ? resolvedAccent : Color.secondary.opacity(0.15))
                             .frame(height: barHeight)
 
                         Text(monthShortName(month))
@@ -853,9 +852,7 @@ struct ReadingGoalView: View {
             .padding(.top, 8)
         }
         .padding(16)
-        .surfaceBackground(.card, fallback: Color(NSColor.windowBackgroundColor))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(NSColor.separatorColor).opacity(0.4), lineWidth: 0.5))
+        .ambrosiaCard(radius: DesignTokens.Radius.lg)
     }
 
     // MARK: - Goal Editor Section
@@ -914,8 +911,7 @@ struct ReadingGoalView: View {
                 }
             }
             .padding(14)
-            .surfaceBackground(.card, fallback: Color(NSColor.windowBackgroundColor))
-        .clipShape(RoundedRectangle(cornerRadius: 10))
+            .ambrosiaCard(radius: DesignTokens.Radius.md, bordered: false)
 
             HStack {
                 if let goal = activeGoal {
@@ -943,9 +939,7 @@ struct ReadingGoalView: View {
             }
         }
         .padding(16)
-        .surfaceBackground(.card, fallback: Color(NSColor.windowBackgroundColor))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(NSColor.separatorColor).opacity(0.4), lineWidth: 0.5))
+        .ambrosiaCard(radius: DesignTokens.Radius.lg)
     }
 
     // MARK: - Computations & Data Helpers

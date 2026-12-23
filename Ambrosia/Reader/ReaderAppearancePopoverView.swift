@@ -267,6 +267,7 @@ struct ReaderAppearancePopoverView: View {
         }
         .padding(14)
         .frame(width: 340)
+        .ambrosiaWindowStyling(role: .window, fallback: .clear, scope: .reader)
         .preventInitialButtonFocus()
     }
 }

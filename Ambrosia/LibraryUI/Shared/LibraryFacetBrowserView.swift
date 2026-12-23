@@ -146,19 +146,11 @@ struct LibraryFacetBrowserView: View {
         ThemePaletteStore.shared.resolvedAccentColor(isDark: colorScheme == .dark)
     }
 
-    private var sortFieldBinding: Binding<FacetSortField> {
-        Binding(
-            get: { sortOrder.field },
-            set: { newField in
-                guard newField != sortOrder.field else { return }
-                sortOrder = newField.defaultOrder
-            }
-        )
-    }
     @State private var currentLimit: Int = 50
     @State private var page: FacetPage = .empty
     @State private var isLoading: Bool = false
     @State private var isLoadingMore: Bool = false
+    @State private var hoveredItemID: String?
 
     private struct QueryKey: Equatable {
         let category: FacetBrowseCategory
@@ -209,65 +201,16 @@ struct LibraryFacetBrowserView: View {
     }
 
     private var searchAndSortBar: some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                TextField(category.searchPlaceholder, text: $searchText)
-                    .textFieldStyle(.plain)
-                    .onSubmit {
-                        if !trimmedSearch.isEmpty {
-                            onAddCustomValue(trimmedSearch)
-                            searchText = ""
-                        }
-                    }
-                if !searchText.isEmpty {
-                    Button {
-                        searchText = ""
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(.plain)
-                    .help("Clear search")
-                    .accessibilityLabel("Clear search")
+        AmbrosiaSearchField(
+            placeholder: category.searchPlaceholder,
+            text: $searchText,
+            onSubmit: {
+                if !trimmedSearch.isEmpty {
+                    onAddCustomValue(trimmedSearch)
+                    searchText = ""
                 }
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
-            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: DesignTokens.Radius.sm))
-            .overlay(
-                RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
-                    .stroke(Color.primary.opacity(0.12), lineWidth: 1)
-            )
-
-            if category.supportsLibraryBrowse {
-                HStack(spacing: 4) {
-                    Picker("Sort By", selection: sortFieldBinding) {
-                        ForEach(FacetSortField.allCases) { field in
-                            Text(field.displayName).tag(field)
-                        }
-                    }
-                    .labelsHidden()
-                    .frame(width: 84)
-
-                    Button {
-                        sortOrder = sortOrder.toggledDirection()
-                    } label: {
-                        Image(systemName: sortOrder.isAscending ? "arrow.up" : "arrow.down")
-                            .font(.caption.weight(.semibold))
-                            .frame(width: 24, height: 22)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .help("Sort direction: \(sortOrder.displayName) (click to reverse)")
-                    .accessibilityLabel("Reverse sort direction, currently \(sortOrder.displayName)")
-                }
-            }
-        }
+        )
     }
 
     private var presetsCard: some View {
@@ -306,11 +249,7 @@ struct LibraryFacetBrowserView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(
-            RoundedRectangle(cornerRadius: 8)
-                .stroke(Color.primary.opacity(0.08), lineWidth: 1)
-        )
+        .ambrosiaCard(radius: DesignTokens.Radius.md)
     }
 
     private var customValueButton: some View {
@@ -340,16 +279,33 @@ struct LibraryFacetBrowserView: View {
         .buttonStyle(.plain)
     }
 
+    private func columnSortHeader(title: String, field: FacetSortField) -> some View {
+        let isActive = sortOrder.field == field
+        return Button {
+            sortOrder = sortOrder.toggled(for: field)
+        } label: {
+            HStack(spacing: 4) {
+                Text(title)
+                    .font(.caption2.weight(.semibold))
+                if isActive {
+                    Image(systemName: sortOrder.isAscending ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 8, weight: .bold))
+                }
+            }
+            .foregroundStyle(isActive ? Color.primary : Color.secondary)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Sort by \(field.displayName.lowercased()) (currently \(sortOrder.displayName))")
+        .accessibilityLabel("Sort by \(field.displayName.lowercased())")
+    }
+
     private var facetListCard: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("LIBRARY \(category.displayName.uppercased())")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                columnSortHeader(title: "LIBRARY \(category.displayName.uppercased())", field: .name)
                 Spacer()
-                Text("WORKS")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                columnSortHeader(title: "WORKS", field: .count)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 7)
@@ -383,27 +339,31 @@ struct LibraryFacetBrowserView: View {
             } else {
                 ScrollView {
                     LazyVStack(spacing: 0) {
-                        ForEach(page.items) { item in
-                            facetRow(item)
-                            Divider().padding(.leading, 12)
+                        ForEach(Array(page.items.enumerated()), id: \.element.id) { index, item in
+                            facetRow(item, isAlternating: index.isMultiple(of: 2) == false)
                         }
 
                         if page.hasMore {
+                            Divider()
                             loadMoreFooter
                         }
                     }
                 }
             }
         }
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(
-            RoundedRectangle(cornerRadius: 8)
-                .stroke(Color.primary.opacity(0.08), lineWidth: 1)
-        )
+        .ambrosiaCard(radius: DesignTokens.Radius.md)
     }
 
-    private func facetRow(_ item: FacetItem) -> some View {
+    private func facetRow(_ item: FacetItem, isAlternating: Bool) -> some View {
         let badge = activeBadge(item.name)
+        let isHovered = hoveredItemID == item.id
+        let rowBackground: Color = if isHovered {
+            Color.primary.opacity(0.06)
+        } else if isAlternating {
+            Color.primary.opacity(0.025)
+        } else {
+            Color.clear
+        }
         return Button {
             onSelectValue(item.name)
         } label: {
@@ -432,9 +392,13 @@ struct LibraryFacetBrowserView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 7)
+            .background(rowBackground)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .onHover { hovering in
+            hoveredItemID = hovering ? item.id : (hoveredItemID == item.id ? nil : hoveredItemID)
+        }
     }
 
     private var loadMoreFooter: some View {

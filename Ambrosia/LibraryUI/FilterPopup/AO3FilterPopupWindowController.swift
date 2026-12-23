@@ -126,6 +126,7 @@ final class AO3FilterPopupWindowController: NSWindowController, NSWindowDelegate
     /// deallocated, but there's no reason to hold it strongly either way.
     private weak var anchorWindow: NSWindow?
     private var anchorObservers: [NSObjectProtocol] = []
+    private var appearanceSync: AmbrosiaWindowAppearanceSync?
 
     private init(
         toolbarState: LibraryToolbarState,
@@ -148,7 +149,14 @@ final class AO3FilterPopupWindowController: NSWindowController, NSWindowDelegate
             displayController.cachedAO3FilterPopupState = fresh
             self.state = fresh
         }
-        self.hostingController = NSHostingController(rootView: AnyView(ProgressView("Loading filters…").padding()))
+        self.hostingController = NSHostingController(
+            rootView: AnyView(
+                ProgressView("Loading filters…")
+                    .padding()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .ambrosiaWindowStyling(role: .window, scope: .library)
+            )
+        )
         self.hostingController.sizingOptions = []
 
         let width = Self.persistedWidth()
@@ -165,6 +173,7 @@ final class AO3FilterPopupWindowController: NSWindowController, NSWindowDelegate
         super.init(window: panel)
         panel.delegate = self
         panel.contentViewController = hostingController
+        appearanceSync = AmbrosiaWindowAppearanceSync(window: panel, scope: .library)
     }
 
     @available(*, unavailable)
@@ -176,7 +185,7 @@ final class AO3FilterPopupWindowController: NSWindowController, NSWindowDelegate
             AO3FilterPopupView(state: state, toolbarState: toolbarState, facetController: facetController,
                                visibilityVersion: visibilityVersion,
                                onApply: { [weak self] in self?.applyDidCommit(toolbarState: toolbarState) })
-                .appAccentTint()
+                .ambrosiaWindowStyling(role: .window, scope: .library)
         )
         DispatchQueue.main.async { [weak self] in
             self?.window?.makeFirstResponder(nil)
@@ -308,6 +317,8 @@ final class AO3FilterPopupWindowController: NSWindowController, NSWindowDelegate
         if let panel = window {
             anchorWindow?.removeChildWindow(panel)
         }
+        appearanceSync?.stop()
+        appearanceSync = nil
         removeAnchorObservers()
         Self.shared = nil
     }

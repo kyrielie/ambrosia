@@ -1,7 +1,7 @@
 # Library UI
 
-Scope: the app's window/view-controller shell and the three library display
-modes (list, email, ranking) plus collections. For search-bar parsing and
+Scope: the app's window/view-controller shell and the two library display
+modes (list, email) plus tool windows (collections, reading goals, activity). For search-bar parsing and
 the filter drawer/popup engines, see `search-and-filter.md`. For the LRU
 caches and cross-surface reload coordination, see `caching.md`.
 
@@ -16,8 +16,9 @@ AmbrosiaApp
 │       ├── native NSToolbar -> LibraryToolbarState
 │       └── LibraryViewController
 │           ├── LibraryRootView              [list mode]
-│           ├── EmailLibraryViewController   [split email mode]
-│           └── ActivityFeedView             [ranking mode]
+│           └── EmailLibraryViewController   [split email mode]
+├── ActivityWindowController (ToolWindowController)
+│   └── ActivityFeedView
 └── ReaderWindowController
     └── ReaderViewController -> WKWebView
 ```
@@ -30,7 +31,7 @@ AmbrosiaApp
 
 - List: SwiftUI AO3-style rows with title, series, authors, tags, stats, description, and pagination. Querying, filtering, sorting, paging, series grouping, and metadata hydration are managed by `LibraryDisplayController.swift`. `LibraryRootView.swift` acts as a declarative presentation shell; row rendering is split out into `BookListRow.swift` and `SeriesListRow.swift`; shared layout and series-grouping helpers (`FlowLayout`, `isAnthology`, `missingIndices`, `parseISODate`, `logMissingVisibleWorkMetadata`) live in `FlowLayout.swift`. These helpers and the row-support types (`LibraryStats`, `LibraryStatsRow`, `TagPillDisplay`) are intentionally `internal`, not `private`, because more than one row file depends on them — see Invariant 16. Action buttons (Liked, Read Later) update optimistically with 24×24 pt hit areas; persistence, version invalidation, and refresh are debounced and batched per collection. Reading progress (% read) is placed compactly inline inside the stats row (`LibraryStatsRow`) to prevent vertical row jitter during loading.
 - Email: AppKit split view with table sidebar and SwiftUI detail pane, also powered by `LibraryDisplayController.swift`.
-- Ranking: `ActivityFeedView` (reading activity feed), designed with a compact, native AppKit layout with subtle separators and condensed 2/3-line entries wasting no unnecessary white space. `BookState` already has ELO fields for a future ranking surface.
+- Activity Window: `ActivityWindowController` (`ToolWindowController` subclass, opened from the `libraryActivity` toolbar button, `Library > Activity…` (`⌘Y`), or Settings > Data > History & Activity) hosts `ActivityFeedView` in a dedicated non-modal window with a count-free segmented filter, shared `AmbrosiaSearchField`, collapsible date-grouped 29pt monochrome rows, a lean collapsible right inspector, `BookInfoPresenter` sheet integration (`⌘I`), and single-entry `Remove from History` backed by `AmbrosiaMetaDB.deleteActivityEvent(id:)`.
 
 ## Row height bounds
 
@@ -55,10 +56,11 @@ List-mode rows are self-sizing, so unbounded content makes row height unpredicta
 - Filter drawer toggle (`libraryFilter`)
 - AO3-style filter floating panel toggle (`libraryAO3Filter`)
 - Sort menu (`librarySort`)
-- Collections sheet toggle (`libraryCollections`)
-- Reading goal sheet (`libraryReadingGoal`)
+- Collections window toggle (`libraryCollections`)
+- Reading goal window toggle (`libraryReadingGoal`)
+- Activity window toggle (`libraryActivity`, `⌘Y`)
 - Export menu (`libraryExport`)
-- View mode switcher (`libraryViewMode` - List, Email, Activity)
+- View mode switcher (`libraryViewMode` - List, Email)
 
 ### Sort Controls and Direction State
 - **Sort Direction & Random Mode**: Sort direction (Ascending / Descending) in the toolbar and filter popup is disabled in `.random` sort mode (randomized order is reshuffled via the Reshuffle affordance instead).
@@ -102,11 +104,11 @@ The filter ribbon in `LibraryRootView` is gated on `ReaderPreferences.shared.sho
 
 `ThemePaletteStore` (`Ambrosia/Theme/ThemePaletteStore.swift`) centralizes the parametric OKLCH Surface & Accent Wheel (`seedHue`, `tintStrength`, `accentHarmony`, `moodPinSet` via `OKLCHColorEngine`), decoupled tag pill appearance (`BadgePillStyle`: `Solid`, `Severity Focus`, `Tinted`, `Outline`; `BadgeColorPalette`: `Default`, `Semantic`, `Surface Harmony`, `Editorial`, `Monochrome`; `distinguishPlatonic` for `&` vs. `/`; `FirstShipMarkerStyle`), Row Library View layout controls (`useInsetCards` for `List` vs. `Cards`, `summaryLineLimit` 0-10, `maxVisibleTags` 0-30, `showRowStats`, trailing `›` `showLastOpenedIndicator`), `FilterBarStyle`, and `ReaderToolbarStyle` (configured in `ReaderSettingsTab`). SwiftUI views react via `@Observable` and AppKit views (`EmailSidebarViewController`, `LibraryWindowController`, `ReaderWindowController`) repaint via `NotificationCenter`.
 
-`LibraryHealthWindowController` (`LibraryHealthView` / `LibraryHealthViewModel`) provides a dedicated non-modal 4-tab maintenance window (**Duplicates**, **Stale WIPs**, **Series Gaps**, **Series Sequels**) with `DuplicateVerificationService` (`SHA-256` + `ZIP CRC-32` + anthology exclusion), Calibre `books.timestamp` (`Date Added`) filtering, an opt-in **Include non-AO3 works** toggle, series listing links and existing-works skip-list exports, and `maintenance_dismissals` persistence.
+`LibraryHealthWindowController` (`LibraryHealthView` / `LibraryHealthViewModel`) provides a dedicated non-modal 4-tab maintenance window (**Duplicates**, **Stale WIPs**, **Series Gaps**, **Series Sequels**) with `DuplicateVerificationService` (`SHA-256` + `ZIP CRC-32` + anthology exclusion), persisted `LibraryHealthSummary` counts keyed by `LibraryFingerprint` in `library_state` (surfacing real counts and fresh/outdated status in `LibrarySettingsTab` and skipping redundant rescans when unchanged), unified `AmbrosiaSearchField` filtering, per-row partial selection, spreadsheet-ready detailed CSV exports (dates, years since update, missing counts, metadata completeness), Series/Work URL and skip-list exports, and `maintenance_dismissals` persistence. The `Library` menu unifies all library tool windows (`Collections…`, `Reading Goals & Insights…`, `Activity…`, `Browse All Annotations…`, `Library Health & File Management…`, `Visibility Rules…`) alongside `Open Book`, and `View` provides a `Sort By` submenu.
 
 ## Filter Drawer Dismissal
 
-The filter drawer sheet (`FilterDrawerView`) is presented by `LibraryWindowController` via `presentSwiftUISheet` (driven by observing `toolbarState.showFilterDrawer`), shared across list, email, and ranking modes.
+The filter drawer sheet (`FilterDrawerView`) is presented by `LibraryWindowController` via `presentSwiftUISheet` (driven by observing `toolbarState.showFilterDrawer`), shared across list and email modes.
 
 The filter drawer supports cancellation and dismissal:
 - Close button in header with `.help("Close (Esc)")`; the shared `.preventInitialButtonFocus()` modifier clears the automatic initial button highlight, and Escape is handled by `.onExitCommand` rather than assigning a keyboard shortcut to the X button.
@@ -227,4 +229,12 @@ On any change, `LibrarySession.checkForLibraryChanges` posts `.libraryContentsDi
 ## Tag Pill Context Menu & Facet Browser Sort
 
 - Clicking any `AO3TagPill` in `BookListRow` or `SeriesListRow` filters by that tag. Right-clicking a specific tag pill opens a pill-level context menu with **Filter by `<tag>`**, **Exclude `<tag>`**, **Blacklist `<tag>`**, and **Copy Tag**, bypassing the row menu's 12-tag alphabetical cap.
-- `LibraryFacetBrowserView` splits sorting into a 2-option field selector (`Count` / `Name`) paired with an ascending/descending direction toggle button (`Count` defaults to descending; `Name` defaults to ascending).
+- `LibraryFacetBrowserView` sorts via clickable `LIBRARY <CATEGORY>` and `WORKS` column headers (`Count` defaults to descending; `Name` defaults to ascending) with alternating row shading and hover feedback, and is hosted exclusively in Visibility Rules (removed from `FilterValueTextField`).
+- `AmbrosiaSearchField` (in `ThemePaletteStore.swift`) unifies the custom focus-ring-free SwiftUI `HStack` search bars across LibraryUI and Reader sidebars with Escape-to-clear that preserves outer Escape-to-dismiss when empty.
+
+## Rebindable Menu Shortcuts, Spacebar & Book Info
+
+- `RebindableAction` covers Reader, Library, File, Window, Edit, and View menu shortcuts (grouped into three sections in `ShortcutsSettingsTab` with per-action Clear support and `ShortcutScope`-aware collision validation). `AppDelegate.syncReaderMenuShortcuts()` syncs `NSApp.mainMenu` by `(topMenuTitle, item.title)` on launch, on `keyBindings` changes, and on `NSMenu.didBeginTrackingNotification`, disambiguating shared titles such as `Previous Page` / `Next Page` across `View` and `Reader`.
+- Pressing Spacebar in `LibraryItemNSTableView` or `SidebarTableView` opens the selected book or series (matching Return/Enter).
+- Single-book right-click context menus in `LibraryRootView`, `BookListRow`, and `EmailSidebarViewController` include **Book Info…** directly below **Open**.
+- `BookInfoPresenter.present(...)` accepts an optional `onOpenInReader` callback, displaying an **Open in Reader** button in `BookInfoViewController`'s footer bar whenever Book Info is opened outside a dedicated Reader window.

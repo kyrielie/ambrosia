@@ -70,19 +70,19 @@ enum BlockedMenuBuilder {
 
         for author in primary.authors.prefix(4) {
             submenu.addItem(VisibilityClosureMenuItem(title: "Author: \(author)") {
-                addRule(field: .author, value: author, session: session)
+                confirmAndAddRule(field: .author, value: author, session: session)
             })
         }
 
         if let seriesName = primary.series, !seriesName.isEmpty {
             submenu.addItem(VisibilityClosureMenuItem(title: "Series: \(seriesName)") {
-                addRule(field: .series, value: seriesName, session: session)
+                confirmAndAddRule(field: .series, value: seriesName, session: session)
             })
         }
 
         if let workID = ao3Metadata?.workID, !workID.isEmpty {
             submenu.addItem(VisibilityClosureMenuItem(title: "Work ID: \(workID)") {
-                addRule(field: .workID, value: workID, session: session)
+                confirmAndAddRule(field: .workID, value: workID, session: session)
             })
         }
 
@@ -102,7 +102,7 @@ enum BlockedMenuBuilder {
 
         for tag in tagCandidates.prefix(12) {
             submenu.addItem(VisibilityClosureMenuItem(title: "Tag: \(tag)") {
-                addRule(field: .tag, value: tag, session: session)
+                confirmAndAddRule(field: .tag, value: tag, session: session)
             })
         }
 
@@ -114,6 +114,29 @@ enum BlockedMenuBuilder {
         let rootItem = NSMenuItem(title: "Blacklist…", action: nil, keyEquivalent: "")
         rootItem.submenu = submenu
         return rootItem
+    }
+
+    static func confirmAndAddRule(
+        field: VisibilityRuleField,
+        value: String,
+        session: LibrarySession,
+        window: NSWindow? = nil
+    ) {
+        Task { @MainActor in
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "Blacklist \(field.displayName)?"
+            alert.informativeText =
+                "Works matching \(field.displayName.lowercased()) \"\(value)\" will be hidden "
+                + "from your library. You can manage or remove this rule anytime in Visibility Rules."
+            let confirmButton = alert.addButton(withTitle: "Blacklist")
+            confirmButton.hasDestructiveAction = true
+            alert.addButton(withTitle: "Cancel")
+
+            let response = await WindowSheetPresenter.presentAlert(alert, for: window)
+            guard response == .alertFirstButtonReturn else { return }
+            addRule(field: field, value: value, session: session)
+        }
     }
 
     static func addRule(
@@ -159,8 +182,25 @@ private struct RecentBlockUndo: Equatable {
 }
 
 struct VisibilityRulesView: View {
-    @Environment(LibrarySession.self) private var session
+    @Environment(\.colorScheme) private var colorScheme
+    @Bindable private var themeStore = ThemePaletteStore.shared
     @Bindable private var prefs = ReaderPreferences.shared
+
+    private var effectiveIsDark: Bool {
+        _ = prefs.libraryAppearanceMode
+        return AmbrosiaAppearanceScope.library.isDark(systemColorScheme: colorScheme)
+    }
+
+    private var resolvedAccent: Color {
+        themeStore.resolvedAccentColor(isDark: effectiveIsDark)
+    }
+
+    private var resolvedCardFill: Color {
+        themeStore.hasCustomSurface
+            ? themeStore.resolvedCardBackground(isDark: effectiveIsDark)
+            : Color(nsColor: .controlBackgroundColor)
+    }
+    @Environment(LibrarySession.self) private var session
 
     @State private var selection: VisibilitySelection = .category(.additionalTags)
     @State private var activeRuleType: VisibilityRuleType = .block
@@ -288,14 +328,14 @@ struct VisibilityRulesView: View {
                     .padding(.vertical, 4)
                     .background(
                         selection == .hiddenWorks
-                            ? Color.accentColor.opacity(0.14)
-                            : Color(nsColor: .controlBackgroundColor),
+                            ? resolvedAccent.opacity(0.14)
+                            : resolvedCardFill,
                         in: Capsule()
                     )
                     .overlay(
                         Capsule().stroke(
                             selection == .hiddenWorks
-                                ? Color.accentColor.opacity(0.45)
+                                ? resolvedAccent.opacity(0.45)
                                 : Color.primary.opacity(0.12),
                             lineWidth: 1
                         )
@@ -441,7 +481,7 @@ struct VisibilityRulesView: View {
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            isSelected ? Color(nsColor: .controlBackgroundColor) : Color.clear,
+            isSelected ? resolvedCardFill : Color.clear,
             in: RoundedRectangle(cornerRadius: 8)
         )
         .overlay(
@@ -482,7 +522,7 @@ struct VisibilityRulesView: View {
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            isSelected ? Color(nsColor: .controlBackgroundColor) : Color.clear,
+            isSelected ? resolvedCardFill : Color.clear,
             in: RoundedRectangle(cornerRadius: 8)
         )
         .overlay(
@@ -631,11 +671,7 @@ struct VisibilityRulesView: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(
-            RoundedRectangle(cornerRadius: 8)
-                .stroke(Color.primary.opacity(0.08), lineWidth: 1)
-        )
+        .ambrosiaCard(radius: DesignTokens.Radius.md)
     }
 
     private func blockUndoBanner(_ undo: RecentBlockUndo) -> some View {
@@ -777,6 +813,7 @@ struct VisibilityRulesView: View {
                     }
                     .padding(.vertical, 2)
                 }
+                .scrollContentBackground(.hidden)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
             }
         }
@@ -831,6 +868,7 @@ struct VisibilityRulesView: View {
                     }
                     .padding(.vertical, 3)
                 }
+                .scrollContentBackground(.hidden)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
             }
         }

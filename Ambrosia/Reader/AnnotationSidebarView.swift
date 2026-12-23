@@ -51,31 +51,10 @@ struct AnnotationSidebarView: View {
             .padding(.vertical, 12)
 
             if !annotations.isEmpty {
-                HStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass")
-                        .foregroundStyle(.tertiary)
-                        .font(.caption)
-                    TextField("Filter annotations…", text: $filterQuery)
-                        .textFieldStyle(.plain)
-                        .font(.callout)
-                    if !filterQuery.isEmpty {
-                        Button {
-                            filterQuery = ""
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .foregroundStyle(.secondary)
-                                .font(.caption)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 5)
-                .background(Color(nsColor: .controlBackgroundColor))
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 6)
-                        .stroke(Color.primary.opacity(0.1), lineWidth: 0.5)
+                AmbrosiaSearchField(
+                    placeholder: "Filter annotations…",
+                    text: $filterQuery,
+                    scope: .reader
                 )
                 .padding(.horizontal, 14)
                 .padding(.bottom, 8)
@@ -108,10 +87,11 @@ struct AnnotationSidebarView: View {
                     }
                 }
                 .listStyle(.plain)
+                .scrollContentBackground(.hidden)
             }
         }
         .frame(minWidth: 220, maxWidth: .infinity)
-        .background(.background)
+        .ambrosiaWindowStyling(role: .sidebar, fallback: Color(nsColor: .windowBackgroundColor), scope: .reader)
     }
 }
 

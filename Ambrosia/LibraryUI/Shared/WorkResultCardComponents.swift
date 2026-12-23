@@ -3,36 +3,16 @@ import SwiftUI
 
 /// Rounded card container shared across Search Book Text and related result browsers.
 struct ResultCardContainer<Content: View>: View {
-    @Environment(\.colorScheme) private var colorScheme
-
     private let content: Content
 
     init(@ViewBuilder content: () -> Content) {
         self.content = content()
     }
 
-    private var cardRadius: CGFloat {
-        ChromeStyleDefaults.insetCardCornerRadius
-    }
-
     var body: some View {
-        let isDark: Bool = {
-            switch ReaderPreferences.shared.libraryAppearanceMode {
-            case .dark: return true
-            case .light: return false
-            case .system: return colorScheme == .dark
-            }
-        }()
         content
             .padding(16)
-            .background {
-                RoundedRectangle(cornerRadius: cardRadius, style: .continuous)
-                    .fill(ThemePaletteStore.shared.resolvedCardBackground(isDark: isDark))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: cardRadius, style: .continuous)
-                            .stroke(Color(nsColor: .separatorColor).opacity(0.35), lineWidth: 1)
-                    )
-            }
+            .ambrosiaCard(radius: ChromeStyleDefaults.insetCardCornerRadius)
     }
 }
 

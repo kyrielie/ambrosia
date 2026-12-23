@@ -95,7 +95,6 @@ struct AmbrosiaApp: App {
                     Button("Search Library Body Text…") {
                         FTSSearchResultsWindowController.show()
                     }
-                    .keyboardShortcut("f", modifiers: [.command, .shift])
                     .disabled(
                         !(
                             (AppDelegate.shared?.session.hasFulltextIndex == true
@@ -108,14 +107,12 @@ struct AmbrosiaApp: App {
                         NSApp.sendAction(#selector(ReaderViewController.findNextAction(_:)),
                                          to: nil, from: nil)
                     }
-                    .keyboardShortcut("g", modifiers: [.command])
                     .disabled(!readerMenuState.isReaderFocused)
 
                     Button("Find Previous") {
                         NSApp.sendAction(#selector(ReaderViewController.findPreviousAction(_:)),
                                          to: nil, from: nil)
                     }
-                    .keyboardShortcut("g", modifiers: [.command, .shift])
                     .disabled(!readerMenuState.isReaderFocused)
                 }
             }
@@ -152,13 +149,11 @@ struct AmbrosiaApp: App {
                 Button("Open in External Reader") {
                     AppDelegate.shared?.openCurrentOrSelectedInExternalReader()
                 }
-                .keyboardShortcut("o", modifiers: [.command, .shift])
                 .disabled(session.activePath == nil || (!readerMenuState.isReaderFocused && !readerMenuState.hasSelectedLibraryBook))
 
                 Button("Reveal in Finder") {
                     AppDelegate.shared?.revealCurrentOrLibraryInFinder()
                 }
-                .keyboardShortcut("r", modifiers: [.command, .option])
                 .disabled(session.activePath == nil)
 
                 Divider()
@@ -246,7 +241,6 @@ struct AmbrosiaApp: App {
                             Text("List View")
                         }
                     }
-                    .keyboardShortcut("1", modifiers: [.command])
 
                     Button {
                         AppDelegate.shared?.libraryWindowController?.toolbarStateForCommands?.viewMode = .email
@@ -257,19 +251,59 @@ struct AmbrosiaApp: App {
                             Text("Split Reading View")
                         }
                     }
-                    .keyboardShortcut("2", modifiers: [.command])
+
+                }
+
+                Menu("Sort By") {
+                    let toolbarState = AppDelegate.shared?.libraryWindowController?.toolbarStateForCommands
+                    let currentField = toolbarState?.sortField
+                    let isRandom = currentField == .random
+
+                    ForEach(SortField.userFacingCases, id: \.self) { field in
+                        Button {
+                            AppDelegate.shared?.libraryWindowController?.toolbarStateForCommands?.sortField = field
+                        } label: {
+                            if currentField == field {
+                                Label(field.label, systemImage: "checkmark")
+                            } else {
+                                Text(field.label)
+                            }
+                        }
+                        .disabled(field == .kudos && !session.hasKudosData)
+                    }
+
+                    Divider()
 
                     Button {
-                        AppDelegate.shared?.libraryWindowController?.toolbarStateForCommands?.viewMode = .ranking
+                        AppDelegate.shared?.libraryWindowController?.toolbarStateForCommands?.ascending = true
                     } label: {
-                        if readerMenuState.libraryViewMode == .ranking {
-                            Label("Activity", systemImage: "checkmark")
+                        if toolbarState?.ascending == true && !isRandom {
+                            Label("Ascending", systemImage: "checkmark")
                         } else {
-                            Text("Activity")
+                            Text("Ascending")
                         }
                     }
-                    .keyboardShortcut("3", modifiers: [.command])
+                    .disabled(isRandom)
+
+                    Button {
+                        AppDelegate.shared?.libraryWindowController?.toolbarStateForCommands?.ascending = false
+                    } label: {
+                        if toolbarState?.ascending == false && !isRandom {
+                            Label("Descending", systemImage: "checkmark")
+                        } else {
+                            Text("Descending")
+                        }
+                    }
+                    .disabled(isRandom)
+
+                    if isRandom {
+                        Divider()
+                        Button("Reshuffle") {
+                            AppDelegate.shared?.libraryWindowController?.toolbarStateForCommands?.reshuffleToken.toggle()
+                        }
+                    }
                 }
+                .disabled(session.activePath == nil)
 
                 Menu("Appearance") {
                     ForEach(LibraryAppearanceMode.allCases) { mode in
@@ -289,7 +323,6 @@ struct AmbrosiaApp: App {
                     Button("Toggle Dark/Light Mode") {
                         ReaderPreferences.shared.toggleLibraryAppearance()
                     }
-                    .keyboardShortcut("t", modifiers: [.command, .control])
                 }
 
                 Divider()
@@ -297,13 +330,11 @@ struct AmbrosiaApp: App {
                 Button("Reload Library") {
                     AppDelegate.shared?.reloadCurrentLibrary()
                 }
-                .keyboardShortcut("r", modifiers: [.command])
                 .disabled(session.activePath == nil)
 
                 Button("Clear All Filters") {
                     AppDelegate.shared?.libraryWindowController?.clearAllFilters()
                 }
-                .keyboardShortcut(.delete, modifiers: [.command, .option])
                 .disabled(AppDelegate.shared?.libraryWindowController?.toolbarStateForCommands?.hasActiveFilter != true)
 
                 Button("Show Failed Metadata Extractions") {
@@ -323,13 +354,11 @@ struct AmbrosiaApp: App {
                 Button("Toggle Sidebar") {
                     AppDelegate.shared?.libraryWindowController?.performSidebarToggleFromMenu()
                 }
-                .keyboardShortcut("s", modifiers: [.command, .option])
                 .disabled(session.activePath == nil || readerMenuState.libraryViewMode != .email)
 
                 Button("Toggle AO3 Style Filter") {
                     AppDelegate.shared?.libraryWindowController?.toggleAO3FilterWindow()
                 }
-                .keyboardShortcut("f", modifiers: [.command, .option])
                 .disabled(session.activePath == nil)
 
                 Button("Toggle Advanced Filter Drawer") {
@@ -337,19 +366,16 @@ struct AmbrosiaApp: App {
                           let toolbarState = libraryWindowController.toolbarStateForCommands else { return }
                     toolbarState.showFilterDrawer.toggle()
                 }
-                .keyboardShortcut("d", modifiers: [.command, .option])
                 .disabled(session.activePath == nil)
 
                 Toggle("Show Filter Ribbon", isOn: Binding(
                     get: { ReaderPreferences.shared.showFilterRibbon },
                     set: { ReaderPreferences.shared.showFilterRibbon = $0 }
                 ))
-                .keyboardShortcut("f", modifiers: [.command, .control])
 
                 Button("Focus Library List") {
                     AppDelegate.shared?.libraryWindowController?.focusLibraryList(selectFirstIfEmpty: true)
                 }
-                .keyboardShortcut("l", modifiers: [.command])
                 .disabled(session.activePath == nil)
 
                 Divider()
@@ -357,13 +383,11 @@ struct AmbrosiaApp: App {
                 Button("Previous Page") {
                     AppDelegate.shared?.libraryWindowController?.libraryViewController?.displayController.previousPage()
                 }
-                .keyboardShortcut(.leftArrow, modifiers: [.command, .control])
                 .disabled(AppDelegate.shared?.libraryWindowController?.libraryViewController?.displayController.hasPreviousPage != true)
 
                 Button("Next Page") {
                     AppDelegate.shared?.libraryWindowController?.libraryViewController?.displayController.nextPage()
                 }
-                .keyboardShortcut(.rightArrow, modifiers: [.command, .control])
                 .disabled(AppDelegate.shared?.libraryWindowController?.libraryViewController?.displayController.hasNextPage != true)
 
                 Divider()
@@ -372,7 +396,6 @@ struct AmbrosiaApp: App {
                     get: { ReaderPreferences.shared.groupBySeries },
                     set: { ReaderPreferences.shared.groupBySeries = $0 }
                 ))
-                .keyboardShortcut("g", modifiers: [.command, .option])
             }
 
             CommandGroup(after: .windowArrangement) {
@@ -381,7 +404,6 @@ struct AmbrosiaApp: App {
                 Button("Main Library") {
                     AppDelegate.shared?.showLibraryWindow()
                 }
-                .keyboardShortcut("0", modifiers: [.command, .option])
             }
 
             CommandMenu("Reader") {
@@ -395,7 +417,6 @@ struct AmbrosiaApp: App {
                                          to: nil, from: nil)
                     }
                 }
-                .keyboardShortcut("i", modifiers: [.command])
                 .disabled(!readerMenuState.isReaderFocused && !readerMenuState.hasSelectedLibraryBook)
 
                 Divider()
@@ -405,14 +426,12 @@ struct AmbrosiaApp: App {
                         NSApp.sendAction(#selector(ReaderViewController.goToNextPageAction(_:)),
                                          to: nil, from: nil)
                     }
-                    .keyboardShortcut(.rightArrow, modifiers: [.command])
                     .disabled(!readerMenuState.canGoNextPage)
 
                     Button("Previous Page") {
                         NSApp.sendAction(#selector(ReaderViewController.goToPreviousPageAction(_:)),
                                          to: nil, from: nil)
                     }
-                    .keyboardShortcut(.leftArrow, modifiers: [.command])
                     .disabled(!readerMenuState.canGoPreviousPage)
 
                     Divider()
@@ -421,14 +440,12 @@ struct AmbrosiaApp: App {
                         NSApp.sendAction(#selector(ReaderViewController.nextChapterAction(_:)),
                                          to: nil, from: nil)
                     }
-                    .keyboardShortcut("]", modifiers: [.command])
                     .disabled(!readerMenuState.canGoNextChapter)
 
                     Button("Previous Chapter") {
                         NSApp.sendAction(#selector(ReaderViewController.previousChapterAction(_:)),
                                          to: nil, from: nil)
                     }
-                    .keyboardShortcut("[", modifiers: [.command])
                     .disabled(!readerMenuState.canGoPreviousChapter)
 
                     Divider()
@@ -437,14 +454,12 @@ struct AmbrosiaApp: App {
                         NSApp.sendAction(#selector(ReaderViewController.goToBeginningOfWorkAction(_:)),
                                          to: nil, from: nil)
                     }
-                    .keyboardShortcut("[", modifiers: [.command, .option])
                     .disabled(!readerMenuState.isReaderFocused)
 
                     Button("End of Work") {
                         NSApp.sendAction(#selector(ReaderViewController.goToEndOfWorkAction(_:)),
                                          to: nil, from: nil)
                     }
-                    .keyboardShortcut("]", modifiers: [.command, .option])
                     .disabled(!readerMenuState.isReaderFocused)
                 }
                 .disabled(!readerMenuState.isReaderFocused)
@@ -453,19 +468,16 @@ struct AmbrosiaApp: App {
                     Button("Increase Font Size") {
                         ReaderPreferences.shared.increaseFontSize()
                     }
-                    .keyboardShortcut("=", modifiers: [.command])
                     .disabled(!readerMenuState.isReaderFocused)
 
                     Button("Decrease Font Size") {
                         ReaderPreferences.shared.decreaseFontSize()
                     }
-                    .keyboardShortcut("-", modifiers: [.command])
                     .disabled(!readerMenuState.isReaderFocused)
 
                     Button("Reset Font Size") {
                         ReaderPreferences.shared.resetFontSize()
                     }
-                    .keyboardShortcut("0", modifiers: [.command])
                     .disabled(!readerMenuState.isReaderFocused)
 
                     Divider()
@@ -648,28 +660,31 @@ struct AmbrosiaApp: App {
         }
         .commands {
             CommandMenu("Library") {
+                Button("Open Book") {
+                    AppDelegate.shared?.libraryWindowController?.toolbarStateForCommands?.listCommandHandler?(.openSelected)
+                }
+                .disabled(!readerMenuState.hasLibrarySelection)
+
+                Divider()
+
                 Button("Toggle Like") {
                     AppDelegate.shared?.libraryWindowController?.toolbarStateForCommands?.listCommandHandler?(.toggleLike)
                 }
-                .keyboardShortcut("l", modifiers: [.command, .shift])
                 .disabled(!readerMenuState.hasLibrarySelection)
 
                 Button("Toggle Read Later") {
                     AppDelegate.shared?.libraryWindowController?.toolbarStateForCommands?.listCommandHandler?(.toggleReadLater)
                 }
-                .keyboardShortcut("b", modifiers: [.command, .shift])
                 .disabled(!readerMenuState.hasLibrarySelection)
 
                 Button("Mark as Read") {
                     AppDelegate.shared?.libraryWindowController?.toolbarStateForCommands?.listCommandHandler?(.markRead)
                 }
-                .keyboardShortcut("m", modifiers: [.command, .shift])
                 .disabled(!readerMenuState.hasLibrarySelection)
 
                 Button("Skip") {
                     AppDelegate.shared?.libraryWindowController?.toolbarStateForCommands?.listCommandHandler?(.skip)
                 }
-                .keyboardShortcut("k", modifiers: [.command, .shift])
                 .disabled(!readerMenuState.hasLibrarySelection)
 
                 Divider()
@@ -677,32 +692,38 @@ struct AmbrosiaApp: App {
                 Button("Add to Collection…") {
                     AppDelegate.shared?.libraryWindowController?.toolbarStateForCommands?.listCommandHandler?(.addToCollection)
                 }
-                .keyboardShortcut("c", modifiers: [.command, .option])
                 .disabled(!readerMenuState.hasLibrarySelection)
 
                 Button("Show Series Works") {
                     AppDelegate.shared?.libraryWindowController?.toolbarStateForCommands?.listCommandHandler?(.showSeriesWorks)
                 }
-                .keyboardShortcut("s", modifiers: [.command, .shift])
                 .disabled(!readerMenuState.hasSelectedSeries)
 
                 Divider()
 
-                Button("Manage Duplicate AO3 Works…") {
-                    LibraryHealthWindowController.show(tab: .duplicates)
+                Button("Collections…") {
+                    AppDelegate.shared?.libraryWindowController?.showCollections()
                 }
-                .keyboardShortcut("d", modifiers: [.command, .shift])
                 .disabled(session.activePath == nil)
 
-                Button("Library Health & File Management…") {
-                    LibraryHealthWindowController.show()
+                Button("Reading Goals & Insights…") {
+                    AppDelegate.shared?.libraryWindowController?.showReadingGoal()
+                }
+                .disabled(session.activePath == nil)
+
+                Button("Activity…") {
+                    AppDelegate.shared?.libraryWindowController?.showActivity()
                 }
                 .disabled(session.activePath == nil)
 
                 Button("Browse All Annotations…") {
                     AnnotationsBrowserWindowController.show(session: session)
                 }
-                .keyboardShortcut("a", modifiers: [.command, .shift])
+                .disabled(session.activePath == nil)
+
+                Button("Library Health & File Management…") {
+                    LibraryHealthWindowController.show()
+                }
                 .disabled(session.activePath == nil)
 
                 Button("Visibility Rules…") {

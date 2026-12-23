@@ -17,8 +17,7 @@ extension NSWindowController {
     ) {
         guard let window, window.attachedSheet == nil else { return }
         let wrapped = content
-            .preferredColorScheme(ReaderPreferences.shared.resolvedLibraryColorScheme)
-            .appAccentTint()
+            .ambrosiaWindowStyling(role: .window, scope: .library)
             .preventInitialButtonFocus()
         let host = NSHostingController(rootView: wrapped)
         switch sizing {
@@ -30,7 +29,7 @@ extension NSWindowController {
             host.sizingOptions = [.minSize]
         }
         let sheetWindow = NSWindow(contentViewController: host)
-        sheetWindow.appearance = ReaderPreferences.shared.resolvedLibraryNSAppearance
+        let appearanceSync = AmbrosiaWindowAppearanceSync(window: sheetWindow, scope: .library)
         switch sizing {
         case .intrinsic:
             sheetWindow.styleMask = [.titled, .closable]
@@ -48,6 +47,7 @@ extension NSWindowController {
         }
         sheetWindow.initialFirstResponder = nil
         window.beginSheet(sheetWindow) { _ in
+            appearanceSync.stop()
             onEnd?()
         }
     }
@@ -88,7 +88,9 @@ enum BookInfoPresenter {
         book: CalibreBook,
         ao3Record: AO3MetadataRecord?,
         session: LibrarySession?,
-        in window: NSWindow
+        in window: NSWindow,
+        onFilterTag: ((String, FilterField) -> Void)? = nil,
+        onOpenInReader: (() -> Void)? = nil
     ) {
         guard window.attachedSheet == nil else { return }
         let libraryRoot = session?.activePath.map(URL.init(fileURLWithPath:))
@@ -97,7 +99,14 @@ enum BookInfoPresenter {
         if let ao3Record {
             inFlightTask?.cancel()
             inFlightTask = nil
-            let infoVC = BookInfoViewController(book: book, ao3: ao3Record, epubURL: epubURL)
+            let infoVC = BookInfoViewController(
+                book: book,
+                ao3: ao3Record,
+                epubURL: epubURL,
+                session: session,
+                onFilterTag: onFilterTag,
+                onOpenInReader: onOpenInReader
+            )
             window.contentViewController?.presentAsSheet(infoVC)
             return
         }
@@ -109,7 +118,14 @@ enum BookInfoPresenter {
             let metaDB = session?.metaDB
             let fetchedAO3 = (try? await metaDB?.ao3Metadata(for: [book.id]))?[book.id]
             guard !Task.isCancelled, window.attachedSheet == nil else { return }
-            let infoVC = BookInfoViewController(book: book, ao3: fetchedAO3, epubURL: epubURL)
+            let infoVC = BookInfoViewController(
+                book: book,
+                ao3: fetchedAO3,
+                epubURL: epubURL,
+                session: session,
+                onFilterTag: onFilterTag,
+                onOpenInReader: onOpenInReader
+            )
             window.contentViewController?.presentAsSheet(infoVC)
         }
     }

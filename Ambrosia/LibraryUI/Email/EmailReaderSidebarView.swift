@@ -59,6 +59,6 @@ struct EmailReaderSidebarView: View {
             }
         }
         .frame(minWidth: 260, idealWidth: 300)
-        .background(.background)
+        .ambrosiaWindowStyling(role: .sidebar, scope: .library)
     }
 }

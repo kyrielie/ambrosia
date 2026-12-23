@@ -28,6 +28,7 @@ final class ImportProgressWindowController: NSWindowController {
 
     private nonisolated let cancellation = IngestionCancellation()
     private var onCompletion: ((Bool) -> Void)?
+    private var appearanceSync: AmbrosiaWindowAppearanceSync?
 
     nonisolated var isCancelled: Bool { cancellation.isCancelled }
 
@@ -41,6 +42,7 @@ final class ImportProgressWindowController: NSWindowController {
         window.center()
         window.isRestorable = false
         self.init(window: window)
+        appearanceSync = AmbrosiaWindowAppearanceSync(window: window, scope: .library)
         setupUI()
     }
 

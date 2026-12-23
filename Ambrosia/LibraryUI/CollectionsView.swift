@@ -51,7 +51,14 @@ final class CollectionsWindowController: ToolWindowController {
 struct CollectionsView: View {
     @Environment(LibrarySession.self) private var session
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
     @Bindable private var prefs = ReaderPreferences.shared
+    @Bindable private var themeStore = ThemePaletteStore.shared
+
+    private var resolvedAccent: Color {
+        _ = prefs.libraryAppearanceMode
+        return themeStore.resolvedAccentColor(systemColorScheme: colorScheme)
+    }
 
     var onSelectCollection: ((String) -> Void)?
     var onDismiss: (() -> Void)?
@@ -149,7 +156,7 @@ struct CollectionsView: View {
     private var headerBar: some View {
         HStack {
             Image(systemName: "tray.2.fill")
-                .foregroundStyle(ThemePaletteStore.shared.appAccentPalette.primaryColor)
+                .foregroundStyle(resolvedAccent)
                 .font(.title3)
             Text("Collections")
                 .font(.headline)
@@ -161,25 +168,10 @@ struct CollectionsView: View {
 
     private var sidebarView: some View {
         VStack(spacing: 0) {
-            HStack {
-                Image(systemName: "magnifyingglass")
-                    .foregroundStyle(.secondary)
-                TextField("Search collections", text: $searchText)
-                    .textFieldStyle(.plain)
-                if !searchText.isEmpty {
-                    Button {
-                        searchText = ""
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(.borderless)
-                }
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .surfaceBackground(.card, fallback: Color(NSColor.controlBackgroundColor))
-            .clipShape(RoundedRectangle(cornerRadius: 7))
+            AmbrosiaSearchField(
+                placeholder: "Search collections",
+                text: $searchText
+            )
             .padding(.horizontal, 12)
             .padding(.top, 10)
             .padding(.bottom, 8)
@@ -215,6 +207,7 @@ struct CollectionsView: View {
                 }
             }
             .listStyle(.sidebar)
+            .scrollContentBackground(.hidden)
 
             Divider()
 
@@ -242,6 +235,7 @@ struct CollectionsView: View {
             .surfaceBackground(.window, fallback: Color(NSColor.windowBackgroundColor))
         }
         .frame(maxHeight: .infinity)
+        .surfaceBackground(.sidebar, fallback: Color(NSColor.windowBackgroundColor))
     }
 
     private func handleDrop(providers: [NSItemProvider], targetCollectionID: String) -> Bool {
@@ -301,7 +295,7 @@ struct CollectionsView: View {
 
         return HStack {
             Image(systemName: "folder.fill")
-                .foregroundStyle(ThemePaletteStore.shared.appAccentPalette.primaryColor.opacity(0.85))
+                .foregroundStyle(resolvedAccent.opacity(0.85))
                 .frame(width: 18)
             if isRenaming {
                 TextField("Name", text: $renameText)
@@ -349,7 +343,7 @@ struct CollectionsView: View {
     private var newCollectionInlineRow: some View {
         HStack {
             Image(systemName: "folder.badge.plus")
-                .foregroundStyle(ThemePaletteStore.shared.appAccentPalette.primaryColor)
+                .foregroundStyle(resolvedAccent)
                 .frame(width: 18)
             TextField("Collection name", text: $newName)
                 .textFieldStyle(.roundedBorder)
@@ -419,7 +413,7 @@ struct CollectionsView: View {
                         .padding(.vertical, 4)
                     }
                     .buttonStyle(.bordered)
-                    .tint(ThemePaletteStore.shared.appAccentPalette.primaryColor)
+                    .tint(resolvedAccent)
                     .controlSize(.regular)
                     .help("Filter library to show only works from this collection")
                 }
@@ -454,6 +448,7 @@ struct CollectionsView: View {
                     }
                 }
                 .listStyle(.inset)
+                .scrollContentBackground(.hidden)
                 .onDeleteCommand {
                     if !isSystem && !selectedWorkIDs.isEmpty {
                         batchRemoveSelectedWorks(from: collectionID)
@@ -498,8 +493,8 @@ struct CollectionsView: View {
                                 .font(.caption2.weight(.medium))
                                 .padding(.horizontal, 6)
                                 .frame(height: 16)
-                                .background(ThemePaletteStore.shared.appAccentPalette.primaryColor.opacity(0.12), in: Capsule())
-                                .foregroundStyle(ThemePaletteStore.shared.appAccentPalette.primaryColor)
+                                .background(resolvedAccent.opacity(0.12), in: Capsule())
+                                .foregroundStyle(resolvedAccent)
                         }
                     }
                 }
@@ -737,6 +732,14 @@ struct CollectionsView: View {
 // MARK: - CollectionSearchPickerView (Retained for Popover Context Menus)
 
 struct CollectionSearchPickerView: View {
+    @Environment(\.colorScheme) private var colorScheme
+    @Bindable private var themeStore = ThemePaletteStore.shared
+    @Bindable private var prefs = ReaderPreferences.shared
+
+    private var resolvedAccent: Color {
+        _ = prefs.libraryAppearanceMode
+        return themeStore.resolvedAccentColor(systemColorScheme: colorScheme)
+    }
     let calibreIDs: [Int]
     var onChange: (() async -> Void)?
     var onComplete: (() -> Void)?
@@ -749,24 +752,12 @@ struct CollectionSearchPickerView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Image(systemName: "magnifyingglass")
-                    .foregroundStyle(.secondary)
-                TextField("Search or create collection", text: $searchText)
-                    .textFieldStyle(.plain)
-                    .focused($searchFocused)
-                if !searchText.isEmpty {
-                    Button {
-                        searchText = ""
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(.borderless)
-                }
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
+            AmbrosiaSearchField(
+                placeholder: "Search or create collection",
+                text: $searchText,
+                style: .plain,
+                focus: $searchFocused
+            )
 
             Divider()
 
@@ -841,10 +832,10 @@ struct CollectionSearchPickerView: View {
                 Spacer()
                 if state == .all {
                     Image(systemName: "checkmark")
-                        .foregroundStyle(ThemePaletteStore.shared.appAccentPalette.primaryColor)
+                        .foregroundStyle(resolvedAccent)
                 } else if state == .partial {
                     Image(systemName: "minus")
-                        .foregroundStyle(ThemePaletteStore.shared.appAccentPalette.primaryColor)
+                        .foregroundStyle(resolvedAccent)
                 }
             }
             .padding(.horizontal, 10)

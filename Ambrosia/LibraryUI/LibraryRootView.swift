@@ -481,6 +481,25 @@ struct LibraryRootView: View {
         )
     }
 
+    private func presentBookInfo(for book: CalibreBook) {
+        guard let window = AppDelegate.shared?.libraryWindowController?.window ?? NSApp.keyWindow else { return }
+        let libraryWC = window.windowController as? LibraryWindowController
+        BookInfoPresenter.present(
+            book: book,
+            ao3Record: nil,
+            session: session,
+            in: window,
+            onFilterTag: libraryWC.map { wc in
+                { [weak wc] tag, field in
+                    wc?.filterLibraryByTag(tag, field: field)
+                }
+            },
+            onOpenInReader: {
+                AppDelegate.shared?.openReaderWindow(book: book)
+            }
+        )
+    }
+
     private func buildContextMenu(clicked: LibraryItem, selected: [LibraryItem]) -> NSMenu {
         let menu = NSMenu()
         let isMulti = selected.count > 1
@@ -548,6 +567,9 @@ struct LibraryRootView: View {
         } else {
             menu.addItem(ClosureMenuItem(title: "Open") {
                 open([clicked.primaryBook])
+            })
+            menu.addItem(ClosureMenuItem(title: "Book Info…") {
+                presentBookInfo(for: clicked.primaryBook)
             })
         }
         menu.addItem(ClosureMenuItem(title: "Reveal in Finder") {
@@ -780,7 +802,7 @@ struct LibraryRootView: View {
         case .series:     visibilityField = .series
         default:          visibilityField = .tag
         }
-        BlockedMenuBuilder.addRule(field: visibilityField, value: tag, session: session)
+        BlockedMenuBuilder.confirmAndAddRule(field: visibilityField, value: tag, session: session)
     }
 
     // MARK: - Row Actions & Mutations

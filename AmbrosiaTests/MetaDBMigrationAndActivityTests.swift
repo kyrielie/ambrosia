@@ -238,4 +238,23 @@ final class MetaDBMigrationAndActivityTests: XCTestCase {
         let preservedState = await metaDB.bookState(for: 401)
         XCTAssertEqual(preservedState.totalReadPercent, 0.42, accuracy: 0.001)
     }
+
+    func testDeleteActivityEventRemovesOnlyTargetRow() async throws {
+        _ = try await metaDB.startReadingSession(calibreID: 501, percentStart: 0.2)
+        let firstID = try await metaDB.recordActivityEvent(
+            kind: .search,
+            payloadJSON: "{\"searchText\":\"first query\"}"
+        )
+        let secondID = try await metaDB.recordActivityEvent(
+            kind: .search,
+            payloadJSON: "{\"searchText\":\"second query\"}"
+        )
+
+        try await metaDB.deleteActivityEvent(id: firstID)
+
+        let remaining = try await metaDB.fetchActivityEvents(kinds: [.search], limit: 10)
+        XCTAssertEqual(remaining.map(\.id), [secondID])
+        let history = try await metaDB.recentReadingHistory(limit: 10)
+        XCTAssertEqual(history.count, 1)
+    }
 }

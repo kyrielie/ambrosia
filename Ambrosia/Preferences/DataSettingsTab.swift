@@ -555,6 +555,16 @@ struct DataTab: View {
             Section {
                 if session.metaDB != nil {
                     HStack {
+                        Text("Review reading sessions, highlights, collection changes, and saved searches.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Open Activity…") {
+                            AppDelegate.shared?.libraryWindowController?.showActivity()
+                        }
+                    }
+
+                    HStack {
                         Button("Clear Activity & Search History…", role: .destructive) {
                             showClearActivityHistoryConfirmation = true
                         }

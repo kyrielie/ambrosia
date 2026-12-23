@@ -12,18 +12,23 @@ struct ShortcutsTab: View {
 
     var body: some View {
         Form {
-            Section {
-                ForEach(RebindableAction.allCases, id: \.self) { action in
-                    shortcutRow(for: action)
+            ForEach(ShortcutSection.allCases) { section in
+                Section {
+                    ForEach(section.actions, id: \.self) { action in
+                        shortcutRow(for: action)
+                    }
+                } header: {
+                    Label(section.title, systemImage: section.systemImage).font(.headline)
+                } footer: {
+                    if section == .view {
+                        Text(
+                            "Click a shortcut to record a new one, or click Clear to unbind it. "
+                            + "Standard system and app shortcuts (Cmd+C/V/X/Z, Cmd+Shift+Z, Cmd+,, "
+                            + "Cmd+O, Cmd+W, Cmd+Q, Cmd+M) are reserved and can't be reassigned."
+                        )
+                        .font(.caption).foregroundStyle(.secondary)
+                    }
                 }
-            } header: {
-                Label("Reader Shortcuts", systemImage: "keyboard").font(.headline)
-            } footer: {
-                Text(
-                    "Click a shortcut to record a new one. Standard system and menu shortcuts "
-                    + "(Cmd+C/V/X/Z, Cmd+Shift+Z, Cmd+,, Cmd+O, Cmd+W, Cmd+Q, Cmd+M, Cmd+0-3) are reserved and can't be reassigned."
-                )
-                    .font(.caption).foregroundStyle(.secondary)
             }
 
             Section {
@@ -39,7 +44,7 @@ struct ShortcutsTab: View {
         .formStyle(.grouped)
         .padding(.bottom, 8)
         .confirmationDialog(
-            "Restore Default Reader Shortcuts?",
+            "Restore Default Shortcuts?",
             isPresented: $showRestoreShortcutsConfirmation,
             titleVisibility: .visible
         ) {
@@ -49,14 +54,14 @@ struct ShortcutsTab: View {
             }
             Button("Cancel", role: .cancel) { }
         } message: {
-            Text("All custom reader keyboard shortcuts will be reset to their defaults.")
+            Text("All custom keyboard shortcuts will be reset to their defaults.")
         }
     }
 
     @ViewBuilder
     private func shortcutRow(for action: RebindableAction) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack {
+            HStack(spacing: 8) {
                 Text(action.displayName)
                 Spacer()
                 ShortcutRecorderView(
@@ -74,6 +79,19 @@ struct ShortcutsTab: View {
                 .fixedSize()
                 .accessibilityLabel("Record shortcut for \(action.displayName)")
                 .accessibilityValue(prefs.keyBindings[action]?.displayString ?? "No shortcut")
+
+                if prefs.keyBindings[action] != nil {
+                    Button {
+                        prefs.keyBindings.removeValue(forKey: action)
+                        rejectionMessages[action] = nil
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Clear shortcut")
+                    .accessibilityLabel("Clear shortcut for \(action.displayName)")
+                }
             }
             if let message = rejectionMessages[action] {
                 Label(message, systemImage: "exclamationmark.triangle")

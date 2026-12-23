@@ -94,6 +94,58 @@ struct StaleWIPItem: Identifiable {
     let isReadLater: Bool
     let readPercent: Double
     var isDismissed: Bool
+    let seriesEntries: [AO3MetadataRecord.SeriesEntry]
+
+    init(
+        calibreID: Int,
+        workID: String?,
+        title: String,
+        authors: [String],
+        chapterCurrent: Int?,
+        chapterTotal: Int?,
+        wordCount: Int?,
+        updatedDate: Date?,
+        publishedDate: Date?,
+        dateAdded: Date?,
+        isSkipped: Bool,
+        isReadLater: Bool,
+        readPercent: Double,
+        isDismissed: Bool,
+        seriesEntries: [AO3MetadataRecord.SeriesEntry] = []
+    ) {
+        self.calibreID = calibreID
+        self.workID = workID
+        self.title = title
+        self.authors = authors
+        self.chapterCurrent = chapterCurrent
+        self.chapterTotal = chapterTotal
+        self.wordCount = wordCount
+        self.updatedDate = updatedDate
+        self.publishedDate = publishedDate
+        self.dateAdded = dateAdded
+        self.isSkipped = isSkipped
+        self.isReadLater = isReadLater
+        self.readPercent = readPercent
+        self.isDismissed = isDismissed
+        self.seriesEntries = seriesEntries
+    }
+
+    /// Number of key AO3 metadata fields missing on this work (work ID, word count,
+    /// current chapter, or AO3 updated/published date).
+    var missingMetadataFieldCount: Int {
+        var missing = 0
+        if workID?.isEmpty ?? true { missing += 1 }
+        if wordCount == nil { missing += 1 }
+        if chapterCurrent == nil { missing += 1 }
+        if updatedDate == nil && publishedDate == nil { missing += 1 }
+        return missing
+    }
+}
+
+struct SeriesGapExportMeta: Sendable, Equatable {
+    let latestUpdatedDate: Date?
+    let latestDateAdded: Date?
+    let totalWords: Int
 }
 
 struct UnlinkedSeriesItem: Identifiable {
@@ -118,6 +170,35 @@ struct SequelCheckSeriesItem: Identifiable {
     let isLatestComplete: Bool
     let isFinishedReading: Bool
     var isDismissed: Bool
+    let latestUpdatedDate: Date?
+
+    init(
+        seriesKey: String,
+        seriesName: String,
+        ao3SeriesID: String,
+        authors: [String],
+        presentCount: Int,
+        presentWorkIDs: [String],
+        latestCalibreID: Int,
+        latestTitle: String,
+        isLatestComplete: Bool,
+        isFinishedReading: Bool,
+        isDismissed: Bool,
+        latestUpdatedDate: Date? = nil
+    ) {
+        self.seriesKey = seriesKey
+        self.seriesName = seriesName
+        self.ao3SeriesID = ao3SeriesID
+        self.authors = authors
+        self.presentCount = presentCount
+        self.presentWorkIDs = presentWorkIDs
+        self.latestCalibreID = latestCalibreID
+        self.latestTitle = latestTitle
+        self.isLatestComplete = isLatestComplete
+        self.isFinishedReading = isFinishedReading
+        self.isDismissed = isDismissed
+        self.latestUpdatedDate = latestUpdatedDate
+    }
 }
 
 // MARK: - View Model
@@ -147,11 +228,14 @@ final class LibraryHealthViewModel {
     var wipHideSkipped = true
     var wipOnlyStartedOrReadLater = false
     var wipShowDismissed = false
+    var selectedWIPIDs: Set<Int> = []
 
     // Series Gaps
     var gapReports: [SeriesGapReport] = []
+    var gapExportMetaByKey: [String: SeriesGapExportMeta] = [:]
     var gapFilter: SeriesGapFilter = .all
     var gapSearchText = ""
+    var selectedGapKeys: Set<String> = []
 
     // Series Sequels
     var unlinkedSeriesItems: [UnlinkedSeriesItem] = []
@@ -159,8 +243,15 @@ final class LibraryHealthViewModel {
     var sequelSearchText = ""
     var sequelShowDismissed = false
     var sequelOnlyFinishedReading = false
+    var selectedSequelKeys: Set<String> = []
 
+    // Scan cache metadata
+    var lastScannedAt: Date?
+    var isCurrentScanOutdated = false
+    private var hasLoadedOnce = false
     private var lastLoadedPath: String?
+    private var lastLoadedFingerprint: LibraryFingerprint?
+    private var lastLoadedIncludeNonAO3: Bool?
     private var verificationTask: Task<Void, Never>?
     private var reloadGeneration: UInt64 = 0
     private var verificationGeneration: UInt64 = 0
@@ -335,11 +426,99 @@ final class LibraryHealthViewModel {
         }
     }
 
+    // MARK: - Partial Row Selection
+
+    var selectedWIPCountInFilter: Int {
+        filteredWIPs.reduce(0) { $0 + (selectedWIPIDs.contains($1.calibreID) ? 1 : 0) }
+    }
+
+    var exportTargetWIPs: [StaleWIPItem] {
+        let filtered = filteredWIPs
+        let selected = filtered.filter { selectedWIPIDs.contains($0.calibreID) }
+        return selected.isEmpty ? filtered : selected
+    }
+
+    func toggleWIPSelection(_ calibreID: Int) {
+        if selectedWIPIDs.contains(calibreID) {
+            selectedWIPIDs.remove(calibreID)
+        } else {
+            selectedWIPIDs.insert(calibreID)
+        }
+    }
+
+    func selectAllFilteredWIPs() {
+        selectedWIPIDs.formUnion(filteredWIPs.map(\.calibreID))
+    }
+
+    func clearWIPSelection() {
+        selectedWIPIDs.removeAll()
+    }
+
+    var selectedGapCountInFilter: Int {
+        filteredGapReports.reduce(0) { $0 + (selectedGapKeys.contains($1.seriesKey) ? 1 : 0) }
+    }
+
+    var exportTargetGapReports: [SeriesGapReport] {
+        let filtered = filteredGapReports
+        let selected = filtered.filter { selectedGapKeys.contains($0.seriesKey) }
+        return selected.isEmpty ? filtered : selected
+    }
+
+    func toggleGapSelection(_ seriesKey: String) {
+        if selectedGapKeys.contains(seriesKey) {
+            selectedGapKeys.remove(seriesKey)
+        } else {
+            selectedGapKeys.insert(seriesKey)
+        }
+    }
+
+    func selectAllFilteredGaps() {
+        selectedGapKeys.formUnion(filteredGapReports.map(\.seriesKey))
+    }
+
+    func clearGapSelection() {
+        selectedGapKeys.removeAll()
+    }
+
+    var selectedSequelCountInFilter: Int {
+        filteredSequelChecks.reduce(0) { $0 + (selectedSequelKeys.contains($1.seriesKey) ? 1 : 0) }
+    }
+
+    var exportTargetSequelChecks: [SequelCheckSeriesItem] {
+        let filtered = filteredSequelChecks
+        let selected = filtered.filter { selectedSequelKeys.contains($0.seriesKey) }
+        return selected.isEmpty ? filtered : selected
+    }
+
+    func toggleSequelSelection(_ seriesKey: String) {
+        if selectedSequelKeys.contains(seriesKey) {
+            selectedSequelKeys.remove(seriesKey)
+        } else {
+            selectedSequelKeys.insert(seriesKey)
+        }
+    }
+
+    func selectAllFilteredSequels() {
+        selectedSequelKeys.formUnion(filteredSequelChecks.map(\.seriesKey))
+    }
+
+    func clearSequelSelection() {
+        selectedSequelKeys.removeAll()
+    }
+
     // MARK: - Loading
 
     func loadIfNeeded(session: LibrarySession) async {
-        if lastLoadedPath == session.activePath && !isLoading && !clusters.isEmpty {
-            return
+        if hasLoadedOnce,
+           !isLoading,
+           lastLoadedPath == session.activePath,
+           lastLoadedIncludeNonAO3 == includeNonAO3Works {
+            if let library = session.library,
+               let currentFP = await library.libraryFingerprint(),
+               LibraryFingerprint.isUnchanged(stored: lastLoadedFingerprint, current: currentFP) {
+                isCurrentScanOutdated = false
+                return
+            }
         }
         await reload(session: session)
     }
@@ -432,6 +611,42 @@ final class LibraryHealthViewModel {
             return
         }
 
+        let validWIPIDs = Set(staleWIPs.map(\.calibreID))
+        selectedWIPIDs.formIntersection(validWIPIDs)
+        let validGapKeys = Set(gapReports.map(\.seriesKey))
+        selectedGapKeys.formIntersection(validGapKeys)
+        let validSequelKeys = Set(sequelCheckItems.map(\.seriesKey))
+        selectedSequelKeys.formIntersection(validSequelKeys)
+
+        let scannedAt = Date()
+        let currentFingerprint = await library.libraryFingerprint()
+        hasLoadedOnce = true
+        lastLoadedFingerprint = currentFingerprint
+        lastLoadedIncludeNonAO3 = includeNonAO3Works
+        lastScannedAt = scannedAt
+        isCurrentScanOutdated = false
+
+        if let currentFingerprint {
+            let defaultStaleWIPCount = staleWIPs.filter { item in
+                !item.isDismissed
+                    && !item.isSkipped
+                    && WIPAgeFilter.overOneYear.matches(date: item.updatedDate ?? item.publishedDate, now: scannedAt)
+            }.count
+            let summary = LibraryHealthSummary(
+                fingerprint: currentFingerprint,
+                includeNonAO3Works: includeNonAO3Works,
+                scannedAt: scannedAt,
+                duplicateClusterCount: clusters.count,
+                duplicateLoserCount: clusters.flatMap(\.loserEntries).count,
+                staleWIPCount: defaultStaleWIPCount,
+                seriesGapCount: gapReports.count,
+                unlinkedSeriesCount: unlinkedSeriesItems.count,
+                sequelQueueCount: sequelCheckItems.filter { !$0.isDismissed }.count
+            )
+            try? await metaDB.saveLibraryHealthSummary(summary)
+            session.applyHealthSummary(summary, currentFingerprint: currentFingerprint)
+        }
+
         isLoading = false
         startExactDuplicateVerification(session: session)
     }
@@ -522,7 +737,8 @@ final class LibraryHealthViewModel {
                 isSkipped: skippedIDs.contains(snap.calibreID),
                 isReadLater: readLaterIDs.contains(snap.calibreID),
                 readPercent: statesByID[snap.calibreID]?.totalReadPercent ?? 0,
-                isDismissed: wipDismissals.contains("\(snap.calibreID)")
+                isDismissed: wipDismissals.contains("\(snap.calibreID)"),
+                seriesEntries: snap.series
             ))
         }
         items.sort { ($0.updatedDate ?? $0.publishedDate ?? .distantPast) < ($1.updatedDate ?? $1.publishedDate ?? .distantPast) }
@@ -576,11 +792,13 @@ final class LibraryHealthViewModel {
         let allSeriesIDs = Array(Set(allEntries.map(\.calibreID)))
         guard !allSeriesIDs.isEmpty else {
             gapReports = []
+            gapExportMetaByKey = [:]
             sequelCheckItems = []
             return
         }
 
         let seriesBooks = await library.bookSummaries(for: allSeriesIDs)
+        let seriesDatesAdded = await library.fetchDateAdded(for: allSeriesIDs)
         let booksByID = Dictionary(uniqueKeysWithValues: seriesBooks.map { ($0.id, $0) })
         var metaByID: [Int: AO3MetadataRecord] = [:]
         metaByID.reserveCapacity(allSeriesIDs.count)
@@ -623,12 +841,26 @@ final class LibraryHealthViewModel {
         )
 
         var reports: [SeriesGapReport] = []
+        var gapMeta: [String: SeriesGapExportMeta] = [:]
         var sequels: [SequelCheckSeriesItem] = []
 
         for (_, group) in groups {
             let report = SeriesGapAnalyzer.analyze(series: group, metadataByID: metaByID)
             if !report.missingIndices.isEmpty {
                 reports.append(report)
+                let latestUpdated = group.works.compactMap { work -> Date? in
+                    guard let snap = snapshotByID[work.id] else { return nil }
+                    return (snap.updatedDate ?? snap.publishedDate).flatMap { parseISODate($0) }
+                }.max()
+                let latestAdded = group.works.compactMap { seriesDatesAdded[$0.id] }.max()
+                let totalWords = group.works.reduce(0) { acc, work in
+                    acc + (snapshotByID[work.id]?.wordCount ?? work.wordCount ?? 0)
+                }
+                gapMeta[report.seriesKey] = SeriesGapExportMeta(
+                    latestUpdatedDate: latestUpdated,
+                    latestDateAdded: latestAdded,
+                    totalWords: totalWords
+                )
             }
             if let ao3SID = report.ao3SeriesID, !ao3SID.isEmpty, let latestWork = group.works.last {
                 let latestSnap = snapshotByID[latestWork.id]
@@ -640,6 +872,7 @@ final class LibraryHealthViewModel {
                         guard let wid = snapshotByID[work.id]?.workID, !wid.isEmpty else { return nil }
                         return wid
                     }
+                    let latestUpdated = (latestSnap?.updatedDate ?? latestSnap?.publishedDate).flatMap { parseISODate($0) }
                     sequels.append(SequelCheckSeriesItem(
                         seriesKey: group.seriesKey,
                         seriesName: group.seriesName,
@@ -651,13 +884,15 @@ final class LibraryHealthViewModel {
                         latestTitle: latestWork.displayTitle,
                         isLatestComplete: isComplete,
                         isFinishedReading: isFinished,
-                        isDismissed: sequelDismissals.contains(group.seriesKey)
+                        isDismissed: sequelDismissals.contains(group.seriesKey),
+                        latestUpdatedDate: latestUpdated
                     ))
                 }
             }
         }
 
         gapReports = reports.sorted { $0.coverageFraction > $1.coverageFraction }
+        gapExportMetaByKey = gapMeta
         sequelCheckItems = sequels.sorted { $0.seriesName.localizedCaseInsensitiveCompare($1.seriesName) == .orderedAscending }
     }
 
@@ -958,5 +1193,160 @@ final class LibraryHealthViewModel {
                 statusMessage = "Could not update dismissal: \(error.localizedDescription)"
             }
         }
+    }
+
+    // MARK: - CSV & URL Export Builders
+
+    static func csvEscape(_ value: String) -> String {
+        if value.contains(",") || value.contains("\"") || value.contains("\n") || value.contains("\r") {
+            return "\"" + value.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+        }
+        return value
+    }
+
+    private static let isoDayFormatter: DateFormatter = {
+        let fmt = DateFormatter()
+        fmt.calendar = Calendar(identifier: .gregorian)
+        fmt.locale = Locale(identifier: "en_US_POSIX")
+        fmt.timeZone = TimeZone(secondsFromGMT: 0)
+        fmt.dateFormat = "yyyy-MM-dd"
+        return fmt
+    }()
+
+    static func formatISODate(_ date: Date?) -> String {
+        guard let date else { return "" }
+        return isoDayFormatter.string(from: date)
+    }
+
+    static func formatYearsSince(_ date: Date?, now: Date = Date()) -> String {
+        guard let date else { return "" }
+        let seconds = max(0, now.timeIntervalSince(date))
+        let years = seconds / (365.25 * 86_400)
+        return String(format: "%.1f", years)
+    }
+
+    static func gapTypeLabel(for report: SeriesGapReport) -> String {
+        let minPresent = report.presentIndices.min() ?? 1
+        let hasPrefix = report.missingIndices.contains { $0 < minPresent }
+        let hasInfix = report.missingIndices.contains { $0 > minPresent }
+        if hasPrefix && hasInfix { return "prefix_and_infix" }
+        if hasPrefix { return "prefix" }
+        return "infix"
+    }
+
+    func buildStaleWIPsCSV(items: [StaleWIPItem], now: Date = Date()) -> String {
+        var lines: [String] = [
+            "title,authors,work_id,work_url,series_name,series_url,chapters_current,"
+                + "chapters_total,word_count,ao3_updated,years_since_update,date_added,"
+                + "missing_metadata_fields,started_or_read_later,skipped"
+        ]
+        for item in items {
+            let workID = item.workID ?? ""
+            let workURL = workID.isEmpty ? "" : "https://archiveofourown.org/works/\(workID)"
+            let primarySeries = item.seriesEntries.first
+            let seriesName = primarySeries?.name ?? ""
+            let seriesURL: String
+            if let sid = primarySeries?.ao3ID, !sid.isEmpty {
+                seriesURL = "https://archiveofourown.org/series/\(sid)"
+            } else {
+                seriesURL = ""
+            }
+            let updatedRef = item.updatedDate ?? item.publishedDate
+            let fields: [String] = [
+                Self.csvEscape(item.title),
+                Self.csvEscape(item.authors.joined(separator: "; ")),
+                Self.csvEscape(workID),
+                Self.csvEscape(workURL),
+                Self.csvEscape(seriesName),
+                Self.csvEscape(seriesURL),
+                item.chapterCurrent.map(String.init) ?? "",
+                item.chapterTotal.map(String.init) ?? "",
+                item.wordCount.map(String.init) ?? "",
+                Self.formatISODate(updatedRef),
+                Self.formatYearsSince(updatedRef, now: now),
+                Self.formatISODate(item.dateAdded),
+                String(item.missingMetadataFieldCount),
+                (item.isReadLater || item.readPercent > 0) ? "true" : "false",
+                item.isSkipped ? "true" : "false"
+            ]
+            lines.append(fields.joined(separator: ","))
+        }
+        return lines.joined(separator: "\n") + "\n"
+    }
+
+    func buildStaleWIPsSeriesLinks(items: [StaleWIPItem]) -> (header: String, lines: [String], uniqueCount: Int) {
+        var seenSeriesIDs: Set<String> = []
+        var lines: [String] = []
+        for item in items {
+            for entry in item.seriesEntries {
+                guard let sid = entry.ao3ID, !sid.isEmpty, !seenSeriesIDs.contains(sid) else { continue }
+                seenSeriesIDs.insert(sid)
+                let updatedText = Self.formatISODate(item.updatedDate ?? item.publishedDate)
+                let suffix = updatedText.isEmpty ? "" : ", updated \(updatedText)"
+                lines.append("# \(entry.name) (from \(item.title)\(suffix))")
+                lines.append("https://archiveofourown.org/series/\(sid)")
+            }
+        }
+        let header = "# Stale WIPs Series Listing Links (\(seenSeriesIDs.count) unique series)"
+        return (header, lines, seenSeriesIDs.count)
+    }
+
+    func buildSeriesGapsCSV(reports: [SeriesGapReport], now: Date = Date()) -> String {
+        var lines: [String] = [
+            "series_name,authors,ao3_series_id,series_url,gap_type,local_parts_count,"
+                + "expected_parts_count,missing_count,missing_parts,latest_ao3_updated,"
+                + "years_since_update,latest_date_added,total_words"
+        ]
+        for report in reports {
+            let sid = report.ao3SeriesID ?? ""
+            let seriesURL = sid.isEmpty ? "" : "https://archiveofourown.org/series/\(sid)"
+            let meta = gapExportMetaByKey[report.seriesKey]
+            let fallbackWords = report.items.compactMap(\.wordCount).reduce(0, +)
+            let totalWords = meta?.totalWords ?? fallbackWords
+            let missingParts = report.missingIndices.map(String.init).joined(separator: ";")
+            let fields: [String] = [
+                Self.csvEscape(report.seriesName),
+                Self.csvEscape(report.authors.joined(separator: "; ")),
+                Self.csvEscape(sid),
+                Self.csvEscape(seriesURL),
+                Self.gapTypeLabel(for: report),
+                String(report.presentIndices.count),
+                String(report.totalKnownParts),
+                String(report.missingIndices.count),
+                Self.csvEscape(missingParts),
+                Self.formatISODate(meta?.latestUpdatedDate),
+                Self.formatYearsSince(meta?.latestUpdatedDate, now: now),
+                Self.formatISODate(meta?.latestDateAdded),
+                String(totalWords)
+            ]
+            lines.append(fields.joined(separator: ","))
+        }
+        return lines.joined(separator: "\n") + "\n"
+    }
+
+    func buildSequelChecksCSV(items: [SequelCheckSeriesItem], now: Date = Date()) -> String {
+        var lines: [String] = [
+            "series_name,authors,ao3_series_id,series_url,local_parts,latest_title,"
+                + "latest_work_id,latest_ao3_updated,years_since_update,finished_reading,latest_complete"
+        ]
+        for item in items {
+            let seriesURL = item.ao3SeriesID.isEmpty ? "" : "https://archiveofourown.org/series/\(item.ao3SeriesID)"
+            let latestWorkID = item.presentWorkIDs.last ?? ""
+            let fields: [String] = [
+                Self.csvEscape(item.seriesName),
+                Self.csvEscape(item.authors.joined(separator: "; ")),
+                Self.csvEscape(item.ao3SeriesID),
+                Self.csvEscape(seriesURL),
+                String(item.presentCount),
+                Self.csvEscape(item.latestTitle),
+                Self.csvEscape(latestWorkID),
+                Self.formatISODate(item.latestUpdatedDate),
+                Self.formatYearsSince(item.latestUpdatedDate, now: now),
+                item.isFinishedReading ? "true" : "false",
+                item.isLatestComplete ? "true" : "false"
+            ]
+            lines.append(fields.joined(separator: ","))
+        }
+        return lines.joined(separator: "\n") + "\n"
     }
 }

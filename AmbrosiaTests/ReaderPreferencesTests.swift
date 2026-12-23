@@ -441,4 +441,72 @@ final class ReaderPreferencesTests: XCTestCase {
         XCTAssertTrue(threeColCSS.contains("column-gap: 2px !important;"))
     }
 
+    func testImprovedJustificationAndHyphenationCSS() {
+        let prefs = ReaderPreferences.shared
+        prefs.resetReaderToDefaults()
+
+        let defaultCSS = prefs.css(paginated: false)
+        XCTAssertTrue(defaultCSS.contains("text-wrap: pretty;"))
+        XCTAssertTrue(defaultCSS.contains("hanging-punctuation: first allow-end last;"))
+        XCTAssertTrue(defaultCSS.contains("-webkit-hyphens: var(--ambrosia-hyphens);"))
+        XCTAssertTrue(defaultCSS.contains("hyphens: var(--ambrosia-hyphens);"))
+        XCTAssertTrue(defaultCSS.contains("hyphenate-limit-chars: 6 3 3;"))
+        XCTAssertTrue(prefs.cssVariableDeclarations.contains("--ambrosia-hyphens: manual;"))
+
+        prefs.textAlignment = .left
+        XCTAssertTrue(prefs.cssVariableDeclarations.contains("--ambrosia-hyphens: manual;"))
+
+        let leftGate = prefs.cssRuleGate
+        prefs.textAlignment = .justify
+        XCTAssertEqual(prefs.cssRuleGate, leftGate, "Switching between left and justify stays on the live CSS variable path")
+        XCTAssertTrue(prefs.cssVariableDeclarations.contains("--ambrosia-hyphens: auto;"))
+    }
+
+    func testResolvedHTMLLangNormalization() {
+        XCTAssertEqual(EPUBParser.resolvedHTMLLang(opfLanguage: "en-US", ao3Language: "English"), "en-US")
+        XCTAssertEqual(EPUBParser.resolvedHTMLLang(opfLanguage: "en_GB", ao3Language: nil), "en-GB")
+        XCTAssertEqual(EPUBParser.resolvedHTMLLang(opfLanguage: nil, ao3Language: "English"), "en")
+        XCTAssertEqual(EPUBParser.resolvedHTMLLang(opfLanguage: nil, ao3Language: "French"), "fr")
+        XCTAssertEqual(EPUBParser.resolvedHTMLLang(opfLanguage: " ", ao3Language: ""), "en")
+        XCTAssertEqual(EPUBParser.resolvedHTMLLang(opfLanguage: nil, ao3Language: nil), "en")
+    }
+
+    func testBookInfoSummaryFormatterPreservesParagraphsAndDecodesEntities() {
+        let raw = "<p>First &amp; foremost.<br/>Line two.</p><p>Second &quot;paragraph&quot; &#39;here&#39;.</p>"
+        let formatted = BookInfoSummaryFormatter.format(raw)
+        XCTAssertEqual(formatted, "First & foremost.\nLine two.\n\nSecond \"paragraph\" 'here'.")
+        XCTAssertEqual(BookInfoSummaryFormatter.format(""), "")
+    }
+
+    func testBuildScrollHTMLHonorsTaskCancellation() async {
+        let dummyBook = CalibreBook(
+            id: 1,
+            title: "Test",
+            relativePath: "",
+            authors: ["Author"]
+        )
+        let cancelledTask = Task<String?, Error> {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try ReaderViewController.buildScrollHTML(
+                target: .singleBook(dummyBook),
+                workParsers: [],
+                workImageBaseURLs: [],
+                workAO3Records: [],
+                userCSS: "",
+                removeParagraphIndents: false,
+                collapseSpacerParagraphs: false,
+                ao3Order: .ao3Web,
+                hideStandardAO3Afterword: true
+            )
+        }
+        do {
+            _ = try await cancelledTask.value
+            XCTFail("Expected CancellationError when task is cancelled")
+        } catch is CancellationError {
+            // Expected
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+    }
+
 }

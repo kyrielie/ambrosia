@@ -47,6 +47,7 @@ final class EmailLibraryViewController: NSViewController {
 
     private(set) var selectedTarget: ReadingTarget?
     private var readerPaneDebounceTask: Task<Void, Never>?
+    private var markBookOpenedTask: Task<Void, Never>?
     var selectedBook: CalibreBook? { selectedTarget?.primaryBook }
     private(set) weak var currentReaderVC: ReaderViewController? {
         didSet {
@@ -394,6 +395,8 @@ final class EmailLibraryViewController: NSViewController {
         view.appearance = appearance
         splitVC?.view.appearance = appearance
         sidebarVC?.view.appearance = appearance
+        readerSidebarHostingVC?.view.appearance = appearance
+        currentReaderVC?.view.appearance = appearance
         toolbarActionHost?.appearance = appearance
         sidebarVC?.reloadAppearance()
     }
@@ -491,9 +494,10 @@ final class EmailLibraryViewController: NSViewController {
         let hadSelection = selectedTarget != nil && currentReaderVC != nil
         selectedTarget = target
         readerPaneDebounceTask?.cancel()
+        markBookOpenedTask?.cancel()
         if hadSelection, target != nil {
             readerPaneDebounceTask = Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .milliseconds(90))
+                try? await Task.sleep(for: .milliseconds(150))
                 guard !Task.isCancelled else { return }
                 self?.updateReaderPane()
             }
@@ -512,13 +516,15 @@ final class EmailLibraryViewController: NSViewController {
     }
 
     private func updateReaderPane() {
+        markBookOpenedTask?.cancel()
         readerLocalFindState = LocalReaderFindState()
         lastAppliedFullTextPhrase = ""
         lastAppliedFullTextReader = nil
         pendingFullTextPhrase = activeFullTextPhrase()?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         readerAnnotations = []
         currentReaderVC = nil
-        replaceRightPane(with: makeRightVC())
+        teardownCurrentRightPane()
+        attachRightPane(makeRightVC())
         refreshReaderSidebar()
     }
 
@@ -526,27 +532,30 @@ final class EmailLibraryViewController: NSViewController {
         guard let target = selectedTarget else { return makePlaceholderVC() }
         let rvc = ReaderViewController(target: target)
         currentReaderVC = rvc
-        rvc.view.appearance = ReaderPreferences.shared.resolvedLibraryNSAppearance
-        rvc.onReadingProgressChanged = {
+        rvc.onReadingProgressChanged = { [weak self, weak rvc] in
             DispatchQueue.main.async {
+                guard let self, let rvc, self.currentReaderVC === rvc else { return }
                 AppDelegate.shared?.updateReaderMenuState()
             }
         }
-        rvc.onAnnotationsChanged = { [weak self] annotations in
+        rvc.onAnnotationsChanged = { [weak self, weak rvc] annotations in
             DispatchQueue.main.async {
-                self?.readerAnnotations = annotations
-                self?.refreshReaderSidebar()
+                guard let self, let rvc, self.currentReaderVC === rvc else { return }
+                self.readerAnnotations = annotations
+                self.refreshReaderSidebar()
             }
         }
-        rvc.onLocalFindStateChanged = { [weak self] state in
+        rvc.onLocalFindStateChanged = { [weak self, weak rvc] state in
             DispatchQueue.main.async {
-                self?.readerLocalFindState = state
-                self?.refreshReaderSidebar()
+                guard let self, let rvc, self.currentReaderVC === rvc else { return }
+                self.readerLocalFindState = state
+                self.refreshReaderSidebar()
             }
         }
-        rvc.onOpenSearchSidebar = { [weak self] in
+        rvc.onOpenSearchSidebar = { [weak self, weak rvc] in
             DispatchQueue.main.async {
-                self?.refreshReaderSidebar()
+                guard let self, let rvc, self.currentReaderVC === rvc else { return }
+                self.refreshReaderSidebar()
             }
         }
         rvc.onReaderContentReady = { [weak self, weak rvc] in
@@ -555,40 +564,46 @@ final class EmailLibraryViewController: NSViewController {
                 self.applyFullTextPhraseToLocalFind(reader: rvc, allowDeferred: false)
             }
         }
-        rvc.onRequestOpenLocalBook = { [weak self] book in
+        rvc.onRequestOpenLocalBook = { [weak self, weak rvc] book in
             DispatchQueue.main.async {
-                self?.openLocalBookInPlace(book)
+                guard let self, let rvc, self.currentReaderVC === rvc else { return }
+                self.openLocalBookInPlace(book)
             }
         }
         readerLocalFindState = rvc.currentLocalFindState()
         let cid = target.primaryBook.id
-        Task {
-            if let metaDB = session.metaDB {
+        markBookOpenedTask?.cancel()
+        markBookOpenedTask = Task { [weak self] in
+            guard let self, !Task.isCancelled else { return }
+            if let metaDB = self.session.metaDB {
                 try? await metaDB.markBookOpened(calibreID: cid)
             }
         }
         return rvc
     }
 
-    private func replaceRightPane(with vc: NSViewController) {
-        let sidebarThickness = currentSidebarThickness()
-        let oldItem = readerPaneItem
-        let oldVC = oldItem?.viewController
-        if let oldItem, splitVC.splitViewItems.contains(oldItem) {
+    private func teardownCurrentRightPane() {
+        guard let oldItem = readerPaneItem else { return }
+        let oldVC = oldItem.viewController
+        if let oldReader = oldVC as? ReaderViewController {
+            oldReader.teardownWebView()
+            oldReader.sessionState.currentHTML = ""
+        }
+        if splitVC.splitViewItems.contains(oldItem) {
             splitVC.removeSplitViewItem(oldItem)
         }
-        splitVC.addChild(vc)
-        vc.view.appearance = ReaderPreferences.shared.resolvedLibraryNSAppearance
+        oldVC.removeFromParent()
+        readerPaneItem = nil
+    }
+
+    private func attachRightPane(_ vc: NSViewController) {
+        let sidebarThickness = currentSidebarThickness()
         let item = NSSplitViewItem(viewController: vc)
         item.minimumThickness = 420
         item.canCollapse = false
         readerPaneItem = item
         splitVC.addSplitViewItem(item)
-        if let oldReader = oldVC as? ReaderViewController {
-            oldReader.teardownWebView()
-            oldReader.sessionState.currentHTML = ""
-        }
-        oldVC?.removeFromParent()
+        vc.view.appearance = ReaderPreferences.shared.resolvedLibraryNSAppearance
         restoreSidebarThickness(sidebarThickness)
     }
 
@@ -789,14 +804,24 @@ final class EmailLibraryViewController: NSViewController {
     }
 
     @objc func showEmailInfoSidebar(_ sender: Any?) {
-        let isVisible = !(annotationsSidebarItem?.isCollapsed ?? true)
-        if isVisible && readerSidebarMode == .info {
-            setReaderSidebarVisible(false)
-        } else {
-            readerSidebarMode = .info
-            refreshReaderSidebar()
-            setReaderSidebarVisible(true)
-        }
+        // Present Book Info as the lean modal sheet (Cmd+I) so it never
+        // shrinks or resizes the reader pane.
+        guard let window = view.window, let book = selectedBook else { return }
+        let libraryWC = window.windowController as? LibraryWindowController
+        BookInfoPresenter.present(
+            book: book,
+            ao3Record: currentReaderVC?.activeAO3Metadata,
+            session: session,
+            in: window,
+            onFilterTag: libraryWC.map { wc in
+                { [weak wc] tag, field in
+                    wc?.filterLibraryByTag(tag, field: field)
+                }
+            },
+            onOpenInReader: {
+                AppDelegate.shared?.openReaderWindow(book: book)
+            }
+        )
     }
 
     private func repairReaderSplitItems() {

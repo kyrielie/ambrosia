@@ -243,6 +243,15 @@ struct SearchSuggestionsView: View {
     var selectedIndex: Int?
     let onSelect: (SearchSuggestion) -> Void
 
+    @Environment(\.colorScheme) private var colorScheme
+    @Bindable private var themeStore = ThemePaletteStore.shared
+    @Bindable private var prefs = ReaderPreferences.shared
+
+    private var effectiveIsDark: Bool {
+        _ = prefs.libraryAppearanceMode
+        return AmbrosiaAppearanceScope.library.isDark(systemColorScheme: colorScheme)
+    }
+
     private var flatIndices: [UUID: Int] {
         var map: [UUID: Int] = [:]
         var cursor = 0
@@ -276,13 +285,21 @@ struct SearchSuggestionsView: View {
         .frame(minWidth: 280, maxWidth: 400)
         .padding(.vertical, 4)
         .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(.regularMaterial)
+            ZStack {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(.regularMaterial)
+                if themeStore.hasCustomSurface {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(themeStore.resolvedWindowBackground(isDark: effectiveIsDark).opacity(0.72))
+                }
+            }
         )
         .overlay(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.5)
         )
+        .appAccentTint()
+        .preferredColorScheme(prefs.resolvedLibraryColorScheme)
     }
 
     private var trailingPrefixWarningBanner: some View {

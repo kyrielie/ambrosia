@@ -314,4 +314,47 @@ final class ThemePalettesTests: XCTestCase {
         let migratedStore = ThemePaletteStore(userDefaults: defaults)
         XCTAssertEqual(migratedStore.badgePillStyle, .tinted)
     }
+
+    @MainActor
+    func testAppearanceScopeAndResolvedNSWindowBackgroundRespondToLightDarkAndSurfaceChanges() {
+        let prefs = ReaderPreferences.shared
+        let prevLib = prefs.libraryAppearanceMode
+        let prevReader = prefs.appearanceMode
+        defer {
+            prefs.libraryAppearanceMode = prevLib
+            prefs.appearanceMode = prevReader
+        }
+
+        prefs.libraryAppearanceMode = .system
+        XCTAssertFalse(AmbrosiaAppearanceScope.library.isDark(systemColorScheme: .light))
+        XCTAssertTrue(AmbrosiaAppearanceScope.library.isDark(systemColorScheme: .dark))
+
+        prefs.libraryAppearanceMode = .dark
+        XCTAssertTrue(AmbrosiaAppearanceScope.library.isDark(systemColorScheme: .light))
+        prefs.libraryAppearanceMode = .light
+        XCTAssertFalse(AmbrosiaAppearanceScope.library.isDark(systemColorScheme: .dark))
+
+        prefs.appearanceMode = .dark
+        XCTAssertTrue(AmbrosiaAppearanceScope.reader.isDark(systemColorScheme: .light))
+        prefs.appearanceMode = .light
+        XCTAssertFalse(AmbrosiaAppearanceScope.reader.isDark(systemColorScheme: .dark))
+
+        let suiteName = "ThemePalettesTests.windowBg.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suiteName) else {
+            XCTFail("Could not create ephemeral UserDefaults suite")
+            return
+        }
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let store = ThemePaletteStore(userDefaults: defaults)
+        XCTAssertEqual(store.resolvedNSWindowBackground(isDark: false), .windowBackgroundColor)
+        XCTAssertEqual(store.resolvedNSWindowBackground(isDark: true), .windowBackgroundColor)
+
+        store.seedHue = 210
+        store.tintStrength = 55
+        let lightBg = store.resolvedNSWindowBackground(isDark: false)
+        let darkBg = store.resolvedNSWindowBackground(isDark: true)
+        XCTAssertNotEqual(lightBg, .windowBackgroundColor)
+        XCTAssertNotEqual(darkBg, .windowBackgroundColor)
+        XCTAssertNotEqual(lightBg, darkBg)
+    }
 }

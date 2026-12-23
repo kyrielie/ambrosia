@@ -280,10 +280,17 @@ struct PendingFullTextPillView: View {
 
 private struct FilterPillChromeModifier: ViewModifier {
     let isNegated: Bool
+    @Environment(\.colorScheme) private var colorScheme
     @Bindable private var themeStore = ThemePaletteStore.shared
+    @Bindable private var prefs = ReaderPreferences.shared
+
+    private var accentColor: Color {
+        _ = prefs.libraryAppearanceMode
+        return themeStore.resolvedAccentColor(systemColorScheme: colorScheme)
+    }
 
     func body(content: Content) -> some View {
-        let accent = themeStore.appAccentPalette.primaryColor
+        let accent = accentColor
         content
             .padding(.leading, 7)
             .padding(.trailing, 4)

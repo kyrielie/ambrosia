@@ -125,6 +125,7 @@ struct ErrorLogView: View {
                 .padding(.vertical, 4)
             }
             .listStyle(.inset)
+            .scrollContentBackground(.hidden)
         }
     }
 

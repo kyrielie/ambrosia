@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import AppKit
-import Observation
 import SwiftUI
 
 /// Base `NSWindowController` for non-modal tool windows (Search Book Text,
-/// Annotations Browser, Library Health, Reading Goals, Collections, Visibility Rules).
+/// Annotations Browser, Library Health, Reading Goals, Collections, Activity, Visibility Rules).
 ///
 /// Standardizes:
 /// - `isReleasedWhenClosed = false`, `isRestorable = false`
@@ -36,11 +35,9 @@ class ToolWindowController: NSWindowController, NSWindowDelegate {
         if !window.setFrameUsingName(autosaveName) {
             window.center()
         }
-        window.appearance = ReaderPreferences.shared.resolvedLibraryNSAppearance
-
         super.init(window: window)
         window.delegate = self
-        observeLibraryAppearance()
+        appearanceSync = AmbrosiaWindowAppearanceSync(window: window, scope: .library)
     }
 
     @available(*, unavailable)
@@ -48,14 +45,13 @@ class ToolWindowController: NSWindowController, NSWindowDelegate {
         fatalError("init(coder:) is not supported")
     }
 
+    private var appearanceSync: AmbrosiaWindowAppearanceSync?
     private(set) var hasRootView = false
 
     func setRootView<Content: View>(_ view: Content) {
-        let wrapped = ToolWindowAppearanceWrapper {
-            view
-                .appAccentTint()
-                .preventInitialButtonFocus()
-        }
+        let wrapped = view
+            .ambrosiaWindowStyling(role: .window, scope: .library)
+            .preventInitialButtonFocus()
         let hosting = NSHostingView(rootView: wrapped)
         hosting.sizingOptions = []
         window?.contentView = hosting
@@ -68,7 +64,7 @@ class ToolWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func presentWindow() {
-        applyLibraryAppearance()
+        appearanceSync?.apply()
         showWindow(nil)
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -76,30 +72,5 @@ class ToolWindowController: NSWindowController, NSWindowDelegate {
 
     open func windowWillClose(_ notification: Notification) {
         // Subclasses may override to release transient state.
-    }
-
-    private func applyLibraryAppearance() {
-        window?.appearance = ReaderPreferences.shared.resolvedLibraryNSAppearance
-    }
-
-    private func observeLibraryAppearance() {
-        withObservationTracking {
-            _ = ReaderPreferences.shared.libraryAppearanceMode
-        } onChange: { [weak self] in
-            Task { @MainActor [weak self] in
-                self?.applyLibraryAppearance()
-                self?.observeLibraryAppearance()
-            }
-        }
-    }
-}
-
-private struct ToolWindowAppearanceWrapper<Content: View>: View {
-    @Bindable private var prefs = ReaderPreferences.shared
-    let content: () -> Content
-
-    var body: some View {
-        content()
-            .preferredColorScheme(prefs.resolvedLibraryColorScheme)
     }
 }

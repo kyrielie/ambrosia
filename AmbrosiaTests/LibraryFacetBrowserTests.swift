@@ -183,4 +183,18 @@ final class LibraryFacetBrowserTests: XCTestCase {
         XCTAssertTrue(FacetBrowseCategory.categories(for: .title).isEmpty)
         XCTAssertTrue(FacetBrowseCategory.categories(for: .wordCountGT).isEmpty)
     }
+
+    func testFacetSortOrderToggledForColumn() {
+        // Clicking the active column flips direction
+        XCTAssertEqual(FacetSortOrder.mostCommon.toggled(for: .count), .leastCommon)
+        XCTAssertEqual(FacetSortOrder.leastCommon.toggled(for: .count), .mostCommon)
+        XCTAssertEqual(FacetSortOrder.alphabetical.toggled(for: .name), .reverseAlphabetical)
+        XCTAssertEqual(FacetSortOrder.reverseAlphabetical.toggled(for: .name), .alphabetical)
+
+        // Clicking an inactive column switches to that column's default order
+        XCTAssertEqual(FacetSortOrder.mostCommon.toggled(for: .name), .alphabetical)
+        XCTAssertEqual(FacetSortOrder.leastCommon.toggled(for: .name), .alphabetical)
+        XCTAssertEqual(FacetSortOrder.alphabetical.toggled(for: .count), .mostCommon)
+        XCTAssertEqual(FacetSortOrder.reverseAlphabetical.toggled(for: .count), .mostCommon)
+    }
 }

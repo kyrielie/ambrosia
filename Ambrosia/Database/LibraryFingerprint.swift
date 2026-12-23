@@ -88,4 +88,49 @@ enum LibraryStateKey {
     /// Seed database identity used to populate `tag_canonical_map`. Stored as
     /// the seed's `identity(for:)` string when enabled, or `"off"` when disabled.
     static let tagCanonicalSeedIdentity = "tag_canonical_seed_identity"
+    /// Persisted JSON summary of the most recent Library Health scan, paired
+    /// with the `LibraryFingerprint` it was computed against.
+    static let libraryHealthSummary = "library_health_summary"
+}
+
+/// Persisted counts and library fingerprint from the latest Library Health scan.
+/// Stored in `library_state` so Settings can display real counts immediately and
+/// `LibraryHealthWindowController` can skip redundant rescans when unchanged.
+struct LibraryHealthSummary: Codable, Equatable, Sendable {
+    static let currentVersion = 1
+
+    var version: Int = LibraryHealthSummary.currentVersion
+    var fingerprint: LibraryFingerprint
+    var includeNonAO3Works: Bool
+    var scannedAt: Date
+    var duplicateClusterCount: Int
+    var duplicateLoserCount: Int
+    var staleWIPCount: Int
+    var seriesGapCount: Int
+    var unlinkedSeriesCount: Int
+    var sequelQueueCount: Int
+
+    func encoded() -> String {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.sortedKeys]
+        guard let data = try? encoder.encode(self) else { return "" }
+        return String(bytes: data, encoding: .utf8) ?? ""
+    }
+
+    static func decode(_ text: String?) -> LibraryHealthSummary? {
+        guard let text, !text.isEmpty, let data = text.data(using: .utf8) else { return nil }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        guard let value = try? decoder.decode(LibraryHealthSummary.self, from: data),
+              value.version == currentVersion else { return nil }
+        return value
+    }
+
+    /// True only when `current` is known and matches the fingerprint recorded
+    /// when this health summary was generated.
+    func isUpToDate(for current: LibraryFingerprint?) -> Bool {
+        guard let current else { return false }
+        return LibraryFingerprint.isUnchanged(stored: fingerprint, current: current)
+    }
 }

@@ -65,6 +65,18 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         ReaderMenuController.shared.startMonitoring()
         syncReaderMenuShortcuts()
+        DispatchQueue.main.async { [weak self] in
+            self?.syncReaderMenuShortcuts()
+        }
+        NotificationCenter.default.addObserver(
+            forName: NSMenu.didBeginTrackingNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.syncReaderMenuShortcuts()
+            }
+        }
         startObservingKeyBindings()
         if let app = NSApp {
             appearanceObservation = app.observe(\.effectiveAppearance, options: []) { _, _ in
@@ -120,6 +132,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// `NSApp.mainMenu` from `ReaderPreferences.shared.keyBindings`.
     /// Called once at launch and again whenever `keyBindings` changes, so
     /// the menu bar's displayed shortcut updates live without a relaunch.
+    private struct MenuShortcutKey: Hashable {
+        let menuTitle: String
+        let itemTitle: String
+    }
+
     func syncReaderMenuShortcuts() {
         guard let mainMenu = NSApp.mainMenu else {
             #if DEBUG
@@ -128,25 +145,33 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         let bindings = ReaderPreferences.shared.keyBindings
-        var actionForTitle: [String: RebindableAction] = [:]
+        var actionForMenuItem: [MenuShortcutKey: RebindableAction] = [:]
         for action in RebindableAction.allCases {
-            actionForTitle[action.displayName] = action
+            for title in action.menuItemTitles {
+                actionForMenuItem[MenuShortcutKey(menuTitle: action.menuTitle, itemTitle: title)] = action
+            }
         }
-        // Also map dynamic/alternate titles (Reader ▸ Toggle Find Bar already matches
-        // RebindableAction.toggleFindBar.displayName without overriding Edit ▸ Find ▸ Find…)
-        actionForTitle["Unlike This Work"] = .likeCurrentWork
-        actionForTitle["Remove from Read Later"] = .readLaterCurrentWork
 
-        applyBindings(actionForTitle: actionForTitle, bindings: bindings, to: mainMenu)
+        for topItem in mainMenu.items {
+            guard let submenu = topItem.submenu else { continue }
+            applyBindings(
+                actionForMenuItem: actionForMenuItem,
+                bindings: bindings,
+                to: submenu,
+                topMenuTitle: topItem.title
+            )
+        }
     }
 
     private func applyBindings(
-        actionForTitle: [String: RebindableAction],
+        actionForMenuItem: [MenuShortcutKey: RebindableAction],
         bindings: [RebindableAction: KeyBinding],
-        to menu: NSMenu
+        to menu: NSMenu,
+        topMenuTitle: String
     ) {
         for item in menu.items {
-            if let action = actionForTitle[item.title] {
+            let key = MenuShortcutKey(menuTitle: topMenuTitle, itemTitle: item.title)
+            if let action = actionForMenuItem[key] {
                 if let binding = bindings[action] {
                     item.keyEquivalent = binding.character
                     item.keyEquivalentModifierMask = binding.keyEquivalentModifierMask
@@ -156,7 +181,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
             if let submenu = item.submenu {
-                applyBindings(actionForTitle: actionForTitle, bindings: bindings, to: submenu)
+                applyBindings(
+                    actionForMenuItem: actionForMenuItem,
+                    bindings: bindings,
+                    to: submenu,
+                    topMenuTitle: topMenuTitle
+                )
             }
         }
     }

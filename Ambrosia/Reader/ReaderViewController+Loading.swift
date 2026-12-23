@@ -33,8 +33,51 @@ extension ReaderViewController {
             }
             guard !Task.isCancelled else { return }
 
+            let renderSnapshot = await MainActor.run { [weak self] () -> (
+                isTornDown: Bool,
+                mode: ReadingMode,
+                userCSS: String,
+                cssRuleGate: ReaderPreferences.CSSRuleGate,
+                removeParagraphIndents: Bool,
+                collapseSpacerParagraphs: Bool,
+                ao3Order: AO3WorkLayoutOrder,
+                hideStandardAO3Afterword: Bool
+            )? in
+                guard let self, !self.isTornDown else { return nil }
+                let prefs = ReaderPreferences.shared
+                return (
+                    isTornDown: self.isTornDown,
+                    mode: self.currentMode,
+                    userCSS: prefs.css,
+                    cssRuleGate: prefs.cssRuleGate,
+                    removeParagraphIndents: prefs.removeParagraphIndents,
+                    collapseSpacerParagraphs: prefs.collapseSpacerParagraphs,
+                    ao3Order: prefs.ao3WorkLayoutOrder,
+                    hideStandardAO3Afterword: !prefs.showStandardAO3Afterword
+                )
+            }
+            guard let renderSnapshot, !renderSnapshot.isTornDown, !Task.isCancelled else { return }
+
+            let prebuiltScrollHTML: String
+            if renderSnapshot.mode == .scroll {
+                prebuiltScrollHTML = try Self.buildScrollHTML(
+                    target: target,
+                    workParsers: loaded.parsers,
+                    workImageBaseURLs: loaded.imageBaseURLs,
+                    workAO3Records: loaded.ao3Records,
+                    userCSS: renderSnapshot.userCSS,
+                    removeParagraphIndents: renderSnapshot.removeParagraphIndents,
+                    collapseSpacerParagraphs: renderSnapshot.collapseSpacerParagraphs,
+                    ao3Order: renderSnapshot.ao3Order,
+                    hideStandardAO3Afterword: renderSnapshot.hideStandardAO3Afterword
+                )
+            } else {
+                prebuiltScrollHTML = ""
+            }
+            guard !Task.isCancelled else { return }
+
             await MainActor.run { [weak self] in
-                guard let self, !Task.isCancelled else { return }
+                guard let self, !Task.isCancelled, !self.isTornDown else { return }
                 for (cid, st) in fetchedStates {
                     self.bookStates[cid] = st
                 }
@@ -47,18 +90,11 @@ extension ReaderViewController {
                     workIDs: loaded.workIDs,
                     spineCounts: loaded.parsers.map { $0.spine.count }
                 )
-                do {
-                    if self.currentMode == .scroll {
-                        self.currentHTML = try self.buildScrollHTML()
-                    } else {
-                        self.currentHTML = ""
-                    }
-                    self.loadCurrentHTML()
-                    if loaded.parsers.contains(where: \.isFixedLayout) {
-                        self.showHUD("Fixed-layout EPUBs may not paginate as expected")
-                    }
-                } catch {
-                    self.showError(error.localizedDescription)
+                self.builtCSSRuleGate = renderSnapshot.cssRuleGate
+                self.currentHTML = prebuiltScrollHTML
+                self.loadCurrentHTML()
+                if loaded.parsers.contains(where: \.isFixedLayout) {
+                    self.showHUD("Fixed-layout EPUBs may not paginate as expected")
                 }
             }
         } catch {
@@ -172,47 +208,66 @@ extension ReaderViewController {
     /// the whole document, so document.body is already the correct scope
     /// (see HighlightBridge's ambrosiaWorkRootFor fallback).
     func buildScrollHTML() throws -> String {
-        builtCSSRuleGate = ReaderPreferences.shared.cssRuleGate
+        let prefs = ReaderPreferences.shared
+        builtCSSRuleGate = prefs.cssRuleGate
+        return try Self.buildScrollHTML(
+            target: target,
+            workParsers: workParsers,
+            workImageBaseURLs: workImageBaseURLs,
+            workAO3Records: workAO3Records,
+            userCSS: prefs.css,
+            removeParagraphIndents: prefs.removeParagraphIndents,
+            collapseSpacerParagraphs: prefs.collapseSpacerParagraphs,
+            ao3Order: prefs.ao3WorkLayoutOrder,
+            hideStandardAO3Afterword: !prefs.showStandardAO3Afterword
+        )
+    }
+
+    // swiftlint:disable:next function_parameter_count
+    nonisolated static func buildScrollHTML(
+        target: ReadingTarget,
+        workParsers: [EPUBParser],
+        workImageBaseURLs: [URL],
+        workAO3Records: [AO3MetadataRecord?],
+        userCSS: String,
+        removeParagraphIndents: Bool,
+        collapseSpacerParagraphs: Bool,
+        ao3Order: AO3WorkLayoutOrder,
+        hideStandardAO3Afterword: Bool
+    ) throws -> String {
+        try Task.checkCancellation()
         guard case .series(let series) = target else {
             guard let firstParser = workParsers.first else { return "" }
             return try firstParser.mergedHTML(
-                userCSS: ReaderPreferences.shared.css,
+                userCSS: userCSS,
                 ao3Record: workAO3Records.first.flatMap { $0 },
-                removeParagraphIndents: ReaderPreferences.shared.removeParagraphIndents,
-                collapseSpacerParagraphs: ReaderPreferences.shared.collapseSpacerParagraphs,
-                ao3Order: ReaderPreferences.shared.ao3WorkLayoutOrder,
-                hideStandardAO3Afterword: !ReaderPreferences.shared.showStandardAO3Afterword
+                removeParagraphIndents: removeParagraphIndents,
+                collapseSpacerParagraphs: collapseSpacerParagraphs,
+                ao3Order: ao3Order,
+                hideStandardAO3Afterword: hideStandardAO3Afterword
             )
         }
 
         var parts: [String] = []
         var spineIndexOffset = 0
         for (offset, workParser) in workParsers.enumerated() {
+            try Task.checkCancellation()
             guard series.works.indices.contains(offset) else { continue }
             let work = series.works[offset]
             let record = workAO3Records.indices.contains(offset) ? workAO3Records[offset] : nil
             let displayIndex = series.displayIndex(for: work) ?? offset + 1
-            // Keep the ordinal available to navigation/TOC consumers without
-            // repeating the work title in the reading text.
             let breakHTML = """
             <div class="ambrosia-series-break" data-work-index="\(displayIndex)" aria-hidden="true"></div>
             """
-            // Running count of spine items already emitted by prior works, so
-            // each work's data-spine-index range is disjoint in the merged
-            // document (Task 2c step 9). imageBaseOverride rewrites this
-            // work's own <img>/<image> references to absolute file:// URLs
-            // under its own extracted-images directory, since a single
-            // relative baseURL on the whole merged document can only ever
-            // resolve one work's images — see EPUBParser.rewriteImageReferences.
             let workImageBase = workImageBaseURLs.indices.contains(offset) ? workImageBaseURLs[offset] : nil
             let workSections = try workParser.mergedBodySections(
                 ao3Record: record,
                 spineIndexOffset: spineIndexOffset,
                 imageBaseOverride: workImageBase,
-                removeParagraphIndents: ReaderPreferences.shared.removeParagraphIndents,
-                collapseSpacerParagraphs: ReaderPreferences.shared.collapseSpacerParagraphs,
-                ao3Order: ReaderPreferences.shared.ao3WorkLayoutOrder,
-                hideStandardAO3Afterword: !ReaderPreferences.shared.showStandardAO3Afterword
+                removeParagraphIndents: removeParagraphIndents,
+                collapseSpacerParagraphs: collapseSpacerParagraphs,
+                ao3Order: ao3Order,
+                hideStandardAO3Afterword: hideStandardAO3Afterword
             )
             let wrappedWorkHTML = """
             <div class="ambrosia-work" data-work-calibre-id="\(work.id)">
@@ -223,14 +278,18 @@ extension ReaderViewController {
             spineIndexOffset += workParser.spine.count
         }
         let mergedSeriesBody = parts.joined(separator: "\n")
+        let htmlLang = EPUBParser.resolvedHTMLLang(
+            opfLanguage: workParsers.first?.opfLanguage,
+            ao3Language: workAO3Records.first.flatMap { $0 }?.language
+        )
         return """
         <!DOCTYPE html>
-        <html>
+        <html lang="\(htmlLang)">
         <head>
         <meta charset="UTF-8">
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
         <style>
-        \(ReaderPreferences.shared.css)
+        \(userCSS)
         </style>
         </head>
         <body>
@@ -271,6 +330,7 @@ extension ReaderViewController {
 
     /// Loads `currentHTML` into the webView, prepending column CSS if in paginated mode.
     func loadCurrentHTML() {
+        guard !isTornDown else { return }
         clearErrorView()
         isReaderContentReady = false
         if currentMode == .paginated {

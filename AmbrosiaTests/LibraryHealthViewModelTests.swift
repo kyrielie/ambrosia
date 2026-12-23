@@ -244,4 +244,138 @@ final class LibraryHealthViewModelTests: XCTestCase {
         vm.clusters = [AO3DuplicateCluster(workID: "101", title: "Huge", winnerID: 1, loserIDs: [3], entries: [winner, hugeEntry])]
         XCTAssertFalse(vm.isMinimalDiskSavings)
     }
+
+    func testPartialSelectionExportTargetsAcrossTabs() {
+        let vm = LibraryHealthViewModel()
+        let twoYearsAgo = Date().addingTimeInterval(-800 * 86_400)
+        vm.staleWIPs = [
+            StaleWIPItem(
+                calibreID: 1, workID: "101", title: "Alpha", authors: ["A"],
+                chapterCurrent: 2, chapterTotal: 4, wordCount: 5_000,
+                updatedDate: twoYearsAgo, publishedDate: twoYearsAgo, dateAdded: twoYearsAgo,
+                isSkipped: false, isReadLater: false, readPercent: 0, isDismissed: false
+            ),
+            StaleWIPItem(
+                calibreID: 2, workID: "102", title: "Beta", authors: ["B"],
+                chapterCurrent: 3, chapterTotal: 6, wordCount: 9_000,
+                updatedDate: twoYearsAgo, publishedDate: twoYearsAgo, dateAdded: twoYearsAgo,
+                isSkipped: false, isReadLater: false, readPercent: 0, isDismissed: false
+            )
+        ]
+        XCTAssertEqual(vm.exportTargetWIPs.map(\.calibreID), [1, 2])
+        vm.toggleWIPSelection(2)
+        XCTAssertEqual(vm.selectedWIPCountInFilter, 1)
+        XCTAssertEqual(vm.exportTargetWIPs.map(\.calibreID), [2])
+        vm.clearWIPSelection()
+        XCTAssertEqual(vm.exportTargetWIPs.map(\.calibreID), [1, 2])
+
+        vm.gapReports = [
+            SeriesGapReport(
+                seriesKey: "ao3:1", seriesName: "Series One", ao3SeriesID: "1",
+                authors: ["A"], presentIndices: [1, 3], missingIndices: [2],
+                totalKnownParts: 3, items: []
+            ),
+            SeriesGapReport(
+                seriesKey: "ao3:2", seriesName: "Series Two", ao3SeriesID: "2",
+                authors: ["B"], presentIndices: [2, 3], missingIndices: [1],
+                totalKnownParts: 3, items: []
+            )
+        ]
+        XCTAssertEqual(vm.exportTargetGapReports.map(\.seriesKey), ["ao3:1", "ao3:2"])
+        vm.toggleGapSelection("ao3:1")
+        XCTAssertEqual(vm.exportTargetGapReports.map(\.seriesKey), ["ao3:1"])
+
+        vm.sequelCheckItems = [
+            SequelCheckSeriesItem(
+                seriesKey: "ao3:10", seriesName: "Done One", ao3SeriesID: "10",
+                authors: ["C"], presentCount: 2, presentWorkIDs: ["1", "2"],
+                latestCalibreID: 2, latestTitle: "Part 2",
+                isLatestComplete: true, isFinishedReading: true, isDismissed: false
+            ),
+            SequelCheckSeriesItem(
+                seriesKey: "ao3:11", seriesName: "Done Two", ao3SeriesID: "11",
+                authors: ["D"], presentCount: 3, presentWorkIDs: ["3", "4", "5"],
+                latestCalibreID: 5, latestTitle: "Part 3",
+                isLatestComplete: true, isFinishedReading: true, isDismissed: false
+            )
+        ]
+        vm.toggleSequelSelection("ao3:11")
+        XCTAssertEqual(vm.exportTargetSequelChecks.map(\.seriesKey), ["ao3:11"])
+    }
+
+    func testStaleWIPsCSVAndUniqueSeriesLinksExport() {
+        let vm = LibraryHealthViewModel()
+        let now = Date(timeIntervalSince1970: 1_767_225_600) // 2026-01-01
+        let updated = Date(timeIntervalSince1970: 1_704_067_200) // 2024-01-01 (~2.0y)
+        let sharedSeries = AO3MetadataRecord.SeriesEntry(name: "Harbor, Chronicles", index: 1, ao3ID: "3104922")
+        let items = [
+            StaleWIPItem(
+                calibreID: 1, workID: "51822014", title: "Title, \"Quoted\"", authors: ["Author A"],
+                chapterCurrent: 4, chapterTotal: 8, wordCount: 20_000,
+                updatedDate: updated, publishedDate: updated, dateAdded: updated,
+                isSkipped: false, isReadLater: true, readPercent: 0.25, isDismissed: false,
+                seriesEntries: [sharedSeries]
+            ),
+            StaleWIPItem(
+                calibreID: 2, workID: nil, title: "Sparse Work", authors: ["Author B"],
+                chapterCurrent: nil, chapterTotal: nil, wordCount: nil,
+                updatedDate: nil, publishedDate: nil, dateAdded: nil,
+                isSkipped: true, isReadLater: false, readPercent: 0, isDismissed: false,
+                seriesEntries: [sharedSeries]
+            )
+        ]
+
+        let csv = vm.buildStaleWIPsCSV(items: items, now: now)
+        let lines = csv.split(separator: "\n").map(String.init)
+        XCTAssertEqual(lines.count, 3)
+        XCTAssertTrue(lines[0].contains("years_since_update,date_added,missing_metadata_fields"))
+        XCTAssertTrue(lines[1].contains("\"Title, \"\"Quoted\"\"\""))
+        XCTAssertTrue(lines[1].contains("https://archiveofourown.org/series/3104922"))
+        XCTAssertTrue(lines[1].contains(",2024-01-01,2.0,2024-01-01,0,true,false"))
+        XCTAssertTrue(lines[2].hasSuffix(",4,false,true"))
+
+        let seriesExport = vm.buildStaleWIPsSeriesLinks(items: items)
+        XCTAssertEqual(seriesExport.uniqueCount, 1)
+        XCTAssertEqual(seriesExport.lines.filter { $0.hasPrefix("https://") }, ["https://archiveofourown.org/series/3104922"])
+    }
+
+    func testSeriesGapsAndSequelsCSVExportColumns() {
+        let vm = LibraryHealthViewModel()
+        let now = Date(timeIntervalSince1970: 1_767_225_600) // 2026-01-01
+        let updated = Date(timeIntervalSince1970: 1_735_689_600) // 2025-01-01 (~1.0y)
+        let report = SeriesGapReport(
+            seriesKey: "ao3:3104922", seriesName: "The Harbor Chronicles", ao3SeriesID: "3104922",
+            authors: ["saltline"], presentIndices: [1, 2, 4], missingIndices: [3],
+            totalKnownParts: 4, items: []
+        )
+        vm.gapExportMetaByKey[report.seriesKey] = SeriesGapExportMeta(
+            latestUpdatedDate: updated,
+            latestDateAdded: updated,
+            totalWords: 84_300
+        )
+
+        let gapCSV = vm.buildSeriesGapsCSV(reports: [report], now: now)
+        let gapLines = gapCSV.split(separator: "\n").map(String.init)
+        XCTAssertEqual(gapLines.count, 2)
+        XCTAssertEqual(
+            gapLines[0],
+            "series_name,authors,ao3_series_id,series_url,gap_type,local_parts_count,"
+                + "expected_parts_count,missing_count,missing_parts,latest_ao3_updated,"
+                + "years_since_update,latest_date_added,total_words"
+        )
+        XCTAssertTrue(gapLines[1].contains(",infix,3,4,1,3,2025-01-01,1.0,2025-01-01,84300"))
+
+        let sequel = SequelCheckSeriesItem(
+            seriesKey: "ao3:4102938", seriesName: "Almanac Series", ao3SeriesID: "4102938",
+            authors: ["maren_k"], presentCount: 2, presentWorkIDs: ["100", "200"],
+            latestCalibreID: 20, latestTitle: "Part Two",
+            isLatestComplete: true, isFinishedReading: true, isDismissed: false,
+            latestUpdatedDate: updated
+        )
+        let sequelCSV = vm.buildSequelChecksCSV(items: [sequel], now: now)
+        let sequelLines = sequelCSV.split(separator: "\n").map(String.init)
+        XCTAssertEqual(sequelLines.count, 2)
+        XCTAssertTrue(sequelLines[0].contains("latest_ao3_updated,years_since_update,finished_reading,latest_complete"))
+        XCTAssertTrue(sequelLines[1].contains(",200,2025-01-01,1.0,true,true"))
+    }
 }

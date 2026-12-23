@@ -218,10 +218,12 @@ extension EPUBParser {
             hideStandardAO3Afterword: hideStandardAO3Afterword
         )
 
-        // Build a full document
+        // Build a full document with a valid lang attribute so WebKit loads
+        // the appropriate hyphenation dictionary when justification is enabled.
+        let htmlLang = Self.resolvedHTMLLang(opfLanguage: opfLanguage, ao3Language: ao3Record?.language)
         let html = """
         <!DOCTYPE html>
-        <html>
+        <html lang="\(htmlLang)">
         <head>
         <meta charset="UTF-8">
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -235,6 +237,48 @@ extension EPUBParser {
         </html>
         """
         return html
+    }
+
+    /// Resolves a normalized BCP-47 language tag for `<html lang="...">` from
+    /// OPF `dc:language` or AO3 language metadata, falling back to `"en"`.
+    static func resolvedHTMLLang(opfLanguage: String?, ao3Language: String?) -> String {
+        let candidates = [opfLanguage, ao3Language]
+        let namedMap: [String: String] = [
+            "english": "en",
+            "french": "fr",
+            "fran\u{00E7}ais": "fr",
+            "spanish": "es",
+            "espa\u{00F1}ol": "es",
+            "german": "de",
+            "deutsch": "de",
+            "italian": "it",
+            "italiano": "it",
+            "portuguese": "pt",
+            "portugu\u{00EA}s": "pt",
+            "russian": "ru",
+            "japanese": "ja",
+            "chinese": "zh",
+            "korean": "ko",
+            "polish": "pl",
+            "polski": "pl",
+            "dutch": "nl",
+            "nederlands": "nl",
+            "swedish": "sv",
+            "svenska": "sv"
+        ]
+        for raw in candidates {
+            guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !trimmed.isEmpty else { continue }
+            let lowered = trimmed.lowercased()
+            if let mapped = namedMap[lowered] {
+                return mapped
+            }
+            let normalized = trimmed.replacingOccurrences(of: "_", with: "-")
+            if normalized.range(of: #"^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$"#, options: .regularExpression) != nil {
+                return normalized
+            }
+        }
+        return "en"
     }
 
     // MARK: - plainText(for:)

@@ -138,6 +138,13 @@ enum FacetSortOrder: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    func toggled(for targetField: FacetSortField) -> FacetSortOrder {
+        if field == targetField {
+            return toggledDirection()
+        }
+        return targetField.defaultOrder
+    }
+
     var sqlOrderClause: String {
         switch self {
         case .mostCommon:          return "cnt DESC, name COLLATE NOCASE ASC"

@@ -65,6 +65,7 @@ extension ReaderPreferences {
         --ambrosia-bg: \(readerBackgroundColor);
         --ambrosia-text: \(readerTextColor);
         --ambrosia-text-align: \(textAlignment.cssValue);
+        --ambrosia-hyphens: \(textAlignment == .justify ? "auto" : "manual");
         \(paragraphIndentVar)
         --ambrosia-padding-h: \(paddingH)px;
         --ambrosia-padding-v: \(paddingV)px;
@@ -129,6 +130,14 @@ extension ReaderPreferences {
         p {
             margin-top: 0;
             margin-bottom: var(--ambrosia-paragraph-spacing);
+            text-wrap: pretty;
+            hanging-punctuation: first allow-end last;
+            -webkit-hyphens: var(--ambrosia-hyphens);
+            hyphens: var(--ambrosia-hyphens);
+            -webkit-hyphenate-limit-before: 3;
+            -webkit-hyphenate-limit-after: 3;
+            -webkit-hyphenate-limit-lines: 2;
+            hyphenate-limit-chars: 6 3 3;
             \(textAlignRule)
             \(textIndentRule)
         }

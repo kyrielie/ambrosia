@@ -11,6 +11,8 @@ extension ReaderViewController {
             panel.parent?.removeChildWindow(panel)
             panel.orderOut(nil)
             removeReaderWindowObservers()
+            sidebarAppearanceSync?.stop()
+            sidebarAppearanceSync = nil
             sidebarPanel = nil
             sidebarHostingView = nil
             return
@@ -68,8 +70,9 @@ extension ReaderViewController {
         )
         panel.title = "Annotations"
         panel.isFloatingPanel = true
-        panel.appearance = ReaderPreferences.shared.resolvedReaderNSAppearance
         panel.contentView = hosting  // frame is managed by window layout; sizingOptions=[] keeps hosting stable
+        sidebarAppearanceSync?.stop()
+        sidebarAppearanceSync = AmbrosiaWindowAppearanceSync(window: panel, scope: .reader)
         readerWindow.addChildWindow(panel, ordered: .above)
         panel.orderFront(nil)
         sidebarPanel = panel
@@ -86,6 +89,8 @@ extension ReaderViewController {
         }
         let close = nc.addObserver(forName: NSWindow.willCloseNotification, object: panel, queue: .main) { [weak self] _ in
             self?.removeReaderWindowObservers()
+            self?.sidebarAppearanceSync?.stop()
+            self?.sidebarAppearanceSync = nil
             self?.sidebarPanel = nil
             self?.sidebarHostingView = nil
         }
@@ -191,6 +196,8 @@ extension ReaderViewController {
             panel.parent?.removeChildWindow(panel)
             panel.orderOut(nil)
             removeTOCWindowObservers()
+            tocAppearanceSync?.stop()
+            tocAppearanceSync = nil
             tocPanel = nil
             tocHostingView = nil
         }
@@ -203,6 +210,8 @@ extension ReaderViewController {
             panel.parent?.removeChildWindow(panel)
             panel.orderOut(nil)
             removeTOCWindowObservers()
+            tocAppearanceSync?.stop()
+            tocAppearanceSync = nil
             tocPanel = nil
             tocHostingView = nil
         } else {
@@ -237,8 +246,9 @@ extension ReaderViewController {
         )
         panel.title = "Contents"
         panel.isFloatingPanel = true
-        panel.appearance = ReaderPreferences.shared.resolvedReaderNSAppearance
         panel.contentView = hosting
+        tocAppearanceSync?.stop()
+        tocAppearanceSync = AmbrosiaWindowAppearanceSync(window: panel, scope: .reader)
         readerWindow.addChildWindow(panel, ordered: .above)
         panel.orderFront(nil)
         tocPanel = panel
@@ -253,6 +263,8 @@ extension ReaderViewController {
         }
         let close = nc.addObserver(forName: NSWindow.willCloseNotification, object: panel, queue: .main) { [weak self] _ in
             self?.removeTOCWindowObservers()
+            self?.tocAppearanceSync?.stop()
+            self?.tocAppearanceSync = nil
             self?.tocPanel = nil
             self?.tocHostingView = nil
         }

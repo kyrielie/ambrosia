@@ -100,4 +100,63 @@ final class KeyBindingValidationTests: XCTestCase {
         let binding = KeyBinding(character: "f", modifiers: [.command])
         XCTAssertEqual(binding.displayString, "⌘F")
     }
+
+    // MARK: - Scoped collisions & expanded menu actions
+
+    func test_allRebindableActions_haveDefaultBindings() {
+        let defaults = ReaderPreferences.defaultKeyBindingsForReset
+        for action in RebindableAction.allCases {
+            XCTAssertNotNil(defaults[action], "Missing default binding for \(action)")
+        }
+    }
+
+    func test_readerAndLibraryScopedActions_mayShareSameShortcut() {
+        let existing: [RebindableAction: KeyBinding] = [
+            .toggleReadingMode: KeyBinding(character: "m", modifiers: [.command, .shift])
+        ]
+        let result = validate(
+            KeyBinding(character: "m", modifiers: [.command, .shift]),
+            for: .libraryMarkAsRead,
+            against: existing
+        )
+        XCTAssertTrue(result.isValid)
+    }
+
+    func test_globalAction_collidesWithReaderAndLibraryActions() {
+        let existing: [RebindableAction: KeyBinding] = [
+            .openActivity: KeyBinding(character: "y", modifiers: [.command])
+        ]
+        let readerResult = validate(
+            KeyBinding(character: "y", modifiers: [.command]),
+            for: .toggleReadingMode,
+            against: existing
+        )
+        guard case .collidesWith(let collidingAction) = readerResult else {
+            return XCTFail("expected .collidesWith, got \(readerResult)")
+        }
+        XCTAssertEqual(collidingAction, .openActivity)
+    }
+
+    func test_command3_isNotReserved() {
+        let binding = KeyBinding(character: "3", modifiers: [.command])
+        XCTAssertTrue(validate(binding, for: .openCollections, against: [:]).isValid)
+    }
+
+    func test_displayString_formatsSpecialKeys() {
+        let deleteBinding = KeyBinding(character: "\u{8}", modifiers: [.command, .option])
+        XCTAssertEqual(deleteBinding.displayString, "⌥⌘⌫")
+
+        let leftArrow = KeyBinding(character: "\u{f702}", modifiers: [.command, .control])
+        XCTAssertEqual(leftArrow.displayString, "⌃⌘←")
+
+        let rightArrow = KeyBinding(character: "\u{f703}", modifiers: [.command])
+        XCTAssertEqual(rightArrow.displayString, "⌘→")
+    }
+
+    func test_duplicateMenuItemTitles_areDisambiguatedByTopMenu() {
+        XCTAssertEqual(RebindableAction.readerNextPage.menuTitle, "Reader")
+        XCTAssertEqual(RebindableAction.libraryNextPage.menuTitle, "View")
+        XCTAssertEqual(RebindableAction.readerNextPage.menuItemTitles, ["Next Page"])
+        XCTAssertEqual(RebindableAction.libraryNextPage.menuItemTitles, ["Next Page"])
+    }
 }

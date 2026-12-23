@@ -6,7 +6,6 @@ import Observation
 enum LibraryViewMode: Int {
     case list    = 0
     case email   = 1
-    case ranking = 2
 }
 
 enum LibraryListCommand: Sendable {

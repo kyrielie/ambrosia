@@ -710,6 +710,8 @@ final class ReaderPreferences {
         static let paragraphIndent: Double?    = nil
 
         static let keyBindings: [RebindableAction: KeyBinding] = [
+            // Reader shortcuts
+            .getInfo: KeyBinding(character: "i", modifiers: [.command]),
             .toggleReadingMode: KeyBinding(character: "m", modifiers: [.command, .shift]),
             .addAnnotation: KeyBinding(character: "d", modifiers: [.command]),
             .showAnnotationSidebar: KeyBinding(character: "b", modifiers: [.command]),
@@ -718,7 +720,47 @@ final class ReaderPreferences {
             .findNext: KeyBinding(character: "g", modifiers: [.command]),
             .findPrevious: KeyBinding(character: "g", modifiers: [.command, .shift]),
             .likeCurrentWork: KeyBinding(character: "l", modifiers: [.command, .option]),
-            .readLaterCurrentWork: KeyBinding(character: "r", modifiers: [.command, .option])
+            .readLaterCurrentWork: KeyBinding(character: "r", modifiers: [.command, .option]),
+            .readerNextPage: KeyBinding(character: "\u{f703}", modifiers: [.command]),
+            .readerPreviousPage: KeyBinding(character: "\u{f702}", modifiers: [.command]),
+            .nextChapter: KeyBinding(character: "]", modifiers: [.command]),
+            .previousChapter: KeyBinding(character: "[", modifiers: [.command]),
+            .beginningOfWork: KeyBinding(character: "[", modifiers: [.command, .option]),
+            .endOfWork: KeyBinding(character: "]", modifiers: [.command, .option]),
+            .increaseFontSize: KeyBinding(character: "=", modifiers: [.command]),
+            .decreaseFontSize: KeyBinding(character: "-", modifiers: [.command]),
+            .resetFontSize: KeyBinding(character: "0", modifiers: [.command]),
+
+            // Library, File & Window shortcuts
+            .libraryToggleLike: KeyBinding(character: "l", modifiers: [.command, .shift]),
+            .libraryToggleReadLater: KeyBinding(character: "b", modifiers: [.command, .shift]),
+            .libraryMarkAsRead: KeyBinding(character: "m", modifiers: [.command, .shift]),
+            .librarySkip: KeyBinding(character: "k", modifiers: [.command, .shift]),
+            .libraryAddToCollection: KeyBinding(character: "c", modifiers: [.command, .option]),
+            .libraryShowSeriesWorks: KeyBinding(character: "s", modifiers: [.command, .shift]),
+            .openCollections: KeyBinding(character: "c", modifiers: [.command, .shift]),
+            .openActivity: KeyBinding(character: "y", modifiers: [.command]),
+            .openAnnotationsBrowser: KeyBinding(character: "a", modifiers: [.command, .shift]),
+            .openLibraryHealth: KeyBinding(character: "d", modifiers: [.command, .shift]),
+            .searchLibraryBodyText: KeyBinding(character: "f", modifiers: [.command, .shift]),
+            .openInExternalReader: KeyBinding(character: "o", modifiers: [.command, .shift]),
+            .revealInFinder: KeyBinding(character: "r", modifiers: [.command, .option]),
+            .showMainLibrary: KeyBinding(character: "0", modifiers: [.command, .option]),
+
+            // View & Navigation shortcuts
+            .viewListMode: KeyBinding(character: "1", modifiers: [.command]),
+            .viewSplitMode: KeyBinding(character: "2", modifiers: [.command]),
+            .toggleDarkLightMode: KeyBinding(character: "t", modifiers: [.command, .control]),
+            .reloadLibrary: KeyBinding(character: "r", modifiers: [.command]),
+            .clearAllFilters: KeyBinding(character: "\u{8}", modifiers: [.command, .option]),
+            .toggleSidebar: KeyBinding(character: "s", modifiers: [.command, .option]),
+            .toggleAO3Filter: KeyBinding(character: "f", modifiers: [.command, .option]),
+            .toggleAdvancedFilterDrawer: KeyBinding(character: "d", modifiers: [.command, .option]),
+            .showFilterRibbon: KeyBinding(character: "f", modifiers: [.command, .control]),
+            .focusLibraryList: KeyBinding(character: "l", modifiers: [.command]),
+            .libraryPreviousPage: KeyBinding(character: "\u{f702}", modifiers: [.command, .control]),
+            .libraryNextPage: KeyBinding(character: "\u{f703}", modifiers: [.command, .control]),
+            .groupBySeries: KeyBinding(character: "g", modifiers: [.command, .option])
         ]
     }
 

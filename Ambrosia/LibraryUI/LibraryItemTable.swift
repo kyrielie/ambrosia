@@ -352,11 +352,20 @@ struct LibraryItemTable<Row: View>: NSViewRepresentable {
             case .orphanedSeriesEntry(let selectedBook, _): book = selectedBook
             }
             guard let book else { return }
+            let libraryWC = window.windowController as? LibraryWindowController
             BookInfoPresenter.present(
                 book: book,
                 ao3Record: nil,
                 session: AppDelegate.shared?.session,
-                in: window
+                in: window,
+                onFilterTag: libraryWC.map { wc in
+                    { [weak wc] tag, field in
+                        wc?.filterLibraryByTag(tag, field: field)
+                    }
+                },
+                onOpenInReader: {
+                    AppDelegate.shared?.openReaderWindow(book: book)
+                }
             )
         }
 
@@ -438,8 +447,8 @@ final class LibraryItemNSTableView: NSTableView {
             } else {
                 handler?.openSelectedItems()
             }
-        case 49 where modifiers.isEmpty: // Spacebar (Quick Info)
-            handler?.quickLookSelectedItem()
+        case 49 where modifiers.isEmpty: // Spacebar -> Open selected item
+            handler?.openSelectedItems()
         case 53: // Escape
             handler?.clearSelection()
         case 109 where modifiers.contains(.shift), 110: // Shift+F10 or Menu key

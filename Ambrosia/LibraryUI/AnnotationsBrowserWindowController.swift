@@ -126,6 +126,7 @@ struct AnnotationsBrowserView: View {
                             }
                     }
                 }
+                .scrollContentBackground(.hidden)
                 .onKeyPress(.return) {
                     guard let selectedID = selectedAnnotationID,
                           let match = viewModel.rows.first(where: { $0.annotation.id == selectedID }) else {
