@@ -283,8 +283,13 @@ struct LibraryRootView: View {
                         )
                     }
                 }
+                let ribbonAccent: Color = {
+                    _ = prefs.libraryAppearanceMode
+                    return themeStore.resolvedAccentColor(systemColorScheme: systemColorScheme)
+                }()
                 let maxRibbonHeight: CGFloat = 78 // 3 rows × 22pt pill height + 2 × 4pt spacing + 2pt stroke padding
                 let measuredFlow = flowContent
+                    .environment(\.filterPillAccentColor, ribbonAccent)
                     .padding(.vertical, 1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .onGeometryChange(for: CGFloat.self) { proxy in

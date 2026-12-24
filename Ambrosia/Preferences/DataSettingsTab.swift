@@ -160,6 +160,9 @@ struct DataTab: View {
 
             Section {
                 Toggle("Use AO3 tag synonyms", isOn: $tagSeedConfig.isEnabled)
+                    .onChange(of: tagSeedConfig.isEnabled) { _, _ in
+                        refreshTagSeedVisibility()
+                    }
 
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
@@ -193,6 +196,7 @@ struct DataTab: View {
                         Button("Remove", role: .destructive) {
                             tagSeedConfig.clearDatabase()
                             tagSynonymCacheMessage = "Tag synonym database removed."
+                            refreshTagSeedVisibility()
                         }
                         .controlSize(.small)
                     }
@@ -1315,6 +1319,15 @@ struct DataTab: View {
         WindowSheetPresenter.presentPanel(panel) { response in
             guard response == .OK, let url = panel.url else { return }
             tagSeedConfig.chooseDatabase(url: url)
+            refreshTagSeedVisibility()
+        }
+    }
+
+    private func refreshTagSeedVisibility() {
+        guard let metaDB = session.metaDB else { return }
+        Task {
+            _ = try? await metaDB.syncTagCanonicalMapIfNeeded()
+            await session.recomputeBlockedIDs()
         }
     }
 
@@ -1327,6 +1340,7 @@ struct DataTab: View {
             do {
                 try await metaDB.clearAO3TagSynonymCacheAndReloadSeeds()
                 _ = try await metaDB.syncTagCanonicalMapIfNeeded()
+                await session.recomputeBlockedIDs()
                 if tagSeedConfig.isEnabled {
                     let counts = try await metaDB.ao3TagSeedCounts()
                     tagSynonymCacheMessage = counts.synonyms > 0

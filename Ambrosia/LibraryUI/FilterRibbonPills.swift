@@ -278,16 +278,20 @@ struct PendingFullTextPillView: View {
 
 // MARK: - Shared Pill Chrome Modifier
 
+private struct FilterPillAccentColorKey: EnvironmentKey {
+    static let defaultValue: Color = .accentColor
+}
+
+extension EnvironmentValues {
+    var filterPillAccentColor: Color {
+        get { self[FilterPillAccentColorKey.self] }
+        set { self[FilterPillAccentColorKey.self] = newValue }
+    }
+}
+
 private struct FilterPillChromeModifier: ViewModifier {
     let isNegated: Bool
-    @Environment(\.colorScheme) private var colorScheme
-    @Bindable private var themeStore = ThemePaletteStore.shared
-    @Bindable private var prefs = ReaderPreferences.shared
-
-    private var accentColor: Color {
-        _ = prefs.libraryAppearanceMode
-        return themeStore.resolvedAccentColor(systemColorScheme: colorScheme)
-    }
+    @Environment(\.filterPillAccentColor) private var accentColor
 
     func body(content: Content) -> some View {
         let accent = accentColor

@@ -1497,29 +1497,3 @@ enum ActivityFeedFormatting {
         return "\(dateStr), \(timeStr)"
     }
 }
-
-// MARK: - Pill label (shared)
-
-struct PillLabel: View {
-    let text: String
-    let symbol: String
-
-    @Environment(\.colorScheme) private var colorScheme
-    @Bindable private var themeStore = ThemePaletteStore.shared
-    @Bindable private var prefs = ReaderPreferences.shared
-
-    private var resolvedAccent: Color {
-        _ = prefs.libraryAppearanceMode
-        return themeStore.resolvedAccentColor(systemColorScheme: colorScheme)
-    }
-
-    var body: some View {
-        Label(text, systemImage: symbol)
-            .font(.caption)
-            .lineLimit(1)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 3)
-            .background(resolvedAccent.opacity(0.10))
-            .clipShape(RoundedRectangle(cornerRadius: 5))
-    }
-}
