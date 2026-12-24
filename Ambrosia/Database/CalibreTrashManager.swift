@@ -108,7 +108,13 @@ enum DuplicateBackupManager {
         }
     }
 
-    @MainActor
+    private struct BackupItemPlan: Sendable {
+        let calibreID: Int
+        let winnerID: Int?
+        let epubURL: URL?
+        let annotationCount: Int
+    }
+
     static func backupBooks(
         loserIDs: [Int],
         winnerByLoserID: [Int: Int],
@@ -117,69 +123,91 @@ enum DuplicateBackupManager {
         metaDB: AmbrosiaMetaDB?,
         destinationRoot: URL? = nil
     ) async throws -> URL {
-        let fm = FileManager.default
         let root = destinationRoot ?? backupRootURL()
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd_HHmmss"
-        let folderName = formatter.string(from: Date())
-        let bundleURL = root.appendingPathComponent(folderName, isDirectory: true)
-
-        do {
-            try fm.createDirectory(at: bundleURL, withIntermediateDirectories: true)
-        } catch {
-            throw CalibreTrashError.backupFailed(error.localizedDescription)
-        }
-
-        var manifestEntries: [BackupManifestEntry] = []
+        var plans: [BackupItemPlan] = []
+        plans.reserveCapacity(loserIDs.count)
         for id in loserIDs {
-            var copied: [String] = []
-            let bookDir = bundleURL.appendingPathComponent("book_\(id)", isDirectory: true)
-            do {
-                try fm.createDirectory(at: bookDir, withIntermediateDirectories: true)
-                if let epubURL = await library?.epubURL(calibreID: id), fm.fileExists(atPath: epubURL.path) {
-                    let dst = bookDir.appendingPathComponent(epubURL.lastPathComponent)
-                    if !fm.fileExists(atPath: dst.path) {
-                        try fm.copyItem(at: epubURL, to: dst)
-                    }
-                    copied.append(epubURL.lastPathComponent)
-
-                    let opfURL = epubURL.deletingLastPathComponent().appendingPathComponent("metadata.opf")
-                    if fm.fileExists(atPath: opfURL.path) {
-                        let opfDst = bookDir.appendingPathComponent("metadata.opf")
-                        if !fm.fileExists(atPath: opfDst.path) {
-                            try fm.copyItem(at: opfURL, to: opfDst)
-                        }
-                        copied.append("metadata.opf")
-                    }
-                }
-            } catch {
-                throw CalibreTrashError.backupFailed("Failed archiving #\(id): \(error.localizedDescription)")
-            }
-
+            let epubURL = await library?.epubURL(calibreID: id)
             let annCount = await metaDB?.annotationCount(for: id) ?? 0
-            manifestEntries.append(BackupManifestEntry(
+            plans.append(BackupItemPlan(
                 calibreID: id,
                 winnerID: winnerByLoserID[id],
-                copiedFiles: copied,
+                epubURL: epubURL,
                 annotationCount: annCount
             ))
         }
 
-        let manifest = BackupManifest(
-            createdAtISO8601: ISO8601DateFormatter().string(from: Date()),
-            libraryPath: libraryURL.path,
-            entries: manifestEntries
-        )
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        do {
-            let data = try encoder.encode(manifest)
-            try data.write(to: bundleURL.appendingPathComponent("ambrosia_backup_manifest.json"), options: [.atomic])
-        } catch {
-            throw CalibreTrashError.backupFailed(error.localizedDescription)
-        }
+        let libraryPath = libraryURL.path
+        let capturedPlans = plans
+        return try await Task.detached(priority: .userInitiated) {
+            let fm = FileManager.default
+            let formatter = DateFormatter()
+            formatter.dateFormat = "yyyy-MM-dd_HHmmss"
+            let folderName = formatter.string(from: Date())
+            let bundleURL = root.appendingPathComponent(folderName, isDirectory: true)
 
-        return bundleURL
+            do {
+                try fm.createDirectory(at: bundleURL, withIntermediateDirectories: true)
+            } catch {
+                throw CalibreTrashError.backupFailed(error.localizedDescription)
+            }
+
+            var manifestEntries: [BackupManifestEntry] = []
+            manifestEntries.reserveCapacity(capturedPlans.count)
+            for item in capturedPlans {
+                var copied: [String] = []
+                let bookDir = bundleURL.appendingPathComponent("book_\(item.calibreID)", isDirectory: true)
+                do {
+                    try fm.createDirectory(at: bookDir, withIntermediateDirectories: true)
+                    if let epubURL = item.epubURL, fm.fileExists(atPath: epubURL.path) {
+                        let dst = bookDir.appendingPathComponent(epubURL.lastPathComponent)
+                        if !fm.fileExists(atPath: dst.path) {
+                            try fm.copyItem(at: epubURL, to: dst)
+                        }
+                        copied.append(epubURL.lastPathComponent)
+
+                        let opfURL = epubURL.deletingLastPathComponent().appendingPathComponent("metadata.opf")
+                        if fm.fileExists(atPath: opfURL.path) {
+                            let opfDst = bookDir.appendingPathComponent("metadata.opf")
+                            if !fm.fileExists(atPath: opfDst.path) {
+                                try fm.copyItem(at: opfURL, to: opfDst)
+                            }
+                            copied.append("metadata.opf")
+                        }
+                    }
+                } catch {
+                    throw CalibreTrashError.backupFailed(
+                        "Failed archiving #\(item.calibreID): \(error.localizedDescription)"
+                    )
+                }
+
+                manifestEntries.append(BackupManifestEntry(
+                    calibreID: item.calibreID,
+                    winnerID: item.winnerID,
+                    copiedFiles: copied,
+                    annotationCount: item.annotationCount
+                ))
+            }
+
+            let manifest = BackupManifest(
+                createdAtISO8601: ISO8601DateFormatter().string(from: Date()),
+                libraryPath: libraryPath,
+                entries: manifestEntries
+            )
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            do {
+                let data = try encoder.encode(manifest)
+                try data.write(
+                    to: bundleURL.appendingPathComponent("ambrosia_backup_manifest.json"),
+                    options: [.atomic]
+                )
+            } catch {
+                throw CalibreTrashError.backupFailed(error.localizedDescription)
+            }
+
+            return bundleURL
+        }.value
     }
 }
 

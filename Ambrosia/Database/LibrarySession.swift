@@ -296,6 +296,7 @@ final class LibrarySession {
     private struct PersistedRawBlockedCache: Codable {
         let rules: [VisibilityRule]
         let visibilityInputsRevision: Int
+        let tagCanonicalSeedIdentity: String
         let fileModified: Int
         let fileSize: Int
         let bookCount: Int
@@ -364,12 +365,14 @@ final class LibrarySession {
             newResult = (effectiveBlocked, protectedMatches.count)
         } else {
             let fingerprint = await expectedLibrary?.libraryFingerprint()
+            let currentSeedIdentity = await metaDB?.libraryState(LibraryStateKey.tagCanonicalSeedIdentity) ?? ""
             let cachedPersistedRaw: Set<Int>? = await {
                 guard let fingerprint,
                       let rawJSON = await metaDB?.libraryState(Self.rawBlockedCacheStateKey),
                       let data = rawJSON.data(using: .utf8),
                       let decoded = try? JSONDecoder().decode(PersistedRawBlockedCache.self, from: data),
                       decoded.visibilityInputsRevision == metaRevision,
+                      decoded.tagCanonicalSeedIdentity == currentSeedIdentity,
                       decoded.fileModified == fingerprint.fileModified,
                       decoded.fileSize == fingerprint.fileSize,
                       decoded.bookCount == fingerprint.bookCount,
@@ -401,6 +404,7 @@ final class LibrarySession {
                     let payload = PersistedRawBlockedCache(
                         rules: enabledRules,
                         visibilityInputsRevision: metaRevision,
+                        tagCanonicalSeedIdentity: currentSeedIdentity,
                         fileModified: fingerprint.fileModified,
                         fileSize: fingerprint.fileSize,
                         bookCount: fingerprint.bookCount,

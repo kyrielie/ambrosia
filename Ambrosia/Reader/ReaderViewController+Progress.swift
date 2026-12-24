@@ -606,7 +606,7 @@ extension ReaderViewController {
                 id: sessionID,
                 calibreID: cid,
                 percentEnd: percentEnd,
-                options: .init(finalize: true)
+                options: .init(maxSingleJumpFraction: 0.35, finalize: true)
             )
         }
     }
@@ -658,7 +658,7 @@ extension ReaderViewController {
                     id: oldSessionID,
                     calibreID: oldCalibreID,
                     percentEnd: min(max(oldPercent, 0), 1),
-                    options: .init(finalize: true)
+                    options: .init(maxSingleJumpFraction: 0.35, finalize: true)
                 )
             }
             try? await metaDB.closeZombieReadingSessions(calibreID: newCalibreID)
@@ -693,7 +693,7 @@ extension ReaderViewController {
                     id: sessionID,
                     calibreID: calibreID,
                     percentEnd: percent,
-                    options: .init(maxSingleJumpFraction: final ? nil : 0.35, finalize: final)
+                    options: .init(maxSingleJumpFraction: 0.35, finalize: final)
                 )
                 var collectionChanged = false
                 if percent >= 1.0 {

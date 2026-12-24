@@ -91,6 +91,11 @@ enum LibraryStateKey {
     /// Persisted JSON summary of the most recent Library Health scan, paired
     /// with the `LibraryFingerprint` it was computed against.
     static let libraryHealthSummary = "library_health_summary"
+    /// Monotonic counter persisted in `library_state` and incremented whenever
+    /// visibility inputs (rules, AO3 metadata, tags, authors, series, or tag
+    /// seed mappings) change so persisted raw-blocked caches invalidate safely
+    /// across app launches.
+    static let visibilityInputsRevision = "visibility_inputs_revision"
 }
 
 /// Persisted counts and library fingerprint from the latest Library Health scan.

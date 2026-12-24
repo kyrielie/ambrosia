@@ -314,7 +314,7 @@ extension AmbrosiaMetaDB {
         seriesEntriesByKeyCache.removeAll()
         singletonWarningsCache.removeAll()
         if !entries.isEmpty {
-            visibilityInputsRevision &+= 1
+            bumpVisibilityInputsRevision()
         }
     }
 

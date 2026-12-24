@@ -452,8 +452,16 @@ final class FTSSearchViewModel {
 
 struct FTSSearchResultsView: View {
     @Bindable var viewModel: FTSSearchViewModel
+    @Bindable private var themeStore = ThemePaletteStore.shared
+    @Bindable private var prefs = ReaderPreferences.shared
+    @Environment(\.colorScheme) private var colorScheme
     @FocusState private var isSearchFieldFocused: Bool
     @State private var readLaterIDs: Set<Int> = AppDelegate.shared?.session.effectiveReadLaterIDs ?? []
+
+    private var effectiveIsDark: Bool {
+        _ = prefs.libraryAppearanceMode
+        return AmbrosiaAppearanceScope.library.isDark(systemColorScheme: colorScheme)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -464,6 +472,8 @@ struct FTSSearchResultsView: View {
             contentArea
         }
         .frame(minWidth: 660, minHeight: 460)
+        .environment(\.ao3TagPillStyle, AO3TagPillStyle.current(store: themeStore, isDark: effectiveIsDark))
+        .environment(\.resultCardStyle, ResultCardStyle.current(store: themeStore, isDark: effectiveIsDark))
         .surfaceBackground(.window, fallback: Color(nsColor: .windowBackgroundColor))
         .onAppear {
             syncSessionState()

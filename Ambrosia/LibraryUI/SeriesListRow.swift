@@ -83,11 +83,13 @@ struct SeriesListRow: View, Equatable {
     var summaryLineLimit: Int = 10
     var maxVisibleTags: Int = 30
     var showRowStats: Bool = true
+    var tagPillStyle: AO3TagPillStyle?
 
     @State private var showIndex = false
     @State private var showCollectionPicker = false
     @State private var optimisticLikeState: SeriesLikeState?
     @State private var optimisticReadLaterState: SeriesLikeState?
+    @State private var tagPillHitMap = TagPillHitMap()
 
     private var effectiveLikeState: SeriesLikeState { optimisticLikeState ?? likeState }
     private var effectiveReadLaterState: SeriesLikeState { optimisticReadLaterState ?? readLaterState }
@@ -109,6 +111,7 @@ struct SeriesListRow: View, Equatable {
             && lhs.summaryLineLimit    == rhs.summaryLineLimit
             && lhs.maxVisibleTags      == rhs.maxVisibleTags
             && lhs.showRowStats        == rhs.showRowStats
+            && lhs.tagPillStyle        == rhs.tagPillStyle
     }
 
     var body: some View {
@@ -292,44 +295,29 @@ struct SeriesListRow: View, Equatable {
                 if displayModel.hiddenPillsTooltip.isEmpty { return extraNames.joined(separator: ", ") }
                 return (extraNames + [displayModel.hiddenPillsTooltip]).joined(separator: ", ")
             }()
-            FlowLayout(spacing: 4) {
+            FlowLayout(spacing: 4, hitMap: tagPillHitMap) {
                 ForEach(sliced.shown) { pill in
-                    Button {
-                        guard RowClickPolicy.shouldHandleCurrentClick else { return }
-                        onTagTap(pill.label, pill.field)
-                    } label: {
-                        tagPill(pill.label, role: pill.role, isSelected: isSelected)
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .help("Filter by \(pill.label)")
-                    .contextMenu {
-                        Button("Filter by \(pill.label)") {
+                    tagPill(pill.label, role: pill.role, isSelected: isSelected)
+                        .contentShape(Capsule())
+                        .onTapGesture {
+                            guard RowClickPolicy.shouldHandleCurrentClick else { return }
                             onTagTap(pill.label, pill.field)
                         }
-                        if let onTagExclude {
-                            Button("Exclude \(pill.label)") {
-                                onTagExclude(pill.label, pill.field)
-                            }
-                        }
-                        if let onTagBlock {
-                            Divider()
-                            Button("Blacklist \(pill.label)", role: .destructive) {
-                                onTagBlock(pill.label, pill.field)
-                            }
-                        }
-                        Divider()
-                        Button("Copy Tag") {
-                            let pasteboard = NSPasteboard.general
-                            pasteboard.clearContents()
-                            pasteboard.setString(pill.label, forType: .string)
-                        }
-                    }
+                        .pointerStyle(.link)
                 }
                 if totalHidden > 0 {
                     tagPill("+\(totalHidden)", role: .freeform, isSelected: isSelected)
                         .help(overflowTooltip)
                 }
+            }
+            .overlay {
+                TagPillContextMenuOverlay(
+                    hitMap: tagPillHitMap,
+                    pills: sliced.shown,
+                    onFilter: onTagTap,
+                    onExclude: onTagExclude,
+                    onBlock: onTagBlock
+                )
             }
         }
     }
@@ -349,7 +337,7 @@ struct SeriesListRow: View, Equatable {
     }
 
     private func tagPill(_ label: String, role: AO3TagRole, isSelected: Bool) -> some View {
-        AO3TagPill(label: label, role: role, isSelected: isSelected)
+        AO3TagPill(label: label, role: role, isSelected: isSelected, style: tagPillStyle)
     }
 
     private var indexPopover: some View {

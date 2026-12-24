@@ -117,6 +117,7 @@ targets:
         SWIFT_STRICT_CONCURRENCY: targeted
       configs:
         Release:
+          DEBUG_INFORMATION_FORMAT: dwarf-with-dsym
           DEAD_CODE_STRIPPING: YES
           DEPLOYMENT_POSTPROCESSING: YES
           STRIP_INSTALLED_PRODUCT: YES
@@ -168,6 +169,7 @@ targets:
         SWIFT_STRICT_CONCURRENCY: targeted
       configs:
         Release:
+          DEBUG_INFORMATION_FORMAT: dwarf-with-dsym
           DEAD_CODE_STRIPPING: YES
           DEPLOYMENT_POSTPROCESSING: YES
           STRIP_INSTALLED_PRODUCT: YES

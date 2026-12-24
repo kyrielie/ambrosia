@@ -16,10 +16,14 @@ struct FTSTypographicCardView: View {
     let onSelectInLibrary: () -> Void
     let onJumpToSnippet: (FTSOccurrenceSnippet) -> Void
 
-    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.resultCardStyle) private var cardStyle
 
     private var accentColor: Color {
-        ThemePaletteStore.shared.resolvedAccentColor(isDark: colorScheme == .dark)
+        cardStyle?.accent ?? .accentColor
+    }
+
+    private var snippetBackground: Color {
+        cardStyle?.snippetFill ?? Color(nsColor: .textBackgroundColor).opacity(0.6)
     }
 
     var body: some View {
@@ -128,7 +132,7 @@ struct FTSTypographicCardView: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
-        .surfaceBackground(.card, fallback: Color(nsColor: .textBackgroundColor), opacity: 0.6)
+        .background(snippetBackground)
         .clipShape(RoundedRectangle(cornerRadius: 6))
         .overlay(
             RoundedRectangle(cornerRadius: 6)

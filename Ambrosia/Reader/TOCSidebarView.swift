@@ -35,8 +35,17 @@ struct TOCSidebarView: View {
     let currentSpineIndex: Int
     let onJump: (TOCPanelEntry) -> Void
 
+    @Environment(\.colorScheme) private var colorScheme
+    @Bindable private var themeStore = ThemePaletteStore.shared
+    @Bindable private var prefs = ReaderPreferences.shared
+
     @State private var filterQuery = ""
     @State private var expandedWorkIDs: Set<String> = []
+
+    private var resolvedAccent: Color {
+        _ = prefs.appearanceMode
+        return themeStore.resolvedAccentColor(systemColorScheme: colorScheme, scope: .reader)
+    }
 
     private var filteredEntries: [TOCPanelEntry] {
         let trimmed = filterQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -128,6 +137,7 @@ struct TOCSidebarView: View {
                                             TOCRow(
                                                 entry: entry,
                                                 isCurrent: entry.spineIndex == currentSpineIndex,
+                                                accentColor: resolvedAccent,
                                                 onJump: onJump
                                             )
                                         }
@@ -158,6 +168,7 @@ struct TOCSidebarView: View {
                                 TOCRow(
                                     entry: entry,
                                     isCurrent: entry.spineIndex == currentSpineIndex,
+                                    accentColor: resolvedAccent,
                                     onJump: onJump
                                 )
                                 .padding(.horizontal, 10)
@@ -192,16 +203,8 @@ struct TOCSidebarView: View {
 private struct TOCRow: View {
     let entry: TOCPanelEntry
     let isCurrent: Bool
+    let accentColor: Color
     let onJump: (TOCPanelEntry) -> Void
-
-    @Environment(\.colorScheme) private var colorScheme
-    @Bindable private var themeStore = ThemePaletteStore.shared
-    @Bindable private var prefs = ReaderPreferences.shared
-
-    private var resolvedAccent: Color {
-        _ = prefs.appearanceMode
-        return themeStore.resolvedAccentColor(systemColorScheme: colorScheme, scope: .reader)
-    }
 
     var body: some View {
         Button {
@@ -210,7 +213,7 @@ private struct TOCRow: View {
             HStack(spacing: 6) {
                 if isCurrent {
                     Circle()
-                        .fill(resolvedAccent)
+                        .fill(accentColor)
                         .frame(width: 5, height: 5)
                 } else {
                     Spacer().frame(width: 5)
@@ -228,7 +231,7 @@ private struct TOCRow: View {
             .padding(.horizontal, 6)
             .background(
                 RoundedRectangle(cornerRadius: 5)
-                    .fill(isCurrent ? resolvedAccent.opacity(0.12) : Color.clear)
+                    .fill(isCurrent ? accentColor.opacity(0.12) : Color.clear)
             )
             .contentShape(Rectangle())
         }

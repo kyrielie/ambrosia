@@ -240,6 +240,7 @@ private struct BookInfoSheetView: View {
                 .padding(.horizontal, 20)
                 .padding(.vertical, 12)
         }
+        .environment(\.ao3TagPillStyle, AO3TagPillStyle.current(store: themeStore, isDark: effectiveIsDark))
     }
 
     // MARK: - Header

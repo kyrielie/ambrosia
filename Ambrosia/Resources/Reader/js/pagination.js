@@ -382,7 +382,7 @@
     // Global UTF-16 offset for a DOM node + local offset.
     // Called by HighlightBridge from JS selection events.
     window.ambrosiaCharOffset = function (node, localOffset) {
-    var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, _textIndexFilter);
+    var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, _textIndexFilter);
     var count = 0, current;
     while ((current = walker.nextNode()) !== null) {
     if (current === node) return count + localOffset;

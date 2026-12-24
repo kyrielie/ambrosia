@@ -357,4 +357,74 @@ final class ThemePalettesTests: XCTestCase {
         XCTAssertNotEqual(darkBg, .windowBackgroundColor)
         XCTAssertNotEqual(lightBg, darkBg)
     }
+
+    func testBadgeColorTableMemoizesBySemanticKeyAndRole() {
+        BadgeColorTable.clearCacheForTesting()
+        let surface = OKLCHColorEngine.deriveSurface(hue: 220, tintStrength: 40, harmony: .matched, isDark: false)
+
+        let freeformA = BadgeColorTable.colors(
+            for: "Slow Burn",
+            role: .freeform,
+            palette: .default,
+            accent: .default,
+            pillStyle: .tinted,
+            isDark: false,
+            surface: surface
+        )
+        let freeformB = BadgeColorTable.colors(
+            for: "Alternate Universe",
+            role: .freeform,
+            palette: .default,
+            accent: .default,
+            pillStyle: .tinted,
+            isDark: false,
+            surface: surface
+        )
+        XCTAssertEqual(freeformA, freeformB)
+        XCTAssertEqual(BadgeColorTable.cacheCountForTesting, 1, "Distinct freeform labels should share one cache entry")
+
+        let semanticGen = BadgeColorTable.colors(
+            for: "General Audiences",
+            role: .rating,
+            palette: .semantic,
+            accent: .default,
+            pillStyle: .solid,
+            isDark: false,
+            surface: surface
+        )
+        let semanticExp = BadgeColorTable.colors(
+            for: "Explicit",
+            role: .rating,
+            palette: .semantic,
+            accent: .default,
+            pillStyle: .solid,
+            isDark: false,
+            surface: surface
+        )
+        XCTAssertNotEqual(semanticGen.solidBackgroundHex, semanticExp.solidBackgroundHex)
+        XCTAssertEqual(BadgeColorTable.cacheCountForTesting, 3)
+
+        let platonicDistinguished = BadgeColorTable.colors(
+            for: "A & B",
+            role: .platonicRelationship,
+            palette: .default,
+            accent: .default,
+            pillStyle: .tinted,
+            isDark: false,
+            surface: surface,
+            distinguishPlatonic: true
+        )
+        let platonicMerged = BadgeColorTable.colors(
+            for: "A & B",
+            role: .platonicRelationship,
+            palette: .default,
+            accent: .default,
+            pillStyle: .tinted,
+            isDark: false,
+            surface: surface,
+            distinguishPlatonic: false
+        )
+        XCTAssertNotEqual(platonicDistinguished.foregroundHex, platonicMerged.foregroundHex)
+        XCTAssertEqual(BadgeColorTable.cacheCountForTesting, 5)
+    }
 }

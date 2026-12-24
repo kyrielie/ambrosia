@@ -9,6 +9,15 @@ struct EmailDetailView: View {
     let bookState: BookState?
     let libraryRoot: URL?
 
+    @Bindable private var themeStore = ThemePaletteStore.shared
+    @Bindable private var prefs = ReaderPreferences.shared
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var effectiveIsDark: Bool {
+        _ = prefs.libraryAppearanceMode
+        return AmbrosiaAppearanceScope.library.isDark(systemColorScheme: colorScheme)
+    }
+
     var body: some View {
         if let book {
             BookDetailContent(
@@ -16,6 +25,7 @@ struct EmailDetailView: View {
                 bookState: bookState,
                 libraryRoot: libraryRoot
             )
+            .environment(\.ao3TagPillStyle, AO3TagPillStyle.current(store: themeStore, isDark: effectiveIsDark))
             .surfaceBackground(.window, fallback: Color(nsColor: .windowBackgroundColor))
         } else {
             noSelectionPlaceholder

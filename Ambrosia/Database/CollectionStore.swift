@@ -142,6 +142,7 @@ actor CollectionStore {
     func bulkRemove(calibreIDs: [Int], from collectionID: String) async throws {
         guard !calibreIDs.isEmpty else { return }
         try await db.transaction { db in
+            let eventPayload = try Self.makeCollectionEventPayload(db: db, collectionID: collectionID)
             for id in calibreIDs {
                 try db.run(
                     "DELETE FROM collection_members WHERE collection_id = ? AND calibre_id = ?",
@@ -152,7 +153,8 @@ actor CollectionStore {
                         db: db,
                         kind: .collectionRemove,
                         collectionID: collectionID,
-                        calibreID: id
+                        calibreID: id,
+                        cachedPayloadJSON: eventPayload
                     )
                 }
             }
@@ -469,6 +471,14 @@ actor CollectionStore {
         guard !calibreIDs.isEmpty else { return }
         let now = Date.ISO8601FormatStyle().format(Date())
         try await db.transaction { db in
+            let finishedPayload = try Self.makeCollectionEventPayload(
+                db: db,
+                collectionID: SystemCollectionID.finished
+            )
+            let inProgressPayload = try Self.makeCollectionEventPayload(
+                db: db,
+                collectionID: SystemCollectionID.inProgress
+            )
             for calibreID in calibreIDs {
                 if isFinished {
                     try db.run(
@@ -480,7 +490,8 @@ actor CollectionStore {
                             db: db,
                             kind: .collectionAdd,
                             collectionID: SystemCollectionID.finished,
-                            calibreID: calibreID
+                            calibreID: calibreID,
+                            cachedPayloadJSON: finishedPayload
                         )
                     }
                 } else {
@@ -493,7 +504,8 @@ actor CollectionStore {
                             db: db,
                             kind: .collectionRemove,
                             collectionID: SystemCollectionID.finished,
-                            calibreID: calibreID
+                            calibreID: calibreID,
+                            cachedPayloadJSON: finishedPayload
                         )
                     }
                 }
@@ -506,7 +518,8 @@ actor CollectionStore {
                         db: db,
                         kind: .collectionRemove,
                         collectionID: SystemCollectionID.inProgress,
-                        calibreID: calibreID
+                        calibreID: calibreID,
+                        cachedPayloadJSON: inProgressPayload
                     )
                 }
             }

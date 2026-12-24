@@ -63,6 +63,17 @@ actor AmbrosiaMetaDB {
     /// changed the tags they were computed from.
     var bookTagsRevision: Int = 0
     var visibilityInputsRevision: Int = 0
+
+    func bumpVisibilityInputsRevision(persist: Bool = true) {
+        visibilityInputsRevision &+= 1
+        if persist {
+            persistVisibilityInputsRevision()
+        }
+    }
+
+    func persistVisibilityInputsRevision() {
+        try? setLibraryState(LibraryStateKey.visibilityInputsRevision, String(visibilityInputsRevision))
+    }
     var lastSyncedTagCanonicalRevision: Int = 0
     var ao3DiagnosticsCache = LRUCache<Int, AO3ExtractionDiagnostic>(limit: 250)
     var seriesEntriesCache = LRUCache<Int, [SeriesCacheEntry]>(limit: 500)
@@ -103,6 +114,12 @@ actor AmbrosiaMetaDB {
         #endif
         try Self.runMigrations(db: db)
         _ = try? db.run("INSERT OR REPLACE INTO library_state (key, value) VALUES (?, ?)", ["library_path", libraryURL.path])
+        if let savedRevision = try? db.scalar(
+            "SELECT value FROM library_state WHERE key = ?",
+            [LibraryStateKey.visibilityInputsRevision]
+        ) as? String, let parsedRevision = Int(savedRevision) {
+            self.visibilityInputsRevision = parsedRevision
+        }
         self.readDB = try Connection(writePath, readonly: true)
         readDB.busyTimeout = 5.0
         SQLiteRegexRegistration.register(on: readDB)
@@ -214,6 +231,7 @@ actor AmbrosiaMetaDB {
         }
         lastSyncedTagCanonicalRevision = -1
         variantRelationshipCountsCache = nil
+        bumpVisibilityInputsRevision()
     }
 
     func ao3TagSeedCounts() throws -> AO3TagSeedDatabaseConfig.Counts {
@@ -253,6 +271,7 @@ actor AmbrosiaMetaDB {
                 try setLibraryState(LibraryStateKey.tagCanonicalSeedIdentity, "off")
             }
             lastSyncedTagCanonicalRevision = bookTagsRevision
+            bumpVisibilityInputsRevision()
             return true
         }
 
@@ -322,6 +341,7 @@ actor AmbrosiaMetaDB {
         }
 
         lastSyncedTagCanonicalRevision = bookTagsRevision
+        bumpVisibilityInputsRevision()
         return true
     }
 

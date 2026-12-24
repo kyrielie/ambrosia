@@ -1,8 +1,153 @@
+import AppKit
 import SwiftUI
+
+/// Non-observable hit map populated by `FlowLayout.placeSubviews` so a single
+/// AppKit overlay per row can lazily build a pill context menu on right-click
+/// without attaching per-pill `.contextMenu` or `.help` bridges.
+final class TagPillHitMap: @unchecked Sendable {
+    private let lock = NSLock()
+    private var frames: [CGRect] = []
+
+    func updateFrames(_ newFrames: [CGRect]) {
+        lock.lock()
+        frames = newFrames
+        lock.unlock()
+    }
+
+    func index(at point: CGPoint) -> Int? {
+        lock.lock()
+        defer { lock.unlock() }
+        for (idx, rect) in frames.enumerated() where rect.contains(point) {
+            return idx
+        }
+        return nil
+    }
+}
+
+/// Lightweight AppKit overlay that only intercepts right-click (or Ctrl-click)
+/// when the pointer lands inside a pill rect recorded in `hitMap`. Left clicks,
+/// scrolling, hover, and right-clicks outside pills pass straight through.
+struct TagPillContextMenuOverlay: NSViewRepresentable {
+    let hitMap: TagPillHitMap
+    let pills: [TagPillDisplay]
+    let onFilter: (String, FilterField) -> Void
+    let onExclude: ((String, FilterField) -> Void)?
+    let onBlock: ((String, FilterField) -> Void)?
+
+    func makeNSView(context: Context) -> TagPillRightClickNSView {
+        let view = TagPillRightClickNSView()
+        updateNSView(view, context: context)
+        return view
+    }
+
+    func updateNSView(_ nsView: TagPillRightClickNSView, context: Context) {
+        nsView.hitMap = hitMap
+        nsView.pills = pills
+        nsView.onFilter = onFilter
+        nsView.onExclude = onExclude
+        nsView.onBlock = onBlock
+    }
+}
+
+final class TagPillRightClickNSView: NSView {
+    var hitMap: TagPillHitMap?
+    var pills: [TagPillDisplay] = []
+    var onFilter: ((String, FilterField) -> Void)?
+    var onExclude: ((String, FilterField) -> Void)?
+    var onBlock: ((String, FilterField) -> Void)?
+
+    override var isFlipped: Bool { true }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let event = NSApp.currentEvent else { return nil }
+        let isContextClick = event.type == .rightMouseDown
+            || (event.type == .leftMouseDown && event.modifierFlags.contains(.control))
+        guard isContextClick, let hitMap else { return nil }
+        let localPoint = convert(point, from: superview)
+        guard let index = hitMap.index(at: localPoint), index < pills.count else {
+            return nil
+        }
+        return self
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let localPoint = convert(event.locationInWindow, from: nil)
+        guard let hitMap, let index = hitMap.index(at: localPoint), index < pills.count else {
+            return nil
+        }
+        let pill = pills[index]
+        let menu = NSMenu()
+
+        let filterItem = NSMenuItem(
+            title: "Filter by \(pill.label)",
+            action: #selector(handleMenuAction(_:)),
+            keyEquivalent: ""
+        )
+        filterItem.target = self
+        filterItem.representedObject = MenuActionBox { [weak self] in
+            self?.onFilter?(pill.label, pill.field)
+        }
+        menu.addItem(filterItem)
+
+        if let onExclude {
+            let excludeItem = NSMenuItem(
+                title: "Exclude \(pill.label)",
+                action: #selector(handleMenuAction(_:)),
+                keyEquivalent: ""
+            )
+            excludeItem.target = self
+            excludeItem.representedObject = MenuActionBox {
+                onExclude(pill.label, pill.field)
+            }
+            menu.addItem(excludeItem)
+        }
+
+        if let onBlock {
+            menu.addItem(.separator())
+            let blockItem = NSMenuItem(
+                title: "Blacklist \(pill.label)",
+                action: #selector(handleMenuAction(_:)),
+                keyEquivalent: ""
+            )
+            blockItem.target = self
+            blockItem.representedObject = MenuActionBox {
+                onBlock(pill.label, pill.field)
+            }
+            menu.addItem(blockItem)
+        }
+
+        menu.addItem(.separator())
+        let copyItem = NSMenuItem(
+            title: "Copy Tag",
+            action: #selector(handleMenuAction(_:)),
+            keyEquivalent: ""
+        )
+        copyItem.target = self
+        copyItem.representedObject = MenuActionBox {
+            let pasteboard = NSPasteboard.general
+            pasteboard.clearContents()
+            pasteboard.setString(pill.label, forType: .string)
+        }
+        menu.addItem(copyItem)
+        return menu
+    }
+
+    @objc private func handleMenuAction(_ sender: NSMenuItem) {
+        (sender.representedObject as? MenuActionBox)?.action()
+    }
+
+    private final class MenuActionBox: NSObject {
+        let action: () -> Void
+        init(_ action: @escaping () -> Void) {
+            self.action = action
+        }
+    }
+}
 
 // MARK: - FlowLayout
 struct FlowLayout: Layout {
     var spacing: CGFloat = 4
+    var hitMap: TagPillHitMap?
 
     struct Cache {
         var subviewSizes: [CGSize] = []
@@ -45,6 +190,10 @@ struct FlowLayout: Layout {
         var x = bounds.minX
 
         let maxSubviewWidth = max(bounds.width, 0)
+        var recordedFrames: [CGRect] = []
+        if hitMap != nil {
+            recordedFrames.reserveCapacity(subviews.count)
+        }
         for (index, sub) in subviews.enumerated() {
             let size = cache.subviewSizes[index]
             let placedWidth = min(size.width, maxSubviewWidth)
@@ -59,8 +208,17 @@ struct FlowLayout: Layout {
                 at: CGPoint(x: x, y: currentRowY + yOffset),
                 proposal: ProposedViewSize(width: placedWidth, height: size.height)
             )
+            if hitMap != nil {
+                recordedFrames.append(CGRect(
+                    x: x - bounds.minX,
+                    y: cache.rows[rowIdx].y + yOffset,
+                    width: placedWidth,
+                    height: size.height
+                ))
+            }
             x += placedWidth + spacing
         }
+        hitMap?.updateFrames(recordedFrames)
     }
 
     private func rebuildRows(in cache: inout Cache, maxWidth: CGFloat) {

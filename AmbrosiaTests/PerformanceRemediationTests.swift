@@ -257,6 +257,42 @@ final class PerformanceRemediationTests: XCTestCase {
         XCTAssertNotEqual(base, differentLiked)
     }
 
+    func testTagPillHitMapResolvesFramesAndMisses() {
+        let hitMap = TagPillHitMap()
+        XCTAssertNil(hitMap.index(at: CGPoint(x: 10, y: 10)))
+
+        hitMap.updateFrames([
+            CGRect(x: 0, y: 0, width: 60, height: 18),
+            CGRect(x: 64, y: 0, width: 80, height: 18),
+            CGRect(x: 0, y: 22, width: 50, height: 18)
+        ])
+        XCTAssertEqual(hitMap.index(at: CGPoint(x: 15, y: 9)), 0)
+        XCTAssertEqual(hitMap.index(at: CGPoint(x: 100, y: 9)), 1)
+        XCTAssertEqual(hitMap.index(at: CGPoint(x: 20, y: 30)), 2)
+        XCTAssertNil(hitMap.index(at: CGPoint(x: 62, y: 9)))
+        XCTAssertNil(hitMap.index(at: CGPoint(x: 200, y: 200)))
+    }
+
+    @MainActor
+    func testResultCardStyleReflectsSurfaceAndDarkMode() {
+        let suiteName = "PerformanceRemediationTests.cardStyle.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suiteName) else {
+            XCTFail("Could not create ephemeral UserDefaults suite")
+            return
+        }
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = ThemePaletteStore(userDefaults: defaults)
+        let defaultLight = ResultCardStyle.current(store: store, isDark: false)
+        store.seedHue = 210
+        store.tintStrength = 55
+        let customLight = ResultCardStyle.current(store: store, isDark: false)
+        let customDark = ResultCardStyle.current(store: store, isDark: true)
+
+        XCTAssertNotEqual(defaultLight, customLight)
+        XCTAssertNotEqual(customLight, customDark)
+    }
+
     func testVisibilityRuleBatchDeleteRemovesRequestedIDsOnly() async throws {
         let tempDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("ambrosia-vis-batch-\(UUID().uuidString)", isDirectory: true)

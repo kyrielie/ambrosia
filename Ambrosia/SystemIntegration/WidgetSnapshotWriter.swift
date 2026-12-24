@@ -769,9 +769,9 @@ final class WidgetSnapshotWriter {
         libraryHash: String
     ) async -> [WidgetTagItem] {
         let tagCandidateIDs = Set(matchedBookIDs)
-        let tagAO3 = (try? await metaDB.ao3Metadata(for: Array(tagCandidateIDs))) ?? [:]
+        let tagRatings = (try? await metaDB.ao3Ratings(for: Array(tagCandidateIDs))) ?? [:]
         let ratingSafeTagBookIDs = Set(tagCandidateIDs.filter { id in
-            Self.isWithinRatingCeiling(meta: tagAO3[id], ceilingLevel: ratingCeiling)
+            Self.isWithinRatingCeiling(ratingRawValue: tagRatings[id], ceilingLevel: ratingCeiling)
         })
         let blockedTagValues = Set(
             session.cachedVisibilityRules
@@ -1459,8 +1459,12 @@ final class WidgetSnapshotWriter {
     }
 
     static func isWithinRatingCeiling(meta: AO3MetadataRecord?, ceilingLevel: Int) -> Bool {
+        isWithinRatingCeiling(ratingRawValue: meta?.rating, ceilingLevel: ceilingLevel)
+    }
+
+    static func isWithinRatingCeiling(ratingRawValue: String?, ceilingLevel: Int) -> Bool {
         let ceiling = WidgetRatingCeiling.allCases.first { $0.level == ceilingLevel } ?? .explicit
-        return ceiling.allows(ratingRawValue: meta?.rating)
+        return ceiling.allows(ratingRawValue: ratingRawValue)
     }
 
     static func makeWorkItem(

@@ -385,7 +385,7 @@ struct LibraryRootView: View {
             appearance: prefs.resolvedLibraryNSAppearance,
             popoverController: popoverController,
             rowBuilder: { item in
-                AnyView(itemRow(item))
+                itemRow(item)
             },
             onOpen: { targets in
                 openItems(targets)
@@ -699,7 +699,8 @@ struct LibraryRootView: View {
             isLastOpened: themeStore.showLastOpenedIndicator && (book.id == displayController.lastOpenedBookID),
             summaryLineLimit: themeStore.summaryLineLimit,
             maxVisibleTags: themeStore.maxVisibleTags,
-            showRowStats: themeStore.showRowStats
+            showRowStats: themeStore.showRowStats,
+            tagPillStyle: currentTagPillStyle
         )
         .equatable()
         .modifier(RowCardStyleModifier(
@@ -769,7 +770,8 @@ struct LibraryRootView: View {
             readLaterColor: themeStore.readLaterColor,
             summaryLineLimit: themeStore.summaryLineLimit,
             maxVisibleTags: themeStore.maxVisibleTags,
-            showRowStats: themeStore.showRowStats
+            showRowStats: themeStore.showRowStats,
+            tagPillStyle: currentTagPillStyle
         )
         .equatable()
         .modifier(RowCardStyleModifier(
@@ -780,6 +782,10 @@ struct LibraryRootView: View {
             background: rowCardBackground,
             hairlineColor: libraryHairlineColor
         ))
+    }
+
+    private var currentTagPillStyle: AO3TagPillStyle {
+        AO3TagPillStyle.current(store: themeStore, isDark: effectiveIsDark)
     }
 
     private func addTagPillRule(tag: String, field: FilterField) {

@@ -374,6 +374,17 @@ final class EmailSidebarViewController: NSViewController,
         }.sorted()
     }
 
+    private func hasManualCollectionPills(for item: LibraryItem) -> Bool {
+        let contextBooks = item.contextBooks
+        for (name, members) in collectionMembership {
+            guard !Self.systemCollectionNames.contains(name) else { continue }
+            for book in contextBooks where members.contains(book.id) {
+                return true
+            }
+        }
+        return false
+    }
+
     private static let systemCollectionNames: Set<String> = [
         "Liked", "Read Later", "Skipped", "Finished", "In Progress", "Has Annotations",
         SystemCollectionID.seriesOrMergedName
@@ -388,7 +399,7 @@ final class EmailSidebarViewController: NSViewController,
         if hasSearchBadge {
             hasPills = true
         } else if ReaderPreferences.shared.emailPillsShowCollections {
-            hasPills = !manualCollectionPills(for: item).isEmpty
+            hasPills = hasManualCollectionPills(for: item)
         } else {
             hasPills = EmailBookCellView.hasMetadataPills(for: item, ao3Metadata: meta)
         }
@@ -792,6 +803,8 @@ final class EmailBookCellView: NSTableCellView {
     private var hasReadingProgress: Bool = false
     private var onToggleLiked: ((LibraryItem) -> Void)?
     private var onToggleReadLater: ((LibraryItem) -> Void)?
+    private var statChipPool: [(container: NSStackView, icon: NSImageView, label: NSTextField)] = []
+    private var lastStats: LibraryStats?
 
     override var backgroundStyle: NSView.BackgroundStyle {
         didSet {
@@ -1194,20 +1207,21 @@ final class EmailBookCellView: NSTableCellView {
 
     private func configureSeriesPills(_ series: SeriesGroup, searchBadge: SearchMatchBadge?) {
         let store = ThemePaletteStore.shared
+        let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let surface = store.resolvedDerivedSurface(isDark: isDark)
         let palette = store.badgeColorPalette
         let accent = store.appAccentPalette
-        let themeKey = "\(palette.rawValue)|\(accent.rawValue)"
+        let pillStyle = store.badgePillStyle
+        let distinguishPlatonic = store.distinguishPlatonic
+        let themeKey = "\(isDark ? 1 : 0)|\(palette.rawValue)|\(accent.rawValue)|\(pillStyle.rawValue)|\(distinguishPlatonic ? 1 : 0)|\(surface.card)"
         let maxSidebarPills = 12
         var seen = Set<String>()
-        var specs: [PillSpec] = []
-        specs.reserveCapacity(maxSidebarPills + (searchBadge == nil ? 0 : 1))
+        var entries: [(label: String, role: AO3TagRole, key: String)] = []
+        entries.reserveCapacity(maxSidebarPills)
+        var signature: [String] = []
+        signature.reserveCapacity(maxSidebarPills + (searchBadge == nil ? 0 : 1))
         if let searchBadge {
-            specs.append(PillSpec(
-                label: searchBadge.label,
-                foreground: searchBadge.nsColor,
-                background: searchBadge.nsColor.withAlphaComponent(0.16).cgColor,
-                key: "badge|\(searchBadge.label)"
-            ))
+            signature.append("badge|\(searchBadge.label)")
         }
         let buckets: [([String], AO3TagRole)] = [
             (series.allRatings, .rating),
@@ -1224,22 +1238,19 @@ final class EmailBookCellView: NSTableCellView {
             for value in values {
                 let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !trimmed.isEmpty, seen.insert(trimmed).inserted else { continue }
-                let resolved = BadgeColorTable.colors(for: trimmed, role: role, palette: palette, accent: accent)
-                specs.append(PillSpec(
-                    label: trimmed,
-                    foreground: resolved.nsForeground,
-                    background: resolved.nsBackground.cgColor,
-                    key: "ser|\(themeKey)|\(role)|\(trimmed)"
-                ))
+                let key = "ser|\(themeKey)|\(role)|\(trimmed)"
+                entries.append((trimmed, role, key))
+                signature.append(key)
                 count += 1
                 if count >= maxSidebarPills { break outer }
             }
         }
-        applyPillSpecs(specs)
-    }
-
-    private func configureMetadataPills(_ metadata: AO3MetadataRecord?, searchBadge: SearchMatchBadge?) {
+        if signature == lastPillSignature, pillPool.count >= signature.count {
+            metadataClip.isHidden = signature.isEmpty
+            return
+        }
         var specs: [PillSpec] = []
+        specs.reserveCapacity(signature.count)
         if let searchBadge {
             specs.append(PillSpec(
                 label: searchBadge.label,
@@ -1248,11 +1259,42 @@ final class EmailBookCellView: NSTableCellView {
                 key: "badge|\(searchBadge.label)"
             ))
         }
+        for entry in entries {
+            let resolved = BadgeColorTable.colors(
+                for: entry.label,
+                role: entry.role,
+                palette: palette,
+                accent: accent,
+                pillStyle: pillStyle,
+                isDark: isDark,
+                surface: surface,
+                distinguishPlatonic: distinguishPlatonic
+            )
+            specs.append(PillSpec(
+                label: entry.label,
+                foreground: resolved.nsForeground,
+                background: resolved.nsBackground.cgColor,
+                key: entry.key
+            ))
+        }
+        applyPillSpecs(specs)
+    }
+
+    private func configureMetadataPills(_ metadata: AO3MetadataRecord?, searchBadge: SearchMatchBadge?) {
+        var signature: [String] = []
+        if let searchBadge {
+            signature.append("badge|\(searchBadge.label)")
+        }
+        var entries: [(label: String, role: AO3TagRole, key: String)] = []
+        let store = ThemePaletteStore.shared
+        let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let surface = store.resolvedDerivedSurface(isDark: isDark)
+        let palette = store.badgeColorPalette
+        let accent = store.appAccentPalette
+        let pillStyle = store.badgePillStyle
+        let distinguishPlatonic = store.distinguishPlatonic
         if let metadata {
-            let store = ThemePaletteStore.shared
-            let palette = store.badgeColorPalette
-            let accent = store.appAccentPalette
-            let themeKey = "\(palette.rawValue)|\(accent.rawValue)"
+            let themeKey = "\(isDark ? 1 : 0)|\(palette.rawValue)|\(accent.rawValue)|\(pillStyle.rawValue)|\(distinguishPlatonic ? 1 : 0)|\(surface.card)"
             var seen = Set<String>()
             let buckets: [([String], AO3TagRole)] = [
                 (metadata.fandoms, .fandom),
@@ -1263,46 +1305,91 @@ final class EmailBookCellView: NSTableCellView {
                 for value in values {
                     let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
                     guard !trimmed.isEmpty, seen.insert(trimmed).inserted else { continue }
-                    let resolved = BadgeColorTable.colors(for: trimmed, role: role, palette: palette, accent: accent)
-                    specs.append(PillSpec(
-                        label: trimmed,
-                        foreground: resolved.nsForeground,
-                        background: resolved.nsBackground.cgColor,
-                        key: "meta|\(themeKey)|\(role)|\(trimmed)"
-                    ))
+                    let key = "meta|\(themeKey)|\(role)|\(trimmed)"
+                    entries.append((trimmed, role, key))
+                    signature.append(key)
                 }
             }
+        }
+        if signature == lastPillSignature, pillPool.count >= signature.count {
+            metadataClip.isHidden = signature.isEmpty
+            return
+        }
+        var specs: [PillSpec] = []
+        specs.reserveCapacity(signature.count)
+        if let searchBadge {
+            specs.append(PillSpec(
+                label: searchBadge.label,
+                foreground: searchBadge.nsColor,
+                background: searchBadge.nsColor.withAlphaComponent(0.16).cgColor,
+                key: "badge|\(searchBadge.label)"
+            ))
+        }
+        for entry in entries {
+            let resolved = BadgeColorTable.colors(
+                for: entry.label,
+                role: entry.role,
+                palette: palette,
+                accent: accent,
+                pillStyle: pillStyle,
+                isDark: isDark,
+                surface: surface,
+                distinguishPlatonic: distinguishPlatonic
+            )
+            specs.append(PillSpec(
+                label: entry.label,
+                foreground: resolved.nsForeground,
+                background: resolved.nsBackground.cgColor,
+                key: entry.key
+            ))
         }
         applyPillSpecs(specs)
     }
 
     private func configureStatsRow(_ stats: LibraryStats) {
-        statsStack.arrangedSubviews.forEach { view in
-            statsStack.removeArrangedSubview(view)
-            view.removeFromSuperview()
+        if let lastStats, lastStats == stats {
+            statsClip.isHidden = stats.isEmpty
+            return
         }
+        lastStats = stats
         statsClip.isHidden = stats.isEmpty
-        guard !stats.isEmpty else { return }
+        guard !stats.isEmpty else {
+            for chip in statChipPool {
+                chip.container.isHidden = true
+            }
+            return
+        }
 
+        var items: [(label: String, systemImage: String)] = []
+        items.reserveCapacity(4)
         if let chapterText = stats.chapterText {
-            statsStack.addArrangedSubview(
-                Self.statChip(label: chapterText, systemImage: stats.isComplete ? "checkmark.circle" : "clock")
-            )
+            items.append((chapterText, stats.isComplete ? "checkmark.circle" : "clock"))
         }
         if let wordText = stats.wordText {
-            statsStack.addArrangedSubview(
-                Self.statChip(label: wordText, systemImage: "text.word.spacing")
-            )
+            items.append((wordText, "text.word.spacing"))
         }
         if let publishedText = stats.publishedText {
-            statsStack.addArrangedSubview(
-                Self.statChip(label: "Pub \(publishedText)", systemImage: "calendar")
-            )
+            items.append(("Pub \(publishedText)", "calendar"))
         }
         if let updatedText = stats.normalizedUpdatedText {
-            statsStack.addArrangedSubview(
-                Self.statChip(label: "Upd \(updatedText)", systemImage: "arrow.triangle.2.circlepath")
-            )
+            items.append(("Upd \(updatedText)", "arrow.triangle.2.circlepath"))
+        }
+
+        while statChipPool.count < items.count {
+            let chip = Self.makeReusableStatChip()
+            statChipPool.append(chip)
+            statsStack.addArrangedSubview(chip.container)
+        }
+        for (index, chip) in statChipPool.enumerated() {
+            if index < items.count {
+                let item = items[index]
+                chip.icon.image = NSImage(systemSymbolName: item.systemImage, accessibilityDescription: nil)?
+                    .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 9.5, weight: .regular))
+                chip.label.stringValue = item.label
+                chip.container.isHidden = false
+            } else {
+                chip.container.isHidden = true
+            }
         }
     }
 
@@ -1407,15 +1494,13 @@ final class EmailBookCellView: NSTableCellView {
             + (hasPills ? 22 : 0)
     }
 
-    private static func statChip(label: String, systemImage: String) -> NSStackView {
+    private static func makeReusableStatChip() -> (container: NSStackView, icon: NSImageView, label: NSTextField) {
         let iconView = NSImageView()
-        iconView.image = NSImage(systemSymbolName: systemImage, accessibilityDescription: nil)?
-            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 9.5, weight: .regular))
         iconView.contentTintColor = .tertiaryLabelColor
         iconView.setContentCompressionResistancePriority(.required, for: .horizontal)
         iconView.setContentHuggingPriority(.required, for: .horizontal)
 
-        let textField = NSTextField(labelWithString: label)
+        let textField = NSTextField(labelWithString: "")
         textField.font = NSFont.systemFont(ofSize: 10)
         textField.textColor = .tertiaryLabelColor
         textField.lineBreakMode = .byClipping
@@ -1429,7 +1514,7 @@ final class EmailBookCellView: NSTableCellView {
         chip.spacing = 3
         chip.setContentCompressionResistancePriority(.required, for: .horizontal)
         chip.setContentHuggingPriority(.required, for: .horizontal)
-        return chip
+        return (chip, iconView, textField)
     }
 
     private static func makeReusablePill() -> NSTextField {

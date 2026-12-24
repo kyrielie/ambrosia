@@ -238,3 +238,12 @@ On any change, `LibrarySession.checkForLibraryChanges` posts `.libraryContentsDi
 - Pressing Spacebar in `LibraryItemNSTableView` or `SidebarTableView` opens the selected book or series (matching Return/Enter).
 - Single-book right-click context menus in `LibraryRootView`, `BookListRow`, and `EmailSidebarViewController` include **Book Info…** directly below **Open**.
 - `BookInfoPresenter.present(...)` accepts an optional `onOpenInReader` callback, displaying an **Open in Reader** button in `BookInfoViewController`'s footer bar whenever Book Info is opened outside a dedicated Reader window.
+
+## Scroll Performance Invariants
+
+- `BadgeColorTable.colors(...)` memoizes resolved colors with a thread-safe bounded cache keyed on `(effectiveRole, semanticKey, palette, accent, isSelected, pillStyle, isDark, surface tokens)` and static default light/dark surfaces so OKLCH contrast solving never runs per pill during scroll.
+- `AO3TagPill` does not attach `@Bindable` theme/preference singletons or `@Environment(\.colorScheme)`. Container views hoist an immutable `AO3TagPillStyle` snapshot (passed directly into `BookListRow` / `SeriesListRow` for `Equatable` diffing, or via `.environment(\.ao3TagPillStyle, ...)` in detail/search/stats views).
+- `BookListRow` and `SeriesListRow` render tag pills without per-pill SwiftUI `Button`, `.help`, or `.contextMenu` bridges. `FlowLayout` records local pill rects into a non-observable `TagPillHitMap`, and one `TagPillContextMenuOverlay` per row lazily builds the AppKit `NSMenu` on right-click.
+- `LibraryItemTable` uses generic `HostingTableCellView<Row>` and `MeasuringRowWrapper<Row>` without `AnyView` erasure so SwiftUI structural identity and `.equatable()` remain intact on cell reuse.
+- `EmailBookCellView` short-circuits `lastPillSignature` before calling `BadgeColorTable.colors(...)`, passes the cached `OKLCHDerivedSurface`, pools its 4 stat chips in `configureStatsRow(_:)`, and avoids array/sort allocation in `tableView(_:heightOfRow:)`.
+- `FTSSearchResultsView` hoists `ResultCardStyle` via environment so `FTSTypographicCardView` and `PassageTypographicCardView` avoid per-card `.ambrosiaCard` and `.surfaceBackground` Observation subscriptions.

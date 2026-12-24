@@ -1,18 +1,71 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import SwiftUI
 
+/// Immutable card styling snapshot hoisted into container views so scrolling
+/// result lists do not attach per-card `@Bindable` theme subscriptions.
+struct ResultCardStyle: Equatable, Sendable {
+    let cardFill: Color
+    let cardBorder: Color
+    let snippetFill: Color
+    let accent: Color
+
+    @MainActor
+    static func current(store: ThemePaletteStore = .shared, isDark: Bool) -> ResultCardStyle {
+        let hasCustom = store.hasCustomSurface
+        let cardFill = hasCustom
+            ? store.resolvedCardBackground(isDark: isDark)
+            : Color(nsColor: .controlBackgroundColor)
+        let cardBorder = hasCustom
+            ? store.resolvedHairline(isDark: isDark)
+            : Color(nsColor: .separatorColor).opacity(0.4)
+        let snippetFill = (hasCustom
+            ? store.resolvedCardBackground(isDark: isDark)
+            : Color(nsColor: .textBackgroundColor)).opacity(0.6)
+        let accent = store.resolvedAccentColor(isDark: isDark)
+        return ResultCardStyle(
+            cardFill: cardFill,
+            cardBorder: cardBorder,
+            snippetFill: snippetFill,
+            accent: accent
+        )
+    }
+}
+
+private struct ResultCardStyleKey: EnvironmentKey {
+    static let defaultValue: ResultCardStyle? = nil
+}
+
+extension EnvironmentValues {
+    var resultCardStyle: ResultCardStyle? {
+        get { self[ResultCardStyleKey.self] }
+        set { self[ResultCardStyleKey.self] = newValue }
+    }
+}
+
 /// Rounded card container shared across Search Book Text and related result browsers.
 struct ResultCardContainer<Content: View>: View {
     private let content: Content
+    @Environment(\.resultCardStyle) private var style
 
     init(@ViewBuilder content: () -> Content) {
         self.content = content()
     }
 
     var body: some View {
-        content
-            .padding(16)
-            .ambrosiaCard(radius: ChromeStyleDefaults.insetCardCornerRadius)
+        if let style {
+            let shape = RoundedRectangle(cornerRadius: ChromeStyleDefaults.insetCardCornerRadius, style: .continuous)
+            content
+                .padding(16)
+                .background(style.cardFill, in: shape)
+                .clipShape(shape)
+                .overlay {
+                    shape.stroke(style.cardBorder, lineWidth: 1)
+                }
+        } else {
+            content
+                .padding(16)
+                .ambrosiaCard(radius: ChromeStyleDefaults.insetCardCornerRadius)
+        }
     }
 }
 

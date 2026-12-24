@@ -144,9 +144,11 @@ struct BookListRow: View, Equatable {
     let summaryLineLimit: Int
     let maxVisibleTags: Int
     let showRowStats: Bool
+    let tagPillStyle: AO3TagPillStyle?
     @State private var optimisticLiked: Bool?
     @State private var optimisticReadLater: Bool?
     @State private var showCollectionPicker = false
+    @State private var tagPillHitMap = TagPillHitMap()
 
     private var effectiveLiked: Bool { optimisticLiked ?? isLiked }
     private var effectiveReadLater: Bool { optimisticReadLater ?? isInReadLater }
@@ -180,6 +182,7 @@ struct BookListRow: View, Equatable {
             && lhs.summaryLineLimit            == rhs.summaryLineLimit
             && lhs.maxVisibleTags              == rhs.maxVisibleTags
             && lhs.showRowStats                == rhs.showRowStats
+            && lhs.tagPillStyle                == rhs.tagPillStyle
     }
 
     init(book: CalibreBook,
@@ -216,7 +219,8 @@ struct BookListRow: View, Equatable {
          isLastOpened: Bool = false,
          summaryLineLimit: Int = 10,
          maxVisibleTags: Int = 30,
-         showRowStats: Bool = true) {
+         showRowStats: Bool = true,
+         tagPillStyle: AO3TagPillStyle? = nil) {
         self.book         = book
         self.bookState    = bookState
         self.ao3Metadata  = ao3Metadata
@@ -251,6 +255,7 @@ struct BookListRow: View, Equatable {
         self.summaryLineLimit = summaryLineLimit
         self.maxVisibleTags = maxVisibleTags
         self.showRowStats = showRowStats
+        self.tagPillStyle = tagPillStyle
         self.displayModel = displayModel ?? BookRowDisplayModel.build(
             book: book,
             ao3Metadata: ao3Metadata,
@@ -472,44 +477,29 @@ struct BookListRow: View, Equatable {
                 if displayModel.hiddenPillsTooltip.isEmpty { return extraNames.joined(separator: ", ") }
                 return (extraNames + [displayModel.hiddenPillsTooltip]).joined(separator: ", ")
             }()
-            FlowLayout(spacing: 4) {
+            FlowLayout(spacing: 4, hitMap: tagPillHitMap) {
                 ForEach(sliced.shown) { pill in
-                    Button {
-                        guard RowClickPolicy.shouldHandleCurrentClick else { return }
-                        onTagTap(pill.label, pill.field)
-                    } label: {
-                        tagPill(pill, isSelected: false)
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .help("Filter by \(pill.label)")
-                    .contextMenu {
-                        Button("Filter by \(pill.label)") {
+                    tagPill(pill, isSelected: false)
+                        .contentShape(Capsule())
+                        .onTapGesture {
+                            guard RowClickPolicy.shouldHandleCurrentClick else { return }
                             onTagTap(pill.label, pill.field)
                         }
-                        if let onTagExclude {
-                            Button("Exclude \(pill.label)") {
-                                onTagExclude(pill.label, pill.field)
-                            }
-                        }
-                        if let onTagBlock {
-                            Divider()
-                            Button("Blacklist \(pill.label)", role: .destructive) {
-                                onTagBlock(pill.label, pill.field)
-                            }
-                        }
-                        Divider()
-                        Button("Copy Tag") {
-                            let pasteboard = NSPasteboard.general
-                            pasteboard.clearContents()
-                            pasteboard.setString(pill.label, forType: .string)
-                        }
-                    }
+                        .pointerStyle(.link)
                 }
                 if totalHidden > 0 {
-                    AO3TagPill(label: "+\(totalHidden)", role: .freeform)
+                    AO3TagPill(label: "+\(totalHidden)", role: .freeform, style: tagPillStyle)
                         .help(overflowTooltip)
                 }
+            }
+            .overlay {
+                TagPillContextMenuOverlay(
+                    hitMap: tagPillHitMap,
+                    pills: sliced.shown,
+                    onFilter: onTagTap,
+                    onExclude: onTagExclude,
+                    onBlock: onTagBlock
+                )
             }
         }
     }
@@ -544,7 +534,7 @@ struct BookListRow: View, Equatable {
     }
 
     private func tagPill(_ pill: TagPillDisplay, isSelected: Bool) -> some View {
-        AO3TagPill(pill: pill, isSelected: isSelected)
+        AO3TagPill(pill: pill, isSelected: isSelected, style: tagPillStyle)
     }
 
     private var visibleTagPills: [TagPillDisplay] {

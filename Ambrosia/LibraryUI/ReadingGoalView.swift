@@ -94,6 +94,7 @@ struct ReadingGoalView: View {
             contentBody
         }
         .frame(minWidth: 680, minHeight: 520)
+        .environment(\.ao3TagPillStyle, AO3TagPillStyle.current(store: themeStore, isDark: effectiveIsDark))
         .surfaceBackground(.window, fallback: Color(NSColor.windowBackgroundColor))
         .preventInitialButtonFocus()
         .task {

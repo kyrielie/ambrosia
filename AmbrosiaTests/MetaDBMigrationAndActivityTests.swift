@@ -257,4 +257,55 @@ final class MetaDBMigrationAndActivityTests: XCTestCase {
         let history = try await metaDB.recentReadingHistory(limit: 10)
         XCTAssertEqual(history.count, 1)
     }
+
+    func testVisibilityInputsRevisionPersistsAcrossReopenAndTagSeedSync() async throws {
+        let initialRev = await metaDB.visibilityInputsRevision
+        _ = try await metaDB.addVisibilityRule(
+            ruleType: .block,
+            field: .tag,
+            value: "Angst",
+            matchMode: .exact
+        )
+        let afterRuleRev = await metaDB.visibilityInputsRevision
+        XCTAssertGreaterThan(afterRuleRev, initialRev)
+
+        let reopened = try AmbrosiaMetaDB(libraryURL: tempDir)
+        let persistedRev = await reopened.visibilityInputsRevision
+        XCTAssertEqual(persistedRev, afterRuleRev)
+
+        _ = try await reopened.syncTagCanonicalMapIfNeeded(seedURL: nil, explicitIdentity: "off")
+        let afterSeedRev = await reopened.visibilityInputsRevision
+        XCTAssertGreaterThan(afterSeedRev, persistedRev)
+    }
+
+    func testUpdateReadingSessionFinalizeRespectsMaxSingleJumpFraction() async throws {
+        try await metaDB.run(
+            "INSERT INTO book_index (calibre_id, title, word_count, indexed_at) VALUES (?, ?, ?, ?)",
+            [303, "Jump Guard Book", 10_000, "2026-06-01T00:00:00Z"]
+        )
+        let sessionID = try await metaDB.startReadingSession(calibreID: 303, percentStart: 0.05)
+        try await metaDB.updateReadingSession(
+            id: sessionID,
+            calibreID: 303,
+            percentEnd: 0.95,
+            options: .init(maxSingleJumpFraction: 0.35, finalize: true)
+        )
+        let wordsRead = try await metaDB.scalar(
+            "SELECT words_read FROM reading_history WHERE id = ?",
+            [sessionID]
+        ) as? Int64 ?? -1
+        XCTAssertEqual(wordsRead, 0)
+    }
+
+    func testAO3RatingsReturnsOnlyStoredRatings() async throws {
+        try await metaDB.run(
+            """
+            INSERT INTO ao3_metadata (calibre_id, rating, extracted_at)
+            VALUES (401, 'Teen And Up Audiences', '2026-06-01T00:00:00Z'),
+                   (402, NULL, '2026-06-01T00:00:00Z')
+            """
+        )
+        let ratings = try await metaDB.ao3Ratings(for: [401, 402, 403])
+        XCTAssertEqual(ratings, [401: "Teen And Up Audiences"])
+    }
 }

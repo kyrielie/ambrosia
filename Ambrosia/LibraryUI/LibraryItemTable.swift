@@ -214,7 +214,7 @@ struct LibraryItemTable<Row: View>: NSViewRepresentable {
 
         private var heightCache: [HeightCacheKey: CGFloat] = [:]
         private var heightCacheOrder: [HeightCacheKey] = []
-        private let measuringHost = NSHostingView(rootView: AnyView(EmptyView()))
+        private var measuringHost: NSHostingView<MeasuringRowWrapper<Row>>?
         private var isSyncingSelection = false
         private var resizeObserver: NSObjectProtocol?
         private let resizeDebouncer = DebounceTimer(delay: 0.08)
@@ -322,15 +322,20 @@ struct LibraryItemTable<Row: View>: NSViewRepresentable {
             if let cached = heightCache[key] {
                 return cached
             }
-            measuringHost.appearance = parent.appearance
-            measuringHost.rootView = AnyView(
-                parent.rowBuilder(item)
-                    .frame(width: width, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
-            )
-            measuringHost.frame = NSRect(x: 0, y: 0, width: width, height: 10_000)
-            measuringHost.layoutSubtreeIfNeeded()
-            let height = max(44, ceil(measuringHost.fittingSize.height))
+            let wrapped = MeasuringRowWrapper(width: width, content: parent.rowBuilder(item))
+            let host: NSHostingView<MeasuringRowWrapper<Row>>
+            if let existing = measuringHost {
+                existing.rootView = wrapped
+                host = existing
+            } else {
+                let created = NSHostingView(rootView: wrapped)
+                measuringHost = created
+                host = created
+            }
+            host.appearance = parent.appearance
+            host.frame = NSRect(x: 0, y: 0, width: width, height: 10_000)
+            host.layoutSubtreeIfNeeded()
+            let height = max(44, ceil(host.fittingSize.height))
             heightCache[key] = height
             heightCacheOrder.append(key)
             return height
@@ -377,14 +382,15 @@ struct LibraryItemTable<Row: View>: NSViewRepresentable {
 
         func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
             guard row >= 0, row < items.count else { return nil }
-            let cell: HostingTableCellView
-            if let reused = tableView.makeView(withIdentifier: libraryItemCellIdentifier, owner: nil) as? HostingTableCellView {
+            let rowView = parent.rowBuilder(items[row])
+            let cell: HostingTableCellView<Row>
+            if let reused = tableView.makeView(withIdentifier: libraryItemCellIdentifier, owner: nil) as? HostingTableCellView<Row> {
                 cell = reused
+                cell.update(rootView: rowView)
             } else {
-                cell = HostingTableCellView()
+                cell = HostingTableCellView(rootView: rowView)
                 cell.identifier = libraryItemCellIdentifier
             }
-            cell.update(rootView: AnyView(parent.rowBuilder(items[row])))
             return cell
         }
 
@@ -564,17 +570,28 @@ final class LibraryItemNSTableView: NSTableView {
     }
 }
 
-private final class HostingTableCellView: NSTableCellView {
-    private let hostingView: NSHostingView<AnyView>
+private struct MeasuringRowWrapper<Content: View>: View {
+    let width: CGFloat
+    let content: Content
 
-    override init(frame frameRect: NSRect) {
-        let host = NSHostingView(rootView: AnyView(EmptyView()))
+    var body: some View {
+        content
+            .frame(width: width, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+private final class HostingTableCellView<Row: View>: NSTableCellView {
+    private let hostingView: NSHostingView<Row>
+
+    init(rootView: Row) {
+        let host = NSHostingView(rootView: rootView)
         // Invariant 9 (swiftui-appkit-bridging.md): externally constrained NSHostingView
         // must disable intrinsic sizingOptions to avoid layout feedback loops.
         host.sizingOptions = []
         host.translatesAutoresizingMaskIntoConstraints = false
         self.hostingView = host
-        super.init(frame: frameRect)
+        super.init(frame: .zero)
         addSubview(host)
         NSLayoutConstraint.activate([
             host.topAnchor.constraint(equalTo: topAnchor),
@@ -589,7 +606,7 @@ private final class HostingTableCellView: NSTableCellView {
         fatalError("init(coder:) is not supported")
     }
 
-    func update(rootView: AnyView) {
+    func update(rootView: Row) {
         hostingView.rootView = rootView
     }
 }

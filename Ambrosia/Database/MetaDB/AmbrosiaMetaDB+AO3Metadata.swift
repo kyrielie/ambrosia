@@ -371,6 +371,25 @@ extension AmbrosiaMetaDB {
         return result
     }
 
+    /// Lightweight rating-only lookup for callers (such as widget rating-ceiling
+    /// filtering) that do not need full AO3 JSON column decoding.
+    func ao3Ratings(for calibreIDs: [Int]) throws -> [Int: String] {
+        guard !calibreIDs.isEmpty else { return [:] }
+        let sql = """
+        SELECT calibre_id, rating
+        FROM ao3_metadata
+        WHERE \(SQLIDList.clause(column: "calibre_id"))
+          AND rating IS NOT NULL
+        """
+        var result: [Int: String] = [:]
+        for row in try prepare(sql, [SQLIDList.binding(calibreIDs)]) {
+            if let id = row.int(at: 0), let rating = row[metaSafe: 1] as? String {
+                result[id] = rating
+            }
+        }
+        return result
+    }
+
     func insert(_ metadata: AO3MetadataRecord, calibreID: Int) throws {
         try transaction {
             try writeAO3Metadata(metadata, calibreID: calibreID)
@@ -378,7 +397,7 @@ extension AmbrosiaMetaDB {
             try writeBookTags(metadata, calibreID: calibreID)
         }
         invalidateAO3MetadataCaches(for: calibreID)
-        visibilityInputsRevision &+= 1
+        bumpVisibilityInputsRevision()
     }
 
     /// Writes one book's `ao3_metadata` row and its `series_cache` rows
@@ -507,7 +526,7 @@ extension AmbrosiaMetaDB {
                 try stmt.run([calibreID, author.pseud ?? author.username, author.source.rawValue, index])
             }
         }
-        visibilityInputsRevision &+= 1
+        bumpVisibilityInputsRevision(persist: insertStmt == nil)
     }
 
     /// Phase 4 (§5.3): (calibre_id, tag_name, tag_type) rows for one book,
@@ -544,7 +563,7 @@ extension AmbrosiaMetaDB {
             try insertAll([rating], type: "rating")
         }
         bookTagsRevision &+= 1
-        visibilityInputsRevision &+= 1
+        bumpVisibilityInputsRevision(persist: insertStmt == nil)
     }
 
     func invalidateAO3MetadataCaches(for calibreID: Int) {
@@ -679,6 +698,7 @@ extension AmbrosiaMetaDB {
             }
             seriesEntriesByKeyCache.removeAll()
             singletonWarningsCache.removeAll()
+            persistVisibilityInputsRevision()
         }
         for diagnostic in diagnostics {
             ao3DiagnosticsCache.removeValue(forKey: diagnostic.calibreID)
@@ -701,7 +721,7 @@ extension AmbrosiaMetaDB {
             try removeLibraryState(LibraryStateKey.tagCanonicalSeedIdentity)
         }
         bookTagsRevision &+= 1
-        visibilityInputsRevision &+= 1
+        bumpVisibilityInputsRevision()
         lastSyncedTagCanonicalRevision = -1
         ao3MetadataCache.removeAll()
         ao3DiagnosticsCache.removeAll()

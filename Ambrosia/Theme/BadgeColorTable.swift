@@ -125,6 +125,93 @@ enum BadgeColorTable {
         )
     }
 
+    // MARK: - Memoization Cache
+
+    private struct CacheKey: Hashable {
+        let role: AO3TagRole
+        let semanticKey: String
+        let palette: BadgeColorPalette
+        let accent: AppAccentPalette
+        let isSelected: Bool
+        let pillStyle: BadgePillStyle
+        let isDark: Bool
+        let surfaceCard: String
+        let surfaceText: String
+        let surfaceSecondaryText: String
+        let surfaceAccent: String
+    }
+
+    private final class ColorCache: @unchecked Sendable {
+        private let lock = NSLock()
+        private var storage: [CacheKey: ResolvedColors] = [:]
+        private let maxEntries = 512
+
+        func get(_ key: CacheKey) -> ResolvedColors? {
+            lock.lock()
+            defer { lock.unlock() }
+            return storage[key]
+        }
+
+        func set(_ value: ResolvedColors, for key: CacheKey) {
+            lock.lock()
+            defer { lock.unlock() }
+            if storage.count >= maxEntries {
+                storage.removeAll(keepingCapacity: true)
+            }
+            storage[key] = value
+        }
+
+        func clear() {
+            lock.lock()
+            defer { lock.unlock() }
+            storage.removeAll(keepingCapacity: false)
+        }
+
+        var count: Int {
+            lock.lock()
+            defer { lock.unlock() }
+            return storage.count
+        }
+    }
+
+    private static let cache = ColorCache()
+
+    private static let defaultLightSurface = OKLCHColorEngine.deriveSurface(
+        hue: 245,
+        tintStrength: 0,
+        harmony: .matched,
+        isDark: false
+    )
+
+    private static let defaultDarkSurface = OKLCHColorEngine.deriveSurface(
+        hue: 245,
+        tintStrength: 0,
+        harmony: .matched,
+        isDark: true
+    )
+
+    static func clearCacheForTesting() {
+        cache.clear()
+    }
+
+    static var cacheCountForTesting: Int {
+        cache.count
+    }
+
+    private static func semanticCacheKey(for label: String, role: AO3TagRole, palette: BadgeColorPalette) -> String {
+        guard palette == .semantic else { return "" }
+        switch role {
+        case .rating:
+            return semanticRatingHex[label] != nil ? label : ""
+        case .category:
+            return semanticCategoryHex[label] != nil ? label : ""
+        case .warning:
+            return semanticWarningHex[label] != nil ? label : ""
+        default:
+            return ""
+        }
+    }
+
     // MARK: - Resolution
 
     static func colors(
@@ -138,15 +225,44 @@ enum BadgeColorTable {
         surface: OKLCHDerivedSurface? = nil,
         distinguishPlatonic: Bool = true
     ) -> ResolvedColors {
-        let activeSurface = surface ?? OKLCHColorEngine.deriveSurface(
-            hue: 245,
-            tintStrength: 0,
-            harmony: .matched,
-            isDark: isDark
-        )
+        let activeSurface = surface ?? (isDark ? defaultDarkSurface : defaultLightSurface)
         let effectiveRole: AO3TagRole = (role == .platonicRelationship && !distinguishPlatonic)
             ? .relationship
             : role
+
+        let key = CacheKey(
+            role: effectiveRole,
+            semanticKey: semanticCacheKey(for: label, role: effectiveRole, palette: palette),
+            palette: palette,
+            accent: accent,
+            isSelected: isSelected,
+            pillStyle: pillStyle,
+            isDark: isDark,
+            surfaceCard: activeSurface.card,
+            surfaceText: activeSurface.text,
+            surfaceSecondaryText: activeSurface.secondaryText,
+            surfaceAccent: activeSurface.accent
+        )
+        if let cached = cache.get(key) {
+            return cached
+        }
+
+        let resolved = computeColors(for: label, key: key, activeSurface: activeSurface)
+        cache.set(resolved, for: key)
+        return resolved
+    }
+
+    private static func computeColors(
+        for label: String,
+        key: CacheKey,
+        activeSurface: OKLCHDerivedSurface
+    ) -> ResolvedColors {
+        let effectiveRole = key.role
+        let palette = key.palette
+        let accent = key.accent
+        let isSelected = key.isSelected
+        let pillStyle = key.pillStyle
+        let isDark = key.isDark
 
         // Neutral/freeform and Monochrome pills use surface-matched translucent fills
         // rather than opaque system controlBackgroundColor boxes.
