@@ -115,6 +115,13 @@ targets:
         PRODUCT_NAME: "$(TARGET_NAME)"
         SWIFT_VERSION: 5.0
         SWIFT_STRICT_CONCURRENCY: targeted
+      configs:
+        Release:
+          DEAD_CODE_STRIPPING: YES
+          DEPLOYMENT_POSTPROCESSING: YES
+          STRIP_INSTALLED_PRODUCT: YES
+          STRIP_STYLE: debugging
+          STRIP_SWIFT_SYMBOLS: YES
 
   AmbrosiaWidgets:
     type: app-extension
@@ -159,6 +166,14 @@ targets:
         SKIP_INSTALL: YES
         SWIFT_VERSION: 5.0
         SWIFT_STRICT_CONCURRENCY: targeted
+      configs:
+        Release:
+          DEAD_CODE_STRIPPING: YES
+          DEPLOYMENT_POSTPROCESSING: YES
+          STRIP_INSTALLED_PRODUCT: YES
+          STRIP_STYLE: debugging
+          STRIP_SWIFT_SYMBOLS: YES
+          SWIFT_OPTIMIZATION_LEVEL: -Osize
 
   AmbrosiaTests:
     type: bundle.unit-test

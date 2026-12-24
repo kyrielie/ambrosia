@@ -243,7 +243,7 @@ hdiutil create \
   -volname "$APP_NAME" \
   -srcfolder "$STAGING_DIR" \
   -ov \
-  -format UDZO \
+  -format ULFO \
   "$DMG_PATH" >/dev/null
 log_ok "DMG created: $(du -sh "$DMG_PATH" | cut -f1)"
 
