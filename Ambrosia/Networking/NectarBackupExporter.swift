@@ -1,0 +1,451 @@
+import FlyingFox
+import Foundation
+import SQLite
+import ZIPFoundation
+
+// MARK: - NectarBackupExporter
+//
+// Job 3: Exports Ambrosia books/collections into Nectar's native Backup .zip
+// format (manifest.json + Accounts/OnMyMac/Subscriptions.opml + Accounts/OnMyMac/DB.sqlite3)
+// so Nectar's BackupManager + BackupSQLiteImportTable can merge them additively
+// with zero custom transfer protocol.
+
+enum NectarBackupExporter {
+
+    struct Manifest: Codable, Equatable {
+        let schemaVersion: Int
+        let appVersion: String
+        let appBuild: String
+        let exportDate: String
+        let accountFolderNames: [String]
+        let settingsIncluded: Bool
+    }
+
+    struct ExportCollection: Sendable {
+        let id: String
+        let name: String
+        let feedURL: String
+        let calibreIDs: [Int]
+    }
+
+    struct ExportItem: Sendable {
+        let book: CalibreBook
+        let ao3: AO3MetadataRecord?
+        let mergedHTML: String
+        let contentURL: String?
+        let contentHash: String?
+        let readProgress: Double?
+        let lastOpenedDate: Date?
+    }
+
+    enum ExportError: LocalizedError {
+        case compressionFailed(calibreID: Int)
+        case archiveCreationFailed
+
+        var errorDescription: String? {
+            switch self {
+            case .compressionFailed(let id):
+                return "Failed to LZFSE-compress content for book \(id)."
+            case .archiveCreationFailed:
+                return "Could not create Nectar backup zip archive."
+            }
+        }
+    }
+
+    static let accountFolderName = "OnMyMac"
+
+    /// Builds a Nectar-compatible `.zip` backup archive at `destinationURL`.
+    @discardableResult
+    static func buildArchive(
+        collections: [ExportCollection],
+        items: [ExportItem],
+        appVersion: String = "Ambrosia",
+        appBuild: String = "1",
+        destinationURL: URL
+    ) throws -> URL {
+        let fm = FileManager.default
+        let stagingDir = fm.temporaryDirectory.appendingPathComponent("nectar-export-\(UUID().uuidString)")
+        let accountDir = stagingDir.appendingPathComponent("Accounts").appendingPathComponent(accountFolderName)
+        try fm.createDirectory(at: accountDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: stagingDir) }
+
+        // 1. Write manifest.json
+        let manifest = Manifest(
+            schemaVersion: 1,
+            appVersion: appVersion,
+            appBuild: appBuild,
+            exportDate: ISO8601DateFormatter().string(from: Date()),
+            accountFolderNames: [accountFolderName],
+            settingsIncluded: false
+        )
+        let manifestEncoder = JSONEncoder()
+        manifestEncoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let manifestData = try manifestEncoder.encode(manifest)
+        let manifestURL = stagingDir.appendingPathComponent("manifest.json")
+        try manifestData.write(to: manifestURL, options: .atomic)
+
+        // 2. Write Accounts/OnMyMac/Subscriptions.opml
+        let opmlURL = accountDir.appendingPathComponent("Subscriptions.opml")
+        let opmlXML = buildSubscriptionsOPML(collections: collections)
+        try Data(opmlXML.utf8).write(to: opmlURL, options: .atomic)
+
+        // 3. Build Accounts/OnMyMac/DB.sqlite3 (Nectar Schema v7)
+        let dbURL = accountDir.appendingPathComponent("DB.sqlite3")
+        try buildSQLiteDatabase(at: dbURL, collections: collections, items: items)
+
+        // 4. Zip contents at archive root (manifest.json and Accounts/...)
+        if fm.fileExists(atPath: destinationURL.path) {
+            try fm.removeItem(at: destinationURL)
+        }
+        guard let archive = try? Archive(url: destinationURL, accessMode: .create) else {
+            throw ExportError.archiveCreationFailed
+        }
+        try archive.addEntry(with: "manifest.json", relativeTo: stagingDir, compressionMethod: .deflate)
+        try archive.addEntry(with: "Accounts/\(accountFolderName)/Subscriptions.opml", relativeTo: stagingDir, compressionMethod: .deflate)
+        try archive.addEntry(with: "Accounts/\(accountFolderName)/DB.sqlite3", relativeTo: stagingDir, compressionMethod: .deflate)
+
+        return destinationURL
+    }
+
+    static func buildSubscriptionsOPML(collections: [ExportCollection]) -> String {
+        let now = ISO8601DateFormatter().string(from: Date())
+        let outlines = collections.map { col in
+            """
+            <outline type="rss" text="\(xmlEscape(col.name))" title="\(xmlEscape(col.name))" xmlUrl="\(xmlEscape(col.feedURL))"/>
+            """
+        }.joined(separator: "\n    ")
+        return """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <opml version="2.0">
+          <head>
+            <title>Ambrosia Export</title>
+            <dateCreated>\(now)</dateCreated>
+          </head>
+          <body>
+            \(outlines)
+          </body>
+        </opml>
+        """
+    }
+
+    static func nectarWorkID(book: CalibreBook, ao3: AO3MetadataRecord?) -> String {
+        if let workID = ao3?.workID, !workID.isEmpty {
+            return "ao3-work:\(workID)"
+        }
+        return "ambrosia:ambrosia-book-\(book.id)"
+    }
+
+    static func nectarBookKey(book: CalibreBook, ao3: AO3MetadataRecord?) -> String {
+        if let workID = ao3?.workID, !workID.isEmpty {
+            return "ao3-work:\(workID)"
+        }
+        return "calibre-book:\(book.id)"
+    }
+
+    static func compressLZFSE(_ html: String) throws -> Data {
+        let raw = Data(html.utf8)
+        let compressed = try (raw as NSData).compressed(using: .lzfse) as Data
+        return compressed
+    }
+
+    private static func buildSQLiteDatabase(
+        at url: URL,
+        collections: [ExportCollection],
+        items: [ExportItem]
+    ) throws {
+        let db = try Connection(url.path)
+        try db.execute("PRAGMA journal_mode = OFF;")
+        try db.execute("PRAGMA synchronous = OFF;")
+        try db.execute("PRAGMA temp_store = MEMORY;")
+
+        try db.execute("""
+        CREATE TABLE works (
+            workID TEXT PRIMARY KEY,
+            uniqueID TEXT NOT NULL,
+            title TEXT,
+            url TEXT,
+            externalURL TEXT,
+            summary TEXT,
+            datePublished REAL,
+            dateModified REAL,
+            authors TEXT,
+            wordCount INTEGER,
+            chapterCurrent INTEGER,
+            chapterTotal INTEGER,
+            isComplete INTEGER,
+            fandoms TEXT,
+            relationships TEXT,
+            characters TEXT,
+            ratings TEXT,
+            warnings TEXT,
+            categories TEXT,
+            additionalTags TEXT,
+            series TEXT,
+            kudosCount INTEGER,
+            isRestricted INTEGER,
+            language TEXT,
+            collections TEXT,
+            isAmbrosiaItem INTEGER NOT NULL DEFAULT 1,
+            bookKey TEXT NOT NULL,
+            firstAddedAt REAL,
+            searchRowID INTEGER,
+            activeContentHash TEXT,
+            activeContentSource TEXT,
+            isRevisionPinned INTEGER NOT NULL DEFAULT 0,
+            ambrosiaContentURL TEXT,
+            ambrosiaContentHash TEXT,
+            ambrosiaCalibreID INTEGER
+        );
+        CREATE TABLE workContent (
+            workID TEXT PRIMARY KEY,
+            contentBytes INTEGER NOT NULL DEFAULT 0,
+            pendingUpdateBytes INTEGER NOT NULL DEFAULT 0,
+            contentHTML BLOB,
+            pendingUpdateContentHTML BLOB,
+            chapterHashesJSON TEXT
+        );
+        CREATE TABLE shelfMemberships (
+            feedID TEXT NOT NULL,
+            workID TEXT NOT NULL,
+            dateAdded REAL NOT NULL,
+            sourceUniqueID TEXT,
+            isAmbrosiaSource INTEGER NOT NULL DEFAULT 1,
+            PRIMARY KEY (feedID, workID)
+        );
+        CREATE TABLE workState (
+            workID TEXT PRIMARY KEY,
+            read INTEGER NOT NULL DEFAULT 0,
+            starred INTEGER NOT NULL DEFAULT 0,
+            loved INTEGER NOT NULL DEFAULT 0,
+            dateArrived REAL NOT NULL,
+            readingProgress REAL,
+            scrollPosition REAL,
+            lastOpenedAt REAL,
+            updatedAt REAL
+        );
+        CREATE TABLE annotations (
+            annotationID TEXT PRIMARY KEY,
+            articleID TEXT NOT NULL,
+            bookKey TEXT NOT NULL,
+            rootSelector TEXT NOT NULL,
+            quoteExact TEXT NOT NULL,
+            quotePrefix TEXT,
+            quoteSuffix TEXT,
+            note TEXT,
+            color TEXT,
+            chapterTitle TEXT,
+            hasHighlight INTEGER NOT NULL DEFAULT 1,
+            originalText TEXT,
+            replacementText TEXT,
+            startOffset INTEGER NOT NULL DEFAULT 0,
+            endOffset INTEGER NOT NULL DEFAULT 0,
+            createdAt REAL NOT NULL,
+            updatedAt REAL NOT NULL
+        );
+        """)
+
+        let insertWork = try db.prepare("""
+        INSERT OR REPLACE INTO works (
+            workID, uniqueID, title, url, externalURL, summary,
+            datePublished, dateModified, authors,
+            wordCount, chapterCurrent, chapterTotal, isComplete,
+            fandoms, relationships, characters, ratings, warnings, categories,
+            additionalTags, series, kudosCount, isRestricted, language, collections,
+            isAmbrosiaItem, bookKey, firstAddedAt, searchRowID,
+            activeContentHash, activeContentSource, isRevisionPinned,
+            ambrosiaContentURL, ambrosiaContentHash, ambrosiaCalibreID
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, NULL, ?, 'ambrosia', 0, ?, ?, ?);
+        """)
+
+        let insertContent = try db.prepare("""
+        INSERT OR REPLACE INTO workContent (
+            workID, contentBytes, pendingUpdateBytes, contentHTML, pendingUpdateContentHTML, chapterHashesJSON
+        ) VALUES (?, ?, 0, ?, NULL, NULL);
+        """)
+
+        let insertState = try db.prepare("""
+        INSERT OR REPLACE INTO workState (
+            workID, read, starred, loved, dateArrived, readingProgress, scrollPosition, lastOpenedAt, updatedAt
+        ) VALUES (?, ?, 0, 0, ?, ?, NULL, ?, ?);
+        """)
+
+        let insertMembership = try db.prepare("""
+        INSERT OR IGNORE INTO shelfMemberships (
+            feedID, workID, dateAdded, sourceUniqueID, isAmbrosiaSource
+        ) VALUES (?, ?, ?, ?, 1);
+        """)
+
+        let now = Date().timeIntervalSince1970
+        let jsonEncoder = JSONEncoder()
+        func encodeJSON<T: Encodable>(_ value: T?) -> String? {
+            guard let value, let data = try? jsonEncoder.encode(value) else { return nil }
+            return String(data: data, encoding: .utf8)
+        }
+
+        var workIDByCalibreID: [Int: String] = [:]
+
+        // Commit in 250-item chunks to keep memory flat.
+        let chunkSize = 250
+        for chunkStart in stride(from: 0, to: items.count, by: chunkSize) {
+            let chunkEnd = min(chunkStart + chunkSize, items.count)
+            try db.transaction {
+                for idx in chunkStart..<chunkEnd {
+                    let item = items[idx]
+                    let workID = nectarWorkID(book: item.book, ao3: item.ao3)
+                    let bookKey = nectarBookKey(book: item.book, ao3: item.ao3)
+                    workIDByCalibreID[item.book.id] = workID
+
+                    let datePub: Double? = item.ao3?.publishedDate.flatMap { FeedDateFormatter.parseFlexibleDate($0)?.timeIntervalSince1970 }
+                        ?? item.book.publishedDate.flatMap { $0 > FeedDateFormatter.calibrePubdateSentinel ? $0.timeIntervalSince1970 : nil }
+                    let dateMod: Double? = item.ao3?.updatedDate.flatMap { FeedDateFormatter.parseFlexibleDate($0)?.timeIntervalSince1970 }
+
+                    let authorsJSON = encodeJSON(item.book.authors.map { ["name": $0] })
+                    let buckets = AO3TagBuckets.from(tags: item.book.tags)
+                    let ratings = AO3Rating.highest(among: item.book.tags).map { [$0.rawValue] }
+                    let seriesPayload = item.ao3?.series.map { JSONFeedSeriesEntry(name: $0.name, index: $0.index, ao3ID: $0.ao3ID) }
+
+                    try insertWork.run(
+                        workID,
+                        "ambrosia-book-\(item.book.id)",
+                        item.book.displayTitle,
+                        item.ao3?.storyURL ?? item.contentURL,
+                        item.ao3?.storyURL != nil ? item.contentURL : nil,
+                        item.book.comment,
+                        datePub,
+                        dateMod,
+                        authorsJSON,
+                        item.ao3?.wordCount ?? item.book.wordCount,
+                        item.ao3?.chapterCurrent,
+                        item.ao3?.chapterTotal,
+                        item.ao3.map { $0.isComplete ? 1 : 0 },
+                        encodeJSON(item.ao3?.fandoms),
+                        encodeJSON(item.ao3?.relationships),
+                        encodeJSON(item.ao3?.characters),
+                        encodeJSON(ratings),
+                        encodeJSON(buckets.warnings.isEmpty ? nil : buckets.warnings),
+                        encodeJSON(item.ao3?.categories),
+                        encodeJSON(item.ao3?.additionalTags),
+                        encodeJSON(seriesPayload),
+                        item.ao3?.kudosCount ?? item.book.kudos,
+                        item.ao3?.isRestricted.map { $0 ? 1 : 0 },
+                        item.ao3?.language,
+                        encodeJSON(item.ao3?.ao3Collections),
+                        bookKey,
+                        now,
+                        item.contentHash,
+                        item.contentURL,
+                        item.contentHash,
+                        item.book.id
+                    )
+
+                    if !item.mergedHTML.isEmpty {
+                        let compressed = try autoreleasepool {
+                            try compressLZFSE(item.mergedHTML)
+                        }
+                        try insertContent.run(workID, compressed.count, Blob(bytes: [UInt8](compressed)))
+                    }
+
+                    let isRead = (item.readProgress ?? 0) >= 0.98 ? 1 : 0
+                    let lastOpened = item.lastOpenedDate.flatMap { $0.timeIntervalSince1970 > 0 ? $0.timeIntervalSince1970 : nil }
+                    try insertState.run(workID, isRead, now, item.readProgress, lastOpened, lastOpened ?? now)
+                }
+            }
+        }
+
+        try db.transaction {
+            for col in collections {
+                for calibreID in col.calibreIDs {
+                    guard let workID = workIDByCalibreID[calibreID] else { continue }
+                    try insertMembership.run(col.feedURL, workID, now, "ambrosia-book-\(calibreID)")
+                }
+            }
+        }
+
+        try db.execute("PRAGMA journal_mode = DELETE;")
+    }
+}
+
+// MARK: - LocalFeedServer LAN endpoint for Job 3
+
+extension LocalFeedServer {
+
+    func handleNectarBackupZip(request: HTTPRequest) async throws -> HTTPResponse {
+        guard let library else {
+            return HTTPResponse(statusCode: .serviceUnavailable)
+        }
+        let baseURL = localNetworkURLSync ?? "http://localhost:\(port)"
+        let excluded = excludedCollectionIDs()
+        let allCollections = ((try? await collectionStore?.collections()) ?? [])
+            .filter { !excluded.contains($0.id) }
+
+        let targetCollections: [CollectionRow]
+        if let requestedID = request.query["collection"], !requestedID.isEmpty {
+            guard let found = allCollections.first(where: { $0.id == requestedID }) else {
+                return HTTPResponse(statusCode: .notFound)
+            }
+            targetCollections = [found]
+        } else {
+            targetCollections = allCollections
+        }
+
+        var exportCollections: [NectarBackupExporter.ExportCollection] = []
+        var uniqueIDs: [Int] = []
+        var seenIDs = Set<Int>()
+        for col in targetCollections {
+            let ids = (try? await collectionStore?.members(of: col.id)) ?? []
+            let encodedID = col.id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? col.id
+            exportCollections.append(.init(
+                id: col.id,
+                name: col.name,
+                feedURL: "\(baseURL)/feed/collection/\(encodedID).json?mode=summary",
+                calibreIDs: ids
+            ))
+            for id in ids where seenIDs.insert(id).inserted {
+                uniqueIDs.append(id)
+            }
+        }
+
+        let pairs = await fetchFeedBooks(calibreIDs: uniqueIDs, context: "export:nectar-zip")
+        let prefsSnapshot = await currentReaderPrefsSnapshot()
+        var exportItems: [NectarBackupExporter.ExportItem] = []
+        for pair in pairs {
+            let html = await cachedMergedHTML(book: pair.book, library: library, prefsSnapshot: prefsSnapshot)
+            let epubURL = pair.book.epubURL(libraryRoot: library.root)
+            let hash = FeedContentFingerprint.compute(for: epubURL)
+            let state = try? await metaDB?.bookState(for: pair.book.id)
+            exportItems.append(.init(
+                book: pair.book,
+                ao3: pair.ao3,
+                mergedHTML: html,
+                contentURL: "\(baseURL)/book/\(pair.book.id).html",
+                contentHash: hash,
+                readProgress: state?.totalReadPercent,
+                lastOpenedDate: state?.lastOpenedDate
+            ))
+        }
+
+        let tempZip = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ambrosia-nectar-backup-\(UUID().uuidString).zip")
+        defer { try? FileManager.default.removeItem(at: tempZip) }
+
+        let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "Ambrosia"
+        let appBuild = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
+        try NectarBackupExporter.buildArchive(
+            collections: exportCollections,
+            items: exportItems,
+            appVersion: "Ambrosia-\(appVersion)",
+            appBuild: appBuild,
+            destinationURL: tempZip
+        )
+        let zipData = try Data(contentsOf: tempZip)
+        return HTTPResponse(
+            statusCode: .ok,
+            headers: [
+                .contentType: "application/zip",
+                HTTPHeader("Content-Disposition"): "attachment; filename=\"ambrosia-nectar-backup.zip\"",
+                HTTPHeader("Content-Length"): "\(zipData.count)"
+            ],
+            body: zipData
+        )
+    }
+}

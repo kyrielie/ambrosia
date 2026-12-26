@@ -34,3 +34,12 @@ them.
 
 - `LocalFeedServer.sqliteResponse` wraps reading and LZFSE-compressing the temporary `.sqlite` file in `autoreleasepool` so the uncompressed buffer releases immediately after compression.
 - `LocalFeedServer.handleCollectionFeed` percent-encodes `collectionID` in both `.json` and `.sqlite` `feedURL` strings, matching `handleIndex()`.
+
+## Three-Job Networking Architecture (Current)
+
+`LocalFeedServer` is modularized into focused handlers under `Ambrosia/Networking/`:
+- `LocalFeedServer.swift`: FlyingFox lifecycle, `.inet(port:)` binding, shared `EPUBParseGovernor`, and `_opds._tcp` Bonjour discovery.
+- `FeedCatalogHandler.swift`: Individual-work feeds (`/feed/collection/<id>.{xml,json}`, `/feed/search.{xml,json}`, `/feed/random-daily.{xml,json}`, `/feeds.opml`) supporting `?mode=summary` (zero EPUB parsing, `_ambrosia` v3 `calibre_id`/`content_url`/`content_hash`, optional `?include_content_url=false`) and `?mode=full` (default, 30-book + 6 MB per-page byte budget, semantic-HTML bloat stripping). Server-side series omnibus bundling has been retired.
+- `BookContentHandler.swift`: On-demand `GET /book/<calibreID>.html` with `ETag`/`304`, `X-Ambrosia-*` provenance headers, visibility checks (`404`/`410`/`503`), and single-flight EPUB parsing.
+- `OPDSCatalogHandler.swift`: OPDS 1.2 Atom XML catalog (`/opds`, navigation/acquisition feeds, OpenSearch `/opds/search.xml`, front-loaded AO3 stats in `<summary>`, `<category>` chips, cover thumbnails, and zero-parse raw `.epub` streaming via `GET /opds/book/<calibreID>.epub`).
+- `NectarBackupExporter.swift` & `NectarBackupImporter.swift`: Job 3 bulk offline transfer via Nectar's native Backup `.zip` format (`GET /export/nectar-backup.zip`, LZFSE-compressed `workContent.contentHTML`) and Nectar-to-Ambrosia back-import. Legacy paginated `.sqlite` walk routes and `TransferDatabaseBuilder.swift` have been retired.

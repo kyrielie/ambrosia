@@ -37,7 +37,8 @@ enum RSSFeedBuilder {
         book: CalibreBook,
         ao3: AO3MetadataRecord?,
         seriesEntries: [SeriesCacheEntry],
-        contentEncoded: String
+        contentEncoded: String?,
+        contentURL: String? = nil
     ) -> String {
         let strippedComment = book.comment.map { HTMLStripper.strip($0) } ?? ""
         let statsLine = buildStatsLine(book: book, ao3: ao3)
@@ -60,7 +61,7 @@ enum RSSFeedBuilder {
               <title>\(xmlEscape(book.displayTitle))</title>
               <guid isPermaLink="false">ambrosia-book-\(book.id)</guid>
         """
-        if let workURL = ao3?.storyURL {
+        if let workURL = ao3?.storyURL ?? contentURL {
             xml += "\n      <link>\(xmlEscape(workURL))</link>"
         }
         xml += "\n      <description>\(xmlEscape(description))</description>"
@@ -70,7 +71,7 @@ enum RSSFeedBuilder {
         if !pubDateStr.isEmpty {
             xml += "\n      <pubDate>\(pubDateStr)</pubDate>"
         }
-        if !contentEncoded.isEmpty {
+        if let contentEncoded, !contentEncoded.isEmpty {
             let safeCDATA = contentEncoded.replacingOccurrences(of: "]]>", with: "]]]]><![CDATA[>")
             xml += "\n      <content:encoded><![CDATA[\(safeCDATA)]]></content:encoded>"
         }
@@ -84,44 +85,6 @@ enum RSSFeedBuilder {
             } else {
                 xml += "\n      <ambrosia:seriesName>\(xmlEscape(anthologyEntry.seriesName))</ambrosia:seriesName>"
             }
-        }
-        xml += "\n    </item>"
-        return xml
-    }
-
-    static func buildGroupedRSSItem(
-        group: SeriesGroup,
-        members: [FeedBookPair],
-        memberHTMLs: [String]
-    ) -> String {
-        let contentEncoded = memberHTMLs.joined(separator: "\n<hr/>\n")
-        let description = group.allDescriptions.joined(separator: "\n\n")
-
-        var xml = """
-            <item>
-              <title>\(xmlEscape(group.seriesName))</title>
-              <guid isPermaLink="false">ambrosia-series-\(xmlEscape(group.seriesKey))</guid>
-        """
-        let leaderAO3 = members.first?.ao3
-        let link: String?
-        if group.seriesKey.hasPrefix("ao3:") {
-            link = "https://archiveofourown.org/series/\(group.seriesKey.dropFirst("ao3:".count))"
-        } else {
-            link = leaderAO3?.storyURL
-        }
-        if let link {
-            xml += "\n      <link>\(xmlEscape(link))</link>"
-        }
-        xml += "\n      <description>\(xmlEscape(description))</description>"
-        if !group.allAuthors.isEmpty {
-            xml += "\n      <author>\(xmlEscape(group.allAuthors.joined(separator: ", ")))</author>"
-        }
-        if let latest = group.latestUpdated {
-            xml += "\n      <pubDate>\(FeedDateFormatter.rfc822Date(from: latest))</pubDate>"
-        }
-        if !contentEncoded.isEmpty {
-            let safeCDATA = contentEncoded.replacingOccurrences(of: "]]>", with: "]]]]><![CDATA[>")
-            xml += "\n      <content:encoded><![CDATA[\(safeCDATA)]]></content:encoded>"
         }
         xml += "\n    </item>"
         return xml

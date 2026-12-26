@@ -5,7 +5,9 @@ enum OPMLFeedBuilder {
         collections: [CollectionRow],
         dailyEnabled: Bool,
         searchSnapshot: CurrentSearchSnapshot?,
-        baseURL: String
+        baseURL: String,
+        feedExtension: String = "xml",
+        querySuffix: String = ""
     ) -> String {
         let now = ISO8601DateFormatter().string(from: Date())
 
@@ -14,7 +16,7 @@ enum OPMLFeedBuilder {
             <outline type="rss"
                      text="\(xmlEscape(col.name))"
                      title="\(xmlEscape(col.name))"
-                     xmlUrl="\(xmlEscape("\(baseURL)/feed/collection/\(col.id).xml"))"/>
+                     xmlUrl="\(xmlEscape("\(baseURL)/feed/collection/\(col.id).\(feedExtension)\(querySuffix)"))"/>
             """
         }
 
@@ -23,7 +25,7 @@ enum OPMLFeedBuilder {
             <outline type="rss"
                      text="Daily Story"
                      title="Daily Story"
-                     xmlUrl="\(xmlEscape("\(baseURL)/feed/random-daily.xml"))"/>
+                     xmlUrl="\(xmlEscape("\(baseURL)/feed/random-daily.\(feedExtension)\(querySuffix)"))"/>
             """)
         }
 
@@ -32,7 +34,7 @@ enum OPMLFeedBuilder {
             <outline type="rss"
                      text="\(xmlEscape("Search: \(snapshot.label)"))"
                      title="\(xmlEscape("Search: \(snapshot.label)"))"
-                     xmlUrl="\(xmlEscape("\(baseURL)/feed/search.xml"))"/>
+                     xmlUrl="\(xmlEscape("\(baseURL)/feed/search.\(feedExtension)\(querySuffix)"))"/>
             """)
         }
 

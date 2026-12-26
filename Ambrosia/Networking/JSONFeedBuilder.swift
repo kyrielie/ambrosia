@@ -20,6 +20,10 @@ struct JSONFeedSeriesEntry: Codable, Equatable {
 
 /// Ambrosia-specific metadata that has no JSON Feed 1.1 field of its own.
 struct JSONFeedAmbrosiaExtension: Codable, Equatable {
+    var ambrosiaVersion: Int?
+    var calibreID: Int?
+    var contentURL: String?
+    var contentHash: String?
     var wordCount: Int?
     var chapterCurrent: Int?
     var chapterTotal: Int?
@@ -43,6 +47,10 @@ struct JSONFeedAmbrosiaExtension: Codable, Equatable {
     var isRestricted: Bool?
 
     enum CodingKeys: String, CodingKey {
+        case ambrosiaVersion = "_ambrosia_version"
+        case calibreID = "calibre_id"
+        case contentURL = "content_url"
+        case contentHash = "content_hash"
         case wordCount = "word_count"
         case chapterCurrent = "chapter_current"
         case chapterTotal = "chapter_total"
@@ -63,6 +71,7 @@ struct JSONFeedAmbrosiaExtension: Codable, Equatable {
 struct JSONFeedItem: Codable, Equatable {
     var id: String
     var url: String?
+    var externalURL: String?
     var title: String?
     var contentHTML: String?
     var summary: String?
@@ -73,6 +82,7 @@ struct JSONFeedItem: Codable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case id, url, title, summary, authors, tags
+        case externalURL = "external_url"
         case contentHTML = "content_html"
         case datePublished = "date_published"
         case ambrosiaExtension = "_ambrosia"
@@ -99,6 +109,8 @@ struct JSONFeedDocument: Codable, Equatable {
 // MARK: - JSONFeedBuilder
 
 enum JSONFeedBuilder {
+    static let currentExtensionVersion = 3
+
     static let encoder: JSONEncoder = {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .withoutEscapingSlashes]
@@ -109,7 +121,9 @@ enum JSONFeedBuilder {
         book: CalibreBook,
         ao3: AO3MetadataRecord?,
         seriesEntries: [SeriesCacheEntry],
-        contentHTML: String
+        contentHTML: String?,
+        contentURL: String? = nil,
+        contentHash: String? = nil
     ) -> JSONFeedItem {
         let summary = book.comment.map { HTMLStripper.strip($0) } ?? ""
 
@@ -136,11 +150,11 @@ enum JSONFeedBuilder {
             tags.append(tag)
         }
 
-        let fandoms       = dedupPreservingOrder(ao3?.fandoms.compactMap { $0.isEmpty ? nil : $0 } ?? [])
+        let fandoms = dedupPreservingOrder(ao3?.fandoms.compactMap { $0.isEmpty ? nil : $0 } ?? [])
         let relationships = dedupPreservingOrder(ao3?.relationships.compactMap { $0.isEmpty ? nil : $0 } ?? [])
-        let characters    = dedupPreservingOrder(ao3?.characters.compactMap { $0.isEmpty ? nil : $0 } ?? [])
-        let categories    = dedupPreservingOrder(buckets.categories + (ao3?.categories ?? []))
-        let warnings      = dedupPreservingOrder(buckets.warnings)
+        let characters = dedupPreservingOrder(ao3?.characters.compactMap { $0.isEmpty ? nil : $0 } ?? [])
+        let categories = dedupPreservingOrder(buckets.categories + (ao3?.categories ?? []))
+        let warnings = dedupPreservingOrder(buckets.warnings)
 
         let dateModified = ao3?.updatedDate.flatMap { $0.isEmpty ? nil : FeedDateFormatter.iso8601DateString(from: $0) }
         let anthologyEntry = anthologySeriesEntry(for: book, seriesEntries: seriesEntries)
@@ -149,6 +163,10 @@ enum JSONFeedBuilder {
         let collections = dedupPreservingOrder(ao3?.ao3Collections.compactMap { $0.isEmpty ? nil : $0 } ?? [])
 
         let ambrosiaExtensionValue = JSONFeedAmbrosiaExtension(
+            ambrosiaVersion: currentExtensionVersion,
+            calibreID: book.id,
+            contentURL: contentURL,
+            contentHash: contentHash,
             wordCount: ao3?.wordCount ?? book.wordCount,
             chapterCurrent: ao3?.chapterCurrent,
             chapterTotal: ao3?.chapterTotal,
@@ -172,90 +190,16 @@ enum JSONFeedBuilder {
             isRestricted: ao3?.isRestricted
         )
 
+        let primaryURL = ao3?.storyURL ?? contentURL
+        let resolvedExternalURL = (ao3?.storyURL != nil) ? contentURL : nil
+        let resolvedBody = contentHTML.flatMap { $0.isEmpty ? nil : $0 }
+
         return JSONFeedItem(
             id: "ambrosia-book-\(book.id)",
-            url: ao3?.storyURL,
+            url: primaryURL,
+            externalURL: resolvedExternalURL,
             title: book.displayTitle,
-            contentHTML: contentHTML.isEmpty ? nil : contentHTML,
-            summary: summary.isEmpty ? nil : summary,
-            datePublished: datePublished,
-            authors: authors,
-            tags: tags.isEmpty ? nil : tags,
-            ambrosiaExtension: ambrosiaExtensionValue
-        )
-    }
-
-    static func buildGroupedJSONFeedItem(
-        group: SeriesGroup,
-        members: [FeedBookPair],
-        memberHTMLs: [String]
-    ) -> JSONFeedItem {
-        let contentHTML = memberHTMLs.joined(separator: "\n<hr/>\n")
-        let summary = group.allDescriptions.joined(separator: "\n\n")
-
-        let unionTags = members.flatMap { $0.book.tags }
-        let buckets = AO3TagBuckets.from(tags: unionTags)
-        var seenTags = Set<String>()
-        var tags: [String] = []
-        for tag in buckets.regular + group.allAdditionalTags where seenTags.insert(tag).inserted {
-            tags.append(tag)
-        }
-
-        let fandoms       = dedupPreservingOrder(group.allFandoms)
-        let relationships = dedupPreservingOrder(group.allRelationships)
-        let characters    = dedupPreservingOrder(group.allCharacters)
-        let categories    = dedupPreservingOrder(buckets.categories + group.allCategories)
-        let warnings      = dedupPreservingOrder(buckets.warnings)
-
-        let ratings = AO3Rating.highest(among: unionTags).map { [$0.rawValue] }
-
-        let leaderAO3 = members.first?.ao3
-        let datePublished = group.earliestPublished.map { FeedDateFormatter.iso8601DateString(from: $0) }
-        let dateModified = group.latestUpdated.map { FeedDateFormatter.iso8601DateString(from: $0) }
-
-        let authors: [JSONFeedAuthor]? = group.allAuthors.isEmpty ? nil : group.allAuthors.map { name in
-            let url = (group.allAuthors.count == 1 && leaderAO3?.authors.count == 1)
-                ? leaderAO3?.authors.first?.profileURL : nil
-            return JSONFeedAuthor(name: name, url: url)
-        }
-
-        let url: String?
-        if group.seriesKey.hasPrefix("ao3:") {
-            let ao3SeriesID = String(group.seriesKey.dropFirst("ao3:".count))
-            url = "https://archiveofourown.org/series/\(ao3SeriesID)"
-        } else {
-            url = leaderAO3?.storyURL
-        }
-
-        let ambrosiaExtensionValue = JSONFeedAmbrosiaExtension(
-            wordCount: group.totalWordCount,
-            chapterCurrent: group.chapterCurrentTotal,
-            chapterTotal: group.chapterTotalTotal,
-            isComplete: group.isComplete,
-            fandoms: fandoms.isEmpty ? nil : fandoms,
-            relationships: relationships.isEmpty ? nil : relationships,
-            characters: characters.isEmpty ? nil : characters,
-            ratings: ratings,
-            warnings: warnings.isEmpty ? nil : warnings,
-            categories: categories.isEmpty ? nil : categories,
-            series: nil,
-            dateModified: dateModified,
-            ao3WorkID: nil,
-            isAnthology: nil,
-            ao3SeriesID: group.seriesKey.hasPrefix("ao3:") ? String(group.seriesKey.dropFirst(4)) : nil,
-            seriesName: group.seriesKey.hasPrefix("ao3:") ? nil : group.seriesName,
-            ao3Language: leaderAO3?.language.flatMap { $0.isEmpty ? nil : $0 },
-            collections: nil,
-            kudos: leaderAO3?.kudosCount,
-            additionalTags: group.allAdditionalTags.isEmpty ? nil : group.allAdditionalTags,
-            isRestricted: leaderAO3?.isRestricted
-        )
-
-        return JSONFeedItem(
-            id: "ambrosia-series-\(group.seriesKey)",
-            url: url,
-            title: group.seriesName,
-            contentHTML: contentHTML.isEmpty ? nil : contentHTML,
+            contentHTML: resolvedBody,
             summary: summary.isEmpty ? nil : summary,
             datePublished: datePublished,
             authors: authors,

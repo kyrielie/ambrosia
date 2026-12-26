@@ -64,14 +64,26 @@ struct ManageFeedsView: View {
         case currentSearch
         case collection(id: String, name: String)
         case dailyStory
+        case opdsCatalog
+        case nectarBulkZip
 
         var displayName: String {
             switch self {
-            case .currentSearch:         return "Current Search (snapshot)"
+            case .currentSearch:           return "Current Search (snapshot)"
             case .collection(_, let name): return name
-            case .dailyStory:            return "Daily Story"
+            case .dailyStory:              return "Daily Story"
+            case .opdsCatalog:             return "OPDS 1.2 Catalog (E-Readers)"
+            case .nectarBulkZip:           return "Bulk Transfer for Nectar (.zip)"
             }
         }
+    }
+
+    enum FeedURLMode: String, CaseIterable, Identifiable {
+        case nectarSummary = "Nectar Summary (Fast)"
+        case fullRSS = "Full Offline (RSS)"
+        case metadataLinksOnly = "Metadata & Links Only"
+
+        var id: String { rawValue }
     }
 
     let collections: [(id: String, name: String)]
@@ -90,6 +102,7 @@ struct ManageFeedsView: View {
 
     @Bindable private var prefs = ReaderPreferences.shared
     @State private var selected: FeedTarget = .currentSearch
+    @State private var urlMode: FeedURLMode = .nectarSummary
     @State private var copyConfirmation: Bool = false
     @State private var publishConfirmation: Bool = false
     @State private var showStopServerConfirmation: Bool = false
@@ -123,17 +136,34 @@ struct ManageFeedsView: View {
         if prefs.feedServerEnableDailyStory {
             targets.append(.dailyStory)
         }
+        targets.append(.opdsCatalog)
+        targets.append(.nectarBulkZip)
         return targets
     }
 
     private func feedURL(for target: FeedTarget) -> String {
         switch target {
+        case .opdsCatalog:
+            return "\(baseURL)/opds"
+        case .nectarBulkZip:
+            return "\(baseURL)/export/nectar-backup.zip"
         case .currentSearch:
-            return "\(baseURL)/feed/search.xml"
+            return formattedFeedURL(path: "/feed/search")
         case .collection(let id, _):
-            return "\(baseURL)/feed/collection/\(id).xml"
+            return formattedFeedURL(path: "/feed/collection/\(id)")
         case .dailyStory:
-            return "\(baseURL)/feed/random-daily.xml"
+            return formattedFeedURL(path: "/feed/random-daily")
+        }
+    }
+
+    private func formattedFeedURL(path: String) -> String {
+        switch urlMode {
+        case .nectarSummary:
+            return "\(baseURL)\(path).json?mode=summary"
+        case .fullRSS:
+            return "\(baseURL)\(path).xml"
+        case .metadataLinksOnly:
+            return "\(baseURL)\(path).json?mode=summary&include_content_url=false"
         }
     }
 
@@ -158,6 +188,15 @@ struct ManageFeedsView: View {
                 }
             }
             .labelsHidden()
+
+            if selected != .opdsCatalog && selected != .nectarBulkZip {
+                Picker("Mode", selection: $urlMode) {
+                    ForEach(FeedURLMode.allCases) { mode in
+                        Text(mode.rawValue).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+            }
 
             // Excluded warning
             if isExcluded {

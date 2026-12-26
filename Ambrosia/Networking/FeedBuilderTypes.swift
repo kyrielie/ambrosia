@@ -3,12 +3,66 @@ import Foundation
 /// Pair of a Calibre book, its associated AO3 metadata (if any), and its series cache entries.
 typealias FeedBookPair = (book: CalibreBook, ao3: AO3MetadataRecord?, seriesEntries: [SeriesCacheEntry])
 
-/// A page-resident book, or the series group it anchors (when it leads a
-/// >1-member series and grouping is on). Serialization-agnostic — consumed by
-/// both the JSON Feed and RSS builders.
-enum FeedDisplayUnit {
-    case book(FeedBookPair)
-    case series(SeriesGroup, members: [FeedBookPair])
+/// Controls whether a feed embeds inline book HTML (`full`) or omits bodies (`summary`).
+enum FeedBodyMode: String, Sendable {
+    case full
+    case summary
+
+    static func parse(_ rawValue: String?) -> FeedBodyMode {
+        guard let raw = rawValue?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() else {
+            return .full
+        }
+        return raw == "summary" ? .summary : .full
+    }
+}
+
+/// Computes a fast deterministic file fingerprint for an EPUB on disk.
+enum FeedContentFingerprint {
+    static func compute(for epubURL: URL?) -> String? {
+        guard let epubURL,
+              let values = try? epubURL.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey]),
+              let mtime = values.contentModificationDate,
+              let fileSize = values.fileSize else {
+            return nil
+        }
+        return "v1:\(Int(mtime.timeIntervalSince1970)):\(fileSize)"
+    }
+}
+
+/// Strips non-semantic HTML bloat for `mode=full` feeds while preserving semantic
+/// prose markup (`<p>`, `<em>`, `<strong>`, `<h2>`, `<blockquote>`, `<hr>`).
+enum FeedHTMLSanitizer {
+    private static let styleBlockRegex = try? NSRegularExpression(
+        pattern: #"<style\b[^>]*>[\s\S]*?</style>"#,
+        options: [.caseInsensitive]
+    )
+    private static let scriptBlockRegex = try? NSRegularExpression(
+        pattern: #"<script\b[^>]*>[\s\S]*?</script>"#,
+        options: [.caseInsensitive]
+    )
+    private static let inlineAttrRegex = try? NSRegularExpression(
+        pattern: #"\s+(?:style|class|id)\s*=\s*(?:"[^"]*"|'[^']*')"#,
+        options: [.caseInsensitive]
+    )
+    private static let base64ImageRegex = try? NSRegularExpression(
+        pattern: #"<img\b[^>]*\bsrc\s*=\s*(?:"data:image/[^"]*"|'data:image/[^']*')[^>]*>"#,
+        options: [.caseInsensitive]
+    )
+
+    private static func replace(_ regex: NSRegularExpression?, in text: String, with template: String) -> String {
+        guard let regex else { return text }
+        let range = NSRange(text.startIndex..., in: text)
+        return regex.stringByReplacingMatches(in: text, options: [], range: range, withTemplate: template)
+    }
+
+    static func stripBloat(_ html: String) -> String {
+        guard !html.isEmpty else { return html }
+        var cleaned = replace(styleBlockRegex, in: html, with: "")
+        cleaned = replace(scriptBlockRegex, in: cleaned, with: "")
+        cleaned = replace(base64ImageRegex, in: cleaned, with: "")
+        cleaned = replace(inlineAttrRegex, in: cleaned, with: "")
+        return cleaned
+    }
 }
 
 /// Order-preserving dedup for feed metadata arrays (fandoms, relationships,
@@ -19,7 +73,7 @@ func dedupPreservingOrder(_ values: [String]) -> [String] {
     return values.filter { seen.insert($0).inserted }
 }
 
-/// Date formatting utilities shared across RSS and JSON feed generation.
+/// Date formatting utilities shared across RSS, JSON Feed, and OPDS generation.
 enum FeedDateFormatter {
     /// Calibre's null-pubdate sentinel: 2000-12-31 00:00:00 UTC.
     static let calibrePubdateSentinel: Date = {
@@ -79,15 +133,7 @@ enum FeedDateFormatter {
 }
 
 /// The `series_cache` row to treat as "the series this book is" for read-state
-/// identity purposes — distinct from ordinary series *membership* (a normal
-/// standalone work that happens to be "Part 3 of Series X"), which must NOT be
-/// used to key read-state, since different parts of a series are different
-/// works with independent read progress.
-///
-/// Only relevant when `book.isDescriptionAnthology` is true — i.e. Calibre's
-/// EPUB-merge plugin wrote this book's own description, meaning this specific
-/// Calibre row is an entire merged series compiled into one file with no single
-/// AO3 work URL of its own.
+/// identity purposes on pre-existing Calibre EPUB-merge books.
 func anthologySeriesEntry(for book: CalibreBook, seriesEntries: [SeriesCacheEntry]) -> SeriesCacheEntry? {
     guard book.isDescriptionAnthology else { return nil }
     let sorted = seriesEntries.sorted { $0.seriesIndex < $1.seriesIndex }
