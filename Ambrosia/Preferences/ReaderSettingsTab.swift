@@ -243,6 +243,7 @@ struct ReaderTab: View {
                 Toggle("Trim leading whitespace used as indents", isOn: $prefs.removeParagraphIndents)
                 Toggle("Collapse empty spacer paragraphs", isOn: $prefs.collapseSpacerParagraphs)
                 Toggle("Show standard AO3 Afterword", isOn: $prefs.showStandardAO3Afterword)
+                Toggle("Show chapter comment links", isOn: $prefs.showChapterCommentLinks)
             } header: {
                 Label("Reader Content", systemImage: "doc.text.magnifyingglass").font(.headline)
             }

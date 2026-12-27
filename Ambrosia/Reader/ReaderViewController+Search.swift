@@ -436,6 +436,7 @@ extension ReaderViewController: SearchBarDelegate {
         let collapseSpacers = prefs.collapseSpacerParagraphs
         let ao3Order = prefs.ao3WorkLayoutOrder
         let hideAfterword = !prefs.showStandardAO3Afterword
+        let showChapterCommentLinks = prefs.showChapterCommentLinks
 
         workSearchTask?.cancel()
         workSearchTask = Task.detached(priority: .userInitiated) { [weak self, weak bar] in
@@ -448,7 +449,8 @@ extension ReaderViewController: SearchBarDelegate {
                 removeParagraphIndents: removeIndents,
                 collapseSpacerParagraphs: collapseSpacers,
                 ao3Order: ao3Order,
-                hideStandardAO3Afterword: hideAfterword
+                hideStandardAO3Afterword: hideAfterword,
+                showChapterCommentLinks: showChapterCommentLinks
             )
             if !updatedTexts.isEmpty {
                 await MainActor.run { [weak self] in
@@ -481,7 +483,8 @@ extension ReaderViewController: SearchBarDelegate {
         removeParagraphIndents: Bool = false,
         collapseSpacerParagraphs: Bool = false,
         ao3Order: AO3WorkLayoutOrder = .ao3Web,
-        hideStandardAO3Afterword: Bool = false
+        hideStandardAO3Afterword: Bool = false,
+        showChapterCommentLinks: Bool = true
     ) -> ([BookSearchResult], [String: String]) {
         var results: [BookSearchResult] = []
         var newlyCached: [String: String] = [:]
@@ -503,6 +506,7 @@ extension ReaderViewController: SearchBarDelegate {
                         collapseSpacerParagraphs: collapseSpacerParagraphs,
                         ao3Order: ao3Order,
                         hideStandardAO3Afterword: hideStandardAO3Afterword,
+                        showChapterCommentLinks: showChapterCommentLinks,
                         ao3Record: parser.ao3Record,
                         seriesNavigation: parser.seriesNavigation
                     )

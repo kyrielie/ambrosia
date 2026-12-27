@@ -327,6 +327,12 @@ final class ReaderPreferences {
             preferenceChangeKind.send(.structural)
         }
     }
+    var showChapterCommentLinks: Bool {
+        didSet {
+            userDefaults.set(showChapterCommentLinks, forKey: Keys.showChapterCommentLinks)
+            preferenceChangeKind.send(.structural)
+        }
+    }
     var colsPerScreen: ColsPerScreen {
         didSet {
             userDefaults.set(colsPerScreen.rawValue, forKey: Keys.colsPerScreen)
@@ -665,6 +671,7 @@ final class ReaderPreferences {
         static let removeParagraphIndents      = false
         static let collapseSpacerParagraphs    = false
         static let showStandardAO3Afterword    = false
+        static let showChapterCommentLinks     = true
         static let colsPerScreen               = ColsPerScreen.one
         static let autoOpenFindBarForFullTextSearch = true
         static let enableFullTextSearch        = true
@@ -778,6 +785,7 @@ final class ReaderPreferences {
         static let removeParagraphIndents      = "rp.removeParagraphIndents"
         static let collapseSpacerParagraphs    = "rp.collapseSpacerParagraphs"
         static let showStandardAO3Afterword    = "rp.showStandardAO3Afterword"
+        static let showChapterCommentLinks     = "rp.showChapterCommentLinks"
         static let colsPerScreen               = "rp.colsPerScreen"
         static let autoOpenFindBarForFullTextSearch = "rp.autoOpenFindBarForFullTextSearch"
         static let enableFullTextSearch        = "rp.enableFullTextSearch"
@@ -849,6 +857,9 @@ final class ReaderPreferences {
         showStandardAO3Afterword = ud.object(forKey: Keys.showStandardAO3Afterword) != nil
             ? ud.bool(forKey: Keys.showStandardAO3Afterword)
             : Defaults.showStandardAO3Afterword
+        showChapterCommentLinks = ud.object(forKey: Keys.showChapterCommentLinks) != nil
+            ? ud.bool(forKey: Keys.showChapterCommentLinks)
+            : Defaults.showChapterCommentLinks
         let rawCols = ud.integer(forKey: Keys.colsPerScreen).nonZero
         colsPerScreen = rawCols.flatMap(ColsPerScreen.init(rawValue:)) ?? Defaults.colsPerScreen
         autoOpenFindBarForFullTextSearch = ud.object(forKey: Keys.autoOpenFindBarForFullTextSearch) != nil
@@ -1033,6 +1044,7 @@ final class ReaderPreferences {
             || removeParagraphIndents != Defaults.removeParagraphIndents
             || collapseSpacerParagraphs != Defaults.collapseSpacerParagraphs
             || showStandardAO3Afterword != Defaults.showStandardAO3Afterword
+            || showChapterCommentLinks != Defaults.showChapterCommentLinks
             || colsPerScreen != Defaults.colsPerScreen
             || autoOpenFindBarForFullTextSearch != Defaults.autoOpenFindBarForFullTextSearch
             || defaultReadingMode != Defaults.defaultReadingMode
@@ -1089,6 +1101,7 @@ final class ReaderPreferences {
         removeParagraphIndents = Defaults.removeParagraphIndents
         collapseSpacerParagraphs = Defaults.collapseSpacerParagraphs
         showStandardAO3Afterword = Defaults.showStandardAO3Afterword
+        showChapterCommentLinks = Defaults.showChapterCommentLinks
         colsPerScreen          = Defaults.colsPerScreen
         autoOpenFindBarForFullTextSearch = Defaults.autoOpenFindBarForFullTextSearch
         defaultReadingMode    = Defaults.defaultReadingMode

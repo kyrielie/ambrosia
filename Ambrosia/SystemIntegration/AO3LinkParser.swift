@@ -16,6 +16,7 @@ enum AO3LinkParser {
     static let recognizedHosts: Set<String> = [
         "archiveofourown.org",
         "www.archiveofourown.org",
+        "download.archiveofourown.org",
         "insecure.archiveofourown.org",
         "secure.archiveofourown.org",
         "ao3.org",

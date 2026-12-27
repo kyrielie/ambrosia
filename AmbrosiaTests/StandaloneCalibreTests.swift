@@ -215,6 +215,53 @@ final class StandaloneCalibreTests: XCTestCase {
         XCTAssertEqual(searchResult3.bookIDs, [firstBook.id])
     }
 
+    func testFTSWriterRejectsEscapingBookPathsAndSymlinks() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ambrosia-fts-contain-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let rootDir = tempDir.appendingPathComponent("root")
+        let outsideDir = tempDir.appendingPathComponent("outside")
+        try FileManager.default.createDirectory(at: rootDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: outsideDir, withIntermediateDirectories: true)
+
+        let outsideEPUB = outsideDir.appendingPathComponent("secret.epub")
+        try Data("not-inside".utf8).write(to: outsideEPUB)
+
+        // Parent traversal must be rejected
+        XCTAssertNil(CalibreFTSWriter.resolveContainedEPUBURL(rootURL: rootDir, relativeBookPath: "../outside/secret.epub"))
+
+        // Symlink escaping root must be rejected
+        let symlinkEPUB = rootDir.appendingPathComponent("escape.epub")
+        try FileManager.default.createSymbolicLink(at: symlinkEPUB, withDestinationURL: outsideEPUB)
+        XCTAssertNil(CalibreFTSWriter.resolveContainedEPUBURL(rootURL: rootDir, relativeBookPath: "escape.epub"))
+
+        // Valid contained EPUB must resolve
+        let validEPUB = rootDir.appendingPathComponent("inside.epub")
+        try Data("inside".utf8).write(to: validEPUB)
+        let resolved = CalibreFTSWriter.resolveContainedEPUBURL(rootURL: rootDir, relativeBookPath: "inside.epub")
+        XCTAssertEqual(resolved?.lastPathComponent, "inside.epub")
+    }
+
+    func testFTSWriterPreservesExistingJournalMode() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ambrosia-fts-journal-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        _ = try CalibreLibraryCreator.createEmptyLibrary(at: tempDir, overwrite: true)
+        let ftsURL = tempDir.appendingPathComponent("full-text-search.db")
+        let preConn = try Connection(ftsURL.path)
+        try preConn.execute("PRAGMA journal_mode = DELETE;")
+
+        _ = try CalibreFTSWriter.indexLibrary(at: tempDir)
+
+        let checkConn = try Connection(ftsURL.path, readonly: true)
+        let mode = (try checkConn.scalar("PRAGMA journal_mode;") as? String)?.lowercased()
+        XCTAssertEqual(mode, "delete")
+    }
+
     // MARK: - Synthetic EPUB Helper
 
     private struct SyntheticEPUBSpec {

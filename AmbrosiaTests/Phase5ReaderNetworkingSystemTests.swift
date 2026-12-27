@@ -92,6 +92,20 @@ final class Phase5ReaderNetworkingSystemTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: dest), Data("v2".utf8))
     }
 
+    func testInstallStagedEPUBPreservesDestinationWhenSourceMissing() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ambrosia-p5-preserve-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let dest = dir.appendingPathComponent("existing.epub")
+        try Data("original-epub".utf8).write(to: dest)
+        let missingTemp = dir.appendingPathComponent(".does-not-exist.tmp.epub")
+
+        XCTAssertThrowsError(try AO3OmnibusBuilder.installStagedEPUB(from: missingTemp, to: dest))
+        XCTAssertEqual(try Data(contentsOf: dest), Data("original-epub".utf8))
+    }
+
     // MARK: - P6-03: Settings bundle validation
 
     @MainActor

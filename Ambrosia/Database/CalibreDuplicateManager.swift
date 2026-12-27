@@ -183,7 +183,7 @@ enum CalibreDuplicateManager {
     /// Formats a safe Calibre command to remove the superseded duplicate IDs.
     ///
     /// Example:
-    /// `"/Applications/calibre.app/Contents/MacOS/calibredb" remove 1042 1089`
+    /// `'/Applications/calibre.app/Contents/MacOS/calibredb' remove 1042 1089`
     static func calibrePruneCLICommand(
         loserIDs: [Int],
         calibreBinaryPath: String = "/Applications/calibre.app/Contents/MacOS/calibredb",
@@ -191,12 +191,16 @@ enum CalibreDuplicateManager {
     ) -> String {
         guard !loserIDs.isEmpty else { return "" }
         let idArgs = loserIDs.sorted().map(String.init).joined(separator: " ")
-        var command = "\"\(calibreBinaryPath)\""
+        var command = posixShellQuote(calibreBinaryPath)
         if let libraryPath, !libraryPath.isEmpty {
-            command += " --with-library \"\(libraryPath)\""
+            command += " --with-library \(posixShellQuote(libraryPath))"
         }
         command += " remove \(idArgs)"
         return command
+    }
+
+    private static func posixShellQuote(_ value: String) -> String {
+        "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
     /// Formats a search query string to paste directly into Calibre's search bar.

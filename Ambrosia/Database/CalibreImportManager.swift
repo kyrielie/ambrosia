@@ -110,7 +110,6 @@ enum CalibreImportManager {
                                 metaDB: metaDB
                             )
                         }
-                        try? await metaDB.markBookAnnotationsNeedsReanchor(calibreID: matched.calibreID)
                     }
                     try await updateExistingBook(
                         incomingURL: item.incoming.url,
@@ -119,6 +118,9 @@ enum CalibreImportManager {
                         mode: mode,
                         calibredbURL: calibredbURL
                     )
+                    if matched.annotationCount > 0, let metaDB = session.metaDB {
+                        try? await metaDB.markBookAnnotationsNeedsReanchor(calibreID: matched.calibreID)
+                    }
                     try? await session.metaDB?.invalidateAO3Metadata(for: matched.calibreID)
                     updatedIDs.append(matched.calibreID)
                 }
@@ -229,53 +231,79 @@ enum CalibreImportManager {
             } else {
                 destinationURL = try copyIntoStandaloneFolderIfNeeded(sourceURL: incomingURL, rootURL: rootURL)
             }
+            var backupURL: URL?
+            var didCreateDestination = false
+            defer {
+                if let backupURL {
+                    try? fm.removeItem(at: backupURL)
+                }
+            }
             if destinationURL.standardizedFileURL != incomingURL.standardizedFileURL {
-                let stagedURL = destinationURL.deletingLastPathComponent()
+                let parentDir = destinationURL.deletingLastPathComponent()
+                let stagedURL = parentDir
                     .appendingPathComponent(".\(UUID().uuidString)-\(destinationURL.lastPathComponent)")
                 defer { try? fm.removeItem(at: stagedURL) }
                 try fm.copyItem(at: incomingURL, to: stagedURL)
                 if fm.fileExists(atPath: destinationURL.path) {
+                    let rollbackBackup = parentDir
+                        .appendingPathComponent(".\(UUID().uuidString)-backup-\(destinationURL.lastPathComponent)")
+                    try fm.copyItem(at: destinationURL, to: rollbackBackup)
+                    backupURL = rollbackBackup
                     _ = try fm.replaceItemAt(destinationURL, withItemAt: stagedURL)
                 } else {
                     try fm.moveItem(at: stagedURL, to: destinationURL)
+                    didCreateDestination = true
                 }
             }
 
-            let newSize = fileSize(of: destinationURL)
-            let isoFormatter = ISO8601DateFormatter()
-            isoFormatter.formatOptions = [.withInternetDateTime, .withDashSeparatorInDate, .withColonSeparatorInTime]
-            let nowStr = isoFormatter.string(from: Date())
+            do {
+                let newSize = fileSize(of: destinationURL)
+                let isoFormatter = ISO8601DateFormatter()
+                isoFormatter.formatOptions = [.withInternetDateTime, .withDashSeparatorInDate, .withColonSeparatorInTime]
+                let nowStr = isoFormatter.string(from: Date())
 
-            let conn = try Connection(dbURL.path)
-            conn.busyTimeout = 5.0
-            CalibreFunctions.register(on: conn)
-            try conn.execute("PRAGMA foreign_keys = ON;")
-            let relPath = relativePath(of: destinationURL, from: rootURL)
-            let fileStem = destinationURL.deletingPathExtension().lastPathComponent
-            try conn.transaction {
-                if targetBook.epubURL == nil {
+                let conn = try Connection(dbURL.path)
+                conn.busyTimeout = 5.0
+                CalibreFunctions.register(on: conn)
+                try conn.execute("PRAGMA foreign_keys = ON;")
+                let relPath = relativePath(of: destinationURL, from: rootURL)
+                let fileStem = destinationURL.deletingPathExtension().lastPathComponent
+                try conn.transaction {
+                    if targetBook.epubURL == nil {
+                        try conn.run(
+                            "UPDATE books SET path = ?, last_modified = ? WHERE id = ?",
+                            relPath,
+                            nowStr,
+                            targetBook.calibreID
+                        )
+                    } else {
+                        try conn.run("UPDATE books SET last_modified = ? WHERE id = ?", nowStr, targetBook.calibreID)
+                    }
                     try conn.run(
-                        "UPDATE books SET path = ?, last_modified = ? WHERE id = ?",
-                        relPath,
-                        nowStr,
+                        "UPDATE data SET uncompressed_size = ? WHERE book = ? AND format = 'EPUB'",
+                        newSize,
                         targetBook.calibreID
                     )
-                } else {
-                    try conn.run("UPDATE books SET last_modified = ? WHERE id = ?", nowStr, targetBook.calibreID)
+                    if conn.changes == 0 {
+                        try conn.run(
+                            "INSERT INTO data (book, format, uncompressed_size, name) VALUES (?, 'EPUB', ?, ?)",
+                            targetBook.calibreID,
+                            newSize,
+                            fileStem
+                        )
+                    }
                 }
-                try conn.run(
-                    "UPDATE data SET uncompressed_size = ? WHERE book = ? AND format = 'EPUB'",
-                    newSize,
-                    targetBook.calibreID
-                )
-                if conn.changes == 0 {
-                    try conn.run(
-                        "INSERT INTO data (book, format, uncompressed_size, name) VALUES (?, 'EPUB', ?, ?)",
-                        targetBook.calibreID,
-                        newSize,
-                        fileStem
-                    )
+            } catch {
+                if let backupURL, fm.fileExists(atPath: backupURL.path) {
+                    if fm.fileExists(atPath: destinationURL.path) {
+                        _ = try? fm.replaceItemAt(destinationURL, withItemAt: backupURL)
+                    } else {
+                        try? fm.moveItem(at: backupURL, to: destinationURL)
+                    }
+                } else if didCreateDestination {
+                    try? fm.removeItem(at: destinationURL)
                 }
+                throw error
             }
         }.value
     }

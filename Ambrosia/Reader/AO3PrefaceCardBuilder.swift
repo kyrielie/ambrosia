@@ -45,10 +45,10 @@ enum AO3PrefaceCardBuilder {
             rows.append(tagRow(label: "Fandom", tags: record.fandoms, isWide: true))
         }
         if !record.relationships.isEmpty {
-            rows.append(tagRow(label: "Relationship", tags: record.relationships, isWide: true))
+            rows.append(tagRow(label: "Relationships", tags: record.relationships, isWide: true))
         }
         if !record.characters.isEmpty {
-            rows.append(tagRow(label: "Character", tags: record.characters, isWide: true))
+            rows.append(tagRow(label: "Characters", tags: record.characters, isWide: true))
         }
         if !record.additionalTags.isEmpty {
             rows.append(tagRow(label: "Additional Tags", tags: record.additionalTags, isWide: true))

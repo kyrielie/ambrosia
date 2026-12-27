@@ -162,6 +162,11 @@ actor AmbrosiaMetaDB {
     /// Scans the production libraries directory and cleans up any orphaned database directories
     /// that were created by tests or belong to non-existent temporary libraries.
     static func pruneStaleTestDatabases(force: Bool = false) {
+        // Release builds must never delete unregistered directories under libraries/.
+        #if !DEBUG
+        _ = force
+        return
+        #else
         guard !AppEnvironment.isRunningTests || force else { return }
         guard let base = try? librariesBaseDirectory() else { return }
         let fm = FileManager.default
@@ -189,9 +194,6 @@ actor AmbrosiaMetaDB {
 
             // Only prune confirmed test-library databases; never delete unregistered
             // user databases on transient read-only open errors or moved local folders.
-            #if !DEBUG
-            let shouldPrune = false
-            #else
             let shouldPrune: Bool = autoreleasepool {
                 guard let db = try? Connection(dbFile.path, readonly: true) else {
                     return false
@@ -215,12 +217,12 @@ actor AmbrosiaMetaDB {
                 }
                 return false
             }
-            #endif
 
             if shouldPrune {
                 try? fm.removeItem(at: dir)
             }
         }
+        #endif
     }
 
     func clearAO3TagSynonymCacheAndReloadSeeds() throws {

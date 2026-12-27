@@ -44,6 +44,7 @@ extension EPUBParser {
         collapseSpacerParagraphs: Bool = false,
         ao3Order: AO3WorkLayoutOrder = .ao3Web,
         hideStandardAO3Afterword: Bool = false,
+        showChapterCommentLinks: Bool = true,
         archive preopenedArchive: Archive? = nil
     ) throws -> String {
         let archive = try preopenedArchive ?? openArchive()
@@ -63,6 +64,7 @@ extension EPUBParser {
             collapseSpacerParagraphs: collapseSpacerParagraphs,
             ao3Order: ao3Order,
             hideStandardAO3Afterword: hideStandardAO3Afterword,
+            showChapterCommentLinks: showChapterCommentLinks,
             ao3Record: ao3Record,
             seriesNavigation: seriesNavigation
         )
@@ -118,7 +120,8 @@ extension EPUBParser {
         removeParagraphIndents: Bool = false,
         collapseSpacerParagraphs: Bool = false,
         ao3Order: AO3WorkLayoutOrder = .ao3Web,
-        hideStandardAO3Afterword: Bool = false
+        hideStandardAO3Afterword: Bool = false,
+        showChapterCommentLinks: Bool = true
     ) throws -> String {
         let archive = try openArchive()
 
@@ -158,6 +161,7 @@ extension EPUBParser {
                 collapseSpacerParagraphs: collapseSpacerParagraphs,
                 ao3Order: ao3Order,
                 hideStandardAO3Afterword: hideStandardAO3Afterword,
+                showChapterCommentLinks: showChapterCommentLinks,
                 ao3Record: ao3Record,
                 seriesNavigation: resolvedSeriesNav
             )
@@ -207,7 +211,8 @@ extension EPUBParser {
         removeParagraphIndents: Bool = false,
         collapseSpacerParagraphs: Bool = false,
         ao3Order: AO3WorkLayoutOrder = .ao3Web,
-        hideStandardAO3Afterword: Bool = false
+        hideStandardAO3Afterword: Bool = false,
+        showChapterCommentLinks: Bool = true
     ) throws -> String {
         let merged = try mergedBodySections(
             ao3Record: ao3Record,
@@ -216,7 +221,8 @@ extension EPUBParser {
             removeParagraphIndents: removeParagraphIndents,
             collapseSpacerParagraphs: collapseSpacerParagraphs,
             ao3Order: ao3Order,
-            hideStandardAO3Afterword: hideStandardAO3Afterword
+            hideStandardAO3Afterword: hideStandardAO3Afterword,
+            showChapterCommentLinks: showChapterCommentLinks
         )
 
         // Build a full document with a valid lang attribute so WebKit loads
@@ -357,6 +363,7 @@ extension EPUBParser {
         collapseSpacerParagraphs: Bool = false,
         ao3Order: AO3WorkLayoutOrder = .ao3Web,
         hideStandardAO3Afterword: Bool = false,
+        showChapterCommentLinks: Bool = true,
         ao3Record: AO3MetadataRecord? = nil,
         seriesNavigation: [AO3SeriesNavigationEntry] = []
     ) -> String {
@@ -379,6 +386,7 @@ extension EPUBParser {
                 collapseSpacerParagraphs: collapseSpacerParagraphs,
                 ao3Order: ao3Order,
                 hideStandardAO3Afterword: hideStandardAO3Afterword,
+                showChapterCommentLinks: showChapterCommentLinks,
                 ao3Record: ao3Record,
                 seriesNavigation: seriesNavigation
             )
@@ -421,6 +429,7 @@ extension EPUBParser {
         collapseSpacerParagraphs: Bool = false,
         ao3Order: AO3WorkLayoutOrder = .ao3Web,
         hideStandardAO3Afterword: Bool = false,
+        showChapterCommentLinks: Bool = true,
         ao3Record: AO3MetadataRecord? = nil,
         seriesNavigation: [AO3SeriesNavigationEntry] = []
     ) -> String {
@@ -440,6 +449,7 @@ extension EPUBParser {
                 collapseSpacerParagraphs: collapseSpacerParagraphs,
                 ao3Order: ao3Order,
                 hideStandardAO3Afterword: hideStandardAO3Afterword,
+                showChapterCommentLinks: showChapterCommentLinks,
                 ao3Record: ao3Record,
                 seriesNavigation: seriesNavigation
             )
@@ -457,6 +467,7 @@ extension EPUBParser {
         let collapseSpacerParagraphs: Bool
         let ao3Order: AO3WorkLayoutOrder
         let hideStandardAO3Afterword: Bool
+        let showChapterCommentLinks: Bool
         let ao3Record: AO3MetadataRecord?
         let seriesNavigation: [AO3SeriesNavigationEntry]
 
@@ -466,6 +477,7 @@ extension EPUBParser {
             collapseSpacerParagraphs: Bool = false,
             ao3Order: AO3WorkLayoutOrder = .ao3Web,
             hideStandardAO3Afterword: Bool = false,
+            showChapterCommentLinks: Bool = true,
             ao3Record: AO3MetadataRecord? = nil,
             seriesNavigation: [AO3SeriesNavigationEntry] = []
         ) {
@@ -474,9 +486,32 @@ extension EPUBParser {
             self.collapseSpacerParagraphs = collapseSpacerParagraphs
             self.ao3Order = ao3Order
             self.hideStandardAO3Afterword = hideStandardAO3Afterword
+            self.showChapterCommentLinks = showChapterCommentLinks
             self.ao3Record = ao3Record
             self.seriesNavigation = seriesNavigation
         }
+    }
+
+    /// Normalizes an AO3 chapter href (`/works/<workID>/chapters/<chapterID>`)
+    /// into a canonical `#comments` URL for per-chapter comment boxes.
+    static func chapterCommentURL(fromHref rawHref: String?) -> String? {
+        guard let raw = rawHref?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !raw.isEmpty,
+              let url = URL(string: raw),
+              let host = url.host,
+              AO3LinkParser.isAO3Host(host) else {
+            return nil
+        }
+        let pattern = #"/works/(\d+)/chapters/(\d+)"#
+        guard let regex = try? NSRegularExpression(pattern: pattern),
+              let match = regex.firstMatch(in: url.path, range: NSRange(url.path.startIndex..., in: url.path)),
+              let workRange = Range(match.range(at: 1), in: url.path),
+              let chapterRange = Range(match.range(at: 2), in: url.path) else {
+            return nil
+        }
+        let workID = url.path[workRange]
+        let chapterID = url.path[chapterRange]
+        return "https://archiveofourown.org/works/\(workID)/chapters/\(chapterID)?show_comments=true#comments"
     }
 
     /// Shared DOM cleanup and AO3 preface/afterword formatting used by both paginated and scroll rendering.
@@ -494,7 +529,45 @@ extension EPUBParser {
             formatAO3PrefaceCardDOM(in: doc, order: options.ao3Order)
         } else {
             _ = replaceAO3TitlePageDOM(in: doc, order: options.ao3Order)
+            if options.showChapterCommentLinks {
+                injectChapterCommentBoxDOM(in: doc)
+            }
         }
+    }
+
+    /// Appends a per-chapter AO3 comment box at the end of a chapter spine item
+    /// when the chapter heading links to an AO3 `/works/<id>/chapters/<cid>` URL.
+    private static func injectChapterCommentBoxDOM(in doc: Document) {
+        guard let body = doc.body() else { return }
+        if (try? body.select(".ao3-chapter-comment-box, .ao3ChapterCommentBox").first()) != nil {
+            return
+        }
+        if (try? body.select("#preface, #afterword").first()) != nil {
+            return
+        }
+        guard let links = try? body.select("h1 a[href], h2 a[href], h3 a[href], .heading a[href], .meta a[href]") else {
+            return
+        }
+        var foundURL: String?
+        var chapterNumber: String?
+        for link in links.array() {
+            guard let href = try? link.attr("href"),
+                  let commentURL = chapterCommentURL(fromHref: href) else {
+                continue
+            }
+            foundURL = commentURL
+            let headingText = (try? link.parent()?.text()) ?? (try? link.text()) ?? ""
+            if let numRegex = try? NSRegularExpression(pattern: #"(?i)\bchapter\s+(\d+)\b"#),
+               let match = numRegex.firstMatch(in: headingText, range: NSRange(headingText.startIndex..., in: headingText)),
+               let numRange = Range(match.range(at: 1), in: headingText) {
+                chapterNumber = String(headingText[numRange])
+            }
+            break
+        }
+        guard let commentURL = foundURL else { return }
+        let label = chapterNumber.map { "Leave a comment on Chapter \($0)" } ?? "Leave a comment on this chapter"
+        let boxHTML = "<div class=\"ao3-chapter-comment-box\"><a href=\"\(xmlEscape(commentURL))\">\(xmlEscape(label))</a></div>"
+        _ = try? body.append(boxHTML)
     }
 
     /// Normalizes non-AO3 generated EPUB frontmatter (FanFicFare, FicLab, FicHub, Nectar `dl.tags-dl`,
@@ -981,53 +1054,34 @@ extension EPUBParser {
         return result
     }
 
-    /// Fallback sanitisation using regular expressions if SwiftSoup parsing fails on severely malformed markup.
-    private static func fallbackSanitise(
+    /// Fail-closed fallback when SwiftSoup parsing fails on severely malformed markup.
+    /// Never passes untrusted raw HTML into WKWebView via regex sanitisation.
+    static func fallbackSanitise(
         _ xhtml: String,
         userCSS: String,
         spineIndex: Int,
         isFirstSpineItem: Bool,
         removeParagraphIndents: Bool
     ) -> String {
-        var html = xhtml
-        let regexes = [
-            #"(?i)<link[^>]+stylesheet[^>]*/?>|<link[^>]+rel\s*=\s*["']stylesheet["'][^>]*/?>"#,
-            #"(?i)<style[^>]*>[\s\S]*?</style>"#,
-            #"(?i)<script[^>]*>[\s\S]*?</script>"#,
-            #"(?i)<script[^>]*/?>"#,
-            #"(?i)<(?:iframe|object|embed|form|noscript|template)[^>]*>[\s\S]*?</(?:iframe|object|embed|form|noscript|template)>"#,
-            #"(?i)<(?:iframe|object|embed|base|form)[^>]*/?>"#,
-            #"(?i)<meta[^>]+http-equiv[^>]*>"#,
-            #"(?i)\s+style\s*=\s*"[^"]*""#,
-            #"(?i)\s+style\s*=\s*'[^']*'"#,
-            #"(?i)\s+(?:on[a-z]+|srcdoc)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)"#,
-            #"(?i)\s+(?:href|src|xlink:href|action|formaction|data)\s*=\s*"\s*(?:javascript|vbscript|data):[^"]*""#,
-            #"(?i)\s+(?:href|src|xlink:href|action|formaction|data)\s*=\s*'\s*(?:javascript|vbscript|data):[^']*'"#
-        ]
-        for pattern in regexes {
-            html = html.replacingOccurrences(of: pattern, with: "", options: .regularExpression)
-        }
-
-        html = applyFallbackBodyTransforms(
-            html,
-            isFirstSpineItem: isFirstSpineItem,
-            removeParagraphIndents: removeParagraphIndents
-        )
-
-        let injection = """
+        _ = xhtml
+        _ = isFirstSpineItem
+        _ = removeParagraphIndents
+        let notice = "This chapter could not be safely rendered because its HTML markup is malformed."
+        return """
+        <!DOCTYPE html>
+        <html>
+        <head>
+        <meta charset="utf-8">
         <style>
         \(userCSS)
         </style>
         <script>window.currentSpineIndex = \(spineIndex);</script>
+        </head>
+        <body>
+        <p class="ambrosia-fallback-notice">\(notice)</p>
+        </body>
+        </html>
         """
-        if let range = html.range(of: "</head>", options: .caseInsensitive) {
-            html.insert(contentsOf: injection, at: range.lowerBound)
-        } else if let range = html.range(of: "<body", options: .caseInsensitive) {
-            html.insert(contentsOf: "<head>\(injection)</head>", at: range.lowerBound)
-        } else {
-            html = "<head>\(injection)</head>" + html
-        }
-        return html
     }
 
     /// Fallback body extraction using regular expressions if SwiftSoup parsing fails.

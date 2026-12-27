@@ -41,7 +41,8 @@ extension ReaderViewController {
                 removeParagraphIndents: Bool,
                 collapseSpacerParagraphs: Bool,
                 ao3Order: AO3WorkLayoutOrder,
-                hideStandardAO3Afterword: Bool
+                hideStandardAO3Afterword: Bool,
+                showChapterCommentLinks: Bool
             )? in
                 guard let self, !self.isTornDown else { return nil }
                 let prefs = ReaderPreferences.shared
@@ -53,7 +54,8 @@ extension ReaderViewController {
                     removeParagraphIndents: prefs.removeParagraphIndents,
                     collapseSpacerParagraphs: prefs.collapseSpacerParagraphs,
                     ao3Order: prefs.ao3WorkLayoutOrder,
-                    hideStandardAO3Afterword: !prefs.showStandardAO3Afterword
+                    hideStandardAO3Afterword: !prefs.showStandardAO3Afterword,
+                    showChapterCommentLinks: prefs.showChapterCommentLinks
                 )
             }
             guard let renderSnapshot, !renderSnapshot.isTornDown, !Task.isCancelled else { return }
@@ -69,7 +71,8 @@ extension ReaderViewController {
                     removeParagraphIndents: renderSnapshot.removeParagraphIndents,
                     collapseSpacerParagraphs: renderSnapshot.collapseSpacerParagraphs,
                     ao3Order: renderSnapshot.ao3Order,
-                    hideStandardAO3Afterword: renderSnapshot.hideStandardAO3Afterword
+                    hideStandardAO3Afterword: renderSnapshot.hideStandardAO3Afterword,
+                    showChapterCommentLinks: renderSnapshot.showChapterCommentLinks
                 )
             } else {
                 prebuiltScrollHTML = ""
@@ -253,7 +256,8 @@ extension ReaderViewController {
             removeParagraphIndents: prefs.removeParagraphIndents,
             collapseSpacerParagraphs: prefs.collapseSpacerParagraphs,
             ao3Order: prefs.ao3WorkLayoutOrder,
-            hideStandardAO3Afterword: !prefs.showStandardAO3Afterword
+            hideStandardAO3Afterword: !prefs.showStandardAO3Afterword,
+            showChapterCommentLinks: prefs.showChapterCommentLinks
         )
     }
 
@@ -267,7 +271,8 @@ extension ReaderViewController {
         removeParagraphIndents: Bool,
         collapseSpacerParagraphs: Bool,
         ao3Order: AO3WorkLayoutOrder,
-        hideStandardAO3Afterword: Bool
+        hideStandardAO3Afterword: Bool,
+        showChapterCommentLinks: Bool = true
     ) throws -> String {
         try Task.checkCancellation()
         guard case .series(let series) = target else {
@@ -278,7 +283,8 @@ extension ReaderViewController {
                 removeParagraphIndents: removeParagraphIndents,
                 collapseSpacerParagraphs: collapseSpacerParagraphs,
                 ao3Order: ao3Order,
-                hideStandardAO3Afterword: hideStandardAO3Afterword
+                hideStandardAO3Afterword: hideStandardAO3Afterword,
+                showChapterCommentLinks: showChapterCommentLinks
             )
         }
 
@@ -301,7 +307,8 @@ extension ReaderViewController {
                 removeParagraphIndents: removeParagraphIndents,
                 collapseSpacerParagraphs: collapseSpacerParagraphs,
                 ao3Order: ao3Order,
-                hideStandardAO3Afterword: hideStandardAO3Afterword
+                hideStandardAO3Afterword: hideStandardAO3Afterword,
+                showChapterCommentLinks: showChapterCommentLinks
             )
             let wrappedWorkHTML = """
             <div class="ambrosia-work" data-work-calibre-id="\(work.id)">
@@ -363,6 +370,7 @@ extension ReaderViewController {
         let collapseSpacers = prefs.collapseSpacerParagraphs
         let ao3Order = prefs.ao3WorkLayoutOrder
         let hideAfterword = !prefs.showStandardAO3Afterword
+        let showChapterCommentLinks = prefs.showChapterCommentLinks
 
         renderGeneration &+= 1
         let generation = renderGeneration
@@ -378,7 +386,8 @@ extension ReaderViewController {
                     removeParagraphIndents: removeIndents,
                     collapseSpacerParagraphs: collapseSpacers,
                     ao3Order: ao3Order,
-                    hideStandardAO3Afterword: hideAfterword
+                    hideStandardAO3Afterword: hideAfterword,
+                    showChapterCommentLinks: showChapterCommentLinks
                 )
                 guard !Task.isCancelled else { return }
                 await MainActor.run { [weak self] in
@@ -494,6 +503,7 @@ extension ReaderViewController {
         let collapseSpacers = prefs.collapseSpacerParagraphs
         let ao3Order = prefs.ao3WorkLayoutOrder
         let hideAfterword = !prefs.showStandardAO3Afterword
+        let showChapterCommentLinks = prefs.showChapterCommentLinks
         let colsPerScreen = prefs.colsPerScreen
         let imageBase = workImageBaseURLs.indices.contains(ref.workIndex) ? workImageBaseURLs[ref.workIndex] : nil
 
@@ -516,6 +526,7 @@ extension ReaderViewController {
                         collapseSpacerParagraphs: collapseSpacers,
                         ao3Order: ao3Order,
                         hideStandardAO3Afterword: hideAfterword,
+                        showChapterCommentLinks: showChapterCommentLinks,
                         archive: archive
                     )
                 }

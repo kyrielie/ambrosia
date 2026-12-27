@@ -163,7 +163,7 @@ extension ReaderPreferences {
             );
             color: inherit;
             border-radius: 0.15em;
-            padding: min(0.1em, max(0em, (var(--ambrosia-line-height, 1.4) - 1.2) * 0.5em)) 0.05em;
+            padding: min(0.1em, max(0em, (var(--ambrosia-line-height, 1.4) - 1.2) * 0.5em)) 0;
             -webkit-box-decoration-break: clone;
             box-decoration-break: clone;
             line-height: inherit;
@@ -493,6 +493,18 @@ extension ReaderPreferences {
 
         .ao3-series-nav-link:hover {
             text-decoration: underline;
+        }
+        .ao3-chapter-comment-box {
+            margin: 1.5em 0 0.75em 0;
+            padding: 0.55em 0.85em;
+            background-color: rgba(127, 127, 127, 0.08);
+            border-radius: 0.4em;
+            font-size: 0.9em;
+            text-align: center;
+        }
+        .ao3-chapter-comment-box a {
+            font-weight: 500;
+            pointer-events: auto;
         }
 
         /* In grouped reading, the next work begins with a clear separator.

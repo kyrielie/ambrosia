@@ -57,14 +57,66 @@ extension EPUBParser {
                 withIntermediateDirectories: true
             )
             if FileManager.default.fileExists(atPath: dest.path) {
-                cumulativeBytes += entry.uncompressedSize
+                let existingSize = (try? FileManager.default.attributesOfItem(atPath: dest.path)[.size] as? NSNumber)?.uint64Value
+                    ?? entry.uncompressedSize
+                cumulativeBytes += existingSize
                 continue
             }
-            _ = try archive.extract(entry, to: dest)
-            cumulativeBytes += entry.uncompressedSize
+            guard let written = try extractImageEntryStreaming(
+                entry,
+                from: archive,
+                to: dest,
+                maxSingleBytes: maxSingleImageBytes,
+                remainingBookBytes: maxBookImagesBytes - cumulativeBytes
+            ) else {
+                continue
+            }
+            cumulativeBytes += written
         }
         FileManager.default.createFile(atPath: sentinelURL.path, contents: Data())
         return tmp
+    }
+
+    private enum ImageExtractionLimitError: Error {
+        case exceededLimit
+    }
+
+    /// Streams an image entry to disk while enforcing per-file and remaining-book byte caps
+    /// on actual decompressed bytes rather than trusting ZIP header `uncompressedSize`.
+    private static func extractImageEntryStreaming(
+        _ entry: Entry,
+        from archive: Archive,
+        to destinationURL: URL,
+        maxSingleBytes: UInt64,
+        remainingBookBytes: UInt64
+    ) throws -> UInt64? {
+        let fm = FileManager.default
+        let maxAllowed = min(maxSingleBytes, remainingBookBytes)
+        guard fm.createFile(atPath: destinationURL.path, contents: nil) else {
+            return nil
+        }
+        let handle = try FileHandle(forWritingTo: destinationURL)
+        var writtenBytes: UInt64 = 0
+        do {
+            _ = try archive.extract(entry) { chunk in
+                let chunkSize = UInt64(chunk.count)
+                if chunkSize > maxAllowed || writtenBytes > maxAllowed - chunkSize {
+                    throw ImageExtractionLimitError.exceededLimit
+                }
+                try handle.write(contentsOf: chunk)
+                writtenBytes += chunkSize
+            }
+            try handle.close()
+            return writtenBytes
+        } catch ImageExtractionLimitError.exceededLimit {
+            try? handle.close()
+            try? fm.removeItem(at: destinationURL)
+            return nil
+        } catch {
+            try? handle.close()
+            try? fm.removeItem(at: destinationURL)
+            throw error
+        }
     }
 
     /// Rewrites `<img src="...">` and `<image xlink:href="...">` references to

@@ -25,8 +25,9 @@ struct AnnotationExportManager {
 
     /// Build the CSV string from an array of `AnnotationExportRow` values.
     ///
-    /// Columns: Book Title, Authors, Type (Highlight / Bookmark), Selected
-    /// Text, Note, Color, Spine Index, Created Date.
+    /// Columns (12): Book Title, Authors, Type (Highlight / Bookmark),
+    /// Chapter Title, Selected Text, Note, Color, Has Highlight, Original Text,
+    /// Replacement Text, Spine Index, Created Date.
     static func exportToCSV(rows: [AnnotationExportRow]) -> String {
         let header = [
             "Book Title", "Authors", "Type", "Chapter Title", "Selected Text",

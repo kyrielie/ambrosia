@@ -536,10 +536,21 @@ enum AO3OmnibusBuilder {
             do {
                 _ = try fm.replaceItemAt(destinationURL, withItemAt: tempURL)
             } catch {
-                // Fallback for cross-volume or filesystem-restricted destinations
-                try fm.removeItem(at: destinationURL)
-                try fm.copyItem(at: tempURL, to: destinationURL)
-                try? fm.removeItem(at: tempURL)
+                // Non-destructive fallback for cross-volume or filesystem-restricted destinations:
+                // move the existing file to a sibling backup first and restore it if copying fails.
+                let backupURL = destinationURL.deletingLastPathComponent()
+                    .appendingPathComponent(".\(UUID().uuidString)-backup-\(destinationURL.lastPathComponent)")
+                try fm.moveItem(at: destinationURL, to: backupURL)
+                do {
+                    try fm.copyItem(at: tempURL, to: destinationURL)
+                    try? fm.removeItem(at: backupURL)
+                    try? fm.removeItem(at: tempURL)
+                } catch {
+                    if !fm.fileExists(atPath: destinationURL.path) {
+                        try? fm.moveItem(at: backupURL, to: destinationURL)
+                    }
+                    throw error
+                }
             }
         } else {
             do {

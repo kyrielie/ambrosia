@@ -28,8 +28,47 @@ actor WidgetLoopbackServer {
         serverTask != nil && httpServer != nil
     }
 
+    /// Validates loopback `Origin` and `Host` headers against cross-origin browser requests
+    /// and DNS rebinding. Missing or non-loopback `Host` headers are rejected with 403.
+    static func validateLoopbackHeaders(
+        origin: String?,
+        host: String?,
+        listenPort: UInt16 = WidgetLoopbackServer.port
+    ) -> HTTPStatusCode? {
+        if let origin, !origin.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return .forbidden
+        }
+        guard let host else {
+            return .forbidden
+        }
+        let normalizedHost = host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let allowedHosts: Set<String> = [
+            "127.0.0.1:\(listenPort)",
+            "localhost:\(listenPort)",
+            "127.0.0.1",
+            "localhost"
+        ]
+        if !allowedHosts.contains(normalizedHost) {
+            return .forbidden
+        }
+        return nil
+    }
+
+    /// Rejects declared `Content-Length` headers exceeding `maxActionBodyBytes` before reading body data.
+    static func validateActionContentLength(_ contentLengthHeader: String?) -> HTTPStatusCode? {
+        guard let raw = contentLengthHeader?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !raw.isEmpty,
+              let declaredBytes = Int(raw) else {
+            return nil
+        }
+        if declaredBytes > maxActionBodyBytes {
+            return HTTPStatusCode(413, phrase: "Payload Too Large")
+        }
+        return nil
+    }
+
     /// Validates `POST /widget-action` headers and payload size against cross-origin
-    /// browser requests, non-loopback `Host` headers, non-JSON content types, and oversized bodies.
+    /// browser requests, missing/non-loopback `Host` headers, non-JSON content types, and oversized bodies.
     /// Returns `nil` when valid, or the HTTP error status code to return.
     static func validateActionRequest(
         origin: String?,
@@ -38,20 +77,8 @@ actor WidgetLoopbackServer {
         bodyCount: Int,
         listenPort: UInt16 = WidgetLoopbackServer.port
     ) -> HTTPStatusCode? {
-        if let origin, !origin.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return .forbidden
-        }
-        if let host {
-            let normalizedHost = host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            let allowedHosts: Set<String> = [
-                "127.0.0.1:\(listenPort)",
-                "localhost:\(listenPort)",
-                "127.0.0.1",
-                "localhost"
-            ]
-            if !allowedHosts.contains(normalizedHost) {
-                return .forbidden
-            }
+        if let rejected = validateLoopbackHeaders(origin: origin, host: host, listenPort: listenPort) {
+            return rejected
         }
         let normalizedContentType = contentType?
             .split(separator: ";", maxSplits: 1)
@@ -96,7 +123,17 @@ actor WidgetLoopbackServer {
         httpServer = server
 
         serverTask = Task(priority: .utility) { [weak self] in
-            await server.appendRoute("GET /widget-snapshot.json") { [weak self] _ in
+            await server.appendRoute("GET /widget-snapshot.json") { [weak self] request in
+                if let rejectedStatus = Self.validateLoopbackHeaders(
+                    origin: request.headers[HTTPHeader("Origin")],
+                    host: request.headers[HTTPHeader("Host")],
+                    listenPort: port
+                ) {
+                    return HTTPResponse(
+                        statusCode: rejectedStatus,
+                        headers: [HTTPHeader("Cache-Control"): "no-store"]
+                    )
+                }
                 guard let json = await self?.currentPayload() else {
                     return HTTPResponse(
                         statusCode: .notFound,
@@ -116,6 +153,16 @@ actor WidgetLoopbackServer {
                 guard let self else {
                     return HTTPResponse(
                         statusCode: .serviceUnavailable,
+                        headers: [HTTPHeader("Cache-Control"): "no-store"]
+                    )
+                }
+                if let rejectedStatus = Self.validateLoopbackHeaders(
+                    origin: request.headers[HTTPHeader("Origin")],
+                    host: request.headers[HTTPHeader("Host")],
+                    listenPort: port
+                ) ?? Self.validateActionContentLength(request.headers[HTTPHeader("Content-Length")]) {
+                    return HTTPResponse(
+                        statusCode: rejectedStatus,
                         headers: [HTTPHeader("Cache-Control"): "no-store"]
                     )
                 }

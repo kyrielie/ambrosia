@@ -537,7 +537,8 @@ extension ReaderViewController {
         dirtyWorkIDs.removeAll()
         let statesToSave = idsToSave.compactMap { bookStates[$0] }
         guard !statesToSave.isEmpty else { return }
-        Task {
+        let flushTaskID = UUID()
+        let flushTask = Task { [weak self] in
             if let metaDB = await MainActor.run(body: { AppDelegate.shared?.session.metaDB }) {
                 for state in statesToSave {
                     do {
@@ -558,7 +559,11 @@ extension ReaderViewController {
                     }
                 }
             }
+            await MainActor.run {
+                self?.pendingFlushTasks.removeValue(forKey: flushTaskID)
+            }
         }
+        pendingFlushTasks[flushTaskID] = flushTask
         updateReadingHistory(final: final)
         for state in statesToSave {
             NotificationCenter.default.post(
@@ -608,6 +613,12 @@ extension ReaderViewController {
                 percentEnd: percentEnd,
                 options: .init(maxSingleJumpFraction: 0.35, finalize: true)
             )
+        }
+        // Await any in-flight flush tasks dispatched earlier (for example by viewWillDisappear
+        // right before app termination) so their DB writes complete before quitting.
+        let inFlightTasks = Array(pendingFlushTasks.values)
+        for task in inFlightTasks {
+            await task.value
         }
     }
 

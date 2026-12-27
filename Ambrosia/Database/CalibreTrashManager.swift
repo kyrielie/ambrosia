@@ -325,20 +325,16 @@ enum CalibreTrashManager {
         // 5. Migrate reading state, annotations, and collection memberships to winners after removal succeeds
         var migrationError: Error?
         if let metaDB = session.metaDB {
-            for loserID in uniqueLosers {
-                if let winnerID = winnerByLoserID[loserID] {
-                    do {
-                        try await metaDB.transferBookState(fromLoserID: loserID, toWinnerID: winnerID)
-                    } catch {
-                        if migrationError == nil { migrationError = error }
-                    }
+            migrationError = await migrateAndCleanupMetadata(
+                uniqueLosers: uniqueLosers,
+                winnerByLoserID: winnerByLoserID,
+                transfer: { loserID, winnerID in
+                    try await metaDB.transferBookState(fromLoserID: loserID, toWinnerID: winnerID)
+                },
+                cleanup: { ids in
+                    try await metaDB.cleanupDeletedBooks(calibreIDs: ids)
                 }
-            }
-            do {
-                try await metaDB.cleanupDeletedBooks(calibreIDs: uniqueLosers)
-            } catch {
-                if migrationError == nil { migrationError = error }
-            }
+            )
         }
 
         // 6. Always refresh session caches and UI even if metadata migration had a partial failure
@@ -347,6 +343,38 @@ enum CalibreTrashManager {
             throw migrationError
         }
         return result
+    }
+
+    /// Migrates paired loser metadata to its winner and only cleans up losers
+    /// whose transfer succeeded (plus unpaired losers with no winner).
+    static func migrateAndCleanupMetadata(
+        uniqueLosers: [Int],
+        winnerByLoserID: [Int: Int],
+        transfer: (_ loserID: Int, _ winnerID: Int) async throws -> Void,
+        cleanup: (_ calibreIDs: [Int]) async throws -> Void
+    ) async -> Error? {
+        var migrationError: Error?
+        var idsSafeToClean: [Int] = []
+        for loserID in uniqueLosers {
+            if let winnerID = winnerByLoserID[loserID] {
+                do {
+                    try await transfer(loserID, winnerID)
+                    idsSafeToClean.append(loserID)
+                } catch {
+                    if migrationError == nil { migrationError = error }
+                }
+            } else {
+                idsSafeToClean.append(loserID)
+            }
+        }
+        if !idsSafeToClean.isEmpty {
+            do {
+                try await cleanup(idsSafeToClean)
+            } catch {
+                if migrationError == nil { migrationError = error }
+            }
+        }
+        return migrationError
     }
 
     // MARK: - Tier 1: calibredb remove

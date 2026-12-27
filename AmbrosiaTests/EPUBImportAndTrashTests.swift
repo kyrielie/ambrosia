@@ -260,4 +260,63 @@ struct EPUBImportAndTrashTests {
         session.close()
         try? await Task.sleep(for: .milliseconds(50))
     }
+
+    @Test("Failed transferBookState preserves loser metadata instead of cleaning it up")
+    func testFailedTransferPreservesLoserMetadata() async throws {
+        struct SimulatedTransferError: Error {}
+
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let metaDB = try AmbrosiaMetaDB(libraryURL: dir)
+
+        try await metaDB.updateReadingPosition(
+            calibreID: 10,
+            spineIndex: 2,
+            characterOffset: 50,
+            scrollOffset: 0.4,
+            readPercent: 0.75
+        )
+        try await metaDB.updateReadingPosition(
+            calibreID: 20,
+            spineIndex: 1,
+            characterOffset: 10,
+            scrollOffset: 0.2,
+            readPercent: 0.5
+        )
+        try await metaDB.updateReadingPosition(
+            calibreID: 30,
+            spineIndex: 3,
+            characterOffset: 25,
+            scrollOffset: 0.3,
+            readPercent: 0.6
+        )
+
+        var cleanedIDs: [Int] = []
+        let returnedError = await CalibreTrashManager.migrateAndCleanupMetadata(
+            uniqueLosers: [10, 20, 30],
+            winnerByLoserID: [10: 1, 20: 2],
+            transfer: { loserID, winnerID in
+                if loserID == 10 {
+                    throw SimulatedTransferError()
+                }
+                try await metaDB.transferBookState(fromLoserID: loserID, toWinnerID: winnerID)
+            },
+            cleanup: { ids in
+                cleanedIDs = ids
+                try await metaDB.cleanupDeletedBooks(calibreIDs: ids)
+            }
+        )
+
+        #expect(returnedError is SimulatedTransferError)
+        #expect(cleanedIDs == [20, 30])
+
+        let states = await metaDB.bookStates(for: [1, 2, 10, 20, 30])
+        // Loser 10 failed transfer: metadata must remain intact.
+        #expect(states[10]?.totalReadPercent == 0.75)
+        // Loser 20 succeeded transfer: moved to winner 2 and cleaned up.
+        #expect(states[2]?.totalReadPercent == 0.5)
+        #expect(states[20]?.totalReadPercent == 0.0)
+        // Unpaired loser 30: cleaned up directly.
+        #expect(states[30]?.totalReadPercent == 0.0)
+    }
 }

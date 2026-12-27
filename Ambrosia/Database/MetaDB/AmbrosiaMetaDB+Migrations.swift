@@ -282,19 +282,22 @@ extension AmbrosiaMetaDB {
             let hasLastActive = try columnExists("reading_history", "last_active_at", db: db)
             if !hasLastActive {
                 var legacyRows: [(calibreID: Int64, start: Double, end: Double, words: Int64, pStart: Double?, pEnd: Double?)] = []
-                let stmt = try db.prepare(
-                    "SELECT calibre_id, session_start, session_end, words_read, percent_start, percent_end FROM reading_history"
-                )
-                for row in stmt {
-                    guard let calibreID = row[0] as? Int64,
-                          let startEpoch = parseEpoch(row[1]),
-                          let endEpoch = parseEpoch(row[2]) else {
-                        continue
+                do {
+                    let stmt = try db.prepare(
+                        "SELECT calibre_id, session_start, session_end, words_read, percent_start, percent_end FROM reading_history"
+                    )
+                    defer { stmt.reset() }
+                    while let row = try stmt.failableNext() {
+                        guard let calibreID = row[0] as? Int64,
+                              let startEpoch = parseEpoch(row[1]),
+                              let endEpoch = parseEpoch(row[2]) else {
+                            continue
+                        }
+                        let words = max(0, (row[3] as? Int64) ?? 0)
+                        let pStart = row[4] as? Double
+                        let pEnd = row[5] as? Double
+                        legacyRows.append((calibreID, startEpoch, max(startEpoch, endEpoch), words, pStart, pEnd))
                     }
-                    let words = max(0, (row[3] as? Int64) ?? 0)
-                    let pStart = row[4] as? Double
-                    let pEnd = row[5] as? Double
-                    legacyRows.append((calibreID, startEpoch, max(startEpoch, endEpoch), words, pStart, pEnd))
                 }
 
                 try db.execute("DROP TABLE reading_history")

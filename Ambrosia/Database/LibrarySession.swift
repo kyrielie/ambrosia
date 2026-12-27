@@ -932,6 +932,7 @@ final class LibrarySession {
             cancelBackgroundTasks()
             await detachFTSLibrary()
             await detachPassageDB()
+            guard openGeneration == myOpenGeneration else { return }
         }
         lastError = nil
         isVolumeDisconnected = false
@@ -960,9 +961,11 @@ final class LibrarySession {
             collectionStore = CollectionStore(db: newMetaDB)
             activePath = url.path
             totalCount = await newLibrary.bookCount()
+            guard openGeneration == myOpenGeneration else { return }
             cancelBackgroundTasks()
             await detachFTSLibrary()
             await detachPassageDB()
+            guard openGeneration == myOpenGeneration else { return }
             ftsLibrary = CalibreFTSLibrary(libraryURL: url)
             passageDB = nil
             semanticEngine = nil
@@ -1021,10 +1024,10 @@ final class LibrarySession {
             }
             await hydrateSnapshots(library: newLibrary, metaDB: newMetaDB)
             // A newer open() or a close() superseded this one while hydrating.
-            guard library === newLibrary else { return }
+            guard openGeneration == myOpenGeneration, library === newLibrary else { return }
             // Read before the ready flip so the list sees it with the real sets.
             restoredLastView = await loadLastView(url: url)
-            guard library === newLibrary else { return }
+            guard openGeneration == myOpenGeneration, library === newLibrary else { return }
             snapshotsReady = true
             NotificationCenter.default.post(name: .librarySnapshotsDidBecomeReady, object: nil)
             startBackgroundWork()
@@ -1161,6 +1164,7 @@ final class LibrarySession {
     }
 
     func close() {
+        openGeneration &+= 1
         CollectionAssignment.flushAndReset(for: self)
         snapshotsReady = false
         restoredLastView = nil
@@ -1590,6 +1594,7 @@ final class LibrarySession {
 
     func handleActiveVolumeDisconnected(volumeURL: URL) {
         guard let path = activePath, URL(fileURLWithPath: path).isInsideVolume(volumeURL) else { return }
+        openGeneration &+= 1
         isVolumeDisconnected = true
         disconnectedVolumeName = volumeURL.lastPathComponent
         ReaderWindowController.closeAllWindows()

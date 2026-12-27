@@ -42,9 +42,22 @@ final class DuplicateManagerTests: XCTestCase {
             libraryPath: "/Users/test/Calibre Library"
         )
 
-        XCTAssertTrue(command.contains("calibredb"))
-        XCTAssertTrue(command.contains("--with-library \"/Users/test/Calibre Library\""))
+        XCTAssertTrue(command.contains("'/Applications/calibre.app/Contents/MacOS/calibredb'"))
+        XCTAssertTrue(command.contains("--with-library '/Users/test/Calibre Library'"))
         XCTAssertTrue(command.contains("remove 1015 1042 1089"))
+    }
+
+    func testCalibrePruneCLICommandEscapesShellMetacharacters() {
+        let command = CalibreDuplicateManager.calibrePruneCLICommand(
+            loserIDs: [42],
+            calibreBinaryPath: "/Applications/calibre's/calibredb",
+            libraryPath: "/Users/test/Bob's $(whoami) `id` \"Lib\""
+        )
+
+        XCTAssertEqual(
+            command,
+            "'/Applications/calibre'\\''s/calibredb' --with-library '/Users/test/Bob'\\''s $(whoami) `id` \"Lib\"' remove 42"
+        )
     }
 
     func testCalibreSearchQueryFormatting() {

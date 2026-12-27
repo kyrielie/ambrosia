@@ -126,7 +126,7 @@ actor LocalFeedServer {
         var port: UInt16 = 8765
     }
 
-    enum FeedFormat {
+    enum FeedFormat: Equatable {
         case rss
         case json
     }

@@ -36,6 +36,33 @@ enum NectarBackupExporter {
         let contentHash: String?
         let readProgress: Double?
         let lastOpenedDate: Date?
+        let isStarred: Bool
+        let isLoved: Bool
+        let annotations: [Annotation]
+
+        init(
+            book: CalibreBook,
+            ao3: AO3MetadataRecord?,
+            mergedHTML: String,
+            contentURL: String?,
+            contentHash: String?,
+            readProgress: Double?,
+            lastOpenedDate: Date?,
+            isStarred: Bool = false,
+            isLoved: Bool = false,
+            annotations: [Annotation] = []
+        ) {
+            self.book = book
+            self.ao3 = ao3
+            self.mergedHTML = mergedHTML
+            self.contentURL = contentURL
+            self.contentHash = contentHash
+            self.readProgress = readProgress
+            self.lastOpenedDate = lastOpenedDate
+            self.isStarred = isStarred
+            self.isLoved = isLoved
+            self.annotations = annotations
+        }
     }
 
     enum ExportError: LocalizedError {
@@ -71,7 +98,7 @@ enum NectarBackupExporter {
 
         // 1. Write manifest.json
         let manifest = Manifest(
-            schemaVersion: 1,
+            schemaVersion: 2,
             appVersion: appVersion,
             appBuild: appBuild,
             exportDate: ISO8601DateFormatter().string(from: Date()),
@@ -240,7 +267,9 @@ enum NectarBackupExporter {
             startOffset INTEGER NOT NULL DEFAULT 0,
             endOffset INTEGER NOT NULL DEFAULT 0,
             createdAt REAL NOT NULL,
-            updatedAt REAL NOT NULL
+            updatedAt REAL NOT NULL,
+            orphanedAt REAL,
+            lastReanchoredAt REAL
         );
         """)
 
@@ -266,7 +295,15 @@ enum NectarBackupExporter {
         let insertState = try db.prepare("""
         INSERT OR REPLACE INTO workState (
             workID, read, starred, loved, dateArrived, readingProgress, scrollPosition, lastOpenedAt, updatedAt
-        ) VALUES (?, ?, 0, 0, ?, ?, NULL, ?, ?);
+        ) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?);
+        """)
+
+        let insertAnnotation = try db.prepare("""
+        INSERT OR REPLACE INTO annotations (
+            annotationID, articleID, bookKey, quoteExact, quotePrefix, quoteSuffix,
+            rootSelector, startOffset, endOffset, color, note, createdAt, updatedAt,
+            orphanedAt, lastReanchoredAt, chapterTitle, hasHighlight, originalText, replacementText
+        ) VALUES (?, ?, ?, ?, ?, ?, '.articleBody', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
         """)
 
         let insertMembership = try db.prepare("""
@@ -347,7 +384,39 @@ enum NectarBackupExporter {
 
                     let isRead = (item.readProgress ?? 0) >= 0.98 ? 1 : 0
                     let lastOpened = item.lastOpenedDate.flatMap { $0.timeIntervalSince1970 > 0 ? $0.timeIntervalSince1970 : nil }
-                    try insertState.run(workID, isRead, now, item.readProgress, lastOpened, lastOpened ?? now)
+                    try insertState.run(
+                        workID,
+                        isRead,
+                        item.isStarred ? 1 : 0,
+                        item.isLoved ? 1 : 0,
+                        now,
+                        item.readProgress,
+                        lastOpened,
+                        lastOpened ?? now
+                    )
+
+                    for ann in item.annotations {
+                        try insertAnnotation.run(
+                            ann.id.uuidString,
+                            workID,
+                            bookKey,
+                            ann.selectedText,
+                            ann.quotePrefix,
+                            ann.quoteSuffix,
+                            ann.startChar,
+                            ann.endChar,
+                            ann.colorKey.rawValue,
+                            ann.note,
+                            ann.createdDate.timeIntervalSince1970,
+                            ann.updatedAt.timeIntervalSince1970,
+                            ann.orphanedAt?.timeIntervalSince1970,
+                            ann.lastReanchoredAt?.timeIntervalSince1970,
+                            ann.chapterTitle,
+                            ann.hasHighlight ? 1 : 0,
+                            ann.originalText,
+                            ann.replacementText
+                        )
+                    }
                 }
             }
         }
@@ -406,6 +475,8 @@ extension LocalFeedServer {
         }
 
         let pairs = await fetchFeedBooks(calibreIDs: uniqueIDs, context: "export:nectar-zip")
+        let starredIDs = Set((try? await collectionStore?.members(of: SystemCollectionID.readLater)) ?? [])
+        let lovedIDs = Set((try? await collectionStore?.members(of: SystemCollectionID.liked)) ?? [])
         let prefsSnapshot = await currentReaderPrefsSnapshot()
         var exportItems: [NectarBackupExporter.ExportItem] = []
         for pair in pairs {
@@ -413,6 +484,7 @@ extension LocalFeedServer {
             let epubURL = pair.book.epubURL(libraryRoot: library.root)
             let hash = FeedContentFingerprint.compute(for: epubURL)
             let state = try? await metaDB?.bookState(for: pair.book.id)
+            let annotations = (try? await metaDB?.annotations(for: pair.book.id)) ?? []
             exportItems.append(.init(
                 book: pair.book,
                 ao3: pair.ao3,
@@ -420,7 +492,10 @@ extension LocalFeedServer {
                 contentURL: "\(baseURL)/book/\(pair.book.id).html",
                 contentHash: hash,
                 readProgress: state?.totalReadPercent,
-                lastOpenedDate: state?.lastOpenedDate
+                lastOpenedDate: state?.lastOpenedDate,
+                isStarred: starredIDs.contains(pair.book.id),
+                isLoved: lovedIDs.contains(pair.book.id),
+                annotations: annotations
             ))
         }
 

@@ -349,4 +349,21 @@ final class EPUBParserSanitizationTests: XCTestCase {
         XCTAssertFalse(on.contains("<p class=\"ambrosia-spacer\">Hello"))
         XCTAssertFalse(on.contains("ao3-title-divider ambrosia-spacer"))
     }
+
+    func testFallbackSanitiseFailsClosedAgainstMaliciousMarkup() {
+        let hostile = "<a href=javascript:alert(1)>x</a><a href=\"&#x6a;avascript:alert(2)\">y</a><img src=x onerror=alert(3)>"
+        let result = EPUBParser.fallbackSanitise(
+            hostile,
+            userCSS: "body { color: black; }",
+            spineIndex: 2,
+            isFirstSpineItem: false,
+            removeParagraphIndents: false
+        )
+
+        XCTAssertFalse(result.contains("javascript:"), "Fail-closed fallback must never emit untrusted href schemes")
+        XCTAssertFalse(result.contains("&#x6a;avascript:"), "Fail-closed fallback must never emit entity-encoded schemes")
+        XCTAssertFalse(result.contains("onerror="), "Fail-closed fallback must never emit event handlers")
+        XCTAssertTrue(result.contains("ambrosia-fallback-notice"))
+        XCTAssertTrue(result.contains("window.currentSpineIndex = 2;"))
+    }
 }

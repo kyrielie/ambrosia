@@ -20,6 +20,8 @@ enum NectarBackupImporter {
         let color: String?
         let chapterTitle: String?
         let hasHighlight: Bool
+        let originalText: String?
+        let replacementText: String?
         let createdAt: Double
         let updatedAt: Double
     }
@@ -34,9 +36,15 @@ enum NectarBackupImporter {
         let chapterCurrent: Int?
         let chapterTotal: Int?
         let isComplete: Bool?
+        let commentCount: Int?
         let kudosCount: Int?
+        let bookmarkCount: Int?
+        let hitCount: Int?
+        let isRestricted: Bool?
         let readingProgress: Double?
         let isRead: Bool
+        let isStarred: Bool
+        let isLoved: Bool
         let lastOpenedAt: Double?
         let decompressedHTML: String?
         let annotations: [ImportedAnnotation]
@@ -92,9 +100,18 @@ enum NectarBackupImporter {
         let stateByWork = readWorkState(from: db)
         let columns = existingColumns(in: db, table: "works")
         let hasCalibreID = columns.contains("ambrosiaCalibreID")
+        let hasCommentCount = columns.contains("commentCount")
+        let hasBookmarkCount = columns.contains("bookmarkCount")
+        let hasHitCount = columns.contains("hitCount")
+        let hasIsRestricted = columns.contains("isRestricted")
 
         let query = """
-        SELECT workID, title, authors, wordCount, chapterCurrent, chapterTotal, isComplete, kudosCount, bookKey\(hasCalibreID ? ", ambrosiaCalibreID" : "")
+        SELECT workID, title, authors, wordCount, chapterCurrent, chapterTotal, isComplete, kudosCount, bookKey,
+               \(hasCalibreID ? "ambrosiaCalibreID" : "NULL"),
+               \(hasCommentCount ? "commentCount" : "NULL"),
+               \(hasBookmarkCount ? "bookmarkCount" : "NULL"),
+               \(hasHitCount ? "hitCount" : "NULL"),
+               \(hasIsRestricted ? "isRestricted" : "NULL")
         FROM works;
         """
 
@@ -109,7 +126,11 @@ enum NectarBackupImporter {
             let isComplete = (row[6] as? Int64).map { $0 != 0 }
             let kudosCount = (row[7] as? Int64).map(Int.init)
             let bookKey = row[8] as? String
-            let calibreID = hasCalibreID ? (row[9] as? Int64).map(Int.init) : nil
+            let calibreID = (row[9] as? Int64).map(Int.init)
+            let commentCount = (row[10] as? Int64).map(Int.init)
+            let bookmarkCount = (row[11] as? Int64).map(Int.init)
+            let hitCount = (row[12] as? Int64).map(Int.init)
+            let isRestricted = (row[13] as? Int64).map { $0 != 0 }
 
             let ao3WorkID = extractAO3WorkID(workID: workID, bookKey: bookKey)
             let primaryAuthor = extractPrimaryAuthor(from: authorsJSON)
@@ -125,9 +146,15 @@ enum NectarBackupImporter {
                 chapterCurrent: chapterCurrent,
                 chapterTotal: chapterTotal,
                 isComplete: isComplete,
+                commentCount: commentCount,
                 kudosCount: kudosCount,
+                bookmarkCount: bookmarkCount,
+                hitCount: hitCount,
+                isRestricted: isRestricted,
                 readingProgress: state?.readingProgress,
                 isRead: state?.isRead ?? false,
+                isStarred: state?.isStarred ?? false,
+                isLoved: state?.isLoved ?? false,
                 lastOpenedAt: state?.lastOpenedAt,
                 decompressedHTML: contentByWork[workID],
                 annotations: annotationsByWork[workID] ?? []
@@ -173,6 +200,8 @@ enum NectarBackupImporter {
 
     private struct WorkStateRow {
         let isRead: Bool
+        let isStarred: Bool
+        let isLoved: Bool
         let readingProgress: Double?
         let lastOpenedAt: Double?
     }
@@ -213,25 +242,38 @@ enum NectarBackupImporter {
 
     private static func readWorkState(from db: Connection) -> [String: WorkStateRow] {
         var map: [String: WorkStateRow] = [:]
-        guard let rows = try? db.prepare("SELECT workID, read, readingProgress, lastOpenedAt FROM workState;") else {
+        let cols = existingColumns(in: db, table: "workState")
+        let hasStarred = cols.contains("starred")
+        let hasLoved = cols.contains("loved")
+        let sql = "SELECT workID, read, \(hasStarred ? "starred" : "0"), \(hasLoved ? "loved" : "0"), readingProgress, lastOpenedAt FROM workState;"
+        guard let rows = try? db.prepare(sql) else {
             return map
         }
         for row in rows {
             guard let workID = row[0] as? String else { continue }
             let isRead = ((row[1] as? Int64) ?? 0) != 0
-            let progress = row[2] as? Double
-            let lastOpened = row[3] as? Double
-            map[workID] = WorkStateRow(isRead: isRead, readingProgress: progress, lastOpenedAt: lastOpened)
+            let isStarred = ((row[2] as? Int64) ?? 0) != 0
+            let isLoved = ((row[3] as? Int64) ?? 0) != 0
+            let progress = row[4] as? Double
+            let lastOpened = row[5] as? Double
+            map[workID] = WorkStateRow(isRead: isRead, isStarred: isStarred, isLoved: isLoved, readingProgress: progress, lastOpenedAt: lastOpened)
         }
         return map
     }
 
     private static func readAnnotations(from db: Connection) -> [String: [ImportedAnnotation]] {
         var map: [String: [ImportedAnnotation]] = [:]
-        guard let rows = try? db.prepare("""
-            SELECT annotationID, articleID, quoteExact, quotePrefix, quoteSuffix, note, color, chapterTitle, hasHighlight, createdAt, updatedAt
+        let cols = existingColumns(in: db, table: "annotations")
+        let hasOriginalText = cols.contains("originalText")
+        let hasReplacementText = cols.contains("replacementText")
+        let sql = """
+            SELECT annotationID, articleID, quoteExact, quotePrefix, quoteSuffix, note, color, chapterTitle, hasHighlight,
+                   \(hasOriginalText ? "originalText" : "NULL"),
+                   \(hasReplacementText ? "replacementText" : "NULL"),
+                   createdAt, updatedAt
             FROM annotations;
-        """) else {
+        """
+        guard let rows = try? db.prepare(sql) else {
             return map
         }
         for row in rows {
@@ -248,8 +290,10 @@ enum NectarBackupImporter {
                 color: row[6] as? String,
                 chapterTitle: row[7] as? String,
                 hasHighlight: ((row[8] as? Int64) ?? 1) != 0,
-                createdAt: (row[9] as? Double) ?? 0,
-                updatedAt: (row[10] as? Double) ?? 0
+                originalText: row[9] as? String,
+                replacementText: row[10] as? String,
+                createdAt: (row[11] as? Double) ?? 0,
+                updatedAt: (row[12] as? Double) ?? 0
             )
             map[workID, default: []].append(item)
         }

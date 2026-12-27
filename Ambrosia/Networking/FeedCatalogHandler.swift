@@ -83,25 +83,37 @@ extension LocalFeedServer {
         return true
     }
 
-    func handleCollectionFeed(request: HTTPRequest) async throws -> HTTPResponse {
-        let path = request.path
+    /// Parses `/feed/collection/<encoded-id>.(xml|json)` and percent-decodes the collection ID.
+    static func parseCollectionFeedPath(_ path: String) -> (collectionID: String, format: FeedFormat)? {
         guard path.hasPrefix("/feed/collection/") else {
-            return HTTPResponse(statusCode: .notFound)
+            return nil
         }
         let suffix = String(path.dropFirst("/feed/collection/".count))
-        let format: FeedFormat = suffix.hasSuffix(".json") ? .json : .rss
-        let collectionID: String
+        let format: FeedFormat
+        let rawID: String
         if suffix.hasSuffix(".json") {
-            collectionID = String(suffix.dropLast(5))
+            format = .json
+            rawID = String(suffix.dropLast(5))
         } else if suffix.hasSuffix(".xml") {
-            collectionID = String(suffix.dropLast(4))
+            format = .rss
+            rawID = String(suffix.dropLast(4))
         } else {
-            collectionID = suffix
+            format = .rss
+            rawID = suffix
         }
+        let decodedID = rawID.removingPercentEncoding ?? rawID
+        guard !decodedID.isEmpty else {
+            return nil
+        }
+        return (decodedID, format)
+    }
 
-        guard !collectionID.isEmpty else {
+    func handleCollectionFeed(request: HTTPRequest) async throws -> HTTPResponse {
+        guard let parsed = Self.parseCollectionFeedPath(request.path) else {
             return HTTPResponse(statusCode: .notFound)
         }
+        let collectionID = parsed.collectionID
+        let format = parsed.format
 
         let collections = (try? await collectionStore?.collections()) ?? []
         guard let collection = collections.first(where: { $0.id == collectionID }) else {

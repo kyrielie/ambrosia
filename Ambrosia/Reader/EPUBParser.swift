@@ -204,9 +204,29 @@ struct EPUBParser {
         return try Archive(url: epubURL, accessMode: .read)
     }
 
-    static func extract(_ entry: Entry, from archive: Archive) -> Data? {
+    /// Maximum uncompressed size allowed when extracting XML/XHTML entries into memory.
+    static let maxExtractedEntryBytes: Int = 50 * 1024 * 1024
+
+    private enum ExtractionLimitError: Error {
+        case exceededMaxBytes
+    }
+
+    static func extract(
+        _ entry: Entry,
+        from archive: Archive,
+        maxBytes: Int = maxExtractedEntryBytes
+    ) -> Data? {
         var data = Data()
-        _ = try? archive.extract(entry) { data.append($0) }
+        do {
+            _ = try archive.extract(entry) { chunk in
+                if data.count + chunk.count > maxBytes {
+                    throw ExtractionLimitError.exceededMaxBytes
+                }
+                data.append(chunk)
+            }
+        } catch {
+            return nil
+        }
         return data.isEmpty ? nil : data
     }
 

@@ -247,6 +247,7 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
     var saveTimer: Timer?
     let autoSaveDebouncer = DebounceTimer(delay: 2.0)
     var dirtyWorkIDs: Set<Int> = []
+    var pendingFlushTasks: [UUID: Task<Void, Never>] = [:]
     var loadTask: Task<Void, Never>?
     var renderTask: Task<Void, Never>?
     var renderGeneration: UInt64 = 0
@@ -581,6 +582,9 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
         tocPanel?.close()
         annotationPopover?.close()
         hideSearchBar()
+        saveCurrentPositionSync { [weak self] in
+            self?.flushPosition(final: true)
+        }
         flushPosition(final: true)
         webView.stopLoading()
     }

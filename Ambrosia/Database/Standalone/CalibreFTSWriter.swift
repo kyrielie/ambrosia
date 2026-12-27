@@ -74,6 +74,28 @@ public enum CalibreFTSWriter {
         PRAGMA user_version = 1;
         """
 
+    /// Resolves a book path from `metadata.db` to an EPUB file guaranteed to stay
+    /// inside `rootURL` after symlink resolution and path standardization.
+    static func resolveContainedEPUBURL(rootURL: URL, relativeBookPath: String) -> URL? {
+        let resolvedRoot = rootURL.resolvingSymlinksInPath().standardizedFileURL.path
+        let rootPrefix = resolvedRoot.hasSuffix("/") ? resolvedRoot : resolvedRoot + "/"
+        let candidate = rootURL.appendingPathComponent(relativeBookPath)
+        let resolvedCandidate = candidate.resolvingSymlinksInPath().standardizedFileURL
+        guard resolvedCandidate.path.hasPrefix(rootPrefix) else { return nil }
+
+        let fm = FileManager.default
+        if fm.fileExists(atPath: resolvedCandidate.path) && resolvedCandidate.pathExtension.lowercased() == "epub" {
+            return resolvedCandidate
+        }
+        let contents = (try? fm.contentsOfDirectory(at: resolvedCandidate, includingPropertiesForKeys: nil)) ?? []
+        guard let found = contents.first(where: { $0.pathExtension.lowercased() == "epub" }) else {
+            return nil
+        }
+        let resolvedFound = found.resolvingSymlinksInPath().standardizedFileURL
+        guard resolvedFound.path.hasPrefix(rootPrefix) else { return nil }
+        return resolvedFound
+    }
+
     /// Initializes `full-text-search.db` and indexes EPUB text for all books in `metadata.db`.
     @discardableResult
     public static func indexLibrary(
@@ -84,11 +106,14 @@ public enum CalibreFTSWriter {
         isCancelled: (() -> Bool)? = nil
     ) throws -> Int {
         let ftsURL = rootURL.appendingPathComponent("full-text-search.db")
+        let ftsExistedBeforeOpen = FileManager.default.fileExists(atPath: ftsURL.path)
         let ftsConn = try Connection(ftsURL.path)
         ftsConn.busyTimeout = 5.0
         try CalibreTokenizerRegistration.register(on: ftsConn)
 
-        try ftsConn.execute("PRAGMA journal_mode = WAL;")
+        if !ftsExistedBeforeOpen {
+            try ftsConn.execute("PRAGMA journal_mode = WAL;")
+        }
         try ftsConn.execute("PRAGMA synchronous = NORMAL;")
         try ftsConn.execute("PRAGMA recursive_triggers = ON;")
         try ftsConn.execute(ddl)
@@ -141,16 +166,8 @@ public enum CalibreFTSWriter {
                     if isCancelled?() == true { break }
 
                     autoreleasepool {
-                        let bookFileURL: URL
-                        let pathURL = rootURL.appendingPathComponent(item.path)
-                        if FileManager.default.fileExists(atPath: pathURL.path) && pathURL.pathExtension.lowercased() == "epub" {
-                            bookFileURL = pathURL
-                        } else {
-                            let contents = (try? FileManager.default.contentsOfDirectory(at: pathURL, includingPropertiesForKeys: nil)) ?? []
-                            guard let found = contents.first(where: { $0.pathExtension.lowercased() == "epub" }) else {
-                                return
-                            }
-                            bookFileURL = found
+                        guard let bookFileURL = resolveContainedEPUBURL(rootURL: rootURL, relativeBookPath: item.path) else {
+                            return
                         }
 
                         var parser = EPUBParser(epubURL: bookFileURL)
