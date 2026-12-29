@@ -71,12 +71,12 @@ enum AO3EPUB3Normalizer {
         var extractedPrefaceHTML: String?
 
         // Extract images and assets
+        // SVG is intentionally excluded because embedded SVGs can carry active scripts.
         let imageExtensions: [String: String] = [
             "jpg": "image/jpeg",
             "jpeg": "image/jpeg",
             "png": "image/png",
             "gif": "image/gif",
-            "svg": "image/svg+xml",
             "webp": "image/webp",
             "avif": "image/avif"
         ]
@@ -282,6 +282,12 @@ enum AO3EPUB3Normalizer {
                     let mapped = imageNameByEntryPath[filename] ?? filename
                     _ = try? img.attr("src", "../images/\(mapped)")
                 }
+            }
+
+            if let body = item.doc.body() {
+                sanitizeEPUBDOM(body)
+            } else {
+                sanitizeEPUBDOM(item.doc)
             }
 
             if item.isPreface {
@@ -504,5 +510,101 @@ enum AO3EPUB3Normalizer {
 
         // Safely install the verified archive at the destination path
         try AO3OmnibusBuilder.installStagedEPUB(from: tempDestination, to: destinationEPUB)
+    }
+
+    // MARK: - EPUB 3 DOM Sanitization (Nectar Parity)
+
+    static func stripCSSImportRules(from css: String) -> String {
+        let withoutComments = css.replacingOccurrences(
+            of: #"/\*[\s\S]*?\*/"#,
+            with: "",
+            options: .regularExpression
+        )
+        return withoutComments.replacingOccurrences(
+            of: #"(?im)@import\s+(?:url\([^)]*\)|"[^"]*"|'[^']*')[^;]*;?"#,
+            with: "",
+            options: .regularExpression
+        )
+    }
+
+    static func sanitizeEPUBDOM(_ root: Element) {
+        _ = try? root.select("script, iframe, object, embed, form, input, button, base, meta, style, link, svg, math, textarea, select").remove()
+
+        if let allElements = try? root.getAllElements() {
+            for el in allElements.array() {
+                if let attrs = el.getAttributes() {
+                    for attr in attrs.asList() {
+                        let key = attr.getKey()
+                        let lowerKey = key.lowercased()
+                        if lowerKey.hasPrefix("on") {
+                            _ = try? el.removeAttr(key)
+                        } else if lowerKey == "style" {
+                            let cleaned = stripCSSImportRules(from: attr.getValue())
+                            if cleaned != attr.getValue() {
+                                _ = try? el.attr(key, cleaned)
+                            }
+                        } else if lowerKey == "xlink:href" || lowerKey == "formaction" {
+                            let val = attr.getValue().trimmingCharacters(in: .whitespacesAndNewlines)
+                            if let scheme = extractedURLScheme(from: val),
+                               !["http", "https", "mailto"].contains(scheme) {
+                                _ = try? el.removeAttr(key)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if let links = try? root.select("a[href]") {
+            for link in links.array() {
+                guard let href = try? link.attr("href") else { continue }
+                let trimmed = href.trimmingCharacters(in: .whitespacesAndNewlines)
+                if let scheme = extractedURLScheme(from: trimmed),
+                   !["http", "https", "mailto"].contains(scheme) {
+                    _ = try? link.removeAttr("href")
+                }
+            }
+        }
+
+        if let images = try? root.select("img[src]") {
+            for img in images.array() {
+                guard let src = try? img.attr("src") else { continue }
+                let trimmed = src.trimmingCharacters(in: .whitespacesAndNewlines)
+                if let scheme = extractedURLScheme(from: trimmed) {
+                    if scheme == "http" || scheme == "https" {
+                        continue
+                    }
+                    if scheme == "data", isAllowedRasterDataImageURI(trimmed) {
+                        continue
+                    }
+                    _ = try? img.removeAttr("src")
+                } else if trimmed.lowercased().hasSuffix(".svg") {
+                    _ = try? img.removeAttr("src")
+                }
+            }
+        }
+    }
+
+    static func isAllowedRasterDataImageURI(_ value: String) -> Bool {
+        let lower = value.lowercased()
+        return lower.hasPrefix("data:image/png;base64,")
+            || lower.hasPrefix("data:image/jpeg;base64,")
+            || lower.hasPrefix("data:image/jpg;base64,")
+            || lower.hasPrefix("data:image/gif;base64,")
+            || lower.hasPrefix("data:image/webp;base64,")
+            || lower.hasPrefix("data:image/avif;base64,")
+    }
+
+    static func extractedURLScheme(from value: String) -> String? {
+        let cleaned = value.unicodeScalars.filter {
+            !CharacterSet.controlCharacters.contains($0) && !CharacterSet.whitespacesAndNewlines.contains($0)
+        }
+        let normalized = String(String.UnicodeScalarView(cleaned))
+        guard let colonIndex = normalized.firstIndex(of: ":") else { return nil }
+        let prefix = normalized[..<colonIndex]
+        if prefix.contains("/") || prefix.contains("?") || prefix.contains("#") {
+            return nil
+        }
+        return prefix.lowercased()
     }
 }

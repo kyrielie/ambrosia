@@ -106,4 +106,14 @@ final class AO3LinkParserTests: XCTestCase {
             duplicateLosers: []
         ))
     }
+
+    func testRecognizesAO3ServerIPsAndRejectsEmptyTags() throws {
+        for ip in ["104.153.64.122", "208.85.241.152", "208.85.241.157"] {
+            let url = try XCTUnwrap(URL(string: "https://\(ip)/works/123456"))
+            XCTAssertTrue(AO3LinkParser.isAO3URL(url))
+            XCTAssertEqual(AO3LinkParser.parse(url), .work(id: "123456", chapterID: nil))
+        }
+        XCTAssertNil(AO3LinkParser.tagURL(for: ""))
+        XCTAssertNil(AO3LinkParser.tagURL(for: "   \n\t  "))
+    }
 }

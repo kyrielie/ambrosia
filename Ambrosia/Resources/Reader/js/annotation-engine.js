@@ -484,12 +484,22 @@
                 var globalEnd = res.endChar + pageStart;
                 if (res.moved || item.needsReanchor) {
                     var ctx = extractContext(index.fullText, res.startChar, res.endChar);
+                    var anchorNode = null;
+                    for (var ni = 0; ni < index.nodes.length; ni++) {
+                        var nStart = index.offsets[ni];
+                        var nEnd = nStart + (index.nodes[ni].length || 0);
+                        if (res.startChar >= nStart && res.startChar <= nEnd) {
+                            anchorNode = index.nodes[ni];
+                            break;
+                        }
+                    }
                     reanchored.push({
                         id: item.id,
                         startChar: globalStart,
                         endChar: globalEnd,
                         quotePrefix: ctx.quotePrefix,
-                        quoteSuffix: ctx.quoteSuffix
+                        quoteSuffix: ctx.quoteSuffix,
+                        chapterTitle: findNearestChapterTitle(anchorNode)
                     });
                 }
                 resolved.push({

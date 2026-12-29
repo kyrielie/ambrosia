@@ -989,30 +989,34 @@ struct ReadingGoalView: View {
         return counts
     }
 
-    private static let dayKeyFormatter: DateFormatter = {
+    private static func makeDayKeyFormatter() -> DateFormatter {
         let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = .autoupdatingCurrent
         formatter.dateFormat = "yyyy-MM-dd"
         return formatter
-    }()
-
-    private static let mediumDateFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateStyle = .medium
-        return formatter
-    }()
-
-    private static let monthShortFormatter = DateFormatter()
+    }
 
     private func dayKey(for date: Date) -> String {
-        Self.dayKeyFormatter.string(from: date)
+        Self.makeDayKeyFormatter().string(from: date)
     }
 
     private var dateFormatter: DateFormatter {
-        Self.mediumDateFormatter
+        let formatter = DateFormatter()
+        formatter.locale = .autoupdatingCurrent
+        formatter.timeZone = .autoupdatingCurrent
+        formatter.dateStyle = .medium
+        return formatter
     }
 
     private func monthShortName(_ month: Int) -> String {
-        Self.monthShortFormatter.shortMonthSymbols[max(0, min(11, month - 1))]
+        let formatter = DateFormatter()
+        formatter.locale = .autoupdatingCurrent
+        formatter.timeZone = .autoupdatingCurrent
+        let symbols = formatter.shortMonthSymbols ?? []
+        guard !symbols.isEmpty else { return "\(month)" }
+        return symbols[max(0, min(symbols.count - 1, month - 1))]
     }
 
     private func formatWords(_ count: Int) -> String {

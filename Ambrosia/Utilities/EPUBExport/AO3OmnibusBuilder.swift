@@ -96,12 +96,12 @@ enum AO3OmnibusBuilder {
         var allImageEntries: [(path: String, data: Data, mediaType: String)] = []
         var totalImageBytes = 0
 
+        // SVG is intentionally excluded because embedded SVGs can carry active scripts.
         let imageExtensions: [String: String] = [
             "jpg": "image/jpeg",
             "jpeg": "image/jpeg",
             "png": "image/png",
             "gif": "image/gif",
-            "svg": "image/svg+xml",
             "webp": "image/webp",
             "avif": "image/avif"
         ]
@@ -190,6 +190,9 @@ enum AO3OmnibusBuilder {
                         partIndex: partIndex,
                         nameMap: partImageNameMap
                     )
+                    if let body = doc.body() {
+                        AO3EPUB3Normalizer.sanitizeEPUBDOM(body)
+                    }
                     let bodyHTML = (try? doc.body()?.html()) ?? ""
 
                     chapters.append(AO3EPUB3Builder.ChapterItem(

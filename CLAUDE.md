@@ -76,7 +76,7 @@ the documented behavior or architecture changes:
 | `EPUBParser` and its extensions (including `parseTOC`), the UTF-16 offset contract | `docs/epub-parsing.md` |
 | `ReaderViewController`, `ReaderWindowController`, `PaginationEngine`/`PaginationJS`, `ReaderPreferences.css`, `TOCSidebarView`/`TOCPanelEntry` | `docs/reader.md` |
 | `Annotation`, `AnnotationSidebarView`, `AnnotationPopover`, `HighlightBridge`, `AnnotationExportManager` | `docs/annotations.md` |
-| `LocalFeedServer`, `RSSPublishView`, `GzipEncoder`, `TransferDatabaseBuilder` | `docs/local-feed-server.md` |
+| `LocalFeedServer`, `RSSPublishView`, `GzipEncoder`, `NectarBackupExporter`, `NectarBackupImporter`, `NectarMetadataImportSheet` | `docs/local-feed-server.md` |
 | `NSHostingView` usage, `sizingOptions`, any new async-closure-at-call-site pattern | `docs/swiftui-appkit-bridging.md` |
 | Changes to actor/task lifecycle or repo-wide concurrency/build invariants | `docs/concurrency-invariants.md` |
 | Shipping something listed as not-yet-built | Update the owning system doc; updating the planning register is optional |

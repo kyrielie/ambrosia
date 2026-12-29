@@ -450,4 +450,20 @@ final class WidgetTransportAndWriterTests: XCTestCase {
         XCTAssertEqual(WidgetPreferences.sentenceFontStyle, .sansSerif)
         XCTAssertEqual(WidgetPreferences.sentenceAlignment, .leading)
     }
+
+    func testWidgetLoopbackActionRequestEncodesAndDecodesDesiredState() throws {
+        let explicit = WidgetLoopbackActionRequest(
+            action: .toggleLike,
+            libraryHash: "lib-1",
+            calibreID: 77,
+            desiredState: true
+        )
+        let data = try JSONEncoder().encode(explicit)
+        let decoded = try JSONDecoder().decode(WidgetLoopbackActionRequest.self, from: data)
+        XCTAssertEqual(decoded.desiredState, true)
+
+        let legacyJSON = Data("{\"action\":\"toggleReadLater\",\"libraryHash\":\"lib-1\",\"calibreID\":77}".utf8)
+        let legacyDecoded = try JSONDecoder().decode(WidgetLoopbackActionRequest.self, from: legacyJSON)
+        XCTAssertNil(legacyDecoded.desiredState)
+    }
 }

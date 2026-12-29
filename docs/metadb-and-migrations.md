@@ -106,3 +106,7 @@ Safe to delete: a missing marker only means the next launch rescans. Failed extr
 
 - `hasAppliedMigration(_:db:)` throws on SQLite errors rather than returning `false`.
 - Both the `annotations.color_key` backfill and `annotations_fts` virtual table/trigger/rebuild migrations execute inside explicit `db.transaction` blocks (Invariant 11).
+
+## Remote AO3 Status Columns (`ao3_metadata`)
+
+`createAO3Metadata` adds seven additive columns to `ao3_metadata` (`remote_chapter_current`, `remote_chapter_total`, `remote_word_count`, `remote_is_complete`, `remote_updated_date`, `remote_checked_at`, `remote_source`). Local EPUB re-extraction uses `INSERT ... ON CONFLICT(calibre_id) DO UPDATE` so these remote tracking columns are preserved, allowing `fetchOutdatedEPUBs()` to clear automatically once a newer local EPUB is re-extracted.

@@ -340,6 +340,7 @@
 		ABB65A11BED947FD6F949F3C /* ReaderViewController+Panels.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A55BF48AC2CDF83A57D253 /* ReaderViewController+Panels.swift */; };
 		AC75D1A2B91F1F70CB6AC7CA /* LibraryStateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6E6109B94A1ABC5B3B25972 /* LibraryStateTests.swift */; };
 		ACFB353F7BE93E18348F0C25 /* WidgetHeatmapAndDeepLinkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C474B0BC8D7FD9E8017DE1E7 /* WidgetHeatmapAndDeepLinkTests.swift */; };
+		AD51A0F9200A395B2CE3E75F /* NectarMetadataImportSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = BCCF9A0DAE8A91736E7F56C4 /* NectarMetadataImportSheet.swift */; };
 		ADDE26352DBF91188AABADBA /* HighlightPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B26805A614627B9362E5C68 /* HighlightPalette.swift */; };
 		ADE406D86301855A44B2A408 /* ReaderPreferences+CSS.swift in Sources */ = {isa = PBXBuildFile; fileRef = CFB280086225B7EA7DB33B70 /* ReaderPreferences+CSS.swift */; };
 		ADEC5094FE5763206F923CF6 /* ActivityFeedModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4497B16B0E49D4B56B492D4E /* ActivityFeedModelTests.swift */; };
@@ -861,6 +862,7 @@
 		BC4127C048C740C4D67ABA73 /* DuplicateBookDetectorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuplicateBookDetectorTests.swift; sourceTree = "<group>"; };
 		BC4F7A4C6B20ED11EA53C7F1 /* SQLIDList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SQLIDList.swift; sourceTree = "<group>"; };
 		BC62015CF53BD65A58E9B2D2 /* calibre_fixture_schema.sql */ = {isa = PBXFileReference; path = calibre_fixture_schema.sql; sourceTree = "<group>"; };
+		BCCF9A0DAE8A91736E7F56C4 /* NectarMetadataImportSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NectarMetadataImportSheet.swift; sourceTree = "<group>"; };
 		BCE18E2C73A6E2C865293C75 /* LibraryFingerprintTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryFingerprintTests.swift; sourceTree = "<group>"; };
 		BCF0B363B8E43F66FDC524C4 /* AmbrosiaWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = AmbrosiaWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		BD9B92CC1C37EA7212428E62 /* AO3TagSeedDatabaseConfigValidationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AO3TagSeedDatabaseConfigValidationTests.swift; sourceTree = "<group>"; };
@@ -1780,6 +1782,7 @@
 				502C2856C309A99E6DEF1277 /* DocsSettingsTab.swift */,
 				16A704F489DD9D26D38E31FA /* FontPanelCoordinator.swift */,
 				A3B1E39A047F455414076FF8 /* LibrarySettingsTab.swift */,
+				BCCF9A0DAE8A91736E7F56C4 /* NectarMetadataImportSheet.swift */,
 				8827B50D36C943F8372AAC70 /* PreferencesWindowController.swift */,
 				3FD1D95220285FF0CC9AC7F3 /* ReaderSettingsTab.swift */,
 				A4A88A80B030518855B8E290 /* RSSSettingsTab.swift */,
@@ -2383,6 +2386,7 @@
 				330BCBD5AB4E7C1D6D80EB44 /* NativeStepperView.swift in Sources */,
 				77C675BA09B67F9B379ED044 /* NectarBackupExporter.swift in Sources */,
 				D171570425C6D7C40752623D /* NectarBackupImporter.swift in Sources */,
+				AD51A0F9200A395B2CE3E75F /* NectarMetadataImportSheet.swift in Sources */,
 				E30629DAEAB774709C105595 /* NormalizedSeriesName.swift in Sources */,
 				A02FE02D822739DC26655DEF /* OKLCHColorEngine.swift in Sources */,
 				3354349B245047A36C0499B5 /* OKLCHColorWheelView.swift in Sources */,

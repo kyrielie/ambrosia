@@ -18,10 +18,22 @@ struct DailyReadingProvider: AppIntentTimelineProvider {
         return DailyReadingEntry(date: Date(), snapshot: snap, styleOption: configuration.style)
     }
 
+    static func nextRefreshDate(from now: Date, calendar: Calendar = .current) -> Date {
+        let twoHoursLater = calendar.date(byAdding: .hour, value: 2, to: now) ?? now.addingTimeInterval(7_200)
+        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now) {
+            let nextMidnight = calendar.startOfDay(for: tomorrow)
+            if nextMidnight > now {
+                return min(twoHoursLater, nextMidnight)
+            }
+        }
+        return twoHoursLater
+    }
+
     func timeline(for configuration: DailyReadingIntent, in context: Context) async -> Timeline<DailyReadingEntry> {
+        let now = Date()
         let snap = await WidgetSnapshotStore.loadWithLoopbackRefresh() ?? .placeholder
-        let entry = DailyReadingEntry(date: Date(), snapshot: snap, styleOption: configuration.style)
-        let nextRefresh = Calendar.current.date(byAdding: .hour, value: 2, to: Date()) ?? Date().addingTimeInterval(7_200)
+        let entry = DailyReadingEntry(date: now, snapshot: snap, styleOption: configuration.style)
+        let nextRefresh = Self.nextRefreshDate(from: now)
         return Timeline(entries: [entry], policy: .after(nextRefresh))
     }
 }

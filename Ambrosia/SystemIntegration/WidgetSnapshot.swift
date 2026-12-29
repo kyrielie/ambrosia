@@ -1692,10 +1692,17 @@ public struct WidgetLoopbackActionRequest: Codable, Equatable, Sendable {
     public let action: WidgetLoopbackActionKind
     public let libraryHash: String
     public let calibreID: Int
+    public let desiredState: Bool?
 
-    public init(action: WidgetLoopbackActionKind, libraryHash: String, calibreID: Int) {
+    public init(
+        action: WidgetLoopbackActionKind,
+        libraryHash: String,
+        calibreID: Int,
+        desiredState: Bool? = nil
+    ) {
         self.action = action
         self.libraryHash = libraryHash
         self.calibreID = calibreID
+        self.desiredState = desiredState
     }
 }

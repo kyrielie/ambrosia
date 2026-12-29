@@ -45,6 +45,7 @@ enum HighlightBridge {
         let endChar: Int
         let quotePrefix: String
         let quoteSuffix: String
+        let chapterTitle: String?
     }
 
     struct BatchRenderReport: Decodable {

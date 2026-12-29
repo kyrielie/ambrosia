@@ -53,6 +53,10 @@ struct DataTab: View {
     @State private var libraryFootprints: [String: LibraryStorageBreakdown] = [:]
     @State private var footprintTask: Task<Void, Never>?
     @State private var showDiagnosticsSheet: Bool = false
+    @State private var nectarImportPreview: NectarBackupImporter.NectarMetadataImportPreview?
+    @State private var isInspectingNectarBackup: Bool = false
+    @State private var nectarImportStatusMessage: String?
+    @State private var outdatedEPUBs: [OutdatedEPUBRecord] = []
     @State private var storageScope: StorageScope = .active
     @State private var libraryReachability: [String: Bool] = [:]
 
@@ -248,10 +252,55 @@ struct DataTab: View {
                     .controlSize(.small)
                 }
                 ao3ExtractionStatusView
+
+                Divider()
+
+                HStack {
+                    Button {
+                        chooseNectarBackupForMetadataImport()
+                    } label: {
+                        Label("Import AO3 Metadata from Nectar Backup…", systemImage: "square.and.arrow.down")
+                    }
+                    .disabled(AppDelegate.shared?.session?.isOpen != true || isInspectingNectarBackup)
+
+                    if isInspectingNectarBackup {
+                        ProgressView()
+                            .controlSize(.small)
+                    }
+                    Spacer()
+                }
+
+                if let nectarImportStatusMessage {
+                    Text(nectarImportStatusMessage)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                if !outdatedEPUBs.isEmpty {
+                    HStack {
+                        Text("\(outdatedEPUBs.count) local EPUB(s) flagged as outdated against Nectar AO3 metadata")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                        Spacer()
+                        Button("Copy AO3 URLs") {
+                            let urls = outdatedEPUBs.compactMap(\.canonicalAO3URL)
+                            if !urls.isEmpty {
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(urls.joined(separator: "\n"), forType: .string)
+                                nectarImportStatusMessage = "Copied \(urls.count) outdated AO3 URL(s) to clipboard."
+                            }
+                        }
+                        .controlSize(.small)
+                    }
+                }
             } header: {
                 Label("AO3 Metadata", systemImage: "text.magnifyingglass").font(.headline)
             } footer: {
-                Text("Clears extracted AO3 metadata and series cache for the active library, then scans EPUB header pages again in the background.")
+                Text(
+                    "Re-extract rescans local EPUB headers. Importing from a Nectar backup only backfills " +
+                    "missing AO3 metadata and flags outdated EPUBs without modifying EPUB files, reading " +
+                    "progress, or annotations."
+                )
                     .font(.caption).foregroundStyle(.secondary)
             }
 
@@ -656,6 +705,11 @@ struct DataTab: View {
         .sheet(isPresented: $showDiagnosticsSheet) {
             AO3ExtractionDiagnosticsSheet(session: session)
                 .preventInitialButtonFocus()
+        }
+        .sheet(item: $nectarImportPreview) { preview in
+            NectarMetadataImportSheet(preview: preview) { selectedItems in
+                applyNectarMetadataSelection(selectedItems, checkedAt: preview.exportedAt ?? Date())
+            }
         }
         .confirmationDialog(
             "Delete Semantic Passage Database?",
@@ -1374,6 +1428,79 @@ struct DataTab: View {
         ao3ExtractionStatus = pending == 0
             ? .complete(extracted: extracted.count, total: total)
             : .partial(extracted: extracted.count, total: total, pending: pending)
+        outdatedEPUBs = (try? await metaDB.fetchOutdatedEPUBs()) ?? []
+    }
+
+    private func chooseNectarBackupForMetadataImport() {
+        guard let library = session.library, let metaDB = session.metaDB else { return }
+        let panel = NSOpenPanel()
+        panel.title = "Select Nectar Backup Archive"
+        panel.allowedContentTypes = [.zip]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        guard panel.runModal() == .OK, let zipURL = panel.url else { return }
+
+        isInspectingNectarBackup = true
+        nectarImportStatusMessage = nil
+        Task {
+            do {
+                let inspection = try await Task.detached(priority: .userInitiated) {
+                    try NectarBackupImporter.inspectBackupMetadataOnly(zipURL: zipURL)
+                }.value
+                let allIDs = await library.allBookIDs()
+                let books = await library.books(
+                    ids: allIDs,
+                    offset: 0,
+                    limit: max(allIDs.count, 1),
+                    sort: .title,
+                    ascending: true,
+                    context: "nectar-metadata-import"
+                )
+                let existingAO3 = (try? await metaDB.ao3Metadata(for: allIDs)) ?? [:]
+                let preview = NectarBackupImporter.previewMetadataImport(
+                    inspection: inspection,
+                    libraryBooks: books,
+                    existingAO3Metadata: existingAO3
+                )
+                await MainActor.run {
+                    isInspectingNectarBackup = false
+                    nectarImportPreview = preview
+                }
+            } catch {
+                await MainActor.run {
+                    isInspectingNectarBackup = false
+                    nectarImportStatusMessage = "Failed to inspect backup: \(error.localizedDescription)"
+                }
+            }
+        }
+    }
+
+    private func applyNectarMetadataSelection(
+        _ selectedItems: [NectarBackupImporter.MetadataMatchItem],
+        checkedAt: Date
+    ) {
+        guard let metaDB = session.metaDB, !selectedItems.isEmpty else { return }
+        Task {
+            do {
+                let result = try await NectarBackupImporter.applyMetadataImport(
+                    selectedItems: selectedItems,
+                    metaDB: metaDB,
+                    checkedAt: checkedAt
+                )
+                let updatedOutdated = (try? await metaDB.fetchOutdatedEPUBs()) ?? []
+                await MainActor.run {
+                    outdatedEPUBs = updatedOutdated
+                    nectarImportStatusMessage =
+                        "Updated \(result.updatedBooksCount) book(s) (\(result.backfilledFieldsCount) field(s) " +
+                        "backfilled, \(result.outdatedEPUBsDetectedCount) outdated EPUB(s) detected)."
+                }
+                await reloadAO3ExtractionStatus()
+            } catch {
+                await MainActor.run {
+                    nectarImportStatusMessage = "Metadata import failed: \(error.localizedDescription)"
+                }
+            }
+        }
     }
 
     /// Mirrors `LibraryWindowController.scheduleCounting()`: re-observes
@@ -1617,8 +1744,10 @@ struct DataTab: View {
     static func shellQuotedPath(_ path: String) -> String {
         "'" + path.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
+}
 
-    private func clearActivityAndSearchHistory() {
+private extension DataTab {
+    func clearActivityAndSearchHistory() {
         guard let metaDB = session.metaDB else { return }
         Task {
             do {
@@ -1631,7 +1760,7 @@ struct DataTab: View {
         }
     }
 
-    private func clearReadingHistory() {
+    func clearReadingHistory() {
         guard let metaDB = session.metaDB else { return }
         Task {
             do {
@@ -1645,7 +1774,7 @@ struct DataTab: View {
         }
     }
 
-    private func copyIngestionCLICommand() {
+    func copyIngestionCLICommand() {
         guard let url = session.activeURL else { return }
         let quotedPath = Self.shellQuotedPath(url.path)
         let cmd = "python3 scripts/ambrosia_embed_cli.py --library \(quotedPath) --model Qwen/Qwen3-Embedding-0.6B --batch-size 32"

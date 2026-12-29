@@ -3,6 +3,9 @@ import AppKit
 import CryptoKit
 import Combine
 import Foundation
+import os
+
+private let snapshotWriterLogger = Logger(subsystem: "com.kyrielie.ambrosia", category: "widget-snapshot")
 import WidgetKit
 
 // MARK: - Widget Kind Identifiers
@@ -449,7 +452,13 @@ final class WidgetSnapshotWriter {
             return diffed
         }()
 
-        guard let payload = try? writeEncoder.encode(snapshot) else { return }
+        let payload: Data
+        do {
+            payload = try writeEncoder.encode(snapshot)
+        } catch {
+            snapshotWriterLogger.error("Failed to encode widget snapshot: \(error.localizedDescription, privacy: .public)")
+            return
+        }
 
         do {
             let canonicalURL = WidgetAppGroup.appSupportSnapshotURL
@@ -469,9 +478,7 @@ final class WidgetSnapshotWriter {
             }
             onReloadTimelines(resolvedKinds)
         } catch {
-            #if DEBUG
-            print("[WidgetSnapshotWriter] Failed to write snapshot: \(error)")
-            #endif
+            snapshotWriterLogger.error("Failed to write widget snapshot: \(error.localizedDescription, privacy: .public)")
         }
     }
 

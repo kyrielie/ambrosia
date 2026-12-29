@@ -370,7 +370,14 @@ extension AmbrosiaMetaDB {
             rating TEXT,
             warnings_json TEXT,
             extracted_at TEXT NOT NULL,
-            is_restricted INTEGER
+            is_restricted INTEGER,
+            remote_chapter_current INTEGER,
+            remote_chapter_total INTEGER,
+            remote_word_count INTEGER,
+            remote_is_complete INTEGER,
+            remote_updated_date TEXT,
+            remote_checked_at REAL,
+            remote_source TEXT
         );
         """)
         if try !columnExists("ao3_metadata", "is_restricted", db: db) {
@@ -399,6 +406,20 @@ extension AmbrosiaMetaDB {
         // pseud/username, source tier).
         if try !columnExists("ao3_metadata", "author_names_json", db: db) {
             try db.run("ALTER TABLE ao3_metadata ADD COLUMN author_names_json TEXT")
+        }
+        // Remote AO3 status columns populated by Nectar metadata-only imports so
+        // Ambrosia can detect outdated local EPUBs without overwriting local baselines.
+        let remoteColumns: [(String, String)] = [
+            ("remote_chapter_current", "INTEGER"),
+            ("remote_chapter_total", "INTEGER"),
+            ("remote_word_count", "INTEGER"),
+            ("remote_is_complete", "INTEGER"),
+            ("remote_updated_date", "TEXT"),
+            ("remote_checked_at", "REAL"),
+            ("remote_source", "TEXT")
+        ]
+        for (colName, colType) in remoteColumns where try !columnExists("ao3_metadata", colName, db: db) {
+            try db.run("ALTER TABLE ao3_metadata ADD COLUMN \(colName) \(colType)")
         }
         try db.execute("""
         CREATE TABLE IF NOT EXISTS series (

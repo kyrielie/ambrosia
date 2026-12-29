@@ -162,11 +162,23 @@ enum NectarBackupExporter {
         return "ambrosia:ambrosia-book-\(book.id)"
     }
 
-    static func nectarBookKey(book: CalibreBook, ao3: AO3MetadataRecord?) -> String {
+    static func nectarBookKey(
+        book: CalibreBook,
+        ao3: AO3MetadataRecord?,
+        ao3SeriesID: String? = nil,
+        isAnthology: Bool = false,
+        seriesName: String? = nil
+    ) -> String {
+        if let sid = ao3SeriesID, !sid.isEmpty {
+            return "ao3-series:\(sid)"
+        }
+        if isAnthology, let name = seriesName, !name.isEmpty {
+            return "calibre-series:\(name)"
+        }
         if let workID = ao3?.workID, !workID.isEmpty {
             return "ao3-work:\(workID)"
         }
-        return "calibre-book:\(book.id)"
+        return "ambrosia-book-\(book.id)"
     }
 
     static func compressLZFSE(_ html: String) throws -> Data {
@@ -244,9 +256,11 @@ enum NectarBackupExporter {
             read INTEGER NOT NULL DEFAULT 0,
             starred INTEGER NOT NULL DEFAULT 0,
             loved INTEGER NOT NULL DEFAULT 0,
-            dateArrived REAL NOT NULL,
+            readAt REAL,
+            starredAt REAL,
+            lovedAt REAL,
             readingProgress REAL,
-            scrollPosition REAL,
+            scrollPosition REAL NOT NULL DEFAULT 0,
             lastOpenedAt REAL,
             updatedAt REAL
         );
@@ -256,10 +270,10 @@ enum NectarBackupExporter {
             bookKey TEXT NOT NULL,
             rootSelector TEXT NOT NULL,
             quoteExact TEXT NOT NULL,
-            quotePrefix TEXT,
-            quoteSuffix TEXT,
+            quotePrefix TEXT NOT NULL DEFAULT '',
+            quoteSuffix TEXT NOT NULL DEFAULT '',
             note TEXT,
-            color TEXT,
+            color TEXT NOT NULL DEFAULT 'yellow',
             chapterTitle TEXT,
             hasHighlight INTEGER NOT NULL DEFAULT 1,
             originalText TEXT,
@@ -294,8 +308,8 @@ enum NectarBackupExporter {
 
         let insertState = try db.prepare("""
         INSERT OR REPLACE INTO workState (
-            workID, read, starred, loved, dateArrived, readingProgress, scrollPosition, lastOpenedAt, updatedAt
-        ) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?);
+            workID, read, starred, loved, readAt, starredAt, lovedAt, readingProgress, scrollPosition, lastOpenedAt, updatedAt
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0.0, ?, ?);
         """)
 
         let insertAnnotation = try db.prepare("""
@@ -384,28 +398,34 @@ enum NectarBackupExporter {
 
                     let isRead = (item.readProgress ?? 0) >= 0.98 ? 1 : 0
                     let lastOpened = item.lastOpenedDate.flatMap { $0.timeIntervalSince1970 > 0 ? $0.timeIntervalSince1970 : nil }
+                    let readAt: Double? = isRead == 1 ? (lastOpened ?? now) : nil
+                    let starredAt: Double? = item.isStarred ? now : nil
+                    let lovedAt: Double? = item.isLoved ? now : nil
                     try insertState.run(
                         workID,
                         isRead,
                         item.isStarred ? 1 : 0,
                         item.isLoved ? 1 : 0,
-                        now,
+                        readAt,
+                        starredAt,
+                        lovedAt,
                         item.readProgress,
                         lastOpened,
                         lastOpened ?? now
                     )
 
                     for ann in item.annotations {
+                        let normalizedColor = ann.colorKey.rawValue.isEmpty ? "yellow" : ann.colorKey.rawValue
                         try insertAnnotation.run(
                             ann.id.uuidString,
                             workID,
                             bookKey,
                             ann.selectedText,
-                            ann.quotePrefix,
-                            ann.quoteSuffix,
+                            ann.quotePrefix ?? "",
+                            ann.quoteSuffix ?? "",
                             ann.startChar,
                             ann.endChar,
-                            ann.colorKey.rawValue,
+                            normalizedColor,
                             ann.note,
                             ann.createdDate.timeIntervalSince1970,
                             ann.updatedAt.timeIntervalSince1970,

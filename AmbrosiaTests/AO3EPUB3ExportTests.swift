@@ -1,3 +1,4 @@
+import SwiftSoup
 import XCTest
 import ZIPFoundation
 @testable import Ambrosia
@@ -813,5 +814,53 @@ final class AO3EPUB3ExportTests: XCTestCase {
         let afterwordHTML = String(data: afterwordData, encoding: .utf8) ?? ""
         XCTAssertTrue(afterwordHTML.contains("href=\"../css/stylesheet.css\""))
         XCTAssertTrue(afterwordHTML.contains("href=\"../css/page_styles.css\""))
+    }
+
+    func testSanitizeEPUBDOMStripsScriptsSVGEventHandlersAndUnsafeURLs() throws {
+        let html = """
+        <div>
+            <p onclick="alert(1)" style="@import url('https://evil.example/a.css'); color: red;">Hello</p>
+            <script>alert('xss')</script>
+            <svg><script>alert('svg')</script></svg>
+            <a href="javascript:alert(1)">Bad Link</a>
+            <a href="https://archiveofourown.org/works/1">Good Link</a>
+            <img src="data:image/svg+xml;base64,PHN2Zz4=" />
+            <img src="data:image/png;base64,iVBORw0KGgo=" />
+            <img src="../images/icon.svg" />
+        </div>
+        """
+        let doc = try SwiftSoup.parse(html)
+        let body = try XCTUnwrap(doc.body())
+        AO3EPUB3Normalizer.sanitizeEPUBDOM(body)
+        let output = try body.html()
+
+        XCTAssertFalse(output.contains("<script"))
+        XCTAssertFalse(output.contains("<svg"))
+        XCTAssertFalse(output.contains("onclick"))
+        XCTAssertFalse(output.contains("@import"))
+        XCTAssertFalse(output.contains("javascript:"))
+        XCTAssertFalse(output.contains("image/svg+xml"))
+        XCTAssertFalse(output.contains("icon.svg"))
+        XCTAssertTrue(output.contains("https://archiveofourown.org/works/1"))
+        XCTAssertTrue(output.contains("data:image/png;base64,"))
+    }
+
+    func testAO3LanguageMapMapsDisplayNamesAndRejectsInjection() {
+        XCTAssertEqual(AO3LanguageMap.bcp47Tag(for: "Japanese"), "ja")
+        XCTAssertEqual(AO3LanguageMap.bcp47Tag(for: "Chinese"), "zh")
+        XCTAssertEqual(AO3LanguageMap.bcp47Tag(for: "Español"), "es")
+        XCTAssertEqual(AO3LanguageMap.bcp47Tag(for: "div"), "dv")
+        XCTAssertEqual(AO3LanguageMap.bcp47Tag(for: "en-US"), "en-us")
+        XCTAssertEqual(AO3LanguageMap.bcp47Tag(for: "en\" onload=\"alert(1)"), "en")
+    }
+
+    func testOKLCHColorEngineGuardsNonFiniteInputs() {
+        XCTAssertEqual(OKLCHColorEngine.normalizeHue(.nan), 0.0)
+        XCTAssertEqual(OKLCHColorEngine.normalizeHue(.infinity), 0.0)
+        XCTAssertEqual(OKLCHColorEngine.clampTintStrength(.nan), 0.0)
+        XCTAssertEqual(OKLCHColorEngine.clampTintStrength(-.infinity), 0.0)
+        let hex = OKLCHColorEngine.oklchToHex(lightness: .nan, chroma: .infinity, hueDegrees: -.infinity)
+        XCTAssertEqual(hex.count, 7)
+        XCTAssertTrue(hex.hasPrefix("#"))
     }
 }

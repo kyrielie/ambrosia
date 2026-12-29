@@ -156,12 +156,14 @@ public enum OKLCHColorEngine {
     // MARK: Normalization & Polar Wheel Helpers
 
     public static func normalizeHue(_ degrees: Double) -> Double {
+        guard degrees.isFinite else { return 0.0 }
         let remainder = degrees.truncatingRemainder(dividingBy: 360.0)
         return remainder < 0 ? remainder + 360.0 : remainder
     }
 
     public static func clampTintStrength(_ tintStrength: Double) -> Double {
-        min(max(tintStrength, 0.0), 100.0)
+        guard tintStrength.isFinite else { return 0.0 }
+        return min(max(tintStrength, 0.0), 100.0)
     }
 
     /// Converts wheel offset `(dx, dy)` from center into `(hue, tintStrength)`.
@@ -230,16 +232,19 @@ public enum OKLCHColorEngine {
     /// hex string, clamping chroma via binary search to stay inside the sRGB gamut while
     /// preserving hue and perceptual lightness.
     public static func oklchToHex(lightness: Double, chroma: Double, hueDegrees: Double) -> String {
-        let clampedL = min(max(lightness, 0.0), 1.0)
-        let targetC = max(chroma, 0.0)
-        var rgb = linearSRGB(lightness: clampedL, chroma: targetC, hueDegrees: hueDegrees)
+        let safeL = lightness.isFinite ? lightness : 0.5
+        let safeC = chroma.isFinite ? chroma : 0.0
+        let safeH = normalizeHue(hueDegrees)
+        let clampedL = min(max(safeL, 0.0), 1.0)
+        let targetC = max(safeC, 0.0)
+        var rgb = linearSRGB(lightness: clampedL, chroma: targetC, hueDegrees: safeH)
 
         if !isInSRGBGamut(rgb) && targetC > 0 {
             var low = 0.0
             var high = targetC
             for _ in 0..<14 {
                 let mid = (low + high) * 0.5
-                let candidate = linearSRGB(lightness: clampedL, chroma: mid, hueDegrees: hueDegrees)
+                let candidate = linearSRGB(lightness: clampedL, chroma: mid, hueDegrees: safeH)
                 if isInSRGBGamut(candidate) {
                     low = mid
                     rgb = candidate
@@ -248,13 +253,16 @@ public enum OKLCHColorEngine {
                 }
             }
             if !isInSRGBGamut(rgb) {
-                rgb = linearSRGB(lightness: clampedL, chroma: low, hueDegrees: hueDegrees)
+                rgb = linearSRGB(lightness: clampedL, chroma: low, hueDegrees: safeH)
             }
         }
 
-        let r8 = Int(round(min(max(linearToSRGBChannel(rgb.r), 0.0), 1.0) * 255.0))
-        let g8 = Int(round(min(max(linearToSRGBChannel(rgb.g), 0.0), 1.0) * 255.0))
-        let b8 = Int(round(min(max(linearToSRGBChannel(rgb.b), 0.0), 1.0) * 255.0))
+        let rCh = linearToSRGBChannel(rgb.r.isFinite ? rgb.r : 0.0)
+        let gCh = linearToSRGBChannel(rgb.g.isFinite ? rgb.g : 0.0)
+        let bCh = linearToSRGBChannel(rgb.b.isFinite ? rgb.b : 0.0)
+        let r8 = Int(round(min(max(rCh.isFinite ? rCh : 0.0, 0.0), 1.0) * 255.0))
+        let g8 = Int(round(min(max(gCh.isFinite ? gCh : 0.0, 0.0), 1.0) * 255.0))
+        let b8 = Int(round(min(max(bCh.isFinite ? bCh : 0.0, 0.0), 1.0) * 255.0))
         return String(format: "#%02X%02X%02X", r8, g8, b8)
     }
 

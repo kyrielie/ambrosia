@@ -18,9 +18,17 @@ struct AmbrosiaApp: App {
                         guard activeSession.activeLibraryHash == request.libraryHash else { return false }
                         switch request.action {
                         case .toggleLike:
-                            CollectionAssignment.toggleLiked(calibreIDs: [request.calibreID], session: activeSession)
+                            CollectionAssignment.toggleLiked(
+                                calibreIDs: [request.calibreID],
+                                session: activeSession,
+                                desiredState: request.desiredState
+                            )
                         case .toggleReadLater:
-                            CollectionAssignment.toggleReadLater(calibreIDs: [request.calibreID], session: activeSession)
+                            CollectionAssignment.toggleReadLater(
+                                calibreIDs: [request.calibreID],
+                                session: activeSession,
+                                desiredState: request.desiredState
+                            )
                         }
                         return true
                     }

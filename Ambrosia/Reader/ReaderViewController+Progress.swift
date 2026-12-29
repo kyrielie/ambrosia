@@ -153,6 +153,9 @@ extension ReaderViewController {
                 annotations[idx].endChar = item.endChar
                 annotations[idx].quotePrefix = item.quotePrefix
                 annotations[idx].quoteSuffix = item.quoteSuffix
+                if let resolvedChapterTitle = item.chapterTitle, !resolvedChapterTitle.isEmpty {
+                    annotations[idx].chapterTitle = resolvedChapterTitle
+                }
                 annotations[idx].needsReanchor = false
                 annotations[idx].lastReanchoredAt = now
                 annotations[idx].orphanedAt = nil
@@ -165,7 +168,7 @@ extension ReaderViewController {
                         endChar: item.endChar,
                         quotePrefix: item.quotePrefix,
                         quoteSuffix: item.quoteSuffix,
-                        chapterTitle: nil
+                        chapterTitle: item.chapterTitle
                     )
                 ))
             }

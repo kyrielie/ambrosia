@@ -167,20 +167,30 @@ struct ToggleWorkLikeIntent: AppIntent {
     @Parameter(title: "Calibre ID", default: 0)
     var calibreID: Int
 
+    @Parameter(title: "Desired State")
+    var desiredState: Bool?
+
     init() {
         self.libraryHash = ""
         self.calibreID = 0
+        self.desiredState = nil
     }
 
-    init(libraryHash: String, calibreID: Int) {
+    init(libraryHash: String, calibreID: Int, desiredState: Bool? = nil) {
         self.libraryHash = libraryHash
         self.calibreID = calibreID
+        self.desiredState = desiredState
     }
 
     func perform() async throws -> some IntentResult {
         guard !libraryHash.isEmpty, calibreID > 0 else { return .result() }
         _ = await WidgetSnapshotStore.performWidgetAction(
-            WidgetLoopbackActionRequest(action: .toggleLike, libraryHash: libraryHash, calibreID: calibreID)
+            WidgetLoopbackActionRequest(
+                action: .toggleLike,
+                libraryHash: libraryHash,
+                calibreID: calibreID,
+                desiredState: desiredState
+            )
         )
         return .result()
     }
@@ -197,20 +207,30 @@ struct ToggleWorkReadLaterIntent: AppIntent {
     @Parameter(title: "Calibre ID", default: 0)
     var calibreID: Int
 
+    @Parameter(title: "Desired State")
+    var desiredState: Bool?
+
     init() {
         self.libraryHash = ""
         self.calibreID = 0
+        self.desiredState = nil
     }
 
-    init(libraryHash: String, calibreID: Int) {
+    init(libraryHash: String, calibreID: Int, desiredState: Bool? = nil) {
         self.libraryHash = libraryHash
         self.calibreID = calibreID
+        self.desiredState = desiredState
     }
 
     func perform() async throws -> some IntentResult {
         guard !libraryHash.isEmpty, calibreID > 0 else { return .result() }
         _ = await WidgetSnapshotStore.performWidgetAction(
-            WidgetLoopbackActionRequest(action: .toggleReadLater, libraryHash: libraryHash, calibreID: calibreID)
+            WidgetLoopbackActionRequest(
+                action: .toggleReadLater,
+                libraryHash: libraryHash,
+                calibreID: calibreID,
+                desiredState: desiredState
+            )
         )
         return .result()
     }

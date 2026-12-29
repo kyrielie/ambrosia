@@ -28,7 +28,10 @@ enum AO3LinkParser {
         "archiveofourown.gay",
         "www.archiveofourown.gay",
         "archive.transformativeworks.org",
-        "www.archive.transformativeworks.org"
+        "www.archive.transformativeworks.org",
+        "104.153.64.122",
+        "208.85.241.152",
+        "208.85.241.157"
     ]
 
     static func isAO3Host(_ host: String) -> Bool {
@@ -125,7 +128,9 @@ enum AO3LinkParser {
 
     /// Encodes a canonical AO3 tag name into its standard AO3 tag works URL.
     static func tagURL(for tag: String) -> URL? {
-        var encoded = tag.replacingOccurrences(of: "/", with: "*s*")
+        let trimmed = tag.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        var encoded = trimmed.replacingOccurrences(of: "/", with: "*s*")
         encoded = encoded.replacingOccurrences(of: "&", with: "*a*")
         encoded = encoded.replacingOccurrences(of: ".", with: "*d*")
         encoded = encoded.replacingOccurrences(of: "?", with: "*q*")

@@ -62,7 +62,7 @@ extension LocalFeedServer {
             )
         }
 
-        let lang = pair.ao3?.language.flatMap { $0.isEmpty ? nil : $0 } ?? "en"
+        let lang = AO3LanguageMap.bcp47Tag(for: pair.ao3?.language)
         let documentHTML = """
         <!DOCTYPE html>
         <html lang="\(htmlEscape(lang))">
