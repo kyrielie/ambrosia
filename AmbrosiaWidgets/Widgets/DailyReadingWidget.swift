@@ -189,9 +189,6 @@ private struct DailyReadingWidgetView: View {
     }
 
     private func formattedWords(_ words: Int) -> String {
-        if words >= 1_000 {
-            return String(format: "%.1fk", Double(words) / 1_000.0)
-        }
-        return "\(words)"
+        WordCountFormatting.compact(words)
     }
 }

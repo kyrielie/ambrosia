@@ -26,7 +26,7 @@ final class ImportProgressWindowController: NSWindowController {
     private let progressBar = NSProgressIndicator()
     private let cancelButton = NSButton(title: "Cancel", target: nil, action: nil)
 
-    private nonisolated let cancellation = IngestionCancellation()
+    nonisolated let cancellation = IngestionCancellation()
     private var onCompletion: ((Bool) -> Void)?
     private var appearanceSync: AmbrosiaWindowAppearanceSync?
 

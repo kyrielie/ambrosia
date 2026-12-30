@@ -545,7 +545,7 @@ enum NectarBackupImporter {
         _ = try? archive.extract(manifestEntry) { data.append($0) }
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let exportedStr = json["exportedAt"] as? String else { return nil }
-        return ISO8601DateFormatter().date(from: exportedStr)
+        return DateFormatters.parseISO8601(exportedStr)
     }
 
     private static func parseFlexibleDateString(_ binding: Binding?) -> String? {
@@ -553,12 +553,7 @@ enum NectarBackupImporter {
             return str
         }
         if let epoch = binding as? Double, epoch > 0 {
-            let formatter = DateFormatter()
-            formatter.calendar = Calendar(identifier: .gregorian)
-            formatter.locale = Locale(identifier: "en_US_POSIX")
-            formatter.timeZone = TimeZone(secondsFromGMT: 0)
-            formatter.dateFormat = "yyyy-MM-dd"
-            return formatter.string(from: Date(timeIntervalSince1970: epoch))
+            return DateFormatters.utcDateString(from: Date(timeIntervalSince1970: epoch))
         }
         if let epochInt = binding as? Int64, epochInt > 0 {
             return parseFlexibleDateString(Double(epochInt))

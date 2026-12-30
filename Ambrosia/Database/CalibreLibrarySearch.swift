@@ -308,7 +308,7 @@ extension CalibreLibrary {
     func titleSuggestions(prefix: String, limit: Int = 8) -> [String] {
         let trimmed = prefix.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
-        let escaped = Self.escapeLikePattern(trimmed.lowercased())
+        let escaped = LibraryQueryHelpers.escapeLikePattern(trimmed.lowercased())
         let sql = "SELECT title FROM books WHERE LOWER(title) LIKE ? ESCAPE '\\' ORDER BY title LIMIT ?"
         let rows = queryRowsBestEffort(sql, bindings: ["%\(escaped)%", limit])
         return rows.compactMap { $0[0] as? String }
@@ -317,7 +317,7 @@ extension CalibreLibrary {
     // MARK: - Isolated SQLite Fallbacks (used during initial warm-up)
 
     private func _tagSuggestionsFallback(prefix: String, limit: Int) -> [SuggestionMatch] {
-        let escaped = Self.escapeLikePattern(prefix.lowercased())
+        let escaped = LibraryQueryHelpers.escapeLikePattern(prefix.lowercased())
         let sql = """
             SELECT t.name, COUNT(btl.book) AS freq
             FROM tags t
@@ -336,7 +336,7 @@ extension CalibreLibrary {
     }
 
     private func _authorSuggestionsFallback(prefix: String, limit: Int) -> [SuggestionMatch] {
-        let escaped = Self.escapeLikePattern(prefix.lowercased())
+        let escaped = LibraryQueryHelpers.escapeLikePattern(prefix.lowercased())
         let sql = """
             SELECT a.name, COUNT(bal.book) AS freq
             FROM authors a
@@ -355,7 +355,7 @@ extension CalibreLibrary {
     }
 
     private func _seriesSuggestionsFallback(prefix: String, limit: Int) -> [SuggestionMatch] {
-        let escaped = Self.escapeLikePattern(prefix.lowercased())
+        let escaped = LibraryQueryHelpers.escapeLikePattern(prefix.lowercased())
         let sql = """
             SELECT s.name, COUNT(bsl.book) AS freq
             FROM series s
@@ -384,7 +384,4 @@ extension CalibreLibrary {
         }
     }
 
-    private static func escapeLikePattern(_ pattern: String) -> String {
-        LibraryQueryHelpers.escapeLikePattern(pattern)
-    }
 }

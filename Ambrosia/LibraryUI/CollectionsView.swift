@@ -678,13 +678,7 @@ struct CollectionsView: View {
     }
 
     private func formatWords(_ count: Int) -> String {
-        if count >= 1_000_000 {
-            return String(format: "%.1fM words", Double(count) / 1_000_000.0)
-        }
-        if count >= 1_000 {
-            return String(format: "%.0fk words", Double(count) / 1_000.0)
-        }
-        return "\(count) words"
+        WordCountFormatting.shortLabel(count)
     }
 
     private var visibleCollections: [CollectionRow] {

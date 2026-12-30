@@ -1,5 +1,6 @@
 import SQLite
 import Foundation
+import os
 
 // MARK: - Sort field
 
@@ -106,11 +107,29 @@ actor CalibreLibrary {
         db = try Self.openConnection(path: dbPath)
     }
 
+    private static let logger = Logger(subsystem: "com.kyrielie.ambrosia", category: "CalibreLibrary")
+
+    /// Reads the set of relative book paths currently registered in `metadata.db`.
+    /// Used by library folder scanners without opening raw SQLite connections in UI/App layers.
+    static func existingBookPaths(in libraryRootURL: URL) throws -> Set<String> {
+        let dbPath = libraryRootURL.appendingPathComponent("metadata.db").path
+        let conn = try Connection(dbPath, readonly: true)
+        conn.busyTimeout = 5.0
+        var existingPaths = Set<String>()
+        let stmt = try conn.prepare("SELECT path FROM books")
+        while let row = try stmt.failableNext() {
+            if let path = row[0] as? String {
+                existingPaths.insert(path)
+            }
+        }
+        return existingPaths
+    }
+
     private static func openConnection(path: String) throws -> Connection {
         let connection = try Connection(path, readonly: true)
         connection.busyTimeout = 5.0
         SQLiteRegexRegistration.register(on: connection)
-        // Increase the page cache to 32 MB and keep temp tables in memory.
+        // Increase the page cache to 8 MB and keep temp tables in memory.
         // These are session-scoped PRAGMAs, safe on a read-only connection.
         try? connection.execute("PRAGMA cache_size = -8192")    // 8 MB page cache budget
         try? connection.execute("PRAGMA temp_store = MEMORY")
@@ -260,8 +279,13 @@ actor CalibreLibrary {
 
     /// Total books. Called once on open and refreshed after debounced search.
     func bookCount() -> Int {
-        let rows = (try? db.prepare("SELECT COUNT(*) FROM books").map { $0 }) ?? []
-        return (rows.first?.first as? Int64).map(Int.init) ?? 0
+        do {
+            let rows = try db.prepare("SELECT COUNT(*) FROM books").map { $0 }
+            return (rows.first?.first as? Int64).map(Int.init) ?? 0
+        } catch {
+            Self.logger.error("Failed to query Calibre bookCount: \(error.localizedDescription, privacy: .public)")
+            return 0
+        }
     }
 
     /// Cheap change marker for `metadata.db` (see `LibraryFingerprint`). Nil when
@@ -283,10 +307,15 @@ actor CalibreLibrary {
     }
 
     func allBookIDs() -> [Int] {
-        let rows = (try? db.prepare("SELECT id FROM books ORDER BY id").map { $0 }) ?? []
-        return rows.compactMap { row in
-            if let value = row.first as? Int64 { return Int(value) }
-            return row.first as? Int
+        do {
+            let rows = try db.prepare("SELECT id FROM books ORDER BY id").map { $0 }
+            return rows.compactMap { row in
+                if let value = row.first as? Int64 { return Int(value) }
+                return row.first as? Int
+            }
+        } catch {
+            Self.logger.error("Failed to query Calibre allBookIDs: \(error.localizedDescription, privacy: .public)")
+            return []
         }
     }
 

@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import Observation
+import os
 import SwiftSoup
 import ZIPFoundation
 
@@ -34,6 +35,8 @@ extension Notification.Name {
 @Observable
 @MainActor
 final class LibrarySession {
+
+    private nonisolated static let logger = Logger(subsystem: "com.kyrielie.ambrosia", category: "LibrarySession")
 
     /// The open library connection. Nil until the user picks a folder.
     private(set) var library: CalibreLibrary?
@@ -1200,33 +1203,7 @@ final class LibrarySession {
         SearchActivityLog.shared.resetDeduplicationState()
         activePath = nil
         ReaderPreferences.shared.reloadFeedPrefs(forLibraryHash: nil)
-        resolvedFulltextCache.removeAll()
-        fulltextIndexStamp = nil
-        lastFulltextError = nil
-        failedFulltextKeys.removeAll()
-        lastSearchError = nil
-        filterResultCache.removeAll()                    // §7
-        ruleMatchCache.removeAll()
-        wholeLibraryFacetCache.removeAll()
-        wholeLibraryRatingCache = nil
-        bookTagsRevision = 0
-        visibilityVersion = 0
-        collectionVersion = 0
-        explicitLikedIDs = []
-        effectiveLikedIDs = []
-        likedSeriesFlags = [:]
-        cachedSkippedIDs = []
-        cachedSeriesOrMergedIDs = []
-        explicitReadLaterIDs = []
-        effectiveReadLaterIDs = []
-        readLaterSeriesFlags = [:]
-        cachedAO3PublisherIDs = []
-        cachedAnthologyIDs = []
-        cachedDuplicateLoserIDs = []
-        cachedBlockedIDs = []
-        cachedBlockedProtectedCount = 0
-        cachedVisibilityRules = []
-        collectionMembershipByName = [:]
+        clearInMemoryCachesForTeardown()
         stopFeedServer()                                     // §4
         NotificationCenter.default.post(name: .libraryDidClose, object: nil)
     }
@@ -1633,6 +1610,9 @@ final class LibrarySession {
         ruleMatchCache.removeAll()
         wholeLibraryFacetCache.removeAll()
         wholeLibraryRatingCache = nil
+        bookTagsRevision = 0
+        visibilityVersion = 0
+        collectionVersion = 0
         explicitLikedIDs = []
         effectiveLikedIDs = []
         likedSeriesFlags = [:]
@@ -1656,7 +1636,9 @@ final class LibrarySession {
         isLibraryMissing = false
         missingLibraryName = nil
         await open(url: libraryURL)
-        NotificationCenter.default.post(name: .libraryVolumeDidReconnect, object: nil)
+        if library != nil {
+            NotificationCenter.default.post(name: .libraryVolumeDidReconnect, object: nil)
+        }
     }
 
     func reextractAO3Metadata() {
@@ -1711,7 +1693,7 @@ final class LibrarySession {
                 let stored = LibraryFingerprint.decode(await metaDB.libraryState(LibraryStateKey.extractionScanFingerprint))
                 if LibraryFingerprint.isUnchanged(stored: stored, current: fingerprint) {
                     LaunchSignposts.event("extraction.scanSkippedUnchanged")
-                    DispatchQueue.main.async { [weak self] in
+                    await MainActor.run { [weak self] in
                         self?.extractionProgress.total = 0
                         self?.extractionProgress.completed = 0
                         self?.extractionProgress.isRunning = false
@@ -1735,7 +1717,7 @@ final class LibrarySession {
             }
             LaunchSignposts.end("extraction.scan", scanSignpost)
 
-            DispatchQueue.main.async { [weak self] in
+            await MainActor.run { [weak self] in
                 self?.extractionProgress.total = missing.count
                 self?.extractionProgress.completed = 0
                 self?.extractionProgress.isRunning = !missing.isEmpty
@@ -1743,7 +1725,11 @@ final class LibrarySession {
 
             guard !missing.isEmpty else {
                 if let fingerprint {
-                    try? await metaDB.setLibraryState(LibraryStateKey.extractionScanFingerprint, fingerprint.encoded())
+                    do {
+                        try await metaDB.setLibraryState(LibraryStateKey.extractionScanFingerprint, fingerprint.encoded())
+                    } catch {
+                        Self.logger.error("Failed to save extraction scan fingerprint: \(error.localizedDescription, privacy: .public)")
+                    }
                 }
                 await self?.extractionFinished(generation: generation, followsSeedSync: followsSeedSync,
                                                wroteSeriesAffectingData: false)
@@ -2020,7 +2006,7 @@ final class LibrarySession {
                     completedCount += 1
                     if completedCount % 25 == 0 || completedCount == missing.count {
                         let snapshotCount = completedCount
-                        DispatchQueue.main.async { [weak self] in
+                        await MainActor.run { [weak self] in
                             self?.extractionProgress.completed = snapshotCount
                         }
                     }
@@ -2047,16 +2033,24 @@ final class LibrarySession {
             }
             // Flush any remaining records.
             await flushBatch()
-            try? await metaDB.pruneResolvedDiagnostics()
+            do {
+                try await metaDB.pruneResolvedDiagnostics()
+            } catch {
+                Self.logger.error("Failed to prune resolved extraction diagnostics: \(error.localizedDescription, privacy: .public)")
+            }
             // A run that was not cancelled and flushed everything leaves nothing
             // to extract for this fingerprint, so the next launch can skip the
             // scan. A cancelled or partially flushed run is not recorded.
             if let fingerprint, !Task.isCancelled,
                pendingSuccess.isEmpty, pendingFailure.isEmpty, pendingIndexed.isEmpty {
-                try? await metaDB.setLibraryState(LibraryStateKey.extractionScanFingerprint, fingerprint.encoded())
+                do {
+                    try await metaDB.setLibraryState(LibraryStateKey.extractionScanFingerprint, fingerprint.encoded())
+                } catch {
+                    Self.logger.error("Failed to save extraction scan fingerprint: \(error.localizedDescription, privacy: .public)")
+                }
             }
 
-            DispatchQueue.main.async { [weak self] in
+            await MainActor.run { [weak self] in
                 self?.extractionProgress.isRunning = false
             }
             await self?.extractionFinished(generation: generation, followsSeedSync: followsSeedSync,
@@ -2089,7 +2083,7 @@ final class LibrarySession {
             do {
                 let isEnabled = await MainActor.run { AO3TagSeedDatabaseConfig.shared.isEnabled }
                 guard isEnabled else { return }
-                _ = try? await metaDB.syncTagCanonicalMapIfNeeded()
+                _ = try await metaDB.syncTagCanonicalMapIfNeeded()
                 let counts = try await metaDB.ao3TagSeedCounts()
                 #if DEBUG
                 print("""

@@ -70,16 +70,12 @@ struct CalibreBook: Identifiable, Hashable {
 
     var displayWordCount: String {
         guard let wc = wordCount, wc > 0 else { return "" }
-        switch wc {
-        case 0..<1_000:     return "\(wc) words"
-        case 0..<1_000_000: return String(format: "%.1fk words", Double(wc) / 1_000)
-        default:            return String(format: "%.2fM words", Double(wc) / 1_000_000)
-        }
+        return WordCountFormatting.label(wc)
     }
 
     var displayKudos: String {
         guard let kudosCount = kudos, kudosCount > 0 else { return "" }
-        return kudosCount >= 1_000 ? String(format: "%.1fk kudos", Double(kudosCount) / 1_000) : "\(kudosCount) kudos"
+        return WordCountFormatting.kudosLabel(kudosCount)
     }
 
     var displayComment: String? {
@@ -316,11 +312,7 @@ struct SeriesGroup: Identifiable, Hashable {
 
     var displayWordCount: String {
         guard totalWordCount > 0 else { return "" }
-        switch totalWordCount {
-        case 0..<1_000: return "\(totalWordCount) words"
-        case 0..<1_000_000: return String(format: "%.1fk words", Double(totalWordCount) / 1_000)
-        default: return String(format: "%.2fM words", Double(totalWordCount) / 1_000_000)
-        }
+        return WordCountFormatting.label(totalWordCount)
     }
 
     var displayChapterCount: String {

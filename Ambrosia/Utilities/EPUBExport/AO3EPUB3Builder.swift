@@ -83,8 +83,8 @@ enum AO3EPUB3Builder {
             ?? options.workID.map { "https://archiveofourown.org/works/\($0)" }
             ?? "urn:uuid:\(UUID().uuidString)"
 
-        let publishedDate = options.metadata?.publishedDate ?? String(ISO8601DateFormatter().string(from: Date()).prefix(10))
-        let modifiedTimestamp = ISO8601DateFormatter().string(from: Date())
+        let publishedDate = options.metadata?.publishedDate ?? DateFormatters.utcDateString()
+        let modifiedTimestamp = DateFormatters.iso8601String()
 
         var creatorTags: [String] = []
         if options.authors.isEmpty {

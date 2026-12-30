@@ -164,9 +164,17 @@ enum AO3LinkParser {
         return URL(string: "https://archiveofourown.org/works/\(cleanID)")
     }
 
+    static func workURLString(id: String, chapterID: String? = nil) -> String? {
+        workURL(id: id, chapterID: chapterID)?.absoluteString
+    }
+
     static func seriesURL(id: String) -> URL? {
         guard let cleanID = leadingASCIIID(id) else { return nil }
         return URL(string: "https://archiveofourown.org/series/\(cleanID)")
+    }
+
+    static func seriesURLString(id: String) -> String? {
+        seriesURL(id: id)?.absoluteString
     }
 
     /// Selects the preferred local Calibre book ID for an AO3 work ID.

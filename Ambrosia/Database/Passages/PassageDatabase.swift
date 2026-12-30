@@ -394,6 +394,32 @@ public actor PassageDatabase {
         }
         return samples
     }
+
+    /// Atomically installs a semantic passage database into `targetDir`, clearing any stale
+    /// WAL/SHM sidecars so SQLite cannot replay old frames onto the newly imported file.
+    public nonisolated static func install(from sourceURL: URL, into targetDir: URL) throws {
+        let fm = FileManager.default
+        let destURL = targetDir.appendingPathComponent("ambrosia_semantic_passages.db")
+        if sourceURL.standardizedFileURL == destURL.standardizedFileURL {
+            return
+        }
+        let stagingURL = targetDir.appendingPathComponent(".ambrosia_semantic_passages.tmp-\(UUID().uuidString).db")
+        let walURL = targetDir.appendingPathComponent("ambrosia_semantic_passages.db-wal")
+        let shmURL = targetDir.appendingPathComponent("ambrosia_semantic_passages.db-shm")
+        do {
+            try fm.copyItem(at: sourceURL, to: stagingURL)
+            try? fm.removeItem(at: walURL)
+            try? fm.removeItem(at: shmURL)
+            if fm.fileExists(atPath: destURL.path) {
+                _ = try fm.replaceItemAt(destURL, withItemAt: stagingURL)
+            } else {
+                try fm.moveItem(at: stagingURL, to: destURL)
+            }
+        } catch {
+            try? fm.removeItem(at: stagingURL)
+            throw error
+        }
+    }
 }
 
 // MARK: - Array Partitioning Extension

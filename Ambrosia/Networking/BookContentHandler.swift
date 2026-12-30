@@ -65,10 +65,10 @@ extension LocalFeedServer {
         let lang = AO3LanguageMap.bcp47Tag(for: pair.ao3?.language)
         let documentHTML = """
         <!DOCTYPE html>
-        <html lang="\(htmlEscape(lang))">
+        <html lang="\(xmlEscape(lang))">
         <head>
           <meta charset="utf-8">
-          <title>\(htmlEscape(pair.book.displayTitle))</title>
+          <title>\(xmlEscape(pair.book.displayTitle))</title>
         </head>
         <body>
           <div class="ambrosia-book-body">\(mergedBody)</div>

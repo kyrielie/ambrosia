@@ -558,7 +558,7 @@ extension ReaderViewController {
                 guard let self else { return }
                 // Cheap and correct as an immediate apply, per the design
                 // doc — stays outside the debounce below.
-                if let bg = Self.nsColor(hex: ReaderPreferences.shared.readerBackgroundColor) {
+                if let bg = NSColor(hex: ReaderPreferences.shared.readerBackgroundColor) {
                     self.webView.underPageBackgroundColor = bg
                     self.view.layer?.backgroundColor = bg.cgColor
                 }

@@ -511,7 +511,7 @@ struct BookListRow: View, Equatable {
         if !kudosText.isEmpty || ao3Kudos != nil {
             HStack(spacing: 14) {
                 if !kudosText.isEmpty { LibraryStatChip(label: kudosText, icon: "heart", color: secondaryTextColor) }
-                if let ao3Kudos { LibraryStatChip(label: Self.formatKudos(ao3Kudos), icon: "heart", color: secondaryTextColor) }
+                if let ao3Kudos { LibraryStatChip(label: WordCountFormatting.kudosLabel(ao3Kudos), icon: "heart", color: secondaryTextColor) }
                 Spacer()
             }
         }
@@ -527,10 +527,6 @@ struct BookListRow: View, Equatable {
                 onShowFullDescription: onShowFullDescription
             )
         }
-    }
-
-    private static func formatKudos(_ count: Int) -> String {
-        count >= 1_000 ? String(format: "%.1fk kudos", Double(count) / 1_000) : "\(count) kudos"
     }
 
     private func tagPill(_ pill: TagPillDisplay, isSelected: Bool) -> some View {

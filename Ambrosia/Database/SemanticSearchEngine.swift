@@ -2,6 +2,7 @@
 import Accelerate
 import Foundation
 import NaturalLanguage
+import os
 
 /// Semantic indexing status diagnostics.
 public struct SemanticIndexStatus: Sendable, Equatable {
@@ -18,10 +19,13 @@ public struct SemanticIndexStatus: Sendable, Equatable {
 
 /// On-device semantic search engine using Apple NaturalLanguage embeddings and Accelerate BLAS SIMD.
 public actor SemanticSearchEngine {
+    private static let logger = Logger(subsystem: "com.kyrielie.ambrosia", category: "SemanticSearchEngine")
+
     private var embedding: NLEmbedding?
     private var matrix: EmbeddingMatrix?
     private var indexedIDs: [Int] = []
     private let storageURL: URL?
+    public private(set) var lastSaveError: String?
 
     public init(storageURL: URL? = nil) {
         self.storageURL = storageURL
@@ -97,7 +101,13 @@ public actor SemanticSearchEngine {
         self.indexedIDs = combinedIDs
 
         if let storageURL {
-            try? save(to: storageURL)
+            do {
+                try save(to: storageURL)
+                lastSaveError = nil
+            } catch {
+                lastSaveError = error.localizedDescription
+                Self.logger.error("Failed to save semantic index to \(storageURL.path, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            }
         }
     }
 

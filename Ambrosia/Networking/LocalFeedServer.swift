@@ -500,8 +500,6 @@ actor LocalFeedServer {
         return rows.map { ($0.id, $0.name) }
     }
 
-    func htmlEscape(_ string: String) -> String { xmlEscape(string) }
-
     private func startBonjourOPDS(port: UInt16) {
         stopBonjourOPDS()
         guard !AppEnvironment.isRunningTests else { return }

@@ -1,4 +1,5 @@
 import Foundation
+import os
 import SQLite
 import SQLite3
 
@@ -6,6 +7,7 @@ import SQLite3
 /// (`ambrosia_semantic_passages.db`, `full-text-search.db`). Previously
 /// duplicated in `PassageDatabase` and `CalibreFTSWriter`.
 enum SQLiteFileMaintenance {
+    private static let logger = Logger(subsystem: "com.kyrielie.ambrosia", category: "SQLiteFileMaintenance")
 
     /// Returns true when a SQLite result code represents database corruption or
     /// a non-database header (`SQLITE_CORRUPT` or `SQLITE_NOTADB`), masking off
@@ -52,8 +54,12 @@ enum SQLiteFileMaintenance {
     /// individual statement failures are ignored, matching the behavior of the
     /// two call sites this replaced.
     static func checkpointAndVacuum(_ connection: Connection) {
-        _ = try? connection.run("PRAGMA wal_checkpoint(TRUNCATE);")
-        _ = try? connection.run("VACUUM;")
-        _ = try? connection.run("PRAGMA wal_checkpoint(TRUNCATE);")
+        for statement in ["PRAGMA wal_checkpoint(TRUNCATE);", "VACUUM;", "PRAGMA wal_checkpoint(TRUNCATE);"] {
+            do {
+                _ = try connection.run(statement)
+            } catch {
+                logger.error("SQLite maintenance failed for '\(statement, privacy: .public)': \(error.localizedDescription, privacy: .public)")
+            }
+        }
     }
 }

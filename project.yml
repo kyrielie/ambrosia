@@ -67,7 +67,7 @@ targets:
       - path: Ambrosia
         excludes:
           - Resources/Info.plist
-      - path: AmbrosiaWidgets/Styling/WidgetStylePalette.swift
+      - path: Shared
     info:
       path: Ambrosia/Resources/Info.plist
       properties:
@@ -132,8 +132,7 @@ targets:
         excludes:
           - Info.plist
           - AmbrosiaWidgets.entitlements
-      - path: Ambrosia/SystemIntegration/WidgetSnapshot.swift
-      - path: Ambrosia/Utilities/WordCountFormatting.swift
+      - path: Shared/Widgets
     info:
       path: AmbrosiaWidgets/Info.plist
       properties:
@@ -203,12 +202,7 @@ targets:
     platform: macOS
     sources:
       - path: AmbrosiaLogicTests
-      - path: Ambrosia/Database/NormalizedSeriesName.swift
-      - path: Ambrosia/Database/Suggestions/TypoDistance.swift
-      - path: Ambrosia/SystemIntegration/WidgetSnapshot.swift
-      - path: Ambrosia/Utilities/WordCountFormatting.swift
-      - path: Ambrosia/Preferences/Controls/Color+Hex.swift
-      - path: AmbrosiaWidgets/Styling/WidgetStylePalette.swift
+      - path: Shared
     settings:
       base:
         ARCHS: [arm64, x86_64]

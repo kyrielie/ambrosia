@@ -269,13 +269,7 @@ public enum OKLCHColorEngine {
     // MARK: WCAG 2.1 Contrast & Accessible Accent Solver
 
     public static func parseHexRGB(_ hex: String) -> (r: Double, g: Double, b: Double)? {
-        var cleaned = hex.trimmingCharacters(in: .whitespacesAndNewlines)
-        if cleaned.hasPrefix("#") { cleaned.removeFirst() }
-        guard cleaned.count == 6, let value = UInt64(cleaned, radix: 16) else { return nil }
-        let red = Double((value >> 16) & 0xFF) / 255.0
-        let green = Double((value >> 8) & 0xFF) / 255.0
-        let blue = Double(value & 0xFF) / 255.0
-        return (red, green, blue)
+        HexColorParser.rgb(from: hex)
     }
 
     public static func relativeLuminance(of hex: String) -> Double {

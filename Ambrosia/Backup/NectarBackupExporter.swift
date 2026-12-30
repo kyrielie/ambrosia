@@ -101,7 +101,7 @@ enum NectarBackupExporter {
             schemaVersion: 2,
             appVersion: appVersion,
             appBuild: appBuild,
-            exportDate: ISO8601DateFormatter().string(from: Date()),
+            exportDate: DateFormatters.iso8601String(),
             accountFolderNames: [accountFolderName],
             settingsIncluded: false
         )
@@ -135,7 +135,7 @@ enum NectarBackupExporter {
     }
 
     static func buildSubscriptionsOPML(collections: [ExportCollection]) -> String {
-        let now = ISO8601DateFormatter().string(from: Date())
+        let now = DateFormatters.iso8601String()
         let outlines = collections.map { col in
             """
             <outline type="rss" text="\(xmlEscape(col.name))" title="\(xmlEscape(col.name))" xmlUrl="\(xmlEscape(col.feedURL))"/>

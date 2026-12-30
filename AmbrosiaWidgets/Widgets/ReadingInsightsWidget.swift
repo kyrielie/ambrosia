@@ -281,16 +281,7 @@ private struct ReadingInsightsWidgetView: View {
     }
 
     private func compactPairingMetric(_ rel: WidgetRelationshipStat) -> String {
-        if rel.words >= 1_000_000 {
-            return String(format: "%.1fM", Double(rel.words) / 1_000_000.0)
-        }
-        if rel.words >= 1_000 {
-            return "\(Int((Double(rel.words) / 1_000.0).rounded()))k"
-        }
-        if rel.words > 0 {
-            return "\(rel.words)"
-        }
-        return "\(rel.works)w"
+        rel.words > 0 ? WordCountFormatting.short(rel.words) : "\(rel.works)w"
     }
 
     private func monthlyVolumeSection(compact: Bool) -> some View {

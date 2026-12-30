@@ -372,7 +372,7 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
 
         let container = NSView()
         container.wantsLayer = true
-        container.layer?.backgroundColor = Self.nsColor(hex: ReaderPreferences.shared.readerBackgroundColor)?.cgColor
+        container.layer?.backgroundColor = NSColor(hex: ReaderPreferences.shared.readerBackgroundColor)?.cgColor
 
         webView = ReaderMenuWebView(frame: .zero, configuration: config)
         webView.viewController = self
@@ -382,7 +382,7 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
             webView.isInspectable = true
         }
         #endif
-        if let bg = Self.nsColor(hex: ReaderPreferences.shared.readerBackgroundColor) {
+        if let bg = NSColor(hex: ReaderPreferences.shared.readerBackgroundColor) {
             webView.underPageBackgroundColor = bg   // macOS 12+ — fills the scroll area
             webView.setValue(false, forKey: "drawsBackground")  // suppress white default draw
         }
@@ -1106,18 +1106,6 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
         if let numericValue = value as? Int { return Double(numericValue) }
         if let numericValue = value as? NSNumber { return numericValue.doubleValue }
         return nil
-    }
-
-    static func nsColor(hex: String) -> NSColor? {
-        var value = hex.trimmingCharacters(in: .whitespacesAndNewlines)
-        if value.hasPrefix("#") { value.removeFirst() }
-        guard value.count == 6, let intValue = Int(value, radix: 16) else { return nil }
-        return NSColor(
-            red: CGFloat((intValue >> 16) & 0xFF) / 255,
-            green: CGFloat((intValue >>  8) & 0xFF) / 255,
-            blue: CGFloat( intValue        & 0xFF) / 255,
-            alpha: 1
-        )
     }
 
     // MARK: - Error display

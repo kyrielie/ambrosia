@@ -29,8 +29,8 @@ extension LocalFeedServer {
         let collections = ((try? await collectionStore?.collections()) ?? [])
             .filter { !excluded.contains($0.id) }
         var links = collections.map { col in
-            let encodedID = htmlEscape(col.id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? col.id)
-            return "<li><a href=\"/feed/collection/\(encodedID).xml\">\(htmlEscape(col.name))</a> " +
+            let encodedID = xmlEscape(col.id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? col.id)
+            return "<li><a href=\"/feed/collection/\(encodedID).xml\">\(xmlEscape(col.name))</a> " +
                 "(<a href=\"/feed/collection/\(encodedID).json\">JSON Full</a> · " +
                 "<a href=\"/feed/collection/\(encodedID).json?mode=summary\">JSON Summary</a>)</li>"
         }.joined(separator: "\n")
@@ -41,7 +41,7 @@ extension LocalFeedServer {
         }
 
         if let snapshot = CurrentSearchSnapshot.load(libraryHash: libraryNamespace) {
-            links += "\n<li><a href=\"/feed/search.xml\">Current Search: \(htmlEscape(snapshot.label))</a> " +
+            links += "\n<li><a href=\"/feed/search.xml\">Current Search: \(xmlEscape(snapshot.label))</a> " +
                 "(<a href=\"/feed/search.json\">JSON Full</a> · " +
                 "<a href=\"/feed/search.json?mode=summary\">JSON Summary</a>)</li>"
         }

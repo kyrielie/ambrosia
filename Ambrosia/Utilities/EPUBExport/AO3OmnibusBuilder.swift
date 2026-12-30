@@ -343,7 +343,7 @@ enum AO3OmnibusBuilder {
         <body epub:type="backmatter">
             <section class="afterword" epub:type="afterword">
                 <h2>Series Afterword &amp; Statistics</h2>
-                <p>This omnibus edition was compiled by Ambrosia on \(ISO8601DateFormatter().string(from: Date()).prefix(10)).</p>
+                <p>This omnibus edition was compiled by Ambrosia on \(DateFormatters.utcDateString()).</p>
                 <ul>
                     <li>Total Works Compiled: \(parts.count)</li>
                     <li>Total Words: \(formatNumber(series.totalWordCount))</li>

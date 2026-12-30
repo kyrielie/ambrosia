@@ -180,7 +180,7 @@ enum FanFicFareParser {
             series: series,
             rating: rating,
             warnings: warnings,
-            extractedAt: ISO8601DateFormatter().string(from: Date())
+            extractedAt: DateFormatters.iso8601String()
         )
         return .ao3(record)
     }
@@ -300,7 +300,7 @@ enum FicLabParser {
             series: [],
             rating: rating,
             warnings: [],
-            extractedAt: ISO8601DateFormatter().string(from: Date())
+            extractedAt: DateFormatters.iso8601String()
         )
         return .ao3(record)
     }
@@ -394,7 +394,7 @@ enum FicHubParser {
             series: [],
             rating: nil,
             warnings: [],
-            extractedAt: ISO8601DateFormatter().string(from: Date())
+            extractedAt: DateFormatters.iso8601String()
         )
         return .ao3(record)
     }
@@ -542,7 +542,7 @@ enum NectarEPUBParser {
             series: series,
             rating: rating,
             warnings: warnings,
-            extractedAt: ISO8601DateFormatter().string(from: Date()),
+            extractedAt: DateFormatters.iso8601String(),
             isRestricted: isRestricted
         )
         return .ao3(record)

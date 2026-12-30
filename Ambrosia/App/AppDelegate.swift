@@ -1,6 +1,5 @@
 import AppKit
 import Combine
-import SQLite
 import SwiftUI
 
 @MainActor
@@ -676,8 +675,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         self.importProgressController = progressController
         progressController.showScanningState(folderURL: url)
 
-        let checkCancelled: @Sendable () -> Bool = { [weak progressController] in
-            progressController?.isCancelled == true
+        let cancellation = progressController.cancellation
+        let checkCancelled: @Sendable () -> Bool = {
+            cancellation.isCancelled
         }
         Task { @MainActor [weak self, weak progressController] in
             let epubs = await Task.detached(priority: .userInitiated) {
@@ -739,23 +739,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         self.importProgressController = progressController
         progressController.showScanningState(folderURL: rootURL)
 
-        let checkCancelled: @Sendable () -> Bool = { [weak progressController] in
-            progressController?.isCancelled == true
+        let cancellation = progressController.cancellation
+        let checkCancelled: @Sendable () -> Bool = {
+            cancellation.isCancelled
         }
         Task { @MainActor [weak self, weak progressController] in
             let scanResult: Swift.Result<[DiscoveredEPUB], Error> = await Task.detached(priority: .userInitiated) {
                 let epubs = EPUBFolderScanner.scan(rootURL: rootURL, isCancelled: checkCancelled)
-                let dbPath = rootURL.appendingPathComponent("metadata.db").path
                 do {
-                    let conn = try Connection(dbPath, readonly: true)
-                    conn.busyTimeout = 5.0
-                    var existingPaths = Set<String>()
-                    let stmt = try conn.prepare("SELECT path FROM books")
-                    while let row = try stmt.failableNext() {
-                        if let path = row[0] as? String {
-                            existingPaths.insert(path)
-                        }
-                    }
+                    let existingPaths = try CalibreLibrary.existingBookPaths(in: rootURL)
                     let newEPUBs = epubs.filter { !existingPaths.contains($0.relativePath) }
                     return .success(newEPUBs)
                 } catch {

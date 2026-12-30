@@ -832,7 +832,7 @@ struct ReadingGoalView: View {
                     let barHeight = max(6.0, 100.0 * heightFraction)
 
                     VStack(spacing: 4) {
-                        Text(words > 0 ? formatShortWords(words) : "")
+                        Text(words > 0 ? formatWords(words) : "")
                             .font(.system(size: 8))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
@@ -1020,23 +1020,7 @@ struct ReadingGoalView: View {
     }
 
     private func formatWords(_ count: Int) -> String {
-        if count >= 1_000_000 {
-            return String(format: "%.1fM", Double(count) / 1_000_000.0)
-        }
-        if count >= 1_000 {
-            return String(format: "%.0fk", Double(count) / 1_000.0)
-        }
-        return "\(count)"
-    }
-
-    private func formatShortWords(_ count: Int) -> String {
-        if count >= 1_000_000 {
-            return String(format: "%.1fM", Double(count) / 1_000_000.0)
-        }
-        if count >= 1_000 {
-            return String(format: "%.0fk", Double(count) / 1_000.0)
-        }
-        return "\(count)"
+        WordCountFormatting.short(count)
     }
 
     private func bookTitle(for calibreID: Int) -> String {
