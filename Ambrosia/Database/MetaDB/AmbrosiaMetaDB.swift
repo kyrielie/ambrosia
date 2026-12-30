@@ -294,6 +294,7 @@ actor AmbrosiaMetaDB {
         // Collect distinct library tags and query the external seed database strictly read-only.
         var tagsByLower: [String: [String]] = [:]
         let libTagsStmt = try readDB.prepare("SELECT DISTINCT tag_name FROM book_tags")
+        defer { libTagsStmt.reset() }
         while let row = try libTagsStmt.failableNext() {
             if let tagName = row[0] as? String {
                 tagsByLower[tagName.lowercased(), default: []].append(tagName)
@@ -431,15 +432,21 @@ actor AmbrosiaMetaDB {
         return true
     }
 
-    func transaction(_ block: () throws -> Void) throws {
-        try db.transaction(.deferred, block: block)
+    func transaction(
+        _ mode: Connection.TransactionMode = .immediate,
+        _ block: () throws -> Void
+    ) throws {
+        try db.transaction(mode, block: block)
     }
 
     /// Variant that passes `self` into the block so callers (e.g. CollectionStore)
     /// can issue writes inside a transaction without extra actor hops.
     /// The closure is isolated to `self` so it may call actor-isolated methods directly.
-    func transaction(_ block: @Sendable (isolated AmbrosiaMetaDB) throws -> Void) throws {
-        try db.transaction(.deferred) { try block(self) }
+    func transaction(
+        _ mode: Connection.TransactionMode = .immediate,
+        _ block: @Sendable (isolated AmbrosiaMetaDB) throws -> Void
+    ) throws {
+        try db.transaction(mode) { try block(self) }
     }
 
     static func decodeAnnotationColorKey(rawKey: String?, legacyHex: String?) -> AnnotationColor {

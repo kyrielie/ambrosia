@@ -1,3 +1,4 @@
+// swiftlint:disable file_length type_body_length
 // SPDX-License-Identifier: GPL-3.0-only
 import AmbrosiaShared
 import AppKit
@@ -453,23 +454,28 @@ final class WidgetSnapshotWriter {
             return diffed
         }()
 
+        let canonicalURL = WidgetAppGroup.appSupportSnapshotURL
         let payload: Data
         do {
-            payload = try writeEncoder.encode(snapshot)
+            payload = try await Task.detached(priority: .utility) { () throws -> Data in
+                let encoder = JSONEncoder()
+                encoder.dateEncodingStrategy = .iso8601
+                let encoded = try encoder.encode(snapshot)
+                if let canonicalURL {
+                    try FileManager.default.createDirectory(
+                        at: canonicalURL.deletingLastPathComponent(),
+                        withIntermediateDirectories: true
+                    )
+                    try encoded.write(to: canonicalURL, options: [.atomic])
+                }
+                return encoded
+            }.value
         } catch {
-            snapshotWriterLogger.error("Failed to encode widget snapshot: \(error.localizedDescription, privacy: .public)")
+            snapshotWriterLogger.error("Failed to encode or write widget snapshot: \(error.localizedDescription, privacy: .public)")
             return
         }
 
         do {
-            let canonicalURL = WidgetAppGroup.appSupportSnapshotURL
-            if let canonicalURL {
-                try FileManager.default.createDirectory(
-                    at: canonicalURL.deletingLastPathComponent(),
-                    withIntermediateDirectories: true
-                )
-                try payload.write(to: canonicalURL, options: [.atomic])
-            }
             lastContentHash = contentHash
             lastWrittenSnapshot = snapshot
 

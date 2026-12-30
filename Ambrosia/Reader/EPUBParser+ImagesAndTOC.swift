@@ -133,21 +133,40 @@ extension EPUBParser {
         #"(<img[^>]+src\s*=\s*')(?!file://|https?://|data:)([^']+)(')"#,
         #"(<image[^>]+xlink:href\s*=\s*")(?!file://|https?://|data:)([^"]+)(")"#,
         #"(<image[^>]+xlink:href\s*=\s*')(?!file://|https?://|data:)([^']+)(')"#
-    ].compactMap { try? NSRegularExpression(pattern: $0) }
+    ].compactMap { try? NSRegularExpression(pattern: $0, options: [.caseInsensitive]) }
 
     static func rewriteImageReferences(in html: String, imageBaseURL: URL) -> String {
         guard html.range(of: "<img", options: .caseInsensitive) != nil
                 || html.range(of: "<image", options: .caseInsensitive) != nil else {
             return html
         }
-        guard let encodedBase = imageBaseURL.path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) else {
-            return html
-        }
-        let template = "$1file://\(encodedBase)/$2$3"
+        let stdBase = imageBaseURL.standardizedFileURL.path
+        let basePrefix = stdBase.hasSuffix("/") ? stdBase : stdBase + "/"
         var result = html
         for regex in imageRewriteRegexes {
-            let fullRange = NSRange(result.startIndex..<result.endIndex, in: result)
-            result = regex.stringByReplacingMatches(in: result, range: fullRange, withTemplate: template)
+            let nsResult = result as NSString
+            let matches = regex.matches(in: result, range: NSRange(location: 0, length: nsResult.length))
+            guard !matches.isEmpty else { continue }
+            var rebuilt = result
+            for match in matches.reversed() {
+                guard match.numberOfRanges == 4,
+                      let fullRange = Range(match.range(at: 0), in: rebuilt),
+                      let prefixRange = Range(match.range(at: 1), in: rebuilt),
+                      let pathRange = Range(match.range(at: 2), in: rebuilt),
+                      let suffixRange = Range(match.range(at: 3), in: rebuilt) else { continue }
+                let relPath = String(rebuilt[pathRange])
+                let decodedRel = relPath.removingPercentEncoding ?? relPath
+                let candidate = imageBaseURL.appendingPathComponent(decodedRel).standardizedFileURL
+                guard candidate.path.hasPrefix(basePrefix) else {
+                    rebuilt.replaceSubrange(fullRange, with: String(rebuilt[prefixRange]) + String(rebuilt[suffixRange]))
+                    continue
+                }
+                rebuilt.replaceSubrange(
+                    fullRange,
+                    with: String(rebuilt[prefixRange]) + candidate.absoluteString + String(rebuilt[suffixRange])
+                )
+            }
+            result = rebuilt
         }
         return result
     }

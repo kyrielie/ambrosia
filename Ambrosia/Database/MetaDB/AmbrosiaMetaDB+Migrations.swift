@@ -283,6 +283,7 @@ extension AmbrosiaMetaDB {
             let hasLastActive = try columnExists("reading_history", "last_active_at", db: db)
             if !hasLastActive {
                 var legacyRows: [(calibreID: Int64, start: Double, end: Double, words: Int64, pStart: Double?, pEnd: Double?)] = []
+                var quarantineRows: [(rawCalibreID: String, rawStart: String, rawEnd: String)] = []
                 do {
                     let stmt = try db.prepare(
                         "SELECT calibre_id, session_start, session_end, words_read, percent_start, percent_end FROM reading_history"
@@ -292,12 +293,36 @@ extension AmbrosiaMetaDB {
                         guard let calibreID = row[0] as? Int64,
                               let startEpoch = parseEpoch(row[1]),
                               let endEpoch = parseEpoch(row[2]) else {
+                            quarantineRows.append((
+                                rawCalibreID: String(describing: row[0]),
+                                rawStart: String(describing: row[1]),
+                                rawEnd: String(describing: row[2])
+                            ))
                             continue
                         }
                         let words = max(0, (row[3] as? Int64) ?? 0)
                         let pStart = row[4] as? Double
                         let pEnd = row[5] as? Double
                         legacyRows.append((calibreID, startEpoch, max(startEpoch, endEpoch), words, pStart, pEnd))
+                    }
+                }
+
+                if !quarantineRows.isEmpty {
+                    try db.execute("""
+                        CREATE TABLE IF NOT EXISTS reading_history_quarantine (
+                            id INTEGER PRIMARY KEY AUTOINCREMENT,
+                            raw_calibre_id TEXT,
+                            raw_session_start TEXT,
+                            raw_session_end TEXT,
+                            quarantined_at REAL NOT NULL
+                        )
+                        """)
+                    let now = Date().timeIntervalSince1970
+                    for item in quarantineRows {
+                        try db.run(
+                            "INSERT INTO reading_history_quarantine (raw_calibre_id, raw_session_start, raw_session_end, quarantined_at) VALUES (?, ?, ?, ?)",
+                            item.rawCalibreID, item.rawStart, item.rawEnd, now
+                        )
                     }
                 }
 

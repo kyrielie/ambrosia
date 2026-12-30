@@ -186,7 +186,8 @@ struct AO3FilterPopupView: View {
     private func refreshFacets() {
         facetRefreshTask?.cancel()
         facetDebouncer.schedule {
-            facetRefreshTask = Task { @MainActor in
+            MainActor.assumeIsolated {
+                facetRefreshTask = Task { @MainActor in
                 let currentState = state
                 let currentVisibility = visibilityVersion
                 async let ratingFacetsTask = facetController.topRatingFacets(
@@ -216,6 +217,7 @@ struct AO3FilterPopupView: View {
                 guard !Task.isCancelled else { return }
                 facets = newFacets
                 ratingFacets = ratingFacetsResult
+                }
             }
         }
     }

@@ -39,5 +39,5 @@ Offset contract everywhere: UTF-16 code units, text-node content only, no HTML t
 ## Rendered Plain-Text & Fallback Parity
 
 - `EPUBParser.plainText(for:options:)` accepts optional `DOMTransformOptions` so callers computing UTF-16 highlight offsets can align with rendered DOM transforms (Invariant 5).
-- Both paginated (`fallbackSanitise`) and scroll (`fallbackExtractBodyContent`) regex fallbacks share `applyFallbackBodyTransforms` using the full ASCII and Unicode indent whitespace set.
+- `fallbackSanitise` in `EPUBParser+Rendering.swift` is fail-closed: on SwiftSoup parse failure it discards the raw XHTML and renders a static error notice rather than running regex HTML recovery.
 - `BaseStyles.css` has been removed; `ReaderPreferences+CSS.swift` is the single runtime reader stylesheet.

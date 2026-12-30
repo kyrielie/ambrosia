@@ -24,9 +24,24 @@ public final class RegexCache: @unchecked Sendable {
     public static let maxPatternLength = 512
 
     /// Validates regex syntax and length limit, returning a user-facing error message or nil if valid.
+    /// Rejects nested quantifiers (e.g. `(a+)+`, `(a|aa)+`) and backreferences (`\1`)
+    /// that can trigger exponential backtracking in NSRegularExpression.
+    public static func isPotentiallyExponential(_ pattern: String) -> Bool {
+        if pattern.range(of: #"\\[1-9]"#, options: .regularExpression) != nil {
+            return true
+        }
+        if pattern.range(of: #"\([^()]*[*+?{][^()]*\)\s*[*+?{]"#, options: .regularExpression) != nil {
+            return true
+        }
+        return false
+    }
+
     public static func validate(pattern: String, options: NSRegularExpression.Options = [.caseInsensitive]) -> String? {
         if pattern.utf16.count > maxPatternLength {
             return "Regex pattern exceeds maximum length of \(maxPatternLength) characters."
+        }
+        if isPotentiallyExponential(pattern) {
+            return "Regex pattern uses nested quantifiers or backreferences that are disallowed for safety."
         }
         do {
             _ = try NSRegularExpression(pattern: pattern, options: options)
@@ -37,7 +52,8 @@ public final class RegexCache: @unchecked Sendable {
     }
 
     public func regex(for pattern: String, options: NSRegularExpression.Options = [.caseInsensitive]) -> NSRegularExpression? {
-        guard pattern.utf16.count <= Self.maxPatternLength else {
+        guard pattern.utf16.count <= Self.maxPatternLength,
+              !Self.isPotentiallyExponential(pattern) else {
             return nil
         }
         let key = "\(options.rawValue):\(pattern)"
@@ -48,7 +64,7 @@ public final class RegexCache: @unchecked Sendable {
             return fast
         }
         if let existing = cache[key] {
-            if order.count >= capacity, order.last != key {
+            if order.last != key {
                 order.removeAll { $0 == key }
                 order.append(key)
             }

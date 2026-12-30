@@ -315,6 +315,7 @@ actor CalibreFTSLibrary {
             }
             sql += " ORDER BY books_fts.rank"
             let rows = try drain(sql, bindings, token: token)
+            var fallbackByFormat: [String: FTSSnippet]?
             return rows.compactMap { row -> FTSMultiSnippetResult? in
                 guard let id = (row[0] as? Int64).map(Int.init),
                       let book = (row[1] as? Int64).map(Int.init),
@@ -329,10 +330,18 @@ actor CalibreFTSLibrary {
                     maxSnippets: maxSnippets,
                     radiusCharacters: max(30, snippetTokens * 4)
                 )
-                if result.snippets.isEmpty,
-                   let fallback = try? snippets(
-                       bookID: bookID, query: query, token: token, snippetTokens: snippetTokens * 2
-                   ).first(where: { $0.format == format }) {
+                if result.snippets.isEmpty {
+                    if fallbackByFormat == nil {
+                        let fetched = (try? snippets(
+                            bookID: bookID, query: query, token: token, snippetTokens: snippetTokens * 2
+                        )) ?? []
+                        var byFormat: [String: FTSSnippet] = [:]
+                        for item in fetched where byFormat[item.format] == nil {
+                            byFormat[item.format] = item
+                        }
+                        fallbackByFormat = byFormat
+                    }
+                    if let fallback = fallbackByFormat?[format] {
                     result = FTSMultiSnippetResult(
                         textRowID: id,
                         bookID: book,
@@ -347,6 +356,7 @@ actor CalibreFTSLibrary {
                             )
                         ]
                     )
+                    }
                 }
                 return result
             }

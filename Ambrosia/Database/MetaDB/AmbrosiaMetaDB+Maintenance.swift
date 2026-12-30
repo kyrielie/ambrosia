@@ -276,6 +276,11 @@ extension AmbrosiaMetaDB {
                 [keyStringsJSON as Binding?]
             )
             try invalidateSeriesSeedMarker()
+            try db.run(
+                "DELETE FROM library_state WHERE key IN (?, ?)",
+                LibraryStateKey.libraryHealthSummary,
+                LibraryStateKey.extractionScanFingerprint
+            )
         }
 
         bookTagsRevision &+= 1

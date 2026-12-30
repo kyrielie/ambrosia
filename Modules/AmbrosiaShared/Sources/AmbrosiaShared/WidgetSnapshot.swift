@@ -1,3 +1,4 @@
+// swiftlint:disable file_length
 // SPDX-License-Identifier: GPL-3.0-only
 import AppIntents
 import Foundation
@@ -1240,6 +1241,7 @@ public enum WidgetSnapshotStore {
         private var inFlightTask: Task<WidgetSnapshot?, Never>?
         private var lastSnapshot: WidgetSnapshot?
         private var lastFetchDate: Date?
+        private var generation: UInt64 = 0
         private let memoizationWindow: TimeInterval = 1.0
 
         func load(
@@ -1256,6 +1258,7 @@ public enum WidgetSnapshotStore {
             if let existing = inFlightTask {
                 return await existing.value
             }
+            let startGeneration = generation
             let task = Task<WidgetSnapshot?, Never> {
                 await WidgetSnapshotStore.loadWithLoopbackRefresh(
                     timeout: timeout,
@@ -1267,14 +1270,15 @@ public enum WidgetSnapshotStore {
             inFlightTask = task
             let result = await task.value
             inFlightTask = nil
-            if let result {
+            if let result, generation == startGeneration {
                 lastSnapshot = result
                 lastFetchDate = Date()
             }
-            return result
+            return (generation == startGeneration) ? result : (lastSnapshot ?? result)
         }
 
         func update(_ snapshot: WidgetSnapshot) {
+            generation &+= 1
             lastSnapshot = snapshot
             lastFetchDate = Date()
         }

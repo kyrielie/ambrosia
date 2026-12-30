@@ -119,9 +119,19 @@ enum CalibreImportManager {
                         calibredbURL: calibredbURL
                     )
                     if matched.annotationCount > 0, let metaDB = session.metaDB {
-                        try? await metaDB.markBookAnnotationsNeedsReanchor(calibreID: matched.calibreID)
+                        do {
+                            try await metaDB.markBookAnnotationsNeedsReanchor(calibreID: matched.calibreID)
+                        } catch {
+                            errors.append("\(item.incoming.title): failed to mark annotations for reanchor (\(error.localizedDescription))")
+                        }
                     }
-                    try? await session.metaDB?.invalidateAO3Metadata(for: matched.calibreID)
+                    if let metaDB = session.metaDB {
+                        do {
+                            try await metaDB.invalidateAO3Metadata(for: matched.calibreID)
+                        } catch {
+                            errors.append("\(item.incoming.title): failed to invalidate AO3 metadata (\(error.localizedDescription))")
+                        }
+                    }
                     updatedIDs.append(matched.calibreID)
                 }
             } catch {
@@ -131,13 +141,21 @@ enum CalibreImportManager {
 
         if mode == .standalone && (!addedIDs.isEmpty || !updatedIDs.isEmpty) {
             let reindexIDs = Set(updatedIDs.map(Int64.init))
-            _ = await Task.detached(priority: .utility) {
-                try? CalibreFTSWriter.indexLibrary(
-                    at: rootURL,
-                    batchSize: 10,
-                    forceReindexBookIDs: reindexIDs
-                )
+            let ftsError: String? = await Task.detached(priority: .utility) {
+                do {
+                    _ = try CalibreFTSWriter.indexLibrary(
+                        at: rootURL,
+                        batchSize: 10,
+                        forceReindexBookIDs: reindexIDs
+                    )
+                    return nil
+                } catch {
+                    return "FTS reindex failed: \(error.localizedDescription)"
+                }
             }.value
+            if let ftsError {
+                errors.append(ftsError)
+            }
         }
 
         await session.checkForLibraryChanges(force: true)

@@ -83,7 +83,6 @@ targets:
       path: Ambrosia/Ambrosia.entitlements
       properties:
         com.apple.security.app-sandbox: false
-        com.apple.security.cs.allow-jit: true
     dependencies:
       - target: AmbrosiaWidgets
         embed: true

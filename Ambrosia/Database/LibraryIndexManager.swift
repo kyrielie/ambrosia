@@ -260,11 +260,24 @@ final class LibraryIndexManager: @unchecked Sendable {
         let base = try librariesBaseDirectory()
         let oldDir = base.appendingPathComponent(oldHash)
         let newDir = base.appendingPathComponent(newHash)
+        var backupDir: URL?
         if fm.fileExists(atPath: newDir.path) {
-            try fm.removeItem(at: newDir)
+            let stagedBackup = base.appendingPathComponent(".\(newHash).bak-\(UUID().uuidString)")
+            try fm.moveItem(at: newDir, to: stagedBackup)
+            backupDir = stagedBackup
         }
-        try fm.moveItem(at: oldDir, to: newDir)
-        update(oldHash: oldHash, newHash: newHash, newURL: newLibraryURL)
+        do {
+            try fm.moveItem(at: oldDir, to: newDir)
+            update(oldHash: oldHash, newHash: newHash, newURL: newLibraryURL)
+            if let backupDir {
+                try? fm.removeItem(at: backupDir)
+            }
+        } catch {
+            if let backupDir, !fm.fileExists(atPath: newDir.path) {
+                try? fm.moveItem(at: backupDir, to: newDir)
+            }
+            throw error
+        }
     }
 
     private func indexURL() -> URL {

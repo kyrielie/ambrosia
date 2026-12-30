@@ -78,6 +78,8 @@ extension LocalFeedServer {
 
         var headers: [HTTPHeader: String] = [
             .contentType: "text/html; charset=utf-8",
+            HTTPHeader("Content-Security-Policy"): "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox",
+            HTTPHeader("X-Content-Type-Options"): "nosniff",
             HTTPHeader("ETag"): etag,
             HTTPHeader("Vary"): "Accept-Encoding",
             HTTPHeader("X-Ambrosia-Content-Hash"): contentHash,

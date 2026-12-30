@@ -147,10 +147,11 @@ enum AO3OmnibusBuilder {
 
                 for spineItem in parser.spine {
                     guard let entry = archive[spineItem.href] else { continue }
-                    var entryData = Data()
-                    _ = try? archive.extract(entry) { chunk in
-                        entryData.append(chunk)
-                    }
+                    let entryData = (try? BoundedArchiveExtractor.extractData(
+                        entry,
+                        from: archive,
+                        maxBytes: BoundedArchiveExtractor.defaultSpineHTMLMaxBytes
+                    )) ?? Data()
                     guard !entryData.isEmpty else { continue }
 
                     let rawHTML = String(data: entryData, encoding: .utf8)

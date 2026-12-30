@@ -421,6 +421,10 @@ enum CalibreTrashManager {
                     try fm.trashItem(at: url, resultingItemURL: &resultingURL)
                     if let restoredFrom = resultingURL as URL? {
                         trashedPairs.append((original: url, trashed: restoredFrom))
+                    } else {
+                        Self.logger.warning(
+                            "trashItem succeeded without resultingURL for \(url.lastPathComponent, privacy: .public); rollback cannot restore this item"
+                        )
                     }
                 }
             } catch {
@@ -469,19 +473,19 @@ enum CalibreTrashManager {
         mode: LibraryMutationMode
     ) -> [URL] {
         guard let conn = try? Connection(dbURL.path, readonly: true) else { return [] }
-        let stdRoot = rootURL.standardizedFileURL.path
+        let stdRoot = rootURL.resolvingSymlinksInPath().standardizedFileURL.path
         let rootPrefix = stdRoot.hasSuffix("/") ? stdRoot : stdRoot + "/"
         var urls: [URL] = []
         for bookID in bookIDs {
             if let relPath = try? conn.scalar("SELECT path FROM books WHERE id = ?", bookID) as? String,
                !relPath.isEmpty {
-                let target = rootURL.appendingPathComponent(relPath).standardizedFileURL
+                let target = rootURL.appendingPathComponent(relPath).resolvingSymlinksInPath().standardizedFileURL
                 if target.path.hasPrefix(rootPrefix), target.path != stdRoot {
                     urls.append(target)
                 }
             }
             if mode == .standalone {
-                let cover = rootURL.appendingPathComponent(".covers/\(bookID).jpg").standardizedFileURL
+                let cover = rootURL.appendingPathComponent(".covers/\(bookID).jpg").resolvingSymlinksInPath().standardizedFileURL
                 if cover.path.hasPrefix(rootPrefix), FileManager.default.fileExists(atPath: cover.path) {
                     urls.append(cover)
                 }

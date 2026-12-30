@@ -277,18 +277,20 @@ struct LibraryItemTable<Row: View>: NSViewRepresentable {
                 return
             }
             resizeDebouncer.schedule { [weak self] in
-                guard let self, let tableView = self.tableView, !self.items.isEmpty else { return }
-                let latestWidth = self.effectiveRowWidth()
-                guard LibraryItemTableLayoutMath.shouldInvalidateHeights(
-                    previousWidth: self.measuredWidth,
-                    newWidth: latestWidth
-                ) else { return }
-                self.measuredWidth = latestWidth
-                self.precomputeHeights(width: CGFloat(latestWidth))
-                NSAnimationContext.runAnimationGroup { context in
-                    context.duration = 0
-                    context.allowsImplicitAnimation = false
-                    tableView.noteHeightOfRows(withIndexesChanged: IndexSet(integersIn: 0..<self.items.count))
+                MainActor.assumeIsolated {
+                    guard let self, let tableView = self.tableView, !self.items.isEmpty else { return }
+                    let latestWidth = self.effectiveRowWidth()
+                    guard LibraryItemTableLayoutMath.shouldInvalidateHeights(
+                        previousWidth: self.measuredWidth,
+                        newWidth: latestWidth
+                    ) else { return }
+                    self.measuredWidth = latestWidth
+                    self.precomputeHeights(width: CGFloat(latestWidth))
+                    NSAnimationContext.runAnimationGroup { context in
+                        context.duration = 0
+                        context.allowsImplicitAnimation = false
+                        tableView.noteHeightOfRows(withIndexesChanged: IndexSet(integersIn: 0..<self.items.count))
+                    }
                 }
             }
         }
@@ -353,9 +355,24 @@ struct LibraryItemTable<Row: View>: NSViewRepresentable {
         }
 
         func precomputeHeights(width: CGFloat) {
+            guard !items.isEmpty else { return }
             let quantizedWidth = Int(floor(width))
-            for item in items {
-                _ = measureAndCacheRowHeight(for: item, width: width, quantizedWidth: quantizedWidth)
+            let overscan = 15
+            let targetRange: Range<Int>
+            if let tableView, !tableView.visibleRect.isEmpty {
+                let visible = tableView.rows(in: tableView.visibleRect)
+                if visible.length > 0 {
+                    let lo = max(0, visible.location - overscan)
+                    let hi = min(items.count, visible.location + visible.length + overscan)
+                    targetRange = lo..<hi
+                } else {
+                    targetRange = 0..<min(items.count, 40)
+                }
+            } else {
+                targetRange = 0..<min(items.count, 40)
+            }
+            for idx in targetRange {
+                _ = measureAndCacheRowHeight(for: items[idx], width: width, quantizedWidth: quantizedWidth)
             }
             trimHeightCacheIfNeeded()
         }

@@ -57,13 +57,16 @@ extension ReaderPreferences {
         }
         let hlHexSet = highlightPalette.hexSet(isDark: isDark)
         let hlOpacity = isDark ? "82%" : "72%"
+        let safeFontFamily = Self.sanitizedCSSFontFamily(fontFamily)
+        let safeBg = Self.sanitizedCSSColor(readerBackgroundColor, fallback: colorSet.background)
+        let safeText = Self.sanitizedCSSColor(readerTextColor, fallback: colorSet.text)
         return """
-        --ambrosia-font-family: \(fontFamily);
+        --ambrosia-font-family: \(safeFontFamily);
         --ambrosia-font-size: \(fontSize)px;
         --ambrosia-line-height: \(lineHeight);
         --ambrosia-paragraph-spacing: \(paragraphSpacing)em;
-        --ambrosia-bg: \(readerBackgroundColor);
-        --ambrosia-text: \(readerTextColor);
+        --ambrosia-bg: \(safeBg);
+        --ambrosia-text: \(safeText);
         --ambrosia-text-align: \(textAlignment.cssValue);
         --ambrosia-hyphens: \(textAlignment == .justify ? "auto" : "manual");
         \(paragraphIndentVar)
@@ -631,5 +634,21 @@ extension ReaderPreferences {
             width: 100% !important;
         }
         """
+    }
+
+    static func sanitizedCSSColor(_ raw: String, fallback: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.range(of: #"^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$"#, options: .regularExpression) != nil {
+            return trimmed
+        }
+        return fallback
+    }
+
+    static func sanitizedCSSFontFamily(_ raw: String) -> String {
+        let stripped = raw.unicodeScalars.filter { scalar in
+            !CharacterSet(charactersIn: ";{}<>\r\n").contains(scalar)
+        }
+        let cleaned = String(String.UnicodeScalarView(stripped)).trimmingCharacters(in: .whitespacesAndNewlines)
+        return cleaned.isEmpty ? "Georgia, serif" : cleaned
     }
 }

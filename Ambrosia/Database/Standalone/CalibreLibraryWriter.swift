@@ -114,7 +114,9 @@ public enum CalibreLibraryWriter {
                             )
                             bookID = conn.lastInsertRowid
                         } catch {
-                            // If insert fails (e.g. edge case in trigger), skip book
+                            #if DEBUG
+                            print("[CalibreLibraryWriter] Failed to insert book '\(parsed.title)' (\(epub.relativePath)): \(error)")
+                            #endif
                             return
                         }
 

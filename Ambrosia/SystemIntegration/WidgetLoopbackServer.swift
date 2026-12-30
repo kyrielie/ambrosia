@@ -58,9 +58,11 @@ actor WidgetLoopbackServer {
     /// Rejects declared `Content-Length` headers exceeding `maxActionBodyBytes` before reading body data.
     static func validateActionContentLength(_ contentLengthHeader: String?) -> HTTPStatusCode? {
         guard let raw = contentLengthHeader?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !raw.isEmpty,
-              let declaredBytes = Int(raw) else {
-            return nil
+              !raw.isEmpty else {
+            return HTTPStatusCode(411, phrase: "Length Required")
+        }
+        guard let declaredBytes = Int(raw), declaredBytes >= 0 else {
+            return .badRequest
         }
         if declaredBytes > maxActionBodyBytes {
             return HTTPStatusCode(413, phrase: "Payload Too Large")
@@ -164,6 +166,18 @@ actor WidgetLoopbackServer {
                 ) ?? Self.validateActionContentLength(request.headers[HTTPHeader("Content-Length")]) {
                     return HTTPResponse(
                         statusCode: rejectedStatus,
+                        headers: [HTTPHeader("Cache-Control"): "no-store"]
+                    )
+                }
+                if let preBodyReject = Self.validateActionRequest(
+                    origin: request.headers[HTTPHeader("Origin")],
+                    host: request.headers[HTTPHeader("Host")],
+                    contentType: request.headers[.contentType],
+                    bodyCount: 0,
+                    listenPort: port
+                ) {
+                    return HTTPResponse(
+                        statusCode: preBodyReject,
                         headers: [HTTPHeader("Cache-Control"): "no-store"]
                     )
                 }

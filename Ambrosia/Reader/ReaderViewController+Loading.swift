@@ -350,8 +350,11 @@ extension ReaderViewController {
             isReaderContentReady = false
             currentHTML = ""
             if let engine = paginationEngine, engine.isReady {
+                let expectedGeneration = renderGeneration
                 engine.currentFraction { [weak self] fraction in
-                    guard let self, self.currentMode == .paginated else { return }
+                    guard let self, !self.isTornDown,
+                          self.renderGeneration == expectedGeneration,
+                          self.currentMode == .paginated else { return }
                     self.loadSpineItem(index: self.currentSpineIndex, restorePosition: .fraction(fraction))
                 }
             } else {
@@ -665,8 +668,10 @@ extension ReaderViewController {
     }
 
     func switchToScrollMode() {
+        renderGeneration &+= 1
+        let expectedGeneration = renderGeneration
         saveCurrentPositionSync { [weak self] in
-            guard let self else { return }
+            guard let self, !self.isTornDown, self.renderGeneration == expectedGeneration else { return }
             self.currentMode = .scroll
             self.currentSpineIndex = 0
             self.pendingAnnotationJump = nil
@@ -675,8 +680,10 @@ extension ReaderViewController {
     }
 
     func switchToPaginatedMode() {
+        renderGeneration &+= 1
+        let expectedGeneration = renderGeneration
         saveCurrentPositionSync { [weak self] in
-            guard let self else { return }
+            guard let self, !self.isTornDown, self.renderGeneration == expectedGeneration else { return }
             self.currentMode = .paginated
             // saveCurrentPositionSync (scroll-mode branch) just updated
             // self.currentSpineIndex to the fresh global position and wrote

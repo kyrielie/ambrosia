@@ -38,15 +38,16 @@ disabled_rules:
   # anti-pattern this config is trying to avoid.
   - closure_body_length
   - large_tuple
+  - blanket_disable_command
 
 file_length:
-  warning: 2000
-  error: 3000
+  warning: 1200
+  error: 1800
   ignore_comment_only_lines: true
 
 type_body_length:
-  warning: 1600
-  error: 2500
+  warning: 1200
+  error: 1800
 
 function_body_length:
   warning: 250

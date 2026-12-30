@@ -175,9 +175,14 @@ void calibre_tokenizer_free(calibre_tokenizer *t) {
  * points therefore start at the first byte of any dropped run. */
 static int ct_populate(calibre_tokenizer *t, const char *text, int text_sz) {
     if (!ct_grow_u16(&t->u16, &t->u16_cap, text_sz + 1)) return 0;
+    if (text_sz < 0 || (int64_t)text_sz + 2 > INT32_MAX) return 0;
     if (t->byte_off_cap < text_sz + 2) {
-        int32_t ncap = t->byte_off_cap * 2;
-        if (ncap < text_sz + 2) ncap = text_sz + 2;
+        int64_t doubled = (int64_t)t->byte_off_cap * 2;
+        int64_t needed = (int64_t)text_sz + 2;
+        int64_t target = doubled > needed ? doubled : needed;
+        if (target > INT32_MAX) target = INT32_MAX;
+        if (target < needed) return 0;
+        int32_t ncap = (int32_t)target;
         int32_t *p = (int32_t *)realloc(t->byte_off, (size_t)ncap * sizeof(int32_t));
         if (!p) return 0;
         t->byte_off = p;
@@ -317,9 +322,10 @@ static int32_t ct_normalize(const UNormalizer2 *norm, UChar **buf, int32_t *cap,
 }
 
 static int ct_send(calibre_tokenizer *t, const UChar *s, int32_t len, int32_t start_unit, int32_t end_unit, int flags) {
+    if (len < 0 || (int64_t)len * 3 + 1 > INT32_MAX) return CALIBRE_TOKENIZER_NOMEM;
     if (t->utf8_cap < 3 * len + 1) {
-        int32_t ncap = 3 * len + 1;
-        if (ncap < 128) ncap = 128;
+        int64_t needed = (int64_t)len * 3 + 1;
+        int32_t ncap = needed < 128 ? 128 : (int32_t)needed;
         char *p = (char *)realloc(t->utf8_buf, (size_t)ncap);
         if (!p) return CALIBRE_TOKENIZER_NOMEM;
         t->utf8_buf = p;

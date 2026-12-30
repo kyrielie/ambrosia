@@ -111,17 +111,34 @@ final class AO3FilterFacetController {
             seriesNamesMap = [:]
         }
 
-        let rawBaseIDs: Set<Int>
         let trimmedSearch = toolbarState.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         let searchQuery = trimmedSearch.isEmpty ? nil : SearchQueryParser.parseMultiToken(trimmedSearch)
 
+        var baseCandidateIDs: Set<Int>?
         if let searchQuery {
             let searchIDs = await library.fetchAllMatchingIDs(
                 query: searchQuery,
                 filter: nil,
                 restrictIDs: nil
             )
-            rawBaseIDs = Set(searchIDs)
+            baseCandidateIDs = Set(searchIDs)
+        }
+
+        let rawBaseIDs: Set<Int>
+        if expression.hasCompleteRules {
+            let filterResult = await filterBuilder.matchingIDs(
+                expression: expression,
+                collectionMap: collectionMap,
+                statusMap: statusMap,
+                crossoverMap: crossoverMap,
+                wordCountFallbackMap: wordCountFallbackMap,
+                kudosFallbackMap: kudosFallbackMap,
+                seriesNamesMap: seriesNamesMap,
+                candidateIDs: baseCandidateIDs
+            )
+            rawBaseIDs = Set(filterResult.calibreIDs)
+        } else if let baseCandidateIDs {
+            rawBaseIDs = baseCandidateIDs
         } else {
             rawBaseIDs = Set(await library.allCalibreIDs())
         }
@@ -141,7 +158,7 @@ final class AO3FilterFacetController {
 
         return AO3FilterFacetController(
             metaDB: metaDB, library: library, ftsLibrary: ftsLibrary, filterBuilder: filterBuilder,
-            baseIDs: baseIDs, baseExpressionIsEmpty: trimmedSearch.isEmpty,
+            baseIDs: baseIDs, baseExpressionIsEmpty: trimmedSearch.isEmpty && !expression.hasCompleteRules,
             hasBlockedExclusions: hasBlockedExclusions,
             crossoverMap: crossoverMap, statusMap: statusMap,
             collectionMap: collectionMap,

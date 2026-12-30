@@ -16,25 +16,25 @@ final class DebounceTimerTests: XCTestCase {
 
     func testSingleScheduleFiresOnce() {
         let timer = DebounceTimer(delay: delay, queue: queue)
-        var fireCount = 0
+        let fireCount = OSAllocatedUnfairLock(initialState: 0)
         let expectation = expectation(description: "fires once")
 
         timer.schedule {
-            fireCount += 1
+            fireCount.withLock { $0 += 1 }
             expectation.fulfill()
         }
 
         waitForExpectations(timeout: 1.0)
-        XCTAssertEqual(fireCount, 1)
+        XCTAssertEqual(fireCount.withLock { $0 }, 1)
     }
 
     func testRescheduleBeforeFirstFiresCancelsFirst() {
         let timer = DebounceTimer(delay: delay, queue: queue)
-        var firstCount = 0
+        let firstCount = OSAllocatedUnfairLock(initialState: 0)
         let secondCount = OSAllocatedUnfairLock(initialState: 0)
         let expectation = expectation(description: "second action fires")
 
-        timer.schedule { firstCount += 1 }
+        timer.schedule { firstCount.withLock { $0 += 1 } }
         // Reschedule well before `delay` elapses so the first work item is
         // cancelled before it ever runs.
         queue.asyncAfter(deadline: .now() + delay / 4) {
@@ -45,15 +45,15 @@ final class DebounceTimerTests: XCTestCase {
         }
 
         waitForExpectations(timeout: 1.0)
-        XCTAssertEqual(firstCount, 0, "the superseded action must never fire")
+        XCTAssertEqual(firstCount.withLock { $0 }, 0, "the superseded action must never fire")
         XCTAssertEqual(secondCount.withLock { $0 }, 1)
     }
 
     func testCancelBeforeDelayElapsedPreventsAction() {
         let timer = DebounceTimer(delay: delay, queue: queue)
-        var fired = false
+        let fired = OSAllocatedUnfairLock(initialState: false)
 
-        timer.schedule { fired = true }
+        timer.schedule { fired.withLock { $0 = true } }
         timer.cancel()
 
         // Wait past the original delay on the same queue to confirm the
@@ -64,6 +64,6 @@ final class DebounceTimerTests: XCTestCase {
         }
         waitForExpectations(timeout: 1.0)
 
-        XCTAssertFalse(fired, "cancel() must prevent the scheduled action from firing")
+        XCTAssertFalse(fired.withLock { $0 }, "cancel() must prevent the scheduled action from firing")
     }
 }

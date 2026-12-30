@@ -277,7 +277,7 @@ enum NectarBackupImporter {
         let tempDB = FileManager.default.temporaryDirectory
             .appendingPathComponent("nectar-import-\(UUID().uuidString).sqlite3")
         defer { try? FileManager.default.removeItem(at: tempDB) }
-        _ = try archive.extract(dbEntry, to: tempDB)
+        try BoundedArchiveExtractor.extractToFile(dbEntry, from: archive, to: tempDB, maxBytes: BoundedArchiveExtractor.defaultBackupDBMaxBytes)
 
         let db = try Connection(tempDB.path, readonly: true)
         let annotationsByWork = includeContentAndState ? readAnnotations(from: db) : [:]
@@ -545,8 +545,11 @@ enum NectarBackupImporter {
 
     private static func readManifestExportDate(from archive: Archive) -> Date? {
         guard let manifestEntry = archive["manifest.json"] else { return nil }
-        var data = Data()
-        _ = try? archive.extract(manifestEntry) { data.append($0) }
+        guard let data = try? BoundedArchiveExtractor.extractData(
+            manifestEntry,
+            from: archive,
+            maxBytes: BoundedArchiveExtractor.defaultManifestMaxBytes
+        ) else { return nil }
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let exportedStr = json["exportedAt"] as? String else { return nil }
         return DateFormatters.parseISO8601(exportedStr)

@@ -251,4 +251,23 @@ final class PassageDatabaseTests: XCTestCase {
         XCTAssertEqual(result.bytesReclaimed, 0)
         XCTAssertEqual(result.passagesAfter, 0)
     }
+
+    func testInstallPreservesWALOnCopyFailure() throws {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let wal = tmp.appendingPathComponent("ambrosia_semantic_passages.db-wal")
+        let shm = tmp.appendingPathComponent("ambrosia_semantic_passages.db-shm")
+        try Data("wal".utf8).write(to: wal)
+        try Data("shm".utf8).write(to: shm)
+
+        let missingSource = tmp.appendingPathComponent("does-not-exist.db")
+        do {
+            try PassageDatabase.install(from: missingSource, into: tmp)
+            XCTFail("Expected install to throw on missing source")
+        } catch {
+            XCTAssertTrue(FileManager.default.fileExists(atPath: wal.path))
+            XCTAssertTrue(FileManager.default.fileExists(atPath: shm.path))
+        }
+    }
 }

@@ -127,7 +127,9 @@ public enum VectorStore {
             throw CocoaError(.fileWriteInvalidFileName)
         }
         var data = Data()
-        data.reserveCapacity(12 + expectedElements * MemoryLayout<Float>.size)
+        let (payloadBytes, byteOverflow) = expectedElements.multipliedReportingOverflow(by: MemoryLayout<Float>.size)
+        guard !byteOverflow else { throw CocoaError(.fileWriteInvalidFileName) }
+        data.reserveCapacity(12 + payloadBytes)
         for value in [magic, UInt32(matrix.rows), UInt32(matrix.dimension)] {
             withUnsafeBytes(of: value) { data.append(contentsOf: $0) }
         }

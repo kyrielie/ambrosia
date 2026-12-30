@@ -156,16 +156,6 @@ extension ReaderViewController {
 
         annotations = annotations.filter { $0.id != id }
         annotationCalibreID.removeValue(forKey: id)
-        if !deleted.isPointAnnotation, let repl = deleted.replacementText {
-            let reverseDelta = deleted.selectedText.utf16.count - repl.utf16.count
-            applyDownstreamTextReplacementShifts(
-                editEnd: deleted.endChar,
-                delta: reverseDelta,
-                spineIndex: deleted.spineIndex,
-                calibreID: calibreID,
-                excludingID: id
-            )
-        }
         onAnnotationsChanged?(annotations)
         flushPosition()
         refreshSidebarIfVisible()

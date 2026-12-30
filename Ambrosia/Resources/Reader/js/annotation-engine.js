@@ -609,10 +609,11 @@
                 for (var i = 0; i < items.length; i++) {
                     var item = items[i];
                     var sec = null;
-                    if (typeof item.spineIndex === 'number' && item.spineIndex >= 0 && item.spineIndex < workSections.length) {
-                        sec = workSections[item.spineIndex];
-                    } else if (typeof item.spineIndex === 'number') {
+                    if (typeof item.spineIndex === 'number') {
                         sec = workRoot.querySelector('section[data-spine-index="' + item.spineIndex + '"]');
+                        if (!sec && item.spineIndex >= 0 && item.spineIndex < workSections.length) {
+                            sec = workSections[item.spineIndex];
+                        }
                     }
                     var targetRoot = sec || workRoot;
                     var key = sec ? ('s:' + (sec.getAttribute('data-spine-index') || i)) : 'work';

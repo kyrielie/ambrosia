@@ -69,13 +69,14 @@ public actor SemanticSearchEngine {
         self.embedding = embedding
         let dimension = embedding.dimension
 
-        let existingIDs = (incremental && matrix != nil) ? self.indexedIDs : []
-        let existingValues = (incremental && matrix != nil) ? (self.matrix?.values ?? []) : []
-        var existingSet = Set(existingIDs)
-
-        var newIDs: [Int] = []
-        var newValues: [Float] = []
+        var combinedIDs = (incremental && matrix != nil) ? self.indexedIDs : []
+        var combinedValues = (incremental && matrix != nil) ? (self.matrix?.values ?? []) : []
+        self.matrix = nil
+        var existingSet = Set(combinedIDs)
         let total = documents.count
+        let estimatedNew = incremental ? max(0, total - existingSet.count) : total
+        combinedIDs.reserveCapacity(combinedIDs.count + estimatedNew)
+        combinedValues.reserveCapacity(combinedValues.count + estimatedNew * dimension)
 
         for (index, doc) in documents.enumerated() {
             if incremental && existingSet.contains(doc.id) {
@@ -87,14 +88,11 @@ public actor SemanticSearchEngine {
                 continue
             }
             let normalized = Self.normalize(raw.map(Float.init))
-            newIDs.append(doc.id)
-            newValues.append(contentsOf: normalized)
+            combinedIDs.append(doc.id)
+            combinedValues.append(contentsOf: normalized)
             existingSet.insert(doc.id)
             progress?(index + 1, total)
         }
-
-        let combinedIDs = existingIDs + newIDs
-        let combinedValues = existingValues + newValues
 
         let matrix = EmbeddingMatrix(rows: combinedIDs.count, dimension: dimension, values: combinedValues)
         self.matrix = matrix

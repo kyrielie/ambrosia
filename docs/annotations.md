@@ -35,3 +35,6 @@ Annotations are persisted in `AmbrosiaMetaDB.annotations` (indexed by `annotatio
 
 ---
 
+## Text Replacement Offset Contract
+
+All persisted annotation offsets (`startChar`, `endChar`) use canonical unmodified-DOM UTF-16 coordinates. `ReaderViewController` maps live-DOM selections back to unmodified coordinates via `TextReplacementOffsetShift.toUnmodifiedRange`, and `annotation-engine.js` applies render-time shifts deterministically when rendering active text edits. Scroll-mode section lookup queries `section[data-spine-index]` before falling back to positional array indexing.

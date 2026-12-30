@@ -18,7 +18,7 @@ final class DebounceTimer: @unchecked Sendable {
         }
     }
 
-    func schedule(_ action: @escaping () -> Void) {
+    func schedule(_ action: @escaping @Sendable () -> Void) {
         lock.withLock {
             workItem?.cancel()
             let item = DispatchWorkItem(block: action)

@@ -201,16 +201,25 @@ extension ReaderViewController {
                 existing.append(final)
                 self.annotations = existing
                 self.annotationCalibreID[final.id] = calibreID
+                // Persist canonical unmodified-DOM UTF-16 offsets; annotation-engine.js
+                // applies render-time shifts deterministically without mutating DB offsets.
                 let shouldReloadForTextEdit = !final.isPointAnnotation && final.replacementText != nil
-                if shouldReloadForTextEdit, let repl = final.replacementText {
-                    let delta = repl.utf16.count - final.selectedText.utf16.count
-                    self.applyDownstreamTextReplacementShifts(
-                        editEnd: final.endChar,
-                        delta: delta,
+                if !final.isPointAnnotation {
+                    let workAnns = self.annotations.filter {
+                        (self.annotationCalibreID[$0.id] ?? self.book.id) == calibreID && $0.id != final.id
+                    }
+                    let canonical = TextReplacementOffsetShift.toUnmodifiedRange(
+                        liveStart: final.startChar,
+                        liveEnd: final.endChar,
                         spineIndex: final.spineIndex,
-                        calibreID: calibreID,
-                        excludingID: final.id
+                        annotations: workAnns
                     )
+                    final.startChar = canonical.startChar
+                    final.endChar = canonical.endChar
+                    if let idx = self.annotations.firstIndex(where: { $0.id == final.id }) {
+                        self.annotations[idx].startChar = canonical.startChar
+                        self.annotations[idx].endChar = canonical.endChar
+                    }
                 }
                 self.onAnnotationsChanged?(self.annotations)
                 self.annotationPersistence.saveAnnotation(
@@ -299,21 +308,9 @@ extension ReaderViewController {
                 self.annotations[idx].colorKey = payload.colorKey
                 self.annotations[idx].colorHex = payload.colorHex
                 self.annotations[idx].hasHighlight = payload.hasHighlight
-                let oldRenderedLen = (annotation.replacementText ?? annotation.selectedText).utf16.count
-                let newRenderedLen = (payload.replacementText ?? annotation.selectedText).utf16.count
                 self.annotations[idx].originalText = payload.replacementText != nil ? annotation.selectedText : nil
                 self.annotations[idx].replacementText = payload.replacementText
                 self.annotations[idx].updatedAt = Date()
-                if didChangeText {
-                    let delta = newRenderedLen - oldRenderedLen
-                    self.applyDownstreamTextReplacementShifts(
-                        editEnd: annotation.endChar,
-                        delta: delta,
-                        spineIndex: annotation.spineIndex,
-                        calibreID: activeWorkID,
-                        excludingID: annotation.id
-                    )
-                }
 
                 self.onAnnotationsChanged?(self.annotations)
                 self.refreshSidebarIfVisible()
@@ -480,43 +477,16 @@ extension ReaderViewController {
                 }
             }
         } else {
+            let expectedGeneration = renderGeneration
             HighlightBridge.restoreHighlights(ranged, into: webView) { [weak self] report in
-                self?.handleBatchRenderReport(report, spineIndex: targetSpine, spineHref: targetHref)
+                self?.handleBatchRenderReport(
+                    report,
+                    spineIndex: targetSpine,
+                    spineHref: targetHref,
+                    expectedGeneration: expectedGeneration
+                )
             }
         }
     }
 
-    func applyDownstreamTextReplacementShifts(
-        editEnd: Int,
-        delta: Int,
-        spineIndex: Int,
-        calibreID: Int,
-        excludingID: UUID
-    ) {
-        guard delta != 0 else { return }
-        let workAnnotations = annotations.filter {
-            (annotationCalibreID[$0.id] ?? book.id) == calibreID
-        }
-        let shifts = TextReplacementOffsetShift.downstreamShifts(
-            editEnd: editEnd,
-            delta: delta,
-            spineIndex: spineIndex,
-            annotations: workAnnotations,
-            excludingID: excludingID
-        )
-        guard !shifts.isEmpty else { return }
-        let shiftByID = Dictionary(uniqueKeysWithValues: shifts.map { ($0.id, $0) })
-        for idx in annotations.indices {
-            if let shifted = shiftByID[annotations[idx].id] {
-                annotations[idx].startChar = shifted.startChar
-                annotations[idx].endChar = shifted.endChar
-            }
-        }
-        let dbPayload: [(id: UUID, startChar: Int, endChar: Int, quotePrefix: String?, quoteSuffix: String?)] = shifts.map {
-            (id: $0.id, startChar: $0.startChar, endChar: $0.endChar, quotePrefix: nil, quoteSuffix: nil)
-        }
-        Task {
-            try? await AppDelegate.shared?.session.metaDB?.shiftAnnotationOffsets(dbPayload)
-        }
-    }
 }

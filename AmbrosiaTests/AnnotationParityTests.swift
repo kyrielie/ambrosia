@@ -226,4 +226,35 @@ struct AnnotationParityTests {
         #expect(after.first?.note == "Keep safe")
         #expect(after.first?.quotePrefix == "pre ")
     }
+
+    @Test("TextReplacementOffsetShift maps live-DOM selection offsets back to canonical unmodified offsets")
+    func testToUnmodifiedRangeAfterTextReplacement() {
+        let edit = Annotation(
+            spineIndex: 0,
+            spineHref: "ch1.xhtml",
+            startChar: 10,
+            endChar: 15,
+            selectedText: "hello",
+            originalText: "hello",
+            replacementText: "hello wonderful"
+        )
+        // Rendered length grew by +10; a live selection at [35, 40) corresponds to unmodified [25, 30).
+        let mapped = TextReplacementOffsetShift.toUnmodifiedRange(
+            liveStart: 35,
+            liveEnd: 40,
+            spineIndex: 0,
+            annotations: [edit]
+        )
+        #expect(mapped.startChar == 25)
+        #expect(mapped.endChar == 30)
+    }
+
+    @Test("normalizedSpineHref resolves relative segments without colliding on bare filenames")
+    func testNormalizedSpineHrefDistinguishesSubdirectories() {
+        let first = ReaderViewController.normalizedSpineHref("OEBPS/work1/./ch1.xhtml")
+        let second = ReaderViewController.normalizedSpineHref("OEBPS/work2/sub/../ch1.xhtml")
+        #expect(first == "OEBPS/work1/ch1.xhtml")
+        #expect(second == "OEBPS/work2/ch1.xhtml")
+        #expect(first != second)
+    }
 }

@@ -49,6 +49,8 @@ Ambrosia is a native macOS EPUB reader for AO3-heavy Calibre libraries.
 
 14. Do not hand-edit `Package.resolved`; manage package requirements in `project.yml`, then run `xcodegen generate`.
 
+15. `.swiftlint.yml` caps `file_length` and `type_body_length` at `warning: 1200` / `error: 1800` (ratcheted down from `2000/3000` and `1600/2500`). Existing monoliths carry temporary top-of-file `swiftlint:disable file_length type_body_length` comments to be removed as each file is decomposed; new files must stay under 1200 lines.
+
 ---
 
 ## Pass 7 Remediation Notes (Widgets, Networking & Helper Consolidation)

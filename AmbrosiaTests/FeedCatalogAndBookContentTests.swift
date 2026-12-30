@@ -30,7 +30,10 @@ final class FeedCatalogAndBookContentTests: XCTestCase {
         XCTAssertFalse(cleaned.contains("class="))
         XCTAssertFalse(cleaned.contains("id="))
         XCTAssertTrue(cleaned.contains("<p>Hello <em>world</em> and <strong>friends</strong>.</p>"))
-        XCTAssertTrue(cleaned.contains("<hr/>"))
+        XCTAssertTrue(
+            cleaned.contains("<hr>") || cleaned.contains("<hr/>") || cleaned.contains("<hr />"),
+            "Unexpected cleaned HTML: \(cleaned)"
+        )
         XCTAssertTrue(cleaned.contains("<blockquote><p>Second paragraph.</p></blockquote>"))
     }
 

@@ -55,6 +55,7 @@ final class LibraryRegistry: @unchecked Sendable {
     static let shared = LibraryRegistry()
 
     private let userDefaults: UserDefaults
+    private let lock = NSLock()
 
     init(userDefaults: UserDefaults? = nil) {
         if let userDefaults {
@@ -104,17 +105,22 @@ final class LibraryRegistry: @unchecked Sendable {
         if !AppEnvironment.isRunningTests && AppEnvironment.isTestLibraryURL(url) {
             return
         }
-        let path = url.path
-        var known = knownPaths.filter { $0 != path }   // remove if already present
-        known.insert(path, at: 0)
-        knownPaths = known
-        activePath = path
+        lock.withLock {
+            let path = url.path
+            var known = knownPaths.filter { $0 != path }   // remove if already present
+            known.insert(path, at: 0)
+            knownPaths = known
+            activePath = path
+        }
     }
 
     /// Remove a path from the known list (e.g. if the folder no longer exists).
     func remove(_ path: String) {
-        knownPaths = knownPaths.filter { $0 != path }
-        if activePath == path { activePath = knownPaths.first }
+        lock.withLock {
+            let updated = knownPaths.filter { $0 != path }
+            knownPaths = updated
+            if activePath == path { activePath = updated.first }
+        }
     }
 
     /// Display name for a library path — the folder name, not the full path.

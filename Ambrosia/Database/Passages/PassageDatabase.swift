@@ -408,13 +408,13 @@ public actor PassageDatabase {
         let shmURL = targetDir.appendingPathComponent("ambrosia_semantic_passages.db-shm")
         do {
             try fm.copyItem(at: sourceURL, to: stagingURL)
-            try? fm.removeItem(at: walURL)
-            try? fm.removeItem(at: shmURL)
             if fm.fileExists(atPath: destURL.path) {
                 _ = try fm.replaceItemAt(destURL, withItemAt: stagingURL)
             } else {
                 try fm.moveItem(at: stagingURL, to: destURL)
             }
+            try? fm.removeItem(at: walURL)
+            try? fm.removeItem(at: shmURL)
         } catch {
             try? fm.removeItem(at: stagingURL)
             throw error

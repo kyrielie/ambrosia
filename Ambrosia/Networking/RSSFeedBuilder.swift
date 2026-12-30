@@ -62,7 +62,9 @@ enum RSSFeedBuilder {
               <title>\(xmlEscape(book.displayTitle))</title>
               <guid isPermaLink="false">ambrosia-book-\(book.id)</guid>
         """
-        if let workURL = ao3?.storyURL ?? contentURL {
+        let candidateURL = ao3?.storyURL ?? contentURL
+        if let workURL = candidateURL,
+           workURL.lowercased().hasPrefix("http://") || workURL.lowercased().hasPrefix("https://") {
             xml += "\n      <link>\(xmlEscape(workURL))</link>"
         }
         xml += "\n      <description>\(xmlEscape(description))</description>"

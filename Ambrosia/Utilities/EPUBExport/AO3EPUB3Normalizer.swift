@@ -143,10 +143,11 @@ enum AO3EPUB3Normalizer {
 
         for spineItem in parser.spine {
             guard let entry = sourceArchive[spineItem.href] else { continue }
-            var entryData = Data()
-            _ = try sourceArchive.extract(entry) { chunk in
-                entryData.append(chunk)
-            }
+            let entryData = try BoundedArchiveExtractor.extractData(
+                entry,
+                from: sourceArchive,
+                maxBytes: BoundedArchiveExtractor.defaultSpineHTMLMaxBytes
+            )
             guard !entryData.isEmpty else {
                 throw EPUBParser.EPUBError.missingSpineItem(spineItem.href)
             }
@@ -514,6 +515,24 @@ enum AO3EPUB3Normalizer {
 
     // MARK: - EPUB 3 DOM Sanitization (Nectar Parity)
 
+    private static func sanitizeInlineStyle(_ raw: String) -> String {
+        let noImports = stripCSSImportRules(from: raw)
+        let unescaped = noImports.replacingOccurrences(of: "\\", with: "")
+        let lower = unescaped.lowercased()
+        let forbidden = ["url(", "expression(", "behavior:", "-moz-binding", "javascript:", "vbscript:"]
+        if forbidden.contains(where: { lower.contains($0) }) {
+            let safeDecls = noImports
+                .split(separator: ";")
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { decl in
+                    let dl = decl.replacingOccurrences(of: "\\", with: "").lowercased()
+                    return !decl.isEmpty && !forbidden.contains(where: { dl.contains($0) })
+                }
+            return safeDecls.joined(separator: "; ")
+        }
+        return noImports
+    }
+
     static func stripCSSImportRules(from css: String) -> String {
         let withoutComments = css.replacingOccurrences(
             of: #"/\*[\s\S]*?\*/"#,
@@ -539,8 +558,10 @@ enum AO3EPUB3Normalizer {
                         if lowerKey.hasPrefix("on") {
                             _ = try? el.removeAttr(key)
                         } else if lowerKey == "style" {
-                            let cleaned = stripCSSImportRules(from: attr.getValue())
-                            if cleaned != attr.getValue() {
+                            let cleaned = sanitizeInlineStyle(attr.getValue())
+                            if cleaned.isEmpty {
+                                _ = try? el.removeAttr(key)
+                            } else if cleaned != attr.getValue() {
                                 _ = try? el.attr(key, cleaned)
                             }
                         } else if lowerKey == "xlink:href" || lowerKey == "formaction" {

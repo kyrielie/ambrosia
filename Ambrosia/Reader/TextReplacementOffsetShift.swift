@@ -50,4 +50,32 @@ enum TextReplacementOffsetShift {
                 )
             }
     }
+
+    /// Maps a live-DOM UTF-16 range `[liveStart, liveEnd)` back into canonical
+    /// unmodified-DOM coordinates by subtracting the cumulative length delta of
+    /// active text replacements strictly preceding `liveStart` in the same spine item.
+    static func toUnmodifiedRange(
+        liveStart: Int,
+        liveEnd: Int,
+        spineIndex: Int,
+        annotations: [Annotation]
+    ) -> (startChar: Int, endChar: Int) {
+        let edits = annotations
+            .filter { !$0.isPointAnnotation && $0.spineIndex == spineIndex && $0.replacementText != nil }
+            .sorted { $0.startChar < $1.startChar }
+        var cumulativeDelta = 0
+        for edit in edits {
+            guard let repl = edit.replacementText else { continue }
+            let renderedEnd = edit.startChar + cumulativeDelta + repl.utf16.count
+            if renderedEnd <= liveStart {
+                cumulativeDelta += repl.utf16.count - (edit.endChar - edit.startChar)
+            } else {
+                break
+            }
+        }
+        return (
+            startChar: max(0, liveStart - cumulativeDelta),
+            endChar: max(0, liveEnd - cumulativeDelta)
+        )
+    }
 }

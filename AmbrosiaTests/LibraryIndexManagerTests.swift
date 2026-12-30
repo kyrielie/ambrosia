@@ -410,4 +410,24 @@ final class LibraryIndexManagerTests: XCTestCase {
         try LibraryIndexManager.shared.relink(oldHash: hash, newLibraryURL: libURL)
         XCTAssertTrue(FileManager.default.fileExists(atPath: sentinel.path))
     }
+
+    func testRelinkPreservesDestinationOnFailure() throws {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let manager = LibraryIndexManager.makeForTesting(directory: tmp)
+        let targetLibURL = tmp.appendingPathComponent("TargetLibrary")
+        let targetHash = libraryHash(for: targetLibURL)
+        let existingDestDir = tmp.appendingPathComponent(targetHash)
+        try FileManager.default.createDirectory(at: existingDestDir, withIntermediateDirectories: true)
+        let sentinel = existingDestDir.appendingPathComponent("ambrosia_meta.db")
+        try Data("sentinel".utf8).write(to: sentinel)
+
+        do {
+            try manager.relink(oldHash: "nonexistent-old-hash", newLibraryURL: targetLibURL)
+            XCTFail("Expected relink to throw when oldDir does not exist")
+        } catch {
+            XCTAssertTrue(FileManager.default.fileExists(atPath: sentinel.path))
+        }
+    }
 }

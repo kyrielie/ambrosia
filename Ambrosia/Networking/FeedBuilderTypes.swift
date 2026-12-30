@@ -1,4 +1,5 @@
 import Foundation
+import SwiftSoup
 
 /// Pair of a Calibre book, its associated AO3 metadata (if any), and its series cache entries.
 typealias FeedBookPair = (book: CalibreBook, ao3: AO3MetadataRecord?, seriesEntries: [SeriesCacheEntry])
@@ -32,36 +33,56 @@ enum FeedContentFingerprint {
 /// Strips non-semantic HTML bloat for `mode=full` feeds while preserving semantic
 /// prose markup (`<p>`, `<em>`, `<strong>`, `<h2>`, `<blockquote>`, `<hr>`).
 enum FeedHTMLSanitizer {
-    private static let styleBlockRegex = try? NSRegularExpression(
-        pattern: #"<style\b[^>]*>[\s\S]*?</style>"#,
-        options: [.caseInsensitive]
-    )
-    private static let scriptBlockRegex = try? NSRegularExpression(
-        pattern: #"<script\b[^>]*>[\s\S]*?</script>"#,
-        options: [.caseInsensitive]
-    )
-    private static let inlineAttrRegex = try? NSRegularExpression(
-        pattern: #"\s+(?:style|class|id)\s*=\s*(?:"[^"]*"|'[^']*')"#,
-        options: [.caseInsensitive]
-    )
-    private static let base64ImageRegex = try? NSRegularExpression(
-        pattern: #"<img\b[^>]*\bsrc\s*=\s*(?:"data:image/[^"]*"|'data:image/[^']*')[^>]*>"#,
-        options: [.caseInsensitive]
-    )
-
-    private static func replace(_ regex: NSRegularExpression?, in text: String, with template: String) -> String {
-        guard let regex else { return text }
-        let range = NSRange(text.startIndex..., in: text)
-        return regex.stringByReplacingMatches(in: text, options: [], range: range, withTemplate: template)
-    }
+    private static let forbiddenTags: Set<String> = [
+        "script", "style", "iframe", "object", "embed", "svg", "form", "base", "meta", "link"
+    ]
+    private static let safeURLSchemes: Set<String> = ["http", "https", "mailto"]
 
     static func stripBloat(_ html: String) -> String {
         guard !html.isEmpty else { return html }
-        var cleaned = replace(styleBlockRegex, in: html, with: "")
-        cleaned = replace(scriptBlockRegex, in: cleaned, with: "")
-        cleaned = replace(base64ImageRegex, in: cleaned, with: "")
-        cleaned = replace(inlineAttrRegex, in: cleaned, with: "")
-        return cleaned
+        guard let doc = try? SwiftSoup.parseBodyFragment(html),
+              let body = doc.body() else {
+            return ""
+        }
+        doc.outputSettings().prettyPrint(pretty: false)
+        if let allElements = try? body.getAllElements().array() {
+            for el in allElements {
+                if el === body { continue }
+                let tag = el.tagName().lowercased()
+                if forbiddenTags.contains(tag) {
+                    try? el.remove()
+                    continue
+                }
+                if tag == "img",
+                   let src = try? el.attr("src").trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+                   src.hasPrefix("data:image/") {
+                    try? el.remove()
+                    continue
+                }
+                if let attrs = el.getAttributes() {
+                    for attr in attrs.asList() {
+                        let key = attr.getKey()
+                        let lowerKey = key.lowercased()
+                        if lowerKey.hasPrefix("on") || lowerKey == "style" || lowerKey == "class"
+                            || lowerKey == "id" || lowerKey == "srcdoc" || lowerKey == "formaction" {
+                            _ = try? el.removeAttr(key)
+                            continue
+                        }
+                        if lowerKey == "href" || lowerKey == "src" || lowerKey == "xlink:href" {
+                            let val = attr.getValue().trimmingCharacters(in: .whitespacesAndNewlines)
+                            if let colonIdx = val.firstIndex(of: ":") {
+                                let scheme = val[..<colonIdx].lowercased()
+                                if scheme.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "+" || $0 == "-" || $0 == "." }),
+                                   !safeURLSchemes.contains(scheme) {
+                                    _ = try? el.removeAttr(key)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return (try? body.html()) ?? ""
     }
 }
 

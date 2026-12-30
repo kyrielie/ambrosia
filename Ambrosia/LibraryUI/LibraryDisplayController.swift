@@ -1,3 +1,4 @@
+// swiftlint:disable file_length type_body_length
 import Combine
 import Foundation
 import Observation
@@ -94,16 +95,49 @@ final class LibraryDisplayController {
 
     // MARK: - Internal Tasks & Generation Counters
 
+    private enum TaskSlot: Hashable, Sendable {
+        case loadPage, filterCompute, filterCount, searchCount, fullText
+        case rebuild, bookStates, coalescedVisibilityRefresh, groupAwareCount
+    }
+
     private var loadGeneration = 0
-    @ObservationIgnored nonisolated(unsafe) private var loadPageTask: Task<Void, Never>?
-    @ObservationIgnored nonisolated(unsafe) private var filterComputeTask: Task<Void, Never>?
-    @ObservationIgnored nonisolated(unsafe) private var filterCountTask: Task<Void, Never>?
-    @ObservationIgnored nonisolated(unsafe) private var searchCountTask: Task<Void, Never>?
-    @ObservationIgnored nonisolated(unsafe) private var fullTextTask: Task<Void, Never>?
-    @ObservationIgnored nonisolated(unsafe) private var rebuildTask: Task<Void, Never>?
-    @ObservationIgnored nonisolated(unsafe) private var bookStatesTask: Task<Void, Never>?
-    @ObservationIgnored nonisolated(unsafe) private var coalescedVisibilityRefreshTask: Task<Void, Never>?
-    @ObservationIgnored nonisolated(unsafe) private var groupAwareCountTask: Task<Void, Never>?
+    @ObservationIgnored private let taskSlots = TaskSlotRegistry<TaskSlot>()
+    private var loadPageTask: Task<Void, Never>? {
+        get { taskSlots[.loadPage] }
+        set { taskSlots[.loadPage] = newValue }
+    }
+    private var filterComputeTask: Task<Void, Never>? {
+        get { taskSlots[.filterCompute] }
+        set { taskSlots[.filterCompute] = newValue }
+    }
+    private var filterCountTask: Task<Void, Never>? {
+        get { taskSlots[.filterCount] }
+        set { taskSlots[.filterCount] = newValue }
+    }
+    private var searchCountTask: Task<Void, Never>? {
+        get { taskSlots[.searchCount] }
+        set { taskSlots[.searchCount] = newValue }
+    }
+    private var fullTextTask: Task<Void, Never>? {
+        get { taskSlots[.fullText] }
+        set { taskSlots[.fullText] = newValue }
+    }
+    private var rebuildTask: Task<Void, Never>? {
+        get { taskSlots[.rebuild] }
+        set { taskSlots[.rebuild] = newValue }
+    }
+    private var bookStatesTask: Task<Void, Never>? {
+        get { taskSlots[.bookStates] }
+        set { taskSlots[.bookStates] = newValue }
+    }
+    private var coalescedVisibilityRefreshTask: Task<Void, Never>? {
+        get { taskSlots[.coalescedVisibilityRefresh] }
+        set { taskSlots[.coalescedVisibilityRefresh] = newValue }
+    }
+    private var groupAwareCountTask: Task<Void, Never>? {
+        get { taskSlots[.groupAwareCount] }
+        set { taskSlots[.groupAwareCount] = newValue }
+    }
     private var cancellables: Set<AnyCancellable> = []
     private let debouncer = DebounceTimer(delay: 0.4)
 
@@ -155,15 +189,7 @@ final class LibraryDisplayController {
     }
 
     deinit {
-        loadPageTask?.cancel()
-        filterComputeTask?.cancel()
-        filterCountTask?.cancel()
-        searchCountTask?.cancel()
-        fullTextTask?.cancel()
-        rebuildTask?.cancel()
-        bookStatesTask?.cancel()
-        coalescedVisibilityRefreshTask?.cancel()
-        groupAwareCountTask?.cancel()
+        taskSlots.cancelAll()
         debouncer.cancel()
     }
 
@@ -267,7 +293,9 @@ final class LibraryDisplayController {
                 filteredCount = nil
             } else {
                 debouncer.schedule { [weak self] in
-                    self?.handleDebouncedSearchText()
+                    MainActor.assumeIsolated {
+                        self?.handleDebouncedSearchText()
+                    }
                 }
             }
         }

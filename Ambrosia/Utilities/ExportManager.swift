@@ -607,10 +607,15 @@ struct ExportManager {
 
     /// Escape a single field per RFC 4180.
     static func csvEscape(_ field: String) -> String {
-        let sanitised = field
+        var sanitised = field
             .replacingOccurrences(of: "\r\n", with: " ")
             .replacingOccurrences(of: "\n", with: " ")
             .replacingOccurrences(of: "\r", with: " ")
+        let trimmedStart = sanitised.drop(while: { $0 == " " })
+        if let first = trimmedStart.first,
+           first == "=" || first == "+" || first == "-" || first == "@" || first == "\t" {
+            sanitised = "'" + sanitised
+        }
         let needsQuoting = sanitised.contains(",") || sanitised.contains("\"")
         if needsQuoting {
             let escaped = sanitised.replacingOccurrences(of: "\"", with: "\"\"")

@@ -123,23 +123,38 @@ extension ReaderViewController {
         let spine = workParsers[ref.workIndex].spine
         if !annotation.spineHref.isEmpty, spine.indices.contains(ref.localIndex) {
             let currentHref = spine[ref.localIndex].href
-            if currentHref == annotation.spineHref {
-                return true
-            }
-            let currentBase = (currentHref as NSString).lastPathComponent
-            let annBase = (annotation.spineHref as NSString).lastPathComponent
-            if !currentBase.isEmpty && currentBase == annBase {
+            let normalizedCurrent = Self.normalizedSpineHref(currentHref)
+            let normalizedAnn = Self.normalizedSpineHref(annotation.spineHref)
+            if !normalizedCurrent.isEmpty && normalizedCurrent == normalizedAnn {
                 return true
             }
         }
         return annotation.spineIndex == ref.localIndex
     }
 
+    static func normalizedSpineHref(_ href: String) -> String {
+        let trimmed = href.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+        var components: [String] = []
+        for part in trimmed.split(separator: "/") {
+            if part == "." || part.isEmpty { continue }
+            if part == ".." {
+                if !components.isEmpty { components.removeLast() }
+            } else {
+                components.append(String(part))
+            }
+        }
+        return components.joined(separator: "/")
+    }
+
     func handleBatchRenderReport(
         _ report: HighlightBridge.BatchRenderReport?,
         spineIndex: Int,
-        spineHref: String
+        spineHref: String,
+        expectedGeneration: UInt64? = nil
     ) {
+        guard !isTornDown else { return }
+        if let expectedGeneration, expectedGeneration != renderGeneration { return }
         guard let report, !report.reanchored.isEmpty || !report.orphanedIDs.isEmpty else { return }
         let now = Date()
         var reanchoredUpdates: [(id: UUID, update: AmbrosiaMetaDB.ReanchorUpdate)] = []
@@ -429,17 +444,28 @@ extension ReaderViewController {
                     var nMid = Math.floor((nLo + nHi) / 2);
                     if (nodeBottom(nodes[nMid]) < targetY) nLo = nMid + 1; else nHi = nMid;
                 }
+                var sectionOrigin = cumStarts.length > 0 ? cumStarts[0] : 0;
                 var targetNode = nodes[nLo];
                 var baseCum = cumStarts[nLo];
                 if (nodeBottom(targetNode) < targetY) {
-                    return { spineIndex: spine.spineIndex, fraction: spine.fraction, charOffset: cumulative };
+                    return {
+                        spineIndex: spine.spineIndex,
+                        fraction: spine.fraction,
+                        charOffset: cumulative,
+                        sectionCharOffset: Math.max(0, cumulative - sectionOrigin)
+                    };
                 }
                 var lo = 0, hi = targetNode.length;
                 while (lo < hi) {
                     var mid = Math.floor((lo + hi) / 2);
                     if (offsetBottom(targetNode, mid) < targetY) lo = mid + 1; else hi = mid;
                 }
-                return { spineIndex: spine.spineIndex, fraction: spine.fraction, charOffset: baseCum + lo };
+                return {
+                    spineIndex: spine.spineIndex,
+                    fraction: spine.fraction,
+                    charOffset: baseCum + lo,
+                    sectionCharOffset: Math.max(0, (baseCum - sectionOrigin) + lo)
+                };
             })();
             """
             webView.evaluateJavaScript(js) { [weak self] result, _ in

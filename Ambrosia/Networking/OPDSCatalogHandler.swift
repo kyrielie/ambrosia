@@ -7,6 +7,11 @@ import Foundation
 // OpenSearch descriptor, and front-loaded AO3 summary headers.
 
 enum OPDSFeedBuilder {
+    private static func isSafeHTTPURL(_ raw: String) -> Bool {
+        let lower = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return lower.hasPrefix("http://") || lower.hasPrefix("https://")
+    }
+
     static let navigationContentType = "application/atom+xml;profile=opds-catalog;kind=navigation;charset=utf-8"
     static let acquisitionContentType = "application/atom+xml;profile=opds-catalog;kind=acquisition;charset=utf-8"
     static let openSearchContentType = "application/opensearchdescription+xml;charset=utf-8"
@@ -204,7 +209,7 @@ enum OPDSFeedBuilder {
         if let pub = ao3?.publishedDate, !pub.isEmpty {
             extraMeta += "\n    <dc:issued>\(xmlEscape(pub))</dc:issued>"
         }
-        if let storyURL = ao3?.storyURL, !storyURL.isEmpty {
+        if let storyURL = ao3?.storyURL, !storyURL.isEmpty, Self.isSafeHTTPURL(storyURL) {
             extraMeta += "\n    <link rel=\"alternate\" href=\"\(xmlEscape(storyURL))\" type=\"text/html\"/>"
         }
         if let libraryRoot,
@@ -235,6 +240,15 @@ enum OPDSFeedBuilder {
 // MARK: - LocalFeedServer OPDS 1.2 routes
 
 extension LocalFeedServer {
+    private static let opdsQueryValueAllowed: CharacterSet = {
+        var cs = CharacterSet.alphanumerics
+        cs.insert(charactersIn: "-._~")
+        return cs
+    }()
+
+    private static func encodeQueryValue(_ value: String) -> String {
+        value.addingPercentEncoding(withAllowedCharacters: opdsQueryValueAllowed) ?? value
+    }
 
     static let opdsPageSize = 50
 
@@ -375,7 +389,7 @@ extension LocalFeedServer {
         }
         let sorted = counts.sorted { ($0.value, $1.key) > ($1.value, $0.key) }
         let entries = sorted.map { fandom, count -> OPDSFeedBuilder.NavEntry in
-            let encoded = fandom.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? fandom
+            let encoded = Self.encodeQueryValue(fandom)
             return OPDSFeedBuilder.NavEntry(
                 id: "urn:ambrosia:opds:fandom:\(fandom)",
                 title: fandom,
@@ -414,7 +428,7 @@ extension LocalFeedServer {
         }
         let sorted = counts.sorted { $0.key.localizedCaseInsensitiveCompare($1.key) == .orderedAscending }
         let entries = sorted.map { name, count -> OPDSFeedBuilder.NavEntry in
-            let encoded = name.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? name
+            let encoded = Self.encodeQueryValue(name)
             return OPDSFeedBuilder.NavEntry(
                 id: "urn:ambrosia:opds:series:\(name)",
                 title: name,
@@ -488,7 +502,7 @@ extension LocalFeedServer {
         case "fandom":
             let name = request.query["name"] ?? ""
             title = name.isEmpty ? "Fandom" : name
-            let encoded = name.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? name
+            let encoded = Self.encodeQueryValue(name)
             selfPath = "/opds/fandom?name=\(encoded)"
             let allIDs = await library.allBookIDs()
             pairs = await fetchFeedBooks(calibreIDs: allIDs, context: "opds:fandom")
@@ -496,7 +510,7 @@ extension LocalFeedServer {
         case "series-items":
             let name = request.query["name"] ?? ""
             title = name.isEmpty ? "Series" : name
-            let encoded = name.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? name
+            let encoded = Self.encodeQueryValue(name)
             selfPath = "/opds/series-items?name=\(encoded)"
             let allIDs = await library.allBookIDs()
             pairs = await fetchFeedBooks(calibreIDs: allIDs, context: "opds:series-items")
@@ -509,7 +523,7 @@ extension LocalFeedServer {
         case "search":
             let query = (request.query["q"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             title = query.isEmpty ? "Search" : "Search: \(query)"
-            let encoded = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? query
+            let encoded = Self.encodeQueryValue(query)
             selfPath = "/opds/search?q=\(encoded)"
             if !query.isEmpty {
                 let needle = query.lowercased()
@@ -581,9 +595,13 @@ extension LocalFeedServer {
         }
 
         let epubData = try Data(contentsOf: epubURL, options: .mappedIfSafe)
-        let safeFileName = pair.book.displayTitle
-            .replacingOccurrences(of: "\"", with: "")
-            .replacingOccurrences(of: "/", with: "-")
+        let safeFileName = String(
+            pair.book.displayTitle
+                .replacingOccurrences(of: "\"", with: "")
+                .replacingOccurrences(of: "/", with: "-")
+                .replacingOccurrences(of: "\\", with: "-")
+                .unicodeScalars.filter { $0.value >= 0x20 && $0.value != 0x7F }
+        )
         return HTTPResponse(
             statusCode: .ok,
             headers: [
