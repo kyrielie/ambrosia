@@ -1,26 +1,26 @@
 import Foundation
 import Observation
-import SQLite
+@preconcurrency import SQLite
 
 @Observable
-final class AO3TagSeedDatabaseConfig {
+final class AO3TagSeedDatabaseConfig: @unchecked Sendable {
     static let shared = AO3TagSeedDatabaseConfig()
 
-    struct Counts: Equatable {
+    struct Counts: Equatable, Sendable {
         let canonicalTags: Int
         let synonyms: Int
         let hierarchyEdges: Int
         let subtagSections: Int
     }
 
-    enum ValidationStatus: Equatable {
+    enum ValidationStatus: Equatable, Sendable {
         case disabled
         case notConfigured
         case valid(Counts)
         case invalid(String)
     }
 
-    enum SeedError: LocalizedError, Equatable {
+    enum SeedError: LocalizedError, Equatable, Sendable {
         case fileNotFound(String)
         case unreadableFile(String)
         case notADatabase(String)
@@ -160,7 +160,7 @@ final class AO3TagSeedDatabaseConfig {
         if Thread.isMainThread {
             validationStatus = status
         } else {
-            DispatchQueue.main.async { [weak self] in
+            Task { @MainActor [weak self] in
                 self?.validationStatus = status
             }
         }

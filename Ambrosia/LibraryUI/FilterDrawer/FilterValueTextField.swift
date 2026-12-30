@@ -352,7 +352,10 @@ private struct SuggestionAnchorView: NSViewRepresentable {
         }
 
         nonisolated func removeMouseMonitor() {
-            if let monitor = mouseMonitor { NSEvent.removeMonitor(monitor); mouseMonitor = nil }
+            if let monitor = mouseMonitor {
+                mouseMonitor = nil
+                MainThreadEventMonitorCleanup.remove(monitor)
+            }
         }
     }
 }

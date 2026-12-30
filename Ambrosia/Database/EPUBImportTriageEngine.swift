@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import Foundation
-import ZIPFoundation
+@preconcurrency import ZIPFoundation
 
 enum ImportTriageCategory: String, CaseIterable, Identifiable, Sendable {
     case conflict = "Conflicts"

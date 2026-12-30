@@ -2,7 +2,7 @@
 import AppKit
 import Foundation
 import os
-import SQLite
+@preconcurrency import SQLite
 
 /// Identifies whether a library is an Ambrosia-managed standalone EPUB folder
 /// or a standard Calibre-managed library.

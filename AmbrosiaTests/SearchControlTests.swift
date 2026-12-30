@@ -36,6 +36,7 @@ final class SearchControlTests: XCTestCase {
         XCTAssertTrue(control.isCurrent(token))
     }
 
+    @MainActor
     func testDefaultSearchSortToRelevanceAutoSwitchAndRestore() {
         let prefs = ReaderPreferences.shared
         let originalPref = prefs.defaultSearchSortToRelevance

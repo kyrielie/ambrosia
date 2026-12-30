@@ -45,7 +45,7 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
     private var ficCountProgress: AccentIndeterminateBarView?
     private var readCountLabel: NSTextField?
     private var appearanceCancellable: AnyCancellable?
-    private var windowMoveResizeObservers: [NSObjectProtocol] = []
+    nonisolated(unsafe) private var windowMoveResizeObservers: [NSObjectProtocol] = []
 
     // The search toolbar item — kept strongly so we can anchor the popover.
     private var searchToolbarItem: NSSearchToolbarItem?
@@ -69,8 +69,8 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
     private var currentSuggestionSections: [SuggestionSection] = []
     private var currentSuggestionHasTrailingWarning: Bool = false
     private var selectedSuggestionIndex: Int?
-    private var suggestionMouseMonitor: Any?
-    private var searchDismissMouseMonitor: Any?
+    nonisolated(unsafe) private var suggestionMouseMonitor: Any?
+    nonisolated(unsafe) private var searchDismissMouseMonitor: Any?
     private var filterToolbarItem: NSToolbarItem?
     private let suggestionDebouncer = DebounceTimer(delay: 0.2)
     private var suggestionTask: Task<Void, Never>?
@@ -343,7 +343,7 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
             item.searchField.action = #selector(searchFieldChanged(_:))
             searchToolbarItem = item
             applyLibraryTitlebarTint()
-            DispatchQueue.main.async { [weak self] in self?.repositionSuggestionPanelIfNeeded() }
+            DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.repositionSuggestionPanelIfNeeded() } }
             return item
 
         case .libraryFTSSearch:
@@ -824,7 +824,8 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
         }
         // Delay so a panel row click fires before we close.
         // mouseUp on the NSPanel row arrives ~50 ms after endSearching.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(150))
             self?.closeSuggestionPanel()
         }
     }
@@ -1025,8 +1026,10 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
         if let panel = suggestionPanel, panel.isVisible, let vc = suggestionHostingVC {
             vc.rootView = view
             DispatchQueue.main.async { [weak self, weak panel] in
-                guard let panel else { return }
-                self?.repositionPanel(panel)
+                MainActor.assumeIsolated {
+                    guard let panel else { return }
+                    self?.repositionPanel(panel)
+                }
             }
             return
         }
@@ -1159,7 +1162,7 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
         }
     }
 
-    private func removeWindowMoveResizeObservers() {
+    nonisolated private func removeWindowMoveResizeObservers() {
         let center = NotificationCenter.default
         windowMoveResizeObservers.forEach { center.removeObserver($0) }
         windowMoveResizeObservers = []
@@ -1189,7 +1192,7 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
         }
     }
 
-    private func removeSuggestionMouseMonitor() {
+    nonisolated private func removeSuggestionMouseMonitor() {
         if let monitor = suggestionMouseMonitor {
             NSEvent.removeMonitor(monitor)
             suggestionMouseMonitor = nil
@@ -1217,7 +1220,7 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
         }
     }
 
-    private func removeSearchDismissMouseMonitor() {
+    nonisolated private func removeSearchDismissMouseMonitor() {
         if let monitor = searchDismissMouseMonitor {
             NSEvent.removeMonitor(monitor)
             searchDismissMouseMonitor = nil

@@ -1,6 +1,7 @@
 import XCTest
 @testable import Ambrosia
 
+@MainActor
 final class HighlightUnificationTests: XCTestCase {
 
     func testLegacyHexMapsToSemanticAnnotationColor() {

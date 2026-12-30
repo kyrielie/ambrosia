@@ -72,7 +72,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         ReaderMenuController.shared.startMonitoring()
         syncReaderMenuShortcuts()
-        DispatchQueue.main.async { [weak self] in
+        Task { @MainActor [weak self] in
             self?.syncReaderMenuShortcuts()
         }
         menuTrackingObserver = NotificationCenter.default.addObserver(

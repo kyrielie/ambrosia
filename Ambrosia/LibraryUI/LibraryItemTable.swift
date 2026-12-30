@@ -240,7 +240,7 @@ struct LibraryItemTable<Row: View>: NSViewRepresentable {
                 object: scrollView.contentView,
                 queue: .main
             ) { [weak self] _ in
-                Task { @MainActor [weak self] in
+                MainActor.assumeIsolated {
                     self?.handleContainerResize()
                 }
             }

@@ -116,8 +116,8 @@ targets:
         MARKETING_VERSION: 0.2.4
         PRODUCT_BUNDLE_IDENTIFIER: com.kyrielie.ambrosia
         PRODUCT_NAME: "$(TARGET_NAME)"
-        SWIFT_VERSION: 5.0
-        SWIFT_STRICT_CONCURRENCY: targeted
+        SWIFT_VERSION: 6.0
+        SWIFT_STRICT_CONCURRENCY: complete
       configs:
         Release:
           DEBUG_INFORMATION_FORMAT: dwarf-with-dsym
@@ -168,7 +168,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.kyrielie.ambrosia.widgets
         PRODUCT_NAME: "$(TARGET_NAME)"
         SKIP_INSTALL: YES
-        SWIFT_VERSION: 5.0
+        SWIFT_VERSION: 6.0
         SWIFT_STRICT_CONCURRENCY: complete
       configs:
         Release:
@@ -199,7 +199,7 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: com.kyrielie.ambrosia.AmbrosiaTests
         PRODUCT_NAME: "$(TARGET_NAME)"
-        SWIFT_VERSION: 5.0
+        SWIFT_VERSION: 6.0
         SWIFT_STRICT_CONCURRENCY: complete
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Ambrosia.app/Contents/MacOS/Ambrosia"
 
@@ -218,7 +218,7 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: com.kyrielie.ambrosia.AmbrosiaLogicTests
         PRODUCT_NAME: "$(TARGET_NAME)"
-        SWIFT_VERSION: 5.0
+        SWIFT_VERSION: 6.0
         SWIFT_STRICT_CONCURRENCY: complete
 
 schemes:

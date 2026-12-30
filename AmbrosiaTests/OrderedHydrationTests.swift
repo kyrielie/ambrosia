@@ -174,6 +174,7 @@ final class OrderedHydrationTests: XCTestCase {
         XCTAssertTrue(Set(page.map(\.id)).isSubset(of: Set(candidateIDs)))
     }
 
+    @MainActor
     func testToolbarStateNumericSortDirectionSaveAndRestore() {
         let toolbarState = LibraryToolbarState()
         toolbarState.sortField = .title

@@ -366,7 +366,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
         Self.openWindows.removeValue(forKey: target.windowKey)
         appearancePopover?.performClose(nil)
         appearancePopover = nil
-        DispatchQueue.main.async {
+        Task { @MainActor in
             AppDelegate.shared?.updateReaderMenuState()
         }
 

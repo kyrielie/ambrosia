@@ -131,7 +131,7 @@ final class ImportProgressWindowController: NSWindowController {
 
         let token = self.cancellation
         Task { @MainActor [weak self] in
-            let isCancelledClosure = { () -> Bool in
+            let isCancelledClosure: @Sendable () -> Bool = {
                 token.isCancelled
             }
 
@@ -157,17 +157,18 @@ final class ImportProgressWindowController: NSWindowController {
             self?.progressBar.doubleValue = 0
 
             do {
+                let onImportProgress: @Sendable (CalibreLibraryWriter.ImportProgress) -> Void = { [weak self] info in
+                    Task { @MainActor [weak self] in
+                        self?.progressBar.doubleValue = Double(info.current)
+                        self?.statusLabel.stringValue = "(\(info.current)/\(info.total)) \(info.currentTitle)"
+                    }
+                }
                 _ = try await Task.detached(priority: .userInitiated) {
                     try CalibreLibraryWriter.importEPUBs(
                         epubs: epubs,
                         into: folderURL,
                         batchSize: 25,
-                        progress: { info in
-                            Task { @MainActor [weak self] in
-                                self?.progressBar.doubleValue = Double(info.current)
-                                self?.statusLabel.stringValue = "(\(info.current)/\(info.total)) \(info.currentTitle)"
-                            }
-                        },
+                        progress: onImportProgress,
                         isCancelled: isCancelledClosure
                     )
                 }.value
@@ -190,6 +191,12 @@ final class ImportProgressWindowController: NSWindowController {
             self?.progressBar.doubleValue = 0
 
             do {
+                let onIndexProgress: @Sendable (CalibreFTSWriter.FTSProgress) -> Void = { [weak self] info in
+                    Task { @MainActor [weak self] in
+                        self?.progressBar.doubleValue = Double(info.current)
+                        self?.statusLabel.stringValue = "(\(info.current)/\(info.total)) \(info.currentTitle)"
+                    }
+                }
                 _ = try await DatabaseMaintenanceCoordinator.shared.withMaintenance(
                     kind: .indexingFTS,
                     detail: folderURL.lastPathComponent,
@@ -201,12 +208,7 @@ final class ImportProgressWindowController: NSWindowController {
                             try CalibreFTSWriter.indexLibrary(
                                 at: folderURL,
                                 batchSize: 10,
-                                progress: { info in
-                                    Task { @MainActor [weak self] in
-                                        self?.progressBar.doubleValue = Double(info.current)
-                                        self?.statusLabel.stringValue = "(\(info.current)/\(info.total)) \(info.currentTitle)"
-                                    }
-                                },
+                                progress: onIndexProgress,
                                 isCancelled: isCancelledClosure
                             )
                         }.value

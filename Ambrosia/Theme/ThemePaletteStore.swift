@@ -752,7 +752,7 @@ final class AmbrosiaWindowAppearanceSync {
     private weak var window: NSWindow?
     private let scope: AmbrosiaAppearanceScope
     private let applyWindowBackground: Bool
-    private var appAppearanceObservation: NSKeyValueObservation?
+    nonisolated(unsafe) private var appAppearanceObservation: NSKeyValueObservation?
     private var isStopped = false
 
     init(

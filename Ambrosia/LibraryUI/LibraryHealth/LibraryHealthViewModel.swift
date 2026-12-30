@@ -1212,18 +1212,14 @@ final class LibraryHealthViewModel {
         return value
     }
 
-    private static let isoDayFormatter: DateFormatter = {
-        let fmt = DateFormatter()
-        fmt.calendar = Calendar(identifier: .gregorian)
-        fmt.locale = Locale(identifier: "en_US_POSIX")
-        fmt.timeZone = TimeZone(secondsFromGMT: 0)
-        fmt.dateFormat = "yyyy-MM-dd"
-        return fmt
-    }()
-
     static func formatISODate(_ date: Date?) -> String {
         guard let date else { return "" }
-        return isoDayFormatter.string(from: date)
+        return date.formatted(
+            Date.ISO8601FormatStyle(timeZone: TimeZone(secondsFromGMT: 0) ?? .gmt)
+                .year()
+                .month()
+                .day()
+        )
     }
 
     static func formatYearsSince(_ date: Date?, now: Date = Date()) -> String {

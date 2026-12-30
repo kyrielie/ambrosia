@@ -24,6 +24,7 @@ struct BookSearchResult: Equatable, Identifiable {
 
 // MARK: - SearchBarDelegate
 
+@MainActor
 protocol SearchBarDelegate: AnyObject {
     func searchBar(_ bar: SearchBarViewController, didSearch term: String)
     func searchBar(_ bar: SearchBarViewController, didSelect result: BookSearchResult)
@@ -172,10 +173,12 @@ final class SearchBarViewController: NSViewController {
 
     func focusSearchField(selectAll: Bool) {
         DispatchQueue.main.async { [weak self] in
-            guard let self, let field = self.searchField, let window = self.view.window else { return }
-            window.makeFirstResponder(field)
-            if selectAll, let editor = window.firstResponder as? NSTextView {
-                editor.selectAll(nil)
+            MainActor.assumeIsolated {
+                guard let self, let field = self.searchField, let window = self.view.window else { return }
+                window.makeFirstResponder(field)
+                if selectAll, let editor = window.firstResponder as? NSTextView {
+                    editor.selectAll(nil)
+                }
             }
         }
     }

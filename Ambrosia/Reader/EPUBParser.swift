@@ -1,5 +1,5 @@
 import Foundation
-import ZIPFoundation
+@preconcurrency import ZIPFoundation
 
 /// Thread-safe cache of opened ZIPFoundation `Archive` handles keyed by EPUB URL,
 /// avoiding central-directory re-parses on every paginated chapter turn or resize.
@@ -53,13 +53,13 @@ final class EPUBArchivePool: @unchecked Sendable {
 /// plainText + their private helpers), EPUBParser+ImagesAndTOC.swift (image
 /// extraction, TOC parsing), and EPUBParser+XMLDelegates.swift (the private
 /// XMLParserDelegate classes).
-struct EPUBParser {
+struct EPUBParser: Sendable {
 
     let epubURL: URL
 
     // MARK: - SpineItem
 
-    struct SpineItem: Equatable {
+    struct SpineItem: Equatable, Sendable {
         let index: Int
         /// Resolved path within the ZIP archive (e.g. "OEBPS/chapter01.xhtml")
         let href: String

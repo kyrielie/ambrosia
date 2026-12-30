@@ -444,7 +444,8 @@ final class EmailSidebarViewController: NSViewController,
         guard !hasTriggeredLoadMore else { return }
         hasTriggeredLoadMore = true
         onLoadMore?()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(350))
             self?.hasTriggeredLoadMore = false
         }
     }

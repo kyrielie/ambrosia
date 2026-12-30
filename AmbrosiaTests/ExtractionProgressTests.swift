@@ -4,6 +4,7 @@ import XCTest
 /// Coverage for `ExtractionProgress` (`Ambrosia/Database/ExtractionProgress.swift`).
 /// `@Observable` but otherwise trivial: no singleton, no UserDefaults, plain
 /// stored properties plus one computed property.
+@MainActor
 final class ExtractionProgressTests: XCTestCase {
 
     func testStatusTextNilWhenNotRunningRegardlessOfCompletedTotal() {

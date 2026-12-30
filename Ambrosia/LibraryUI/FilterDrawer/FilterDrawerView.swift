@@ -525,7 +525,7 @@ struct FilterRuleRow: View {
             }
             .frame(width: 260)
             .onAppear {
-                DispatchQueue.main.async {
+                Task { @MainActor in
                     collectionSearchFocused = true
                 }
             }

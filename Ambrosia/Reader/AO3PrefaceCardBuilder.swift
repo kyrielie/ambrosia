@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import Foundation
-import SwiftSoup
+@preconcurrency import SwiftSoup
 
 /// Synthesizes canonical AO3-style `#preface` HTML cards from `AO3MetadataRecord`
 /// so non-AO3 generated EPUBs (FanFicFare, FicLab, FicHub, Nectar, Calibre) render

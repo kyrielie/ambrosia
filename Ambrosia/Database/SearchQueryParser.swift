@@ -166,7 +166,7 @@ struct SearchQuery {
 
     /// Converts all scoped terms in this query into an array of `FilterRule`s.
     /// Tags are canonicalized via `canonicalTagResolver` if provided.
-    func asFilterRules(canonicalTagResolver: ((String) async -> String)? = nil) async -> [FilterRule] {
+    func asFilterRules(canonicalTagResolver: (@Sendable (String) async -> String)? = nil) async -> [FilterRule] {
         var rules: [FilterRule] = []
 
         for (index, tag) in tagTerms.enumerated() {

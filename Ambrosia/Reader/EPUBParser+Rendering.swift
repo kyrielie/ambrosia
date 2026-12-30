@@ -1,7 +1,7 @@
 import Foundation
 import OSLog
-import SwiftSoup
-import ZIPFoundation
+@preconcurrency import SwiftSoup
+@preconcurrency import ZIPFoundation
 
 // MARK: - EPUBParser rendering (html/mergedHTML/plainText)
 //
@@ -180,14 +180,15 @@ extension EPUBParser {
         if count <= 1 {
             bodyChunks = payloads.map(renderSection)
         } else {
-            let buffer = UnsafeMutableBufferPointer<String>.allocate(capacity: count)
+            let payloadsSnapshot = payloads
+            nonisolated(unsafe) let buffer = UnsafeMutableBufferPointer<String>.allocate(capacity: count)
             buffer.initialize(repeating: "")
             defer {
                 buffer.deinitialize()
                 buffer.deallocate()
             }
             DispatchQueue.concurrentPerform(iterations: count) { index in
-                buffer[index] = renderSection(payloads[index])
+                buffer[index] = renderSection(payloadsSnapshot[index])
             }
             bodyChunks = Array(buffer)
         }

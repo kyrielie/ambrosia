@@ -23,16 +23,19 @@ struct PreventInitialButtonFocusModifier: ViewModifier {
 private enum InitialFocusClearer {
     @MainActor
     static func scheduleClear(in window: NSWindow?) {
-        DispatchQueue.main.async {
-            if let window {
-                clearIfUnwantedFocus(in: window)
-            } else {
-                for visibleWindow in NSApp.windows where visibleWindow.isVisible {
-                    clearIfUnwantedFocus(in: visibleWindow)
+        DispatchQueue.main.async { [weak window] in
+            MainActor.assumeIsolated {
+                if let window {
+                    clearIfUnwantedFocus(in: window)
+                } else {
+                    for visibleWindow in NSApp.windows where visibleWindow.isVisible {
+                        clearIfUnwantedFocus(in: visibleWindow)
+                    }
                 }
             }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
+        Task { @MainActor [weak window] in
+            try? await Task.sleep(for: .milliseconds(60))
             if let window {
                 clearIfUnwantedFocus(in: window)
             }

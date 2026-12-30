@@ -2,6 +2,7 @@ import Foundation
 import AppKit
 import Combine
 import Observation
+import os
 import SwiftUI
 
 // MARK: - LibraryColorMode
@@ -138,11 +139,23 @@ enum PreferenceChangeKind: Equatable {
 // MARK: - ReaderPreferences
 
 /// User-configurable reading and library preferences, all UserDefaults-backed.
+@MainActor
 @Observable
 final class ReaderPreferences {
 
-    static let shared = ReaderPreferences()
+    static let shared = ReaderPreferences(syncsGlobalSnapshot: true)
 
+    private nonisolated static let correctAmpSnapshotLock = OSAllocatedUnfairLock(
+        initialState: Defaults.correctCalibreAmpEntities
+    )
+
+    /// Thread-safe, nonisolated snapshot of `shared.correctCalibreAmpEntities`
+    /// for pure model helpers such as `CalibreBook.displayTitle` and `displayComment`.
+    nonisolated static var correctCalibreAmpEntitiesSnapshot: Bool {
+        correctAmpSnapshotLock.withLock { $0 }
+    }
+
+    @ObservationIgnored private let syncsGlobalSnapshot: Bool
     public let userDefaults: UserDefaults
 
     /// Fired once per cosmetic or structural preference change.
@@ -430,7 +443,13 @@ final class ReaderPreferences {
         didSet { userDefaults.set(hideFanworksTagPill, forKey: Keys.hideFanworksTagPill) }
     }
     var correctCalibreAmpEntities: Bool {
-        didSet { userDefaults.set(correctCalibreAmpEntities, forKey: Keys.correctCalibreAmpEntities) }
+        didSet {
+            userDefaults.set(correctCalibreAmpEntities, forKey: Keys.correctCalibreAmpEntities)
+            if syncsGlobalSnapshot {
+                let value = correctCalibreAmpEntities
+                Self.correctAmpSnapshotLock.withLock { $0 = value }
+            }
+        }
     }
     var hideNonAO3PublisherBooks: Bool {
         didSet { userDefaults.set(hideNonAO3PublisherBooks, forKey: Keys.hideNonAO3PublisherBooks) }
@@ -826,7 +845,8 @@ final class ReaderPreferences {
         static let savedThemes                 = "rp.savedThemes"
     }
 
-    init(userDefaults: UserDefaults? = nil) {
+    init(userDefaults: UserDefaults? = nil, syncsGlobalSnapshot: Bool = false) {
+        self.syncsGlobalSnapshot = syncsGlobalSnapshot
         let ud: UserDefaults
         if let userDefaults {
             ud = userDefaults
@@ -914,9 +934,13 @@ final class ReaderPreferences {
         hideFanworksTagPill = ud.object(forKey: Keys.hideFanworksTagPill) != nil
             ? ud.bool(forKey: Keys.hideFanworksTagPill)
             : Defaults.hideFanworksTagPill
-        correctCalibreAmpEntities = ud.object(forKey: Keys.correctCalibreAmpEntities) != nil
+        let initialCorrectAmp = ud.object(forKey: Keys.correctCalibreAmpEntities) != nil
             ? ud.bool(forKey: Keys.correctCalibreAmpEntities)
             : Defaults.correctCalibreAmpEntities
+        correctCalibreAmpEntities = initialCorrectAmp
+        if syncsGlobalSnapshot {
+            Self.correctAmpSnapshotLock.withLock { $0 = initialCorrectAmp }
+        }
         hideNonAO3PublisherBooks = ud.object(forKey: Keys.hideNonAO3PublisherBooks) != nil
             ? ud.bool(forKey: Keys.hideNonAO3PublisherBooks)
             : Defaults.hideNonAO3PublisherBooks

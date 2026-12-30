@@ -210,13 +210,13 @@ private struct BookInfoSheetView: View {
                         cachedSummary = ""
                     }
                     let targetURL = coverFileURL
-                    let image = await Task.detached(priority: .utility) { () -> NSImage? in
+                    let imageData = await Task.detached(priority: .utility) { () -> Data? in
                         guard let targetURL, FileManager.default.fileExists(atPath: targetURL.path) else {
                             return nil
                         }
-                        return NSImage(contentsOf: targetURL)
+                        return try? Data(contentsOf: targetURL)
                     }.value
-                    loadedCoverImage = image
+                    loadedCoverImage = imageData.flatMap { NSImage(data: $0) }
                 }
 
             Divider()

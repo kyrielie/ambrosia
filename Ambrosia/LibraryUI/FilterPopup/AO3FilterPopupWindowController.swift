@@ -73,7 +73,7 @@ final class AO3FilterPopupWindowController: NSWindowController, NSWindowDelegate
             existing.showWindow(nil)
             existing.syncPanelPosition()
             existing.window?.orderFront(nil)
-            DispatchQueue.main.async { existing.window?.makeFirstResponder(nil) }
+            DispatchQueue.main.async { [weak existing] in MainActor.assumeIsolated { _ = existing?.window?.makeFirstResponder(nil) } }
             existing.loadTask?.cancel()
             existing.loadTask = Task {
                 await existing.refreshIfDigestChanged(toolbarState: toolbarState, visibilityVersion: visibilityVersion)
@@ -93,7 +93,7 @@ final class AO3FilterPopupWindowController: NSWindowController, NSWindowDelegate
         }
         wc.showWindow(nil)
         wc.syncPanelPosition()
-        DispatchQueue.main.async { wc.window?.makeFirstResponder(nil) }
+        DispatchQueue.main.async { [weak wc] in MainActor.assumeIsolated { _ = wc?.window?.makeFirstResponder(nil) } }
         wc.loadTask = Task {
             let facetController = await AO3FilterFacetController.make(
                 toolbarState: toolbarState, metaDB: metaDB, library: library,
@@ -188,7 +188,9 @@ final class AO3FilterPopupWindowController: NSWindowController, NSWindowDelegate
                 .ambrosiaWindowStyling(role: .window, scope: .library)
         )
         DispatchQueue.main.async { [weak self] in
-            self?.window?.makeFirstResponder(nil)
+            MainActor.assumeIsolated {
+                _ = self?.window?.makeFirstResponder(nil)
+            }
         }
     }
 

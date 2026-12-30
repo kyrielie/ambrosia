@@ -1,5 +1,5 @@
 import Foundation
-import SwiftSoup
+@preconcurrency import SwiftSoup
 
 struct AO3MetadataRecord: Codable, Equatable, Sendable {
     struct SeriesEntry: Codable, Equatable, Sendable {

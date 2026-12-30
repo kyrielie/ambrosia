@@ -6,7 +6,9 @@ final class NativeNumericAppKitTextField: NSTextField {
         let result = super.becomeFirstResponder()
         if result {
             DispatchQueue.main.async { [weak self] in
-                self?.currentEditor()?.selectAll(nil)
+                MainActor.assumeIsolated {
+                    self?.currentEditor()?.selectAll(nil)
+                }
             }
         }
         return result

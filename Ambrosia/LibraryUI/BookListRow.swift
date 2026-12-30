@@ -154,7 +154,7 @@ struct BookListRow: View, Equatable {
     private var effectiveLiked: Bool { optimisticLiked ?? isLiked }
     private var effectiveReadLater: Bool { optimisticReadLater ?? isInReadLater }
 
-    static func == (lhs: BookListRow, rhs: BookListRow) -> Bool {
+    nonisolated static func == (lhs: BookListRow, rhs: BookListRow) -> Bool {
         lhs.book.id                       == rhs.book.id
             && lhs.book.title             == rhs.book.title
             && lhs.book.series            == rhs.book.series

@@ -8,6 +8,7 @@ import XCTest
 // no actor or AppKit dependency (KeyBinding.swift imports AppKit only for
 // NSEvent.ModifierFlags on the unrelated `keyEquivalentModifierMask`
 // property, which these tests don't touch).
+@MainActor
 final class KeyBindingValidationTests: XCTestCase {
 
     // MARK: - Reserved combinations

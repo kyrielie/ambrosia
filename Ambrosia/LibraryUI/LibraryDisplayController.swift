@@ -61,7 +61,7 @@ final class LibraryDisplayController {
     }
     private(set) var selectedBook: CalibreBook? {
         didSet {
-            DispatchQueue.main.async {
+            Task { @MainActor in
                 AppDelegate.shared?.updateReaderMenuState()
             }
         }

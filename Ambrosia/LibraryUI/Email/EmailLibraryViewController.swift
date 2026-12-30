@@ -254,7 +254,9 @@ final class EmailLibraryViewController: NSViewController {
             splitVC.view.trailingAnchor.constraint(equalTo: view.trailingAnchor)
         ])
         DispatchQueue.main.async { [weak self] in
-            self?.rememberSidebarThickness()
+            MainActor.assumeIsolated {
+                self?.rememberSidebarThickness()
+            }
         }
     }
 
@@ -534,39 +536,39 @@ final class EmailLibraryViewController: NSViewController {
         let rvc = ReaderViewController(target: target)
         currentReaderVC = rvc
         rvc.onReadingProgressChanged = { [weak self, weak rvc] in
-            DispatchQueue.main.async {
+            Task { @MainActor in
                 guard let self, let rvc, self.currentReaderVC === rvc else { return }
                 AppDelegate.shared?.updateReaderMenuState()
             }
         }
         rvc.onAnnotationsChanged = { [weak self, weak rvc] annotations in
-            DispatchQueue.main.async {
+            Task { @MainActor in
                 guard let self, let rvc, self.currentReaderVC === rvc else { return }
                 self.readerAnnotations = annotations
                 self.refreshReaderSidebar()
             }
         }
         rvc.onLocalFindStateChanged = { [weak self, weak rvc] state in
-            DispatchQueue.main.async {
+            Task { @MainActor in
                 guard let self, let rvc, self.currentReaderVC === rvc else { return }
                 self.readerLocalFindState = state
                 self.refreshReaderSidebar()
             }
         }
         rvc.onOpenSearchSidebar = { [weak self, weak rvc] in
-            DispatchQueue.main.async {
+            Task { @MainActor in
                 guard let self, let rvc, self.currentReaderVC === rvc else { return }
                 self.refreshReaderSidebar()
             }
         }
         rvc.onReaderContentReady = { [weak self, weak rvc] in
-            DispatchQueue.main.async {
+            Task { @MainActor in
                 guard let self, let rvc, self.currentReaderVC === rvc else { return }
                 self.applyFullTextPhraseToLocalFind(reader: rvc, allowDeferred: false)
             }
         }
         rvc.onRequestOpenLocalBook = { [weak self, weak rvc] book in
-            DispatchQueue.main.async {
+            Task { @MainActor in
                 guard let self, let rvc, self.currentReaderVC === rvc else { return }
                 self.openLocalBookInPlace(book)
             }
@@ -747,10 +749,12 @@ final class EmailLibraryViewController: NSViewController {
         lastSidebarThickness = clamped
         splitVC.splitView.setPosition(clamped, ofDividerAt: 0)
         DispatchQueue.main.async { [weak self] in
-            guard let self,
-                  !self.librarySidebarItem.isCollapsed else { return }
-            self.splitVC.splitView.setPosition(clamped, ofDividerAt: 0)
-            self.repairReaderSplitItems()
+            MainActor.assumeIsolated {
+                guard let self,
+                      !self.librarySidebarItem.isCollapsed else { return }
+                self.splitVC.splitView.setPosition(clamped, ofDividerAt: 0)
+                self.repairReaderSplitItems()
+            }
         }
     }
 

@@ -2,11 +2,12 @@ import Combine
 import XCTest
 @testable import Ambrosia
 
+@MainActor
 final class ReaderPreferencesTests: XCTestCase {
 
-    override func tearDown() {
+    override func tearDown() async throws {
         ReaderPreferences.shared.resetReaderToDefaults()
-        super.tearDown()
+        try await super.tearDown()
     }
 
     func testPreferredReaderDefaultAndPersistence() {

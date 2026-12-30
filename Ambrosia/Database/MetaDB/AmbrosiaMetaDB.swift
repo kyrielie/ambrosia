@@ -1,7 +1,7 @@
 import CryptoKit
 import Foundation
 import os
-import SQLite
+@preconcurrency import SQLite
 
 struct ReadingHistoryEntry: Identifiable, Hashable, Sendable {
     let id: Int64

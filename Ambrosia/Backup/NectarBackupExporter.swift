@@ -2,7 +2,7 @@ import AmbrosiaShared
 import FlyingFox
 import Foundation
 import SQLite
-import ZIPFoundation
+@preconcurrency import ZIPFoundation
 
 // MARK: - NectarBackupExporter
 //

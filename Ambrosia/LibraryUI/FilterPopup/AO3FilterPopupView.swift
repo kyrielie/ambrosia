@@ -193,12 +193,13 @@ struct AO3FilterPopupView: View {
                     state: currentState,
                     visibilityVersion: currentVisibility
                 )
+                let controller = facetController
                 var newFacets: [AO3FacetField: [(name: String, count: Int)]] = [:]
                 await withTaskGroup(of: (AO3FacetField, [(name: String, count: Int)]).self) { group in
                     for field in AO3FacetField.allCases {
                         let fieldLimit = limit(for: field)
-                        group.addTask { @MainActor in
-                            let entries = await facetController.topFacets(
+                        group.addTask {
+                            let entries = await controller.topFacets(
                                 for: field,
                                 state: currentState,
                                 limit: fieldLimit,

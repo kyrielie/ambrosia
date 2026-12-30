@@ -84,20 +84,36 @@ enum FeedDateFormatter {
         return Calendar(identifier: .gregorian).date(from: components) ?? .distantPast
     }()
 
-    private static let formatterLock = NSLock()
-    private static let fallbackDateFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd"
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        return formatter
-    }()
-    private static let rfc822Formatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss Z"
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(identifier: "UTC")
-        return formatter
-    }()
+    private final class LockedDateFormatters: @unchecked Sendable {
+        private let lock = NSLock()
+        private let fallbackDateFormatter: DateFormatter = {
+            let formatter = DateFormatter()
+            formatter.dateFormat = "yyyy-MM-dd"
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            return formatter
+        }()
+        private let rfc822Formatter: DateFormatter = {
+            let formatter = DateFormatter()
+            formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss Z"
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.timeZone = TimeZone(identifier: "UTC")
+            return formatter
+        }()
+
+        func parseFallbackDate(_ value: String) -> Date? {
+            lock.lock()
+            defer { lock.unlock() }
+            return fallbackDateFormatter.date(from: value)
+        }
+
+        func formatRFC822(_ date: Date) -> String {
+            lock.lock()
+            defer { lock.unlock() }
+            return rfc822Formatter.string(from: date)
+        }
+    }
+
+    private static let dateFormatters = LockedDateFormatters()
 
     /// Tries ISO 8601 with fractional seconds, then without, then a bare
     /// yyyy-MM-dd date.
@@ -108,9 +124,7 @@ enum FeedDateFormatter {
         if let date = try? Date.ISO8601FormatStyle(includingFractionalSeconds: false).parse(isoString) {
             return date
         }
-        formatterLock.lock()
-        defer { formatterLock.unlock() }
-        return fallbackDateFormatter.date(from: isoString)
+        return dateFormatters.parseFallbackDate(isoString)
     }
 
     static func rfc822Date(from isoString: String) -> String {
@@ -118,9 +132,7 @@ enum FeedDateFormatter {
     }
 
     static func rfc822Date(from date: Date) -> String {
-        formatterLock.lock()
-        defer { formatterLock.unlock() }
-        return rfc822Formatter.string(from: date)
+        dateFormatters.formatRFC822(date)
     }
 
     static func iso8601DateString(from isoString: String) -> String {

@@ -8,6 +8,7 @@ import Foundation
 // state and performs a one-way overwrite of `LibraryToolbarState
 // .filterExpression` on Apply. See the AO3-style filter popup plan, §3.4.
 
+@MainActor
 @Observable
 final class AO3FilterPopupState {
 
@@ -173,6 +174,7 @@ final class AO3FilterPopupState {
 /// inventing a second hashing scheme; the versions are irrelevant here
 /// (that field tracks book-list membership, not filter identity) so it is
 /// passed as a throwaway constant.
+@MainActor
 enum AO3FilterPopupDigest {
     static func current(toolbarState: LibraryToolbarState) -> String {
         let key = FilterResultCacheKey(

@@ -1,7 +1,7 @@
 import CryptoKit
 import Foundation
 import SwiftSoup
-import ZIPFoundation
+@preconcurrency import ZIPFoundation
 
 // MARK: - EPUBParser image extraction & TOC parsing
 //

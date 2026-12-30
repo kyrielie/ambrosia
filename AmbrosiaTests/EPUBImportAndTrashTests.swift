@@ -291,7 +291,11 @@ struct EPUBImportAndTrashTests {
             readPercent: 0.6
         )
 
-        var cleanedIDs: [Int] = []
+        actor CleanedRecorder {
+            var ids: [Int] = []
+            func record(_ values: [Int]) { ids = values }
+        }
+        let recorder = CleanedRecorder()
         let returnedError = await CalibreTrashManager.migrateAndCleanupMetadata(
             uniqueLosers: [10, 20, 30],
             winnerByLoserID: [10: 1, 20: 2],
@@ -302,12 +306,13 @@ struct EPUBImportAndTrashTests {
                 try await metaDB.transferBookState(fromLoserID: loserID, toWinnerID: winnerID)
             },
             cleanup: { ids in
-                cleanedIDs = ids
+                await recorder.record(ids)
                 try await metaDB.cleanupDeletedBooks(calibreIDs: ids)
             }
         )
 
         #expect(returnedError is SimulatedTransferError)
+        let cleanedIDs = await recorder.ids
         #expect(cleanedIDs == [20, 30])
 
         let states = await metaDB.bookStates(for: [1, 2, 10, 20, 30])

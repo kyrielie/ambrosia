@@ -1,7 +1,7 @@
 import AmbrosiaShared
 import Foundation
 import SQLite
-import ZIPFoundation
+@preconcurrency import ZIPFoundation
 
 // MARK: - NectarBackupImporter
 //

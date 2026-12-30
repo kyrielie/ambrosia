@@ -20,6 +20,7 @@ enum LibraryListCommand: Sendable {
 
 // MARK: - LibraryToolbarState
 
+@MainActor
 @Observable
 final class LibraryToolbarState {
 
@@ -64,7 +65,7 @@ final class LibraryToolbarState {
     var ascending: Bool            = true { didSet { lastViewDidChange() } }
     var viewMode: LibraryViewMode = .list {
         didSet {
-            DispatchQueue.main.async {
+            Task { @MainActor in
                 AppDelegate.shared?.updateReaderMenuState()
             }
         }

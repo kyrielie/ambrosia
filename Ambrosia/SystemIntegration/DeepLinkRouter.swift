@@ -299,20 +299,36 @@ enum DeepLinkRouter {
         timeoutNanoseconds: UInt64 = 3_000_000_000
     ) async {
         guard !session.snapshotsReady else { return }
-        let stream = NotificationCenter.default.notifications(named: .librarySnapshotsDidBecomeReady)
-        // Re-check after subscribing so a notification posted in the gap is never missed.
-        guard !session.snapshotsReady else { return }
-        await withTaskGroup(of: Void.self) { group in
-            group.addTask { @MainActor in
-                for await _ in stream where session.snapshotsReady {
-                    break
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            var didResume = false
+            let center = NotificationCenter.default
+            var observer: NSObjectProtocol?
+            let finish: @MainActor () -> Void = {
+                guard !didResume else { return }
+                didResume = true
+                if let observer {
+                    center.removeObserver(observer)
+                }
+                continuation.resume()
+            }
+            observer = center.addObserver(
+                forName: .librarySnapshotsDidBecomeReady,
+                object: nil,
+                queue: .main
+            ) { _ in
+                MainActor.assumeIsolated {
+                    if session.snapshotsReady { finish() }
                 }
             }
-            group.addTask {
-                try? await Task.sleep(nanoseconds: timeoutNanoseconds)
+            // Re-check after subscribing so a notification posted in the gap is never missed.
+            if session.snapshotsReady {
+                finish()
+                return
             }
-            await group.next()
-            group.cancelAll()
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: timeoutNanoseconds)
+                finish()
+            }
         }
     }
 

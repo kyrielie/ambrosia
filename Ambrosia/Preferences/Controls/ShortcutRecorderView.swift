@@ -38,8 +38,8 @@ struct ShortcutRecorderView: NSViewRepresentable {
         required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
         deinit {
-            if let monitor { NSEvent.removeMonitor(monitor) }
-            if let mouseDownMonitor { NSEvent.removeMonitor(mouseDownMonitor) }
+            MainThreadEventMonitorCleanup.remove(monitor)
+            MainThreadEventMonitorCleanup.remove(mouseDownMonitor)
             if let windowResignObserver { NotificationCenter.default.removeObserver(windowResignObserver) }
         }
 

@@ -224,7 +224,7 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
 
     // Search bar
     var searchBarVC: SearchBarViewController?
-    var searchDebounceTimer: Timer?
+    var searchDebounceTask: Task<Void, Never>?
     var pendingSearchTerm: String?
     var pendingSearchOffset: Int?
 
@@ -480,7 +480,7 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
         subscribeToPreferences()
 
         loadTask?.cancel()
-        loadTask = Task.detached(priority: .userInitiated) { [weak self] in
+        loadTask = Task(priority: .userInitiated) { [weak self] in
             guard let self, !Task.isCancelled else { return }
             await self.loadEPUB()
         }
@@ -572,8 +572,8 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
         resizeDebounce.cancel()
         preferencesReloadDebounce.cancel()
         cosmeticCSSDebounce.cancel()
-        searchDebounceTimer?.invalidate()
-        searchDebounceTimer = nil
+        searchDebounceTask?.cancel()
+        searchDebounceTask = nil
         inputMonitor.removeAll()
         saveTimer?.invalidate()
         saveTimer = nil
@@ -604,8 +604,8 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
         resizeDebounce.cancel()
         preferencesReloadDebounce.cancel()
         cosmeticCSSDebounce.cancel()
-        searchDebounceTimer?.invalidate()
-        searchDebounceTimer = nil
+        searchDebounceTask?.cancel()
+        searchDebounceTask = nil
         prefsCancellables.removeAll()
         inputMonitor.removeAll()
         sidebarAppearanceSync?.stop()
@@ -983,7 +983,7 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
             guard let uuid = UUID(uuidString: idWithDashes),
                   let annotation = annotations.first(where: { $0.id == uuid })
             else { return }
-            DispatchQueue.main.async { [weak self] in
+            Task { @MainActor [weak self] in
                 self?.presentEditAnnotationPopover(for: annotation, clientX: tap.locationX, clientY: tap.locationY)
             }
 
@@ -1181,7 +1181,7 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
         webView.evaluateJavaScript("window.getSelection().toString()") { [weak self] result, _ in
             guard let self, let text = result as? String, !text.isEmpty else { return }
             let formatted = "\u{201C}\(text)\u{201D}\n\n\u{2014} \(self.book.displayTitle), by \(self.book.displayAuthors)"
-            DispatchQueue.main.async {
+            Task { @MainActor in
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(formatted, forType: .string)
                 self.showHUD("Copied to clipboard")
@@ -1235,11 +1235,16 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
             ctx.duration = 0.18
             container.animator().alphaValue = 1
         } completionHandler: {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(1500))
                 NSAnimationContext.runAnimationGroup { ctx in
                     ctx.duration = 0.3
                     container.animator().alphaValue = 0
-                } completionHandler: { container.removeFromSuperview() }
+                } completionHandler: {
+                    Task { @MainActor in
+                        container.removeFromSuperview()
+                    }
+                }
             }
         }
     }

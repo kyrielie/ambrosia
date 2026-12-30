@@ -98,7 +98,7 @@ struct SeriesListRow: View, Equatable {
     // actually varies the rendered content is included. Mirrors BookListRow's
     // `==`, and — unlike the version that shipped without this — must be kept
     // in sync with every stored property added above.
-    static func == (lhs: SeriesListRow, rhs: SeriesListRow) -> Bool {
+    nonisolated static func == (lhs: SeriesListRow, rhs: SeriesListRow) -> Bool {
         lhs.series               == rhs.series
             && lhs.hideFanworksTagPill == rhs.hideFanworksTagPill
             && lhs.likeState           == rhs.likeState
@@ -149,7 +149,7 @@ struct SeriesListRow: View, Equatable {
                     .accessibilityLabel(series.missingIndices.isEmpty ? "Show series index" : "Missing works")
                 }
                 Button {
-                    optimisticLikeState = effectiveLikeState == .full ? .none : .full
+                    optimisticLikeState = effectiveLikeState == .full ? SeriesLikeState.none : .full
                     onLikeToggle()
                 } label: {
                     Image(systemName: effectiveLikeState == .none ? "heart" : "heart.fill")
@@ -167,7 +167,7 @@ struct SeriesListRow: View, Equatable {
                 .help(effectiveLikeState == .full ? "Unlike Series" : "Like Series")
                 .accessibilityLabel(effectiveLikeState == .full ? "Unlike Series" : "Like Series")
                 Button {
-                    optimisticReadLaterState = effectiveReadLaterState == .full ? .none : .full
+                    optimisticReadLaterState = effectiveReadLaterState == .full ? SeriesLikeState.none : .full
                     onReadLaterToggle()
                 } label: {
                     Image(systemName: effectiveReadLaterState == .none ? "bookmark" : "bookmark.fill")
@@ -241,12 +241,12 @@ struct SeriesListRow: View, Equatable {
                     }
                     Divider()
                     Button(effectiveLikeState == .full ? "Unlike Series" : "Like Series") {
-                        optimisticLikeState = effectiveLikeState == .full ? .none : .full
+                        optimisticLikeState = effectiveLikeState == .full ? SeriesLikeState.none : .full
                         onLikeToggle()
                     }
                         .disabled(!series.isFlaggable)
                     Button(effectiveReadLaterState == .full ? "Remove Series from Read Later" : "Add Series to Read Later") {
-                        optimisticReadLaterState = effectiveReadLaterState == .full ? .none : .full
+                        optimisticReadLaterState = effectiveReadLaterState == .full ? SeriesLikeState.none : .full
                         onReadLaterToggle()
                     }
                         .disabled(!series.isFlaggable)

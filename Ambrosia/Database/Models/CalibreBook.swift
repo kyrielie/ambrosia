@@ -57,7 +57,7 @@ struct CalibreBook: Identifiable, Hashable {
     }
 
     var displayTitle: String {
-        formattedTitle(correctAmpEntities: ReaderPreferences.shared.correctCalibreAmpEntities)
+        formattedTitle(correctAmpEntities: ReaderPreferences.correctCalibreAmpEntitiesSnapshot)
     }
 
     var displayAuthors: String {
@@ -92,7 +92,7 @@ struct CalibreBook: Identifiable, Hashable {
     }
 
     var displayComment: String? {
-        formattedComment(correctAmpEntities: ReaderPreferences.shared.correctCalibreAmpEntities)
+        formattedComment(correctAmpEntities: ReaderPreferences.correctCalibreAmpEntitiesSnapshot)
     }
 
     /// True for books whose description was written by Calibre's EPUB-merge plugin,

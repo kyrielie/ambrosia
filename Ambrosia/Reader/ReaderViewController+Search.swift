@@ -84,7 +84,7 @@ extension ReaderViewController {
     // MARK: - Jump to annotation
 
     func jumpToOffset(_ offset: Int) {
-        DispatchQueue.main.async { [weak self] in
+        Task { @MainActor [weak self] in
             guard let self else { return }
             if self.currentMode == .paginated {
                 let js = "if (window.ambrosiaNavigateToOffset) { window.ambrosiaNavigateToOffset(\(offset)); }"
@@ -97,7 +97,7 @@ extension ReaderViewController {
     }
 
     func jumpToAnnotation(_ annotation: Annotation) {
-        DispatchQueue.main.async { [weak self] in
+        Task { @MainActor [weak self] in
             guard let self else { return }
             let offset = annotation.startChar
             // annotation.spineIndex is work-local; resolve which work owns
@@ -405,7 +405,7 @@ extension ReaderViewController {
 extension ReaderViewController: SearchBarDelegate {
 
     func searchBar(_ bar: SearchBarViewController, didSearch term: String) {
-        searchDebounceTimer?.invalidate()
+        searchDebounceTask?.cancel()
         let query = term.trimmingCharacters(in: .whitespacesAndNewlines)
         pendingSearchTerm = query
         guard !query.isEmpty else {
@@ -420,8 +420,9 @@ extension ReaderViewController: SearchBarDelegate {
             return
         }
 
-        searchDebounceTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: false) { [weak self, weak bar] _ in
-            guard let self, let bar else { return }
+        searchDebounceTask = Task { @MainActor [weak self, weak bar] in
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled, let self, let bar else { return }
             self.performAsyncWorkSearch(for: query, bar: bar)
         }
     }
@@ -474,7 +475,7 @@ extension ReaderViewController: SearchBarDelegate {
         }
     }
 
-    private static func collectWorkSearchResults(
+    nonisolated private static func collectWorkSearchResults(
         for query: String,
         limit: Int,
         parsers: [EPUBParser],

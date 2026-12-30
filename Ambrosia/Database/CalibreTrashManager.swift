@@ -351,8 +351,8 @@ enum CalibreTrashManager {
     static func migrateAndCleanupMetadata(
         uniqueLosers: [Int],
         winnerByLoserID: [Int: Int],
-        transfer: (_ loserID: Int, _ winnerID: Int) async throws -> Void,
-        cleanup: (_ calibreIDs: [Int]) async throws -> Void
+        transfer: @Sendable (_ loserID: Int, _ winnerID: Int) async throws -> Void,
+        cleanup: @Sendable (_ calibreIDs: [Int]) async throws -> Void
     ) async -> Error? {
         var migrationError: Error?
         var idsSafeToClean: [Int] = []

@@ -1784,33 +1784,25 @@ final class LibrarySession {
             var lastFlushAt = Date()
             var wroteSeriesAffectingData = false
 
-            func flushBatch() async {
-                guard !pendingSuccess.isEmpty || !pendingFailure.isEmpty || !pendingIndexed.isEmpty else { return }
-                // Only clear the pending buffers once the write has actually
-                // succeeded. This used to copy-then-clear-then-write-with-try?,
-                // so any transient insertBatch failure (e.g. the nested
-                // transaction AmbrosiaMetaDB.insert(_:calibreID:) used to open)
-                // silently discarded that batch's results with no retry and no
-                // log line — those books would then look "never attempted" and
-                // get needlessly reprocessed on every subsequent launch.
+            func flushPendingBatch(
+                success: inout [(AO3MetadataRecord, Int)],
+                failure: inout [AO3ExtractionDiagnostic],
+                indexed: inout [(BookIndexRecord, Int)]
+            ) async -> (wrote: Bool, revision: Int?) {
+                guard !success.isEmpty || !failure.isEmpty || !indexed.isEmpty else { return (false, nil) }
+                var wrote = false
+                var revision: Int?
                 do {
-                    let wroteBookTags = !pendingSuccess.isEmpty
-                    try await metaDB.insertBatch(pendingSuccess, diagnostics: pendingFailure, indexed: pendingIndexed)
-                    if wroteBookTags {
-                        wroteSeriesAffectingData = true
-                        // `book_tags` changed: cached tag results are stale (plan PR J).
-                        let revision = await metaDB.bookTagsRevision
-                        await self?.adoptBookTagsRevision(revision)
-                    }
-                    pendingSuccess.removeAll()
-                    pendingFailure.removeAll()
-                    pendingIndexed.removeAll()
+                    let wroteBookTags = !success.isEmpty
+                    try await metaDB.insertBatch(success, diagnostics: failure, indexed: indexed)
+                    if wroteBookTags { wrote = true; revision = await metaDB.bookTagsRevision }
+                    success.removeAll(); failure.removeAll(); indexed.removeAll()
                 } catch {
                     #if DEBUG
                     print("[LibrarySession] AO3 batch flush failed, will retry next flush: \(error)")
                     #endif
                 }
-                lastFlushAt = Date()
+                return (wrote, revision)
             }
 
             // A single book's parse + extract, factored out so it can run as an
@@ -2046,7 +2038,10 @@ final class LibrarySession {
                     if ExtractionBatchPolicy.shouldFlush(completedCount: completedCount,
                                                          secondsSinceLastFlush: Date().timeIntervalSince(lastFlushAt),
                                                          batchSize: batchSize, flushInterval: flushInterval) {
-                        await flushBatch()
+                        let flushed = await flushPendingBatch(success: &pendingSuccess, failure: &pendingFailure, indexed: &pendingIndexed)
+                        if flushed.wrote { wroteSeriesAffectingData = true }
+                        if let rev = flushed.revision { await self?.adoptBookTagsRevision(rev) }
+                        lastFlushAt = Date()
                         await Task.yield()
                         #if DEBUG
                         let elapsed = Date().timeIntervalSince(runStartedAt)
@@ -2059,7 +2054,10 @@ final class LibrarySession {
                 }
             }
             // Flush any remaining records.
-            await flushBatch()
+            let finalFlush = await flushPendingBatch(success: &pendingSuccess, failure: &pendingFailure, indexed: &pendingIndexed)
+            if finalFlush.wrote { wroteSeriesAffectingData = true }
+            if let rev = finalFlush.revision { await self?.adoptBookTagsRevision(rev) }
+            lastFlushAt = Date()
             do {
                 try await metaDB.pruneResolvedDiagnostics()
             } catch {

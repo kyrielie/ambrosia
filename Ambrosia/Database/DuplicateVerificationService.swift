@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import CryptoKit
 import Foundation
-import ZIPFoundation
+@preconcurrency import ZIPFoundation
 
 /// Classification of how a duplicate EPUB file compares to the cluster winner.
 enum DuplicateMatchTier: String, Sendable, Equatable {

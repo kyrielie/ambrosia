@@ -7,7 +7,7 @@ import SwiftUI
 /// inside a `.sheet()`, which AppKit renders in a child window separate from the
 /// main window.
 struct WindowAccessorView: NSViewRepresentable {
-    let onWindow: (NSWindow?) -> Void
+    let onWindow: @MainActor (NSWindow?) -> Void
 
     func makeNSView(context: Context) -> NSView {
         let container = NSView()
@@ -16,9 +16,12 @@ struct WindowAccessorView: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: NSView, context: Context) {
+        let callback = onWindow
         DispatchQueue.main.async { [weak nsView] in
-            guard let nsView else { return }
-            onWindow(nsView.window)
+            MainActor.assumeIsolated {
+                guard let nsView else { return }
+                callback(nsView.window)
+            }
         }
     }
 }

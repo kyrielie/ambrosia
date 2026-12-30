@@ -1,5 +1,25 @@
 import AppKit
 
+/// Safely removes an AppKit `NSEvent` monitor token from a nonisolated `deinit`,
+/// ensuring `NSEvent.removeMonitor` always executes on the main thread.
+enum MainThreadEventMonitorCleanup {
+    private struct TokenBox: @unchecked Sendable {
+        let token: Any
+    }
+
+    static func remove(_ monitor: Any?) {
+        guard let monitor else { return }
+        if Thread.isMainThread {
+            NSEvent.removeMonitor(monitor)
+        } else {
+            let box = TokenBox(token: monitor)
+            DispatchQueue.main.async {
+                NSEvent.removeMonitor(box.token)
+            }
+        }
+    }
+}
+
 /// Owns local AppKit scroll-wheel and key-down event monitors for paginated reader mode
 /// and guarantees cleanup in `deinit`.
 @MainActor
@@ -9,8 +29,8 @@ final class ReaderInputMonitor {
     private var swipeAccumulatedDeltaX: CGFloat = 0
 
     deinit {
-        if let monitor = scrollWheelMonitor { NSEvent.removeMonitor(monitor) }
-        if let monitor = keyDownMonitor { NSEvent.removeMonitor(monitor) }
+        MainThreadEventMonitorCleanup.remove(scrollWheelMonitor)
+        MainThreadEventMonitorCleanup.remove(keyDownMonitor)
     }
 
     func install(

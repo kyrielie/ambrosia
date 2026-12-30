@@ -366,7 +366,7 @@ extension ReaderViewController {
     /// work-local `Annotation.spineIndex` back to a global index via
     /// `annotationCalibreID` first.
     func jumpToTOCEntry(_ entry: TOCPanelEntry) {
-        DispatchQueue.main.async { [weak self] in
+        Task { @MainActor [weak self] in
             guard let self else { return }
             if self.currentMode == .paginated {
                 if entry.spineIndex != self.currentSpineIndex {

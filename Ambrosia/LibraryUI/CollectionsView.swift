@@ -229,7 +229,7 @@ struct CollectionsView: View {
                 Button {
                     newName = "Untitled Collection"
                     isCreating = true
-                    DispatchQueue.main.async {
+                    Task { @MainActor in
                         isCreatingFocused = true
                     }
                 } label: {
@@ -825,7 +825,7 @@ struct CollectionSearchPickerView: View {
         .frame(width: 300)
         .task { await reload() }
         .onAppear {
-            DispatchQueue.main.async {
+            Task { @MainActor in
                 searchFocused = true
             }
         }

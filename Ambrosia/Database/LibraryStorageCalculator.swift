@@ -29,21 +29,20 @@ public struct LibraryStorageBreakdown: Sendable, Equatable {
             + ambrosiaMetaDBSizeBytes + semanticVectorsSizeBytes + passageDBSizeBytes
     }
 
-    nonisolated(unsafe) private static let byteFormatter: ByteCountFormatter = {
-        let formatter = ByteCountFormatter()
-        formatter.countStyle = .file
-        formatter.allowedUnits = [.useBytes, .useKB, .useMB, .useGB]
-        return formatter
-    }()
+    private static func formatBytes(_ bytes: Int64) -> String {
+        bytes.formatted(
+            ByteCountFormatStyle(style: .file, allowedUnits: [.bytes, .kb, .mb, .gb])
+        )
+    }
 
-    public var formattedTotal: String { Self.byteFormatter.string(fromByteCount: totalSizeBytes) }
+    public var formattedTotal: String { Self.formatBytes(totalSizeBytes) }
     public var formattedTotalSize: String { formattedTotal }
-    public var formattedEpubsSize: String { Self.byteFormatter.string(fromByteCount: epubsSizeBytes) }
-    public var formattedCalibreDBSize: String { Self.byteFormatter.string(fromByteCount: calibreDBSizeBytes) }
-    public var formattedFTSDBSize: String { Self.byteFormatter.string(fromByteCount: ftsDBSizeBytes) }
-    public var formattedAmbrosiaMetaDBSize: String { Self.byteFormatter.string(fromByteCount: ambrosiaMetaDBSizeBytes) }
-    public var formattedSemanticVectorsSize: String { Self.byteFormatter.string(fromByteCount: semanticVectorsSizeBytes) }
-    public var formattedPassageDBSize: String { Self.byteFormatter.string(fromByteCount: passageDBSizeBytes) }
+    public var formattedEpubsSize: String { Self.formatBytes(epubsSizeBytes) }
+    public var formattedCalibreDBSize: String { Self.formatBytes(calibreDBSizeBytes) }
+    public var formattedFTSDBSize: String { Self.formatBytes(ftsDBSizeBytes) }
+    public var formattedAmbrosiaMetaDBSize: String { Self.formatBytes(ambrosiaMetaDBSizeBytes) }
+    public var formattedSemanticVectorsSize: String { Self.formatBytes(semanticVectorsSizeBytes) }
+    public var formattedPassageDBSize: String { Self.formatBytes(passageDBSizeBytes) }
 
     public static func combining(_ breakdowns: [LibraryStorageBreakdown]) -> LibraryStorageBreakdown {
         LibraryStorageBreakdown(

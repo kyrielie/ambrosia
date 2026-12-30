@@ -1,4 +1,4 @@
-import SQLite
+@preconcurrency import SQLite
 import Foundation
 import os
 
@@ -1942,17 +1942,17 @@ actor CalibreLibrary {
 
     // MARK: - Date parsing
 
-    nonisolated(unsafe) private static let isoWithFractional: ISO8601DateFormatter = {
+    private let isoWithFractional: ISO8601DateFormatter = {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return formatter
     }()
-    nonisolated(unsafe) private static let isoWithoutFractional: ISO8601DateFormatter = {
+    private let isoWithoutFractional: ISO8601DateFormatter = {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime]
         return formatter
     }()
-    private static let ymdFormatter: DateFormatter = {
+    private let ymdFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd"
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -1960,15 +1960,15 @@ actor CalibreLibrary {
     }()
 
     internal func parseDate(_ string: String) -> Date? {
-        if let parsedDate = Self.isoWithFractional.date(from: string) { return parsedDate }
-        if let parsedDate = Self.isoWithoutFractional.date(from: string) { return parsedDate }
+        if let parsedDate = isoWithFractional.date(from: string) { return parsedDate }
+        if let parsedDate = isoWithoutFractional.date(from: string) { return parsedDate }
         // Calibre SQLite timestamps often use a space separator ("YYYY-MM-DD HH:MM:SS[.ffffff]+00:00")
         let normalized = string.replacingOccurrences(of: " ", with: "T")
         if normalized != string {
-            if let parsedDate = Self.isoWithFractional.date(from: normalized) { return parsedDate }
-            if let parsedDate = Self.isoWithoutFractional.date(from: normalized) { return parsedDate }
+            if let parsedDate = isoWithFractional.date(from: normalized) { return parsedDate }
+            if let parsedDate = isoWithoutFractional.date(from: normalized) { return parsedDate }
         }
-        return Self.ymdFormatter.date(from: string)
+        return ymdFormatter.date(from: string)
     }
 
     /// Fetches Calibre's `books.timestamp` (Date Added) for the given book IDs.
