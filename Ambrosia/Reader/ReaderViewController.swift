@@ -718,7 +718,7 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
 
     func webView(_ webView: WKWebView,
                  decidePolicyFor navigationAction: WKNavigationAction,
-                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+                 decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
         guard navigationAction.navigationType == .linkActivated else {
             let allowed = Self.isAllowedNonLinkNavigation(
                 type: navigationAction.navigationType,

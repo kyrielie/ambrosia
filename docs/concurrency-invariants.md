@@ -38,4 +38,8 @@ specific system: `search-and-filter.md` cites 17, `caching.md` cites 23,
 ## Session & Display Guard Additions
 
 - `LibraryDisplayController` verifies `generation == loadGeneration && session.library === library` after every `await` in `executeGroupAwareSQLDrain`, `executeLoadPage` (post-relevance), `rebuildItems`, and deferred count/expansion/fulltext tasks, and cancels `searchCountTask` on library switch.
+
+## Swift 6.0 Language Mode Status
+
+- All 5 targets now compile under Swift 6.0 strict concurrency checking: `Modules/AmbrosiaShared` uses `swift-tools-version: 6.0`, and `Ambrosia`, `AmbrosiaWidgets`, `AmbrosiaTests`, and `AmbrosiaLogicTests` use `SWIFT_VERSION: 6.0` with `SWIFT_STRICT_CONCURRENCY: complete` in `project.yml`.
 - `LibrarySession.refreshCollectionSnapshots` preserves the last known good in-memory snapshot on transient SQLite errors rather than blanking membership sets.

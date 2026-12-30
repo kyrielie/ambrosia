@@ -95,10 +95,10 @@ extension LocalFeedServer {
                autoreleasepool { try? GzipEncoder.gzip(rawData) }
            }).value {
             headers[HTTPHeader("Content-Encoding")] = "gzip"
-            return HTTPResponse(statusCode: .ok, headers: headers, body: compressed)
+            return HTTPResponse(statusCode: .ok, headers: HTTPHeaders(headers), body: compressed)
         }
 
-        return HTTPResponse(statusCode: .ok, headers: headers, body: rawData)
+        return HTTPResponse(statusCode: .ok, headers: HTTPHeaders(headers), body: rawData)
     }
 
     // MARK: - Per-item HTML cache with single-flight deduplication
