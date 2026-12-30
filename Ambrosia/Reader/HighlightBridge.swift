@@ -3,6 +3,7 @@ import WebKit
 
 // MARK: - HighlightBridge
 
+@MainActor
 enum HighlightBridge {
 
     // MARK: - Selection listener JS

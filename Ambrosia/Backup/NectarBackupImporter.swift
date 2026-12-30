@@ -1,3 +1,4 @@
+import AmbrosiaShared
 import Foundation
 import SQLite
 import ZIPFoundation
@@ -261,7 +262,10 @@ enum NectarBackupImporter {
     }
 
     private static func inspectArchive(zipURL: URL, includeContentAndState: Bool) throws -> BackupInspection {
-        guard let archive = try? Archive(url: zipURL, accessMode: .read) else {
+        let archive: Archive
+        do {
+            archive = try Archive(url: zipURL, accessMode: .read, pathEncoding: nil)
+        } catch {
             throw ImportError.archiveOpenFailed
         }
         guard let dbEntry = archive.first(where: { $0.path.hasPrefix("Accounts/") && $0.path.hasSuffix("/DB.sqlite3") }) else {

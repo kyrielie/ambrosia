@@ -141,7 +141,7 @@ extension AmbrosiaMetaDB {
                 )
             }
         }
-        NotificationCenter.default.post(name: .annotationsDidChange, object: nil)
+        notifyMutation(.annotationsDidChange)
     }
 
     struct ReanchorUpdate: Sendable {
@@ -226,7 +226,7 @@ extension AmbrosiaMetaDB {
                 effectiveHasHighlight, update.originalText, update.replacementText, now, id.uuidString
             ]
         )
-        NotificationCenter.default.post(name: .annotationsDidChange, object: nil)
+        notifyMutation(.annotationsDidChange)
     }
 
     func shiftAnnotationOffsets(
@@ -267,7 +267,7 @@ extension AmbrosiaMetaDB {
                 )
             }
         }
-        NotificationCenter.default.post(name: .annotationsDidChange, object: nil)
+        notifyMutation(.annotationsDidChange)
     }
     // MARK: - Activity feed queries
 

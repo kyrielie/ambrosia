@@ -30,8 +30,8 @@ import SQLite
 /// serialized.
 final class CalibreLibrarySearchTests: XCTestCase {
 
-    private static var library: CalibreLibrary!
-    private static var libraryRoot: URL!
+    nonisolated(unsafe) private static var library: CalibreLibrary!
+    nonisolated(unsafe) private static var libraryRoot: URL!
 
     // swiftlint:disable:next static_over_final_class
     override class func setUp() {

@@ -32,7 +32,21 @@ func libraryHash(for libraryURL: URL) -> String {
     return digest.prefix(8).map { String(format: "%02x", $0) }.joined()
 }
 
+enum MetaDBMutation: Sendable, Equatable {
+    case annotationsDidChange
+    case readingGoalDidChange
+}
+
 actor AmbrosiaMetaDB {
+    private var onMutation: (@Sendable (MetaDBMutation) -> Void)?
+
+    func setMutationHandler(_ handler: (@Sendable (MetaDBMutation) -> Void)?) {
+        onMutation = handler
+    }
+
+    func notifyMutation(_ mutation: MetaDBMutation) {
+        onMutation?(mutation)
+    }
     let libraryHash: String
     let databaseURL: URL
     /// Write connection — holds the WAL writer lock during transactions.
@@ -310,7 +324,7 @@ actor AmbrosiaMetaDB {
                 let jsonData = try JSONSerialization.data(withJSONObject: slice)
                 let jsonString = String(data: jsonData, encoding: .utf8) ?? "[]"
 
-                synStmt.bind([jsonString])
+                _ = synStmt.bind([jsonString])
                 while let row = try synStmt.failableNext() {
                     if let synLower = row[0] as? String, let canonical = row[1] as? String {
                         canonicalByLower[synLower] = canonical
@@ -318,7 +332,7 @@ actor AmbrosiaMetaDB {
                 }
                 synStmt.reset()
 
-                canonStmt.bind([jsonString])
+                _ = canonStmt.bind([jsonString])
                 while let row = try canonStmt.failableNext() {
                     if let canonLower = row[0] as? String, let canonical = row[1] as? String {
                         canonicalByLower[canonLower] = canonical
@@ -424,7 +438,7 @@ actor AmbrosiaMetaDB {
     /// Variant that passes `self` into the block so callers (e.g. CollectionStore)
     /// can issue writes inside a transaction without extra actor hops.
     /// The closure is isolated to `self` so it may call actor-isolated methods directly.
-    func transaction(_ block: (isolated AmbrosiaMetaDB) throws -> Void) throws {
+    func transaction(_ block: @Sendable (isolated AmbrosiaMetaDB) throws -> Void) throws {
         try db.transaction(.deferred) { try block(self) }
     }
 

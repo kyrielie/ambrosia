@@ -1,3 +1,4 @@
+import AmbrosiaShared
 import XCTest
 
 final class LogicSmokeTests: XCTestCase {

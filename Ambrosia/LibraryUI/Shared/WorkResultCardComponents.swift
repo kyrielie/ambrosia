@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import AmbrosiaShared
 import SwiftUI
 
 /// Immutable card styling snapshot hoisted into container views so scrolling

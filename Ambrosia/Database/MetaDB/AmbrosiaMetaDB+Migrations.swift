@@ -1,3 +1,4 @@
+import AmbrosiaShared
 import CryptoKit
 import Foundation
 import SQLite

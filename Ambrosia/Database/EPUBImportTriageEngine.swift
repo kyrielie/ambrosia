@@ -111,13 +111,14 @@ enum EPUBImportTriageEngine {
     static func inspectAndTriage(
         epubURLs: [URL],
         session: LibrarySession,
+        openReaderBookIDsProvider: @escaping @MainActor @Sendable () -> Set<Int> = { CalibreCLIBridge.openReaderBookIDs() },
         progress: (@Sendable (Int, Int, String) -> Void)? = nil
     ) async -> (items: [EPUBImportTriageItem], errors: [String]) {
         let (maybeLibrary, maybeMetaDB, openReaderIDs, likedIDs, readLaterIDs) = await MainActor.run {
             (
                 session.library,
                 session.metaDB,
-                CalibreCLIBridge.openReaderBookIDs(),
+                openReaderBookIDsProvider(),
                 session.effectiveLikedIDs,
                 session.effectiveReadLaterIDs
             )

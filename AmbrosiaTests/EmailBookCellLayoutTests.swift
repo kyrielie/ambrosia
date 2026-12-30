@@ -1,3 +1,4 @@
+import AmbrosiaShared
 import XCTest
 import AppKit
 @testable import Ambrosia

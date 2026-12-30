@@ -14,9 +14,9 @@ import SQLite
 ///   7. `booksForIDs` (50 IDs)
 final class CalibreQueryBenchmarkTests: XCTestCase {
 
-    private static var libraryRoot: URL?
-    private static var library: CalibreLibrary?
-    private static var totalBooks: Int = 100_000
+    nonisolated(unsafe) private static var libraryRoot: URL?
+    nonisolated(unsafe) private static var library: CalibreLibrary?
+    nonisolated(unsafe) private static var totalBooks: Int = 100_000
 
     // swiftlint:disable:next static_over_final_class
     override class func setUp() {

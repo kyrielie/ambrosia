@@ -201,8 +201,8 @@ public enum WidgetStyleOption: String, AppEnum, Sendable {
     case glassy
     case vibrant
 
-    public static var typeDisplayRepresentation: TypeDisplayRepresentation = "Widget Style"
-    public static var caseDisplayRepresentations: [WidgetStyleOption: DisplayRepresentation] = [
+    public static let typeDisplayRepresentation: TypeDisplayRepresentation = "Widget Style"
+    public static let caseDisplayRepresentations: [WidgetStyleOption: DisplayRepresentation] = [
         .appDefault: "App Default",
         .modern: "Modern",
         .ao3: "AO3 Classic",
@@ -227,8 +227,8 @@ public enum ReadLaterLengthBucket: String, Codable, CaseIterable, AppEnum, Senda
     case evening
     case longfic
 
-    public static var typeDisplayRepresentation: TypeDisplayRepresentation = "Work Length"
-    public static var caseDisplayRepresentations: [ReadLaterLengthBucket: DisplayRepresentation] = [
+    public static let typeDisplayRepresentation: TypeDisplayRepresentation = "Work Length"
+    public static let caseDisplayRepresentations: [ReadLaterLengthBucket: DisplayRepresentation] = [
         .any: "Any Length",
         .quick: "Quick (< 10k)",
         .evening: "Evening (10k–40k)",
@@ -252,8 +252,8 @@ public enum ReadingInsightStyle: String, Codable, CaseIterable, AppEnum, Sendabl
     case monthlyVolume
     case fullDashboard
 
-    public static var typeDisplayRepresentation: TypeDisplayRepresentation = "Insight View"
-    public static var caseDisplayRepresentations: [ReadingInsightStyle: DisplayRepresentation] = [
+    public static let typeDisplayRepresentation: TypeDisplayRepresentation = "Insight View"
+    public static let caseDisplayRepresentations: [ReadingInsightStyle: DisplayRepresentation] = [
         .goalAndHeatmap: "Goal & Heatmap",
         .topFandoms: "Top Fandoms",
         .topShips: "Top Pairings",
@@ -268,8 +268,8 @@ public enum WidgetSentenceSlot: Int, Codable, CaseIterable, AppEnum, Sendable {
     case slot3 = 3
     case slot4 = 4
 
-    public static var typeDisplayRepresentation: TypeDisplayRepresentation = "Quote Slot"
-    public static var caseDisplayRepresentations: [WidgetSentenceSlot: DisplayRepresentation] = [
+    public static let typeDisplayRepresentation: TypeDisplayRepresentation = "Quote Slot"
+    public static let caseDisplayRepresentations: [WidgetSentenceSlot: DisplayRepresentation] = [
         .slot1: "Slot 1",
         .slot2: "Slot 2",
         .slot3: "Slot 3",
@@ -1213,7 +1213,7 @@ public enum WidgetSnapshotStore {
         }
     }
 
-    static func writePrivateCache(_ data: Data, to cacheURL: URL) throws {
+    public static func writePrivateCache(_ data: Data, to cacheURL: URL) throws {
         try FileManager.default.createDirectory(
             at: cacheURL.deletingLastPathComponent(),
             withIntermediateDirectories: true
@@ -1225,7 +1225,7 @@ public enum WidgetSnapshotStore {
         load(privateCacheURL: privateCacheURL, groupSnapshotURL: nil)
     }
 
-    static func load(privateCacheURL: URL?, groupSnapshotURL: URL?) -> WidgetSnapshot? {
+    public static func load(privateCacheURL: URL?, groupSnapshotURL: URL?) -> WidgetSnapshot? {
         let candidates = [privateCacheURL, groupSnapshotURL].compactMap { $0 }
         let decoded = candidates.compactMap { url -> WidgetSnapshot? in
             guard let data = try? Data(contentsOf: url) else { return nil }
@@ -1326,7 +1326,7 @@ public enum WidgetSnapshotStore {
         )
     }
 
-    static func loadWithLoopbackRefresh(
+    public static func loadWithLoopbackRefresh(
         timeout: TimeInterval = 1.5,
         loopbackURL: URL?,
         cacheURL: URL?,

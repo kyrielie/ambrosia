@@ -2,6 +2,7 @@ import XCTest
 import SwiftUI
 @testable import Ambrosia
 
+@MainActor
 final class FTSTypographicCardTests: XCTestCase {
 
     func testMakeAttributedStringWithHighlights() {

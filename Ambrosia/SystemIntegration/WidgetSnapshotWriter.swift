@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import AmbrosiaShared
 import AppKit
 import CryptoKit
 import Combine
@@ -937,8 +938,12 @@ final class WidgetSnapshotWriter {
     ) async -> [Int] {
         guard let calibre = session.library else { return [] }
         if !expression.hasCompleteRules {
-            let allIDs = await calibre.allBookIDs()
-            return allIDs.filter { !excludedIDs.contains($0) }
+            do {
+                let allIDs = try await calibre.tryAllBookIDs()
+                return allIDs.filter { !excludedIDs.contains($0) }
+            } catch {
+                return []
+            }
         }
         let evaluator = FilterEvaluator(
             library: calibre,

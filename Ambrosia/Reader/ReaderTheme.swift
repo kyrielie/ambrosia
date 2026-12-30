@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 
-public struct ThemeColorSet: Codable, Equatable {
+public struct ThemeColorSet: Codable, Equatable, Sendable {
     public var background: String
     public var text: String
     public var link: String
@@ -26,7 +26,7 @@ public struct ThemeColorSet: Codable, Equatable {
     }
 }
 
-public enum AppearanceMode: String, Codable, CaseIterable, Identifiable {
+public enum AppearanceMode: String, Codable, CaseIterable, Identifiable, Sendable {
     case system
     case light
     case dark
@@ -42,7 +42,7 @@ public enum AppearanceMode: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-public enum ReaderTheme: String, CaseIterable, Identifiable {
+public enum ReaderTheme: String, CaseIterable, Identifiable, Sendable {
     case matchLibrary
     case parchment
     case sepia

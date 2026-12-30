@@ -11,7 +11,7 @@ struct LibraryIndexEntry: Codable, Identifiable, Equatable {
     var calibreUUID: String?
 }
 
-final class LibraryIndexManager {
+final class LibraryIndexManager: @unchecked Sendable {
     static let shared = LibraryIndexManager()
 
     private let fm = FileManager.default

@@ -1,3 +1,4 @@
+import AmbrosiaShared
 import Foundation
 
 /// Constructs EPUB 3.0 compliant XML and XHTML5 assets matching the `epub-otwarchive` specification.

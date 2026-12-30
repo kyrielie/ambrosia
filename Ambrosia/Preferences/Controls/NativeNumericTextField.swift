@@ -85,10 +85,11 @@ struct NativeNumericTextField: NSViewRepresentable {
             commitText(textField.stringValue)
         }
 
-        @objc func textDidCommit(_ sender: NSTextField) {
+        @objc @MainActor func textDidCommit(_ sender: NSTextField) {
             commitText(sender.stringValue)
         }
 
+        @MainActor
         private func commitText(_ text: String) {
             if let parsed = TypographyValueFormat.parseNumber(text) {
                 let snapped = TypographyValueFormat.snap(

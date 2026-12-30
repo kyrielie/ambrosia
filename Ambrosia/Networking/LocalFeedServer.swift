@@ -59,6 +59,14 @@ struct FeedReaderPrefsSnapshot: Sendable {
     let ao3Order: AO3WorkLayoutOrder
 }
 
+struct FeedVisibilityPreferencesSnapshot: Sendable {
+    let showSkipped: Bool
+    let hideNonAO3: Bool
+    let hideAnthology: Bool
+    let hideDuplicates: Bool
+    let sessionBlocked: Set<Int>
+}
+
 // MARK: - EPUB-parse concurrency governor
 
 actor EPUBParseGovernor {
@@ -149,6 +157,13 @@ actor LocalFeedServer {
     var htmlInFlight: [HTMLCacheKey: Task<String?, Never>] = [:]
     var cacheGeneration: Int = 0
     var explicitBlockedIDs: Set<Int> = []
+    var visibilitySnapshotProvider: (@Sendable (CalibreLibrary) async -> FeedVisibilityPreferencesSnapshot)?
+
+    func setVisibilitySnapshotProvider(
+        _ provider: (@Sendable (CalibreLibrary) async -> FeedVisibilityPreferencesSnapshot)?
+    ) {
+        visibilitySnapshotProvider = provider
+    }
 
     // MARK: - MainActor-readable mirrors
 

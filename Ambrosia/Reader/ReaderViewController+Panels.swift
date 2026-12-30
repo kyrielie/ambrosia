@@ -82,17 +82,19 @@ extension ReaderViewController {
         removeReaderWindowObservers()
         let nc = NotificationCenter.default
         let move = nc.addObserver(forName: NSWindow.didMoveNotification, object: readerWindow, queue: .main) { [weak self, weak panel] _ in
-            self?.syncSidebarPanel(panel)
+            MainActor.assumeIsolated { self?.syncSidebarPanel(panel) }
         }
         let resize = nc.addObserver(forName: NSWindow.didResizeNotification, object: readerWindow, queue: .main) { [weak self, weak panel] _ in
-            self?.syncSidebarPanel(panel)
+            MainActor.assumeIsolated { self?.syncSidebarPanel(panel) }
         }
         let close = nc.addObserver(forName: NSWindow.willCloseNotification, object: panel, queue: .main) { [weak self] _ in
-            self?.removeReaderWindowObservers()
-            self?.sidebarAppearanceSync?.stop()
-            self?.sidebarAppearanceSync = nil
-            self?.sidebarPanel = nil
-            self?.sidebarHostingView = nil
+            MainActor.assumeIsolated {
+                self?.removeReaderWindowObservers()
+                self?.sidebarAppearanceSync?.stop()
+                self?.sidebarAppearanceSync = nil
+                self?.sidebarPanel = nil
+                self?.sidebarHostingView = nil
+            }
         }
         sidebarPanelObservers = [move, resize, close]
     }
@@ -268,17 +270,19 @@ extension ReaderViewController {
         removeTOCWindowObservers()
         let nc = NotificationCenter.default
         let move = nc.addObserver(forName: NSWindow.didMoveNotification, object: readerWindow, queue: .main) { [weak self, weak panel] _ in
-            self?.syncTOCPanel(panel)
+            MainActor.assumeIsolated { self?.syncTOCPanel(panel) }
         }
         let resize = nc.addObserver(forName: NSWindow.didResizeNotification, object: readerWindow, queue: .main) { [weak self, weak panel] _ in
-            self?.syncTOCPanel(panel)
+            MainActor.assumeIsolated { self?.syncTOCPanel(panel) }
         }
         let close = nc.addObserver(forName: NSWindow.willCloseNotification, object: panel, queue: .main) { [weak self] _ in
-            self?.removeTOCWindowObservers()
-            self?.tocAppearanceSync?.stop()
-            self?.tocAppearanceSync = nil
-            self?.tocPanel = nil
-            self?.tocHostingView = nil
+            MainActor.assumeIsolated {
+                self?.removeTOCWindowObservers()
+                self?.tocAppearanceSync?.stop()
+                self?.tocAppearanceSync = nil
+                self?.tocPanel = nil
+                self?.tocHostingView = nil
+            }
         }
         tocPanelObservers = [move, resize, close]
     }

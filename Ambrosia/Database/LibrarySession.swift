@@ -38,6 +38,9 @@ final class LibrarySession {
 
     private nonisolated static let logger = Logger(subsystem: "com.kyrielie.ambrosia", category: "LibrarySession")
 
+    /// Optional UI hook invoked before switching to a different library path.
+    @ObservationIgnored var onBeforeLibrarySwitch: (@MainActor () -> Void)?
+
     /// The open library connection. Nil until the user picks a folder.
     private(set) var library: CalibreLibrary?
 
@@ -820,7 +823,7 @@ final class LibrarySession {
     @ObservationIgnored private var knownFingerprint: LibraryFingerprint?
     @ObservationIgnored private var isCheckingLibrary = false
     @ObservationIgnored private var lastLibraryCheckAt: Date?
-    @ObservationIgnored private var activationObserver: NSObjectProtocol?
+    @ObservationIgnored nonisolated(unsafe) private var activationObserver: NSObjectProtocol?
     /// Rapid focus toggles inside this window do not repeat the aggregate query.
     private static let libraryCheckMinimumInterval: TimeInterval = 2
 
@@ -928,8 +931,12 @@ final class LibrarySession {
             LaunchSignposts.end("LibrarySession.open", openSignpost)
         }
         if let prevPath = activePath, prevPath != url.path {
-            ReaderWindowController.closeAllWindows()
-            AppDelegate.shared?.libraryWindowController?.libraryViewController?.activeEmailVC?.clearSelectionForLibrarySwitch()
+            if let onBeforeLibrarySwitch {
+                onBeforeLibrarySwitch()
+            } else {
+                ReaderWindowController.closeAllWindows()
+                AppDelegate.shared?.libraryWindowController?.libraryViewController?.activeEmailVC?.clearSelectionForLibrarySwitch()
+            }
             await CollectionAssignment.flushAndResetAndWait(for: self)
             SearchActivityLog.shared.resetDeduplicationState()
             cancelBackgroundTasks()
@@ -959,6 +966,14 @@ final class LibrarySession {
                 return (cal, meta)
             }.value
             guard openGeneration == myOpenGeneration else { return }
+            await newMetaDB.setMutationHandler { mutation in
+                switch mutation {
+                case .annotationsDidChange:
+                    NotificationCenter.default.post(name: .annotationsDidChange, object: nil)
+                case .readingGoalDidChange:
+                    NotificationCenter.default.post(name: .readingGoalDidChange, object: nil)
+                }
+            }
             library    = newLibrary
             metaDB = newMetaDB
             collectionStore = CollectionStore(db: newMetaDB)
@@ -1704,7 +1719,19 @@ final class LibrarySession {
                 }
             }
             let scanSignpost = LaunchSignposts.begin("extraction.scan")
-            let allIDs = await library.allBookIDs()
+            let allIDs: [Int]
+            do {
+                allIDs = try await library.tryAllBookIDs()
+            } catch {
+                LaunchSignposts.end("extraction.scan", scanSignpost)
+                Self.logger.error("Aborting AO3 extraction scan because allBookIDs failed: \(error.localizedDescription, privacy: .public)")
+                await MainActor.run { [weak self] in
+                    self?.extractionProgress.isRunning = false
+                }
+                await self?.extractionFinished(generation: generation, followsSeedSync: followsSeedSync,
+                                               wroteSeriesAffectingData: false)
+                return
+            }
             let existing = (try? await metaDB.existingAO3MetadataIDs()) ?? []
             let attempted = (try? await metaDB.attemptedAO3ExtractionIDs()) ?? []
             // §7.3 (Phase 6): a book that reaches `.indexed` writes to neither

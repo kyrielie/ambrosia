@@ -20,7 +20,7 @@ public actor PassageDatabase {
     public private(set) var metadata: PassageIndexMetadata
     public private(set) var isLoaded: Bool = false
 
-    private var dbHandle: OpaquePointer?
+    nonisolated(unsafe) private var dbHandle: OpaquePointer?
 
     // MARK: - Initialization
 

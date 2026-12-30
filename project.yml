@@ -46,6 +46,8 @@ options:
 # Local remote-package pins, copied verbatim from the previous
 # XCRemoteSwiftPackageReference entries in project.pbxproj.
 packages:
+  AmbrosiaShared:
+    path: Modules/AmbrosiaShared
   SQLite:
     url: https://github.com/stephencelis/SQLite.swift.git
     from: 0.16.0
@@ -67,7 +69,6 @@ targets:
       - path: Ambrosia
         excludes:
           - Resources/Info.plist
-      - path: Shared
     info:
       path: Ambrosia/Resources/Info.plist
       properties:
@@ -86,6 +87,8 @@ targets:
     dependencies:
       - target: AmbrosiaWidgets
         embed: true
+      - package: AmbrosiaShared
+        product: AmbrosiaShared
       - package: SQLite
         product: SQLite
       - package: ZIPFoundation
@@ -132,7 +135,6 @@ targets:
         excludes:
           - Info.plist
           - AmbrosiaWidgets.entitlements
-      - path: Shared/Widgets
     info:
       path: AmbrosiaWidgets/Info.plist
       properties:
@@ -148,6 +150,8 @@ targets:
         com.apple.security.app-sandbox: true
         com.apple.security.network.client: true
     dependencies:
+      - package: AmbrosiaShared
+        product: AmbrosiaShared
       - sdk: WidgetKit.framework
       - sdk: SwiftUI.framework
       - sdk: AppIntents.framework
@@ -165,7 +169,7 @@ targets:
         PRODUCT_NAME: "$(TARGET_NAME)"
         SKIP_INSTALL: YES
         SWIFT_VERSION: 5.0
-        SWIFT_STRICT_CONCURRENCY: targeted
+        SWIFT_STRICT_CONCURRENCY: complete
       configs:
         Release:
           DEBUG_INFORMATION_FORMAT: dwarf-with-dsym
@@ -183,6 +187,8 @@ targets:
       - path: AmbrosiaTests
     dependencies:
       - target: Ambrosia
+      - package: AmbrosiaShared
+        product: AmbrosiaShared
       - package: SQLite
         product: SQLite
     settings:
@@ -194,7 +200,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.kyrielie.ambrosia.AmbrosiaTests
         PRODUCT_NAME: "$(TARGET_NAME)"
         SWIFT_VERSION: 5.0
-        SWIFT_STRICT_CONCURRENCY: targeted
+        SWIFT_STRICT_CONCURRENCY: complete
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Ambrosia.app/Contents/MacOS/Ambrosia"
 
   AmbrosiaLogicTests:
@@ -202,7 +208,9 @@ targets:
     platform: macOS
     sources:
       - path: AmbrosiaLogicTests
-      - path: Shared
+    dependencies:
+      - package: AmbrosiaShared
+        product: AmbrosiaShared
     settings:
       base:
         ARCHS: [arm64, x86_64]
@@ -211,7 +219,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.kyrielie.ambrosia.AmbrosiaLogicTests
         PRODUCT_NAME: "$(TARGET_NAME)"
         SWIFT_VERSION: 5.0
-        SWIFT_STRICT_CONCURRENCY: targeted
+        SWIFT_STRICT_CONCURRENCY: complete
 
 schemes:
   Ambrosia:

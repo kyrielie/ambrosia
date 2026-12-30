@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import AmbrosiaShared
 import SwiftUI
 
 /// Native SwiftUI OKLCH Surface & Accent Wheel with switchable Mood Pin sets,

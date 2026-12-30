@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import AmbrosiaShared
 import Foundation
 
 /// Centralized preferences for desktop widgets, edited exclusively in `WidgetSettingsTab`.

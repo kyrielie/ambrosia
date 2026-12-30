@@ -1,3 +1,4 @@
+import AmbrosiaShared
 import SwiftUI
 import AppKit
 

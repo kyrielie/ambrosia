@@ -362,7 +362,9 @@ extension LocalFeedServer {
     func handleOPDSFandoms(request: HTTPRequest) async throws -> HTTPResponse {
         guard let library else { return HTTPResponse(statusCode: .serviceUnavailable) }
         let baseURL = localNetworkURLSync ?? "http://localhost:\(port)"
-        let allIDs = await library.allBookIDs()
+        guard let allIDs = try? await library.tryAllBookIDs() else {
+            return HTTPResponse(statusCode: .serviceUnavailable)
+        }
         let pairs = await fetchFeedBooks(calibreIDs: allIDs, context: "opds:fandoms")
 
         var counts: [String: Int] = [:]
@@ -399,7 +401,9 @@ extension LocalFeedServer {
     func handleOPDSSeriesList(request: HTTPRequest) async throws -> HTTPResponse {
         guard let library else { return HTTPResponse(statusCode: .serviceUnavailable) }
         let baseURL = localNetworkURLSync ?? "http://localhost:\(port)"
-        let allIDs = await library.allBookIDs()
+        guard let allIDs = try? await library.tryAllBookIDs() else {
+            return HTTPResponse(statusCode: .serviceUnavailable)
+        }
         let pairs = await fetchFeedBooks(calibreIDs: allIDs, context: "opds:series")
 
         var counts: [String: Int] = [:]

@@ -1,3 +1,4 @@
+import AmbrosiaShared
 import AppKit
 import Foundation
 import XCTest

@@ -16,7 +16,7 @@ public enum HexColorParser {
     }
 }
 
-extension NSColor {
+public extension NSColor {
     convenience init?(hex: String) {
         guard let rgb = HexColorParser.rgb(from: hex) else { return nil }
         self.init(red: CGFloat(rgb.r), green: CGFloat(rgb.g), blue: CGFloat(rgb.b), alpha: 1)
@@ -33,7 +33,7 @@ extension NSColor {
     }
 }
 
-extension Color {
+public extension Color {
     init?(hex: String) {
         guard let rgb = HexColorParser.rgb(from: hex) else { return nil }
         self.init(red: rgb.r, green: rgb.g, blue: rgb.b)

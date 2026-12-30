@@ -1,3 +1,4 @@
+import AmbrosiaShared
 import Foundation
 
 /// Immutable, flat struct-of-arrays snapshot for high-performance, low-memory

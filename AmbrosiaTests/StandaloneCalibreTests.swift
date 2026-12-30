@@ -350,10 +350,10 @@ final class StandaloneCalibreTests: XCTestCase {
         try CalibreLibraryCreator.createEmptyLibrary(at: tempDir)
         let ids = Array(1...30)
 
-        let lib1 = try CalibreLibrary(root: tempDir, userDefaults: ud)
+        let lib1 = try CalibreLibrary(root: tempDir, userDefaults: UserDefaults(suiteName: suiteName))
         let order1 = await lib1.sortedRandomly(ids)
 
-        let lib2 = try CalibreLibrary(root: tempDir, userDefaults: ud)
+        let lib2 = try CalibreLibrary(root: tempDir, userDefaults: UserDefaults(suiteName: suiteName))
         let order2 = await lib2.sortedRandomly(ids)
         XCTAssertEqual(order1, order2)
 
@@ -361,7 +361,7 @@ final class StandaloneCalibreTests: XCTestCase {
         let orderAfterReshuffle = await lib2.sortedRandomly(ids)
         XCTAssertNotEqual(order1, orderAfterReshuffle)
 
-        let lib3 = try CalibreLibrary(root: tempDir, userDefaults: ud)
+        let lib3 = try CalibreLibrary(root: tempDir, userDefaults: UserDefaults(suiteName: suiteName))
         let order3 = await lib3.sortedRandomly(ids)
         XCTAssertEqual(orderAfterReshuffle, order3)
 

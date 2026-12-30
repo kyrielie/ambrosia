@@ -76,7 +76,7 @@ enum AO3WorkLayoutOrder: String, CaseIterable, Identifiable {
 
 // MARK: - ThemeTextAlignment
 
-public enum ThemeTextAlignment: String, Codable, CaseIterable, Identifiable {
+public enum ThemeTextAlignment: String, Codable, CaseIterable, Identifiable, Sendable {
     case book
     case left
     case justify

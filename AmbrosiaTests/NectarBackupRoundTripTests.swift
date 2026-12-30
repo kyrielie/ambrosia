@@ -63,7 +63,7 @@ final class NectarBackupRoundTripTests: XCTestCase {
         )
 
         // Verify zip structure, schemaVersion 2 manifest, and absence of -wal/-shm sidecars
-        let archive = try XCTUnwrap(try? Archive(url: zipURL, accessMode: .read))
+        let archive = try Archive(url: zipURL, accessMode: .read, pathEncoding: nil)
         let paths = Set(archive.map(\.path))
         XCTAssertTrue(paths.contains("manifest.json"))
         XCTAssertTrue(paths.contains("Accounts/OnMyMac/Subscriptions.opml"))
@@ -151,7 +151,7 @@ final class NectarBackupRoundTripTests: XCTestCase {
         let zipURL = tmpDir.appendingPathComponent("schema-check.zip")
         try NectarBackupExporter.buildArchive(collections: [], items: [item], destinationURL: zipURL)
 
-        let archive = try XCTUnwrap(try? Archive(url: zipURL, accessMode: .read))
+        let archive = try Archive(url: zipURL, accessMode: .read, pathEncoding: nil)
         let dbEntry = try XCTUnwrap(archive["Accounts/OnMyMac/DB.sqlite3"])
         let dbURL = tmpDir.appendingPathComponent("DB.sqlite3")
         _ = try archive.extract(dbEntry, to: dbURL)

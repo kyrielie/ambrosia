@@ -229,7 +229,12 @@ extension LocalFeedServer {
             return HTTPResponse(statusCode: .serviceUnavailable)
         }
         let baseURL = localNetworkURLSync ?? "http://localhost:\(port)"
-        let allIDs = await library.allBookIDs()
+        let allIDs: [Int]
+        do {
+            allIDs = try await library.tryAllBookIDs()
+        } catch {
+            return HTTPResponse(statusCode: .serviceUnavailable)
+        }
         guard !allIDs.isEmpty else {
             switch format {
             case .rss:
@@ -324,17 +329,22 @@ extension LocalFeedServer {
     func fetchFeedBooks(calibreIDs: [Int], context: String) async -> [FeedBookPair] {
         guard let library, let metaDB, !calibreIDs.isEmpty else { return [] }
         let skippedIDs = Set((try? await collectionStore?.members(of: SystemCollectionID.skipped)) ?? [])
-        let prefsSnapshot = await MainActor.run {
-            let sessionBlocked = (AppDelegate.shared?.session.library === library)
-                ? (AppDelegate.shared?.session.cachedBlockedIDs ?? [])
-                : []
-            return (
-                showSkipped: ReaderPreferences.shared.showSkippedCollection,
-                hideNonAO3: ReaderPreferences.shared.hideNonAO3PublisherBooks,
-                hideAnthology: ReaderPreferences.shared.hideAnthologyBooks,
-                hideDuplicates: ReaderPreferences.shared.hideDuplicateBooks,
-                sessionBlocked: sessionBlocked
-            )
+        let prefsSnapshot: FeedVisibilityPreferencesSnapshot
+        if let visibilitySnapshotProvider {
+            prefsSnapshot = await visibilitySnapshotProvider(library)
+        } else {
+            prefsSnapshot = await MainActor.run {
+                let sessionBlocked = (AppDelegate.shared?.session.library === library)
+                    ? (AppDelegate.shared?.session.cachedBlockedIDs ?? [])
+                    : []
+                return FeedVisibilityPreferencesSnapshot(
+                    showSkipped: ReaderPreferences.shared.showSkippedCollection,
+                    hideNonAO3: ReaderPreferences.shared.hideNonAO3PublisherBooks,
+                    hideAnthology: ReaderPreferences.shared.hideAnthologyBooks,
+                    hideDuplicates: ReaderPreferences.shared.hideDuplicateBooks,
+                    sessionBlocked: sessionBlocked
+                )
+            }
         }
         let policy = LibraryVisibilityPolicy(
             showSkippedCollection: prefsSnapshot.showSkipped,

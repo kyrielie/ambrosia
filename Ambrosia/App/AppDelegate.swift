@@ -54,6 +54,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             AppDelegate.cleanupOrphanedExtractionDirectories(olderThan: cutoff)
         }
 
+        // Wire UI teardown hook before library switches
+        session.onBeforeLibrarySwitch = { [weak self] in
+            ReaderWindowController.closeAllWindows()
+            self?.libraryWindowController?.libraryViewController?.activeEmailVC?.clearSelectionForLibrarySwitch()
+        }
+
         // Reopen last used library silently on launch
         VolumeMonitor.shared.startMonitoring(session: session)
         session.prepareReopenIfNeeded()

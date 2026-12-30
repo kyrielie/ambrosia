@@ -23,7 +23,7 @@ struct ShortcutRecorderView: NSViewRepresentable {
 
     final class RecorderButton: NSButton {
         var onRecord: ((KeyBinding) -> Void)?
-        private var monitor: Any?
+        nonisolated(unsafe) private var monitor: Any?
         private var isRecording = false
 
         init() {
@@ -48,8 +48,8 @@ struct ShortcutRecorderView: NSViewRepresentable {
             title = binding?.displayString ?? "Click to set"
         }
 
-        private var mouseDownMonitor: Any?
-        private var windowResignObserver: NSObjectProtocol?
+        nonisolated(unsafe) private var mouseDownMonitor: Any?
+        nonisolated(unsafe) private var windowResignObserver: NSObjectProtocol?
         private var previousTitle: String = "Click to set"
 
         override func viewDidMoveToWindow() {

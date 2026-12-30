@@ -1,3 +1,4 @@
+import AmbrosiaShared
 import Foundation
 
 enum RSSFeedBuilder {

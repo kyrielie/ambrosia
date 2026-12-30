@@ -562,7 +562,7 @@ extension ReaderViewController {
                     }
                 }
             }
-            await MainActor.run {
+            _ = await MainActor.run {
                 self?.pendingFlushTasks.removeValue(forKey: flushTaskID)
             }
         }

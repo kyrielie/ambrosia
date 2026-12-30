@@ -1,6 +1,7 @@
 // FanfictionFrontmatterParsers.swift
 // Dedicated SwiftSoup-based parsers for external fanfiction EPUB generators (FanFicFare, FicLab, FicHub).
 
+import AmbrosiaShared
 import Foundation
 import SwiftSoup
 

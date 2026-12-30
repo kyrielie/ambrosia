@@ -1,3 +1,4 @@
+import AmbrosiaShared
 import Foundation
 
 /// A single book row as read from Calibre's metadata.db.
@@ -49,9 +50,14 @@ struct CalibreBook: Identifiable, Hashable {
 
     // MARK: - Display accessors
 
-    var displayTitle: String {
+    /// Pure, Sendable-safe title formatter without reading `ReaderPreferences.shared`.
+    func formattedTitle(correctAmpEntities: Bool) -> String {
         let value = title.isEmpty ? "Untitled" : title
-        return ReaderPreferences.shared.correctCalibreAmpEntities ? value.correctedCalibreAmpEntity : value
+        return correctAmpEntities ? value.correctedCalibreAmpEntity : value
+    }
+
+    var displayTitle: String {
+        formattedTitle(correctAmpEntities: ReaderPreferences.shared.correctCalibreAmpEntities)
     }
 
     var displayAuthors: String {
@@ -78,10 +84,15 @@ struct CalibreBook: Identifiable, Hashable {
         return WordCountFormatting.kudosLabel(kudosCount)
     }
 
-    var displayComment: String? {
+    /// Pure, Sendable-safe comment formatter without reading `ReaderPreferences.shared`.
+    func formattedComment(correctAmpEntities: Bool) -> String? {
         guard let raw = comment, !raw.isEmpty else { return nil }
         let stripped = HTMLStripper.strip(raw)
-        return ReaderPreferences.shared.correctCalibreAmpEntities ? stripped.correctedCalibreAmpEntity : stripped
+        return correctAmpEntities ? stripped.correctedCalibreAmpEntity : stripped
+    }
+
+    var displayComment: String? {
+        formattedComment(correctAmpEntities: ReaderPreferences.shared.correctCalibreAmpEntities)
     }
 
     /// True for books whose description was written by Calibre's EPUB-merge plugin,

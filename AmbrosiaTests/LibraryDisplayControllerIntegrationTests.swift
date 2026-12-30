@@ -14,7 +14,7 @@ final class LibraryDisplayControllerIntegrationTests: XCTestCase {
     private var savedHideBlockedBooks: Bool!
     private var savedKeepInteractedWorksVisible: Bool!
 
-    override func setUpWithError() throws {
+    override func setUp() async throws {
         savedShowSkippedCollection = ReaderPreferences.shared.showSkippedCollection
         savedGroupBySeries = ReaderPreferences.shared.groupBySeries
         savedGroupBySeriesDefault = ReaderPreferences.shared.userDefaults.object(forKey: "groupBySeries")
@@ -28,7 +28,7 @@ final class LibraryDisplayControllerIntegrationTests: XCTestCase {
         controller = LibraryDisplayController(session: session, toolbarState: toolbarState)
     }
 
-    override func tearDownWithError() throws {
+    override func tearDown() async throws {
         controller = nil
         toolbarState = nil
         session?.close()

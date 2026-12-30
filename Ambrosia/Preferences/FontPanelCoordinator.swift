@@ -3,6 +3,7 @@ import AppKit
 /// Bridges AppKit's `NSFontManager` target/action pattern (which requires an
 /// `NSObject` target) into `ReaderPreferences`, so the system Font Panel can
 /// be used as an escape hatch beyond the ten curated `fontPresets`.
+@MainActor
 final class FontPanelCoordinator: NSObject {
     static let shared = FontPanelCoordinator()
 

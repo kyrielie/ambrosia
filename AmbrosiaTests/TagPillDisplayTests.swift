@@ -1,6 +1,7 @@
 import XCTest
 @testable import Ambrosia
 
+@MainActor
 final class TagPillDisplayTests: XCTestCase {
 
     func testTagPillDisplayFirstListedRelationshipAndCharacter() {

@@ -448,8 +448,10 @@ final class CollectionAssignmentTests: XCTestCase {
             object: nil,
             queue: .main
         ) { note in
-            if let id = note.userInfo?["calibreID"] as? Int,
-               let pct = note.userInfo?["totalReadPercent"] as? Double {
+            let id = note.userInfo?["calibreID"] as? Int
+            let pct = note.userInfo?["totalReadPercent"] as? Double
+            guard let id, let pct else { return }
+            MainActor.assumeIsolated {
                 notifiedPercents[id] = pct
             }
         }

@@ -231,7 +231,8 @@ enum CalibreTrashManager {
     static func trashBooks(
         winnerByLoserID: [Int: Int] = [:],
         loserIDs: [Int],
-        session: LibrarySession
+        session: LibrarySession,
+        openReaderBookIDsProvider: @MainActor () -> Set<Int> = { CalibreCLIBridge.openReaderBookIDs() }
     ) async throws -> CalibreTrashResult {
         guard let activePath = session.activePath else {
             throw CalibreTrashError.noActiveLibrary
@@ -243,7 +244,7 @@ enum CalibreTrashManager {
         }
 
         // 1. Reject if any loser is open in a Reader window
-        let openIDs = CalibreCLIBridge.openReaderBookIDs()
+        let openIDs = openReaderBookIDsProvider()
         let openLosers = uniqueLosers.filter { openIDs.contains($0) }
         if !openLosers.isEmpty {
             throw CalibreTrashError.bookOpenInReader(openLosers)

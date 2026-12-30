@@ -20,7 +20,7 @@ enum HTMLStripper {
     /// anthology-hiding toggle is on. NSCache is thread-safe and evicts under
     /// memory pressure, so this is safe to hit from both the main-actor UI
     /// path and CalibreLibrary's background query path.
-    private static let cache: NSCache<NSString, NSString> = {
+    nonisolated(unsafe) private static let cache: NSCache<NSString, NSString> = {
         let cache = NSCache<NSString, NSString>()
         cache.countLimit = 250
         cache.totalCostLimit = 2 * 1024 * 1024

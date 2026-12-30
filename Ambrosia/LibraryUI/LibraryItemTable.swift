@@ -216,7 +216,7 @@ struct LibraryItemTable<Row: View>: NSViewRepresentable {
         private var heightCacheOrder: [HeightCacheKey] = []
         private var measuringHost: NSHostingView<MeasuringRowWrapper<Row>>?
         private var isSyncingSelection = false
-        private var resizeObserver: NSObjectProtocol?
+        nonisolated(unsafe) private var resizeObserver: NSObjectProtocol?
         private let resizeDebouncer = DebounceTimer(delay: 0.08)
 
         init(_ parent: LibraryItemTable) {

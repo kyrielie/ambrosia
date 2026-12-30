@@ -12,7 +12,7 @@ final class LibraryDisplayControllerTests: XCTestCase {
     private var savedGroupBySeries: Bool!
     private var savedGroupBySeriesDefault: Any?
 
-    override func setUpWithError() throws {
+    override func setUp() async throws {
         savedShowSkippedCollection = ReaderPreferences.shared.showSkippedCollection
         savedGroupBySeries = ReaderPreferences.shared.groupBySeries
         savedGroupBySeriesDefault = ReaderPreferences.shared.userDefaults.object(forKey: "groupBySeries")
@@ -23,7 +23,7 @@ final class LibraryDisplayControllerTests: XCTestCase {
         controller = LibraryDisplayController(session: session, toolbarState: toolbarState)
     }
 
-    override func tearDownWithError() throws {
+    override func tearDown() async throws {
         controller = nil
         toolbarState = nil
         session = nil

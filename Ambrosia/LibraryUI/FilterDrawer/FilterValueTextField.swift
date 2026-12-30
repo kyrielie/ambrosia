@@ -169,11 +169,12 @@ private struct SuggestionAnchorView: NSViewRepresentable {
 
     // MARK: - Coordinator
 
+    @MainActor
     final class Coordinator {
 
         private var panel: NSPanel?
         private var hostingController: NSHostingController<FilterSuggestionListView>?
-        private var mouseMonitor: Any?
+        nonisolated(unsafe) private var mouseMonitor: Any?
         private static let panelWidth: CGFloat = 260
 
         deinit { removeMouseMonitor() }
@@ -350,7 +351,7 @@ private struct SuggestionAnchorView: NSViewRepresentable {
             }
         }
 
-        func removeMouseMonitor() {
+        nonisolated func removeMouseMonitor() {
             if let monitor = mouseMonitor { NSEvent.removeMonitor(monitor); mouseMonitor = nil }
         }
     }

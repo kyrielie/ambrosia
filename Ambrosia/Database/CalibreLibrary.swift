@@ -277,11 +277,16 @@ actor CalibreLibrary {
 
     // MARK: - Count
 
+    /// Throwing total book count for callers that must distinguish SQLite errors from an empty library.
+    func tryBookCount() throws -> Int {
+        let rows = try db.prepare("SELECT COUNT(*) FROM books").map { $0 }
+        return (rows.first?.first as? Int64).map(Int.init) ?? 0
+    }
+
     /// Total books. Called once on open and refreshed after debounced search.
     func bookCount() -> Int {
         do {
-            let rows = try db.prepare("SELECT COUNT(*) FROM books").map { $0 }
-            return (rows.first?.first as? Int64).map(Int.init) ?? 0
+            return try tryBookCount()
         } catch {
             Self.logger.error("Failed to query Calibre bookCount: \(error.localizedDescription, privacy: .public)")
             return 0
@@ -306,13 +311,18 @@ actor CalibreLibrary {
                                   maxBookID: Int(maxID), maxLastModified: (row[2] as? String) ?? "")
     }
 
+    /// Throwing book-ID scan for callers that must abort on SQLite failure instead of treating errors as empty.
+    func tryAllBookIDs() throws -> [Int] {
+        let rows = try db.prepare("SELECT id FROM books ORDER BY id").map { $0 }
+        return rows.compactMap { row in
+            if let value = row.first as? Int64 { return Int(value) }
+            return row.first as? Int
+        }
+    }
+
     func allBookIDs() -> [Int] {
         do {
-            let rows = try db.prepare("SELECT id FROM books ORDER BY id").map { $0 }
-            return rows.compactMap { row in
-                if let value = row.first as? Int64 { return Int(value) }
-                return row.first as? Int
-            }
+            return try tryAllBookIDs()
         } catch {
             Self.logger.error("Failed to query Calibre allBookIDs: \(error.localizedDescription, privacy: .public)")
             return []
@@ -1932,12 +1942,12 @@ actor CalibreLibrary {
 
     // MARK: - Date parsing
 
-    private static let isoWithFractional: ISO8601DateFormatter = {
+    nonisolated(unsafe) private static let isoWithFractional: ISO8601DateFormatter = {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return formatter
     }()
-    private static let isoWithoutFractional: ISO8601DateFormatter = {
+    nonisolated(unsafe) private static let isoWithoutFractional: ISO8601DateFormatter = {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime]
         return formatter

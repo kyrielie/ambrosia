@@ -9,8 +9,8 @@ import XCTest
 /// "Harry Potter"; 5259 is another book in the fixture.
 final class TagCandidateRestrictionTests: XCTestCase {
 
-    private static var library: CalibreLibrary!
-    private static var libraryRoot: URL!
+    nonisolated(unsafe) private static var library: CalibreLibrary!
+    nonisolated(unsafe) private static var libraryRoot: URL!
 
     // swiftlint:disable:next static_over_final_class
     override class func setUp() {

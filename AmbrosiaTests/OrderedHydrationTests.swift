@@ -4,8 +4,8 @@ import XCTest
 
 final class OrderedHydrationTests: XCTestCase {
 
-    private static var libraryRoot: URL?
-    private static var library: CalibreLibrary?
+    nonisolated(unsafe) private static var libraryRoot: URL?
+    nonisolated(unsafe) private static var library: CalibreLibrary?
 
     // swiftlint:disable:next static_over_final_class
     override class func setUp() {

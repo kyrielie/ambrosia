@@ -4,11 +4,11 @@ import XCTest
 @MainActor
 final class SearchActivityLogTests: XCTestCase {
 
-    override func setUpWithError() throws {
+    override func setUp() async throws {
         SearchActivityLog.shared.discardWithoutPersisting()
     }
 
-    override func tearDownWithError() throws {
+    override func tearDown() async throws {
         SearchActivityLog.shared.discardWithoutPersisting()
     }
 

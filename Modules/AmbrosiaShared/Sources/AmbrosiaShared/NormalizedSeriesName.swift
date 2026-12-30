@@ -1,7 +1,7 @@
 import Foundation
 
-enum NormalizedSeriesName {
-    static func key(_ name: String) -> String {
+public enum NormalizedSeriesName {
+    public static func key(_ name: String) -> String {
         name.trimmingCharacters(in: .whitespacesAndNewlines)
             .split(whereSeparator: { $0.isWhitespace })
             .joined(separator: " ")

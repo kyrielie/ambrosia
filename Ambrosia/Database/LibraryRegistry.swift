@@ -50,7 +50,7 @@ public enum AppEnvironment {
 ///
 /// A "library" in Ambrosia terms = one Calibre folder containing metadata.db.
 /// Switching libraries triggers a full metadata reset + re-import from the new path.
-final class LibraryRegistry {
+final class LibraryRegistry: @unchecked Sendable {
 
     static let shared = LibraryRegistry()
 

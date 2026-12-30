@@ -1,3 +1,4 @@
+import AmbrosiaShared
 import Foundation
 
 /// Parsed representation of a search query for entity-aware and relationship matching.

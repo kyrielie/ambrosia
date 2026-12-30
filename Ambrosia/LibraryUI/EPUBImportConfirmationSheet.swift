@@ -39,14 +39,15 @@ final class EPUBImportSheetViewModel {
         scanProgressTotal = epubURLs.count
         let (triaged, errors) = await EPUBImportTriageEngine.inspectAndTriage(
             epubURLs: epubURLs,
-            session: session
-        ) { current, total, title in
-            Task { @MainActor [weak self] in
-                self?.scanProgressCurrent = current
-                self?.scanProgressTotal = total
-                self?.scanCurrentTitle = title
+            session: session,
+            progress: { current, total, title in
+                Task { @MainActor [weak self] in
+                    self?.scanProgressCurrent = current
+                    self?.scanProgressTotal = total
+                    self?.scanCurrentTitle = title
+                }
             }
-        }
+        )
         items = triaged
         scanErrors = errors
         let skippedCount = triaged.filter { $0.category == .exactDuplicate || $0.category == .olderRevision }.count

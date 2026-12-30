@@ -1,3 +1,4 @@
+import AmbrosiaShared
 import AppKit
 import WebKit
 import SwiftUI
@@ -617,7 +618,7 @@ extension ReaderViewController {
             "\(prefs.paddingH)",
             "\(prefs.paddingV)",
             "\(prefs.maxWidth)",
-            "\(prefs.paragraphIndent)",
+            prefs.paragraphIndent.map { String($0) } ?? "nil",
             prefs.textAlignment.rawValue
         ].joined(separator: "|")
         let geometryChanged = lastCosmeticGeometryKey != nil && lastCosmeticGeometryKey != geometryKey

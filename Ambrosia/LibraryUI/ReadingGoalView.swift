@@ -1,3 +1,4 @@
+import AmbrosiaShared
 import SwiftUI
 
 // MARK: - Reading Goal & Insights View

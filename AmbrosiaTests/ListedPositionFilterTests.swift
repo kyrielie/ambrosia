@@ -3,8 +3,8 @@ import XCTest
 
 final class ListedPositionFilterTests: XCTestCase {
 
-    private static var libraryRoot: URL?
-    private static var library: CalibreLibrary!
+    nonisolated(unsafe) private static var libraryRoot: URL?
+    nonisolated(unsafe) private static var library: CalibreLibrary!
     private var metaDB: AmbrosiaMetaDB!
     private var tempDir: URL!
 

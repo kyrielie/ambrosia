@@ -9,14 +9,14 @@ final class VisibilityAndFacetIntegrationTests: XCTestCase {
     private var savedHideBlockedBooks: Bool!
     private var savedKeepInteractedWorksVisible: Bool!
 
-    override func setUpWithError() throws {
+    override func setUp() async throws {
         savedHideBlockedBooks = ReaderPreferences.shared.hideBlockedBooks
         savedKeepInteractedWorksVisible = ReaderPreferences.shared.keepInteractedWorksVisible
         libraryRoot = try CalibreTestFixture.makeTempLibraryRoot()
         session = LibrarySession()
     }
 
-    override func tearDownWithError() throws {
+    override func tearDown() async throws {
         session?.close()
         session = nil
         if let libraryRoot {

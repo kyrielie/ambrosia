@@ -127,8 +127,8 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-    private var surfacePaletteObserver: NSObjectProtocol?
-    private var effectiveAppearanceObservation: NSKeyValueObservation?
+    nonisolated(unsafe) private var surfacePaletteObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var effectiveAppearanceObservation: NSKeyValueObservation?
 
     deinit {
         effectiveAppearanceObservation?.invalidate()
@@ -1154,7 +1154,7 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
         ]
         windowMoveResizeObservers = notifications.map { name in
             center.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
-                self?.repositionSuggestionPanelIfNeeded()
+                MainActor.assumeIsolated { self?.repositionSuggestionPanelIfNeeded() }
             }
         }
     }

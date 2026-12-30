@@ -95,15 +95,15 @@ final class LibraryDisplayController {
     // MARK: - Internal Tasks & Generation Counters
 
     private var loadGeneration = 0
-    nonisolated(unsafe) private var loadPageTask: Task<Void, Never>?
-    nonisolated(unsafe) private var filterComputeTask: Task<Void, Never>?
-    nonisolated(unsafe) private var filterCountTask: Task<Void, Never>?
-    nonisolated(unsafe) private var searchCountTask: Task<Void, Never>?
-    nonisolated(unsafe) private var fullTextTask: Task<Void, Never>?
-    nonisolated(unsafe) private var rebuildTask: Task<Void, Never>?
-    nonisolated(unsafe) private var bookStatesTask: Task<Void, Never>?
-    nonisolated(unsafe) private var coalescedVisibilityRefreshTask: Task<Void, Never>?
-    nonisolated(unsafe) private var groupAwareCountTask: Task<Void, Never>?
+    @ObservationIgnored nonisolated(unsafe) private var loadPageTask: Task<Void, Never>?
+    @ObservationIgnored nonisolated(unsafe) private var filterComputeTask: Task<Void, Never>?
+    @ObservationIgnored nonisolated(unsafe) private var filterCountTask: Task<Void, Never>?
+    @ObservationIgnored nonisolated(unsafe) private var searchCountTask: Task<Void, Never>?
+    @ObservationIgnored nonisolated(unsafe) private var fullTextTask: Task<Void, Never>?
+    @ObservationIgnored nonisolated(unsafe) private var rebuildTask: Task<Void, Never>?
+    @ObservationIgnored nonisolated(unsafe) private var bookStatesTask: Task<Void, Never>?
+    @ObservationIgnored nonisolated(unsafe) private var coalescedVisibilityRefreshTask: Task<Void, Never>?
+    @ObservationIgnored nonisolated(unsafe) private var groupAwareCountTask: Task<Void, Never>?
     private var cancellables: Set<AnyCancellable> = []
     private let debouncer = DebounceTimer(delay: 0.4)
 

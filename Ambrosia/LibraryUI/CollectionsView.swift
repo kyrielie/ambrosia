@@ -1,3 +1,4 @@
+import AmbrosiaShared
 import SwiftUI
 
 /// Distinguishes "none of the selected books are members" from "some" from

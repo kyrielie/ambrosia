@@ -1,3 +1,4 @@
+import AmbrosiaShared
 import FlyingFox
 import Foundation
 import SQLite
@@ -124,7 +125,10 @@ enum NectarBackupExporter {
         if fm.fileExists(atPath: destinationURL.path) {
             try fm.removeItem(at: destinationURL)
         }
-        guard let archive = try? Archive(url: destinationURL, accessMode: .create) else {
+        let archive: Archive
+        do {
+            archive = try Archive(url: destinationURL, accessMode: .create, pathEncoding: nil)
+        } catch {
             throw ExportError.archiveCreationFailed
         }
         try archive.addEntry(with: "manifest.json", relativeTo: stagingDir, compressionMethod: .deflate)
@@ -421,8 +425,8 @@ enum NectarBackupExporter {
                             workID,
                             bookKey,
                             ann.selectedText,
-                            ann.quotePrefix ?? "",
-                            ann.quoteSuffix ?? "",
+                            ann.quotePrefix,
+                            ann.quoteSuffix,
                             ann.startChar,
                             ann.endChar,
                             normalizedColor,
@@ -503,7 +507,7 @@ extension LocalFeedServer {
             let html = await cachedMergedHTML(book: pair.book, library: library, prefsSnapshot: prefsSnapshot)
             let epubURL = pair.book.epubURL(libraryRoot: library.root)
             let hash = FeedContentFingerprint.compute(for: epubURL)
-            let state = try? await metaDB?.bookState(for: pair.book.id)
+            let state = await metaDB?.bookState(for: pair.book.id)
             let annotations = (try? await metaDB?.annotations(for: pair.book.id)) ?? []
             exportItems.append(.init(
                 book: pair.book,

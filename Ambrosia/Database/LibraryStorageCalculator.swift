@@ -29,7 +29,7 @@ public struct LibraryStorageBreakdown: Sendable, Equatable {
             + ambrosiaMetaDBSizeBytes + semanticVectorsSizeBytes + passageDBSizeBytes
     }
 
-    private static let byteFormatter: ByteCountFormatter = {
+    nonisolated(unsafe) private static let byteFormatter: ByteCountFormatter = {
         let formatter = ByteCountFormatter()
         formatter.countStyle = .file
         formatter.allowedUnits = [.useBytes, .useKB, .useMB, .useGB]

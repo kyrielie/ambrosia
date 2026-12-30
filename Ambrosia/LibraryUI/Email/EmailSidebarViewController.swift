@@ -141,7 +141,7 @@ final class EmailSidebarViewController: NSViewController,
     private var scrollView: NSScrollView!
     private var hasTriggeredLoadMore = false
     private var isRestoringSelection = false
-    private var themeObservers: [NSObjectProtocol] = []
+    nonisolated(unsafe) private var themeObservers: [NSObjectProtocol] = []
 
     // MARK: - Degraded-data banner (Finding 12 follow-up)
     //

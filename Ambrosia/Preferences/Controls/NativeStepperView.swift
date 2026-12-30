@@ -40,7 +40,7 @@ struct NativeStepperView: NSViewRepresentable {
             self.parent = parent
         }
 
-        @objc func stepperAction(_ sender: NSStepper) {
+        @objc @MainActor func stepperAction(_ sender: NSStepper) {
             let snapped = TypographyValueFormat.snap(
                 sender.doubleValue,
                 range: parent.range,
