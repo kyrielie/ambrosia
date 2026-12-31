@@ -227,4 +227,35 @@ struct DualModeParityBehavioralTests {
         #expect(menuOpenedSeriesIDs == ["series:open-test"])
         #expect(commandOpenedSeriesIDs == ["series:open-test"])
     }
+
+    @Test("Registered toolbarState listCommandHandler dispatches Email-mode commands and ignores showSeriesWorks")
+    func emailModeCommandHandlerParity() {
+        let session = LibrarySession()
+        let toolbar = LibraryToolbarState()
+        let controller = LibraryDisplayController(session: session, toolbarState: toolbar)
+        let series = makeSeries(
+            id: "series:email-cmd",
+            name: "Email Series",
+            works: [makeBook(id: 501, title: "Part 1"), makeBook(id: 502, title: "Part 2")]
+        )
+        let item = LibraryItem.series(series)
+        var pickedIDs: [Int] = []
+
+        toolbar.listCommandHandler = { command in
+            LibraryCommandHandler.handle(
+                command,
+                selected: [item],
+                displayController: controller,
+                presentCollectionPicker: { ids, _ in pickedIDs = ids }
+            )
+        }
+
+        toolbar.listCommandHandler?(.addToCollection)
+        #expect(pickedIDs == [501, 502])
+
+        toolbar.listCommandHandler?(.showSeriesWorks)
+        toolbar.listCommandHandler?(.skip)
+        #expect(session.cachedSkippedIDs.contains(501))
+        #expect(session.cachedSkippedIDs.contains(502))
+    }
 }

@@ -27,15 +27,15 @@ extension ReaderViewController {
         contentHeight: CGFloat,
         styleMask: NSWindow.StyleMask
     ) -> NSRect {
-        let initialContent = CGRect(x: preferredX, y: preferredY, width: width, height: contentHeight)
-        var frame = NSPanel.frameRect(forContentRect: initialContent, styleMask: styleMask)
-        guard let visibleFrame = (view.window?.screen ?? NSScreen.main ?? NSScreen.screens.first)?.visibleFrame else {
-            return frame
-        }
-        frame.size.height = min(frame.height, visibleFrame.height)
-        frame.origin.x = min(max(frame.origin.x, visibleFrame.minX), max(visibleFrame.minX, visibleFrame.maxX - frame.width))
-        frame.origin.y = min(max(frame.origin.y, visibleFrame.minY), max(visibleFrame.minY, visibleFrame.maxY - frame.height))
-        return frame
+        let visibleFrame = (view.window?.screen ?? NSScreen.main ?? NSScreen.screens.first)?.visibleFrame
+        return ReaderPanelCoordinator.clampedPanelFrame(
+            preferredX: preferredX,
+            preferredY: preferredY,
+            width: width,
+            contentHeight: contentHeight,
+            styleMask: styleMask,
+            visibleFrame: visibleFrame
+        )
     }
 
     func openAnnotationSidebar() {
@@ -321,27 +321,11 @@ extension ReaderViewController {
     /// renders a flat list, identical to a standalone read.
     var globalTOC: [TOCPanelEntry] {
         if let cached = cachedGlobalTOC { return cached }
-        guard !workParsers.isEmpty else { return [] }
-        var seriesWorks: [CalibreBook]?
-        if case .series(let series) = target { seriesWorks = series.works }
-
-        var result: [TOCPanelEntry] = []
-        for (workIndex, parser) in workParsers.enumerated() {
-            let workTitle = seriesWorks.flatMap { works in
-                works.indices.contains(workIndex) ? works[workIndex].displayTitle : nil
-            }
-            for entry in parser.toc {
-                guard let globalIndex = spineMap.globalIndex(workIndex: workIndex, localIndex: entry.spineIndex) else { continue }
-                result.append(TOCPanelEntry(
-                    id: "\(workIndex)-\(entry.id)",
-                    title: entry.title,
-                    spineIndex: globalIndex,
-                    depth: entry.depth,
-                    workTitle: workTitle,
-                    fragment: entry.fragment
-                ))
-            }
-        }
+        let result = ReaderPanelCoordinator.buildGlobalTOC(
+            target: target,
+            workParsers: workParsers,
+            spineMap: spineMap
+        )
         cachedGlobalTOC = result
         return result
     }

@@ -551,7 +551,7 @@ struct ActivityFeedView: View {
 
         do {
             let activeKinds = kinds(for: filter)
-            async let countsTask = metaDB.activityEventCounts()
+            async let countsTask = metaDB.maintenanceStore.activityEventCounts()
             async let pageTask = metaDB.fetchActivityEvents(
                 kinds: activeKinds,
                 limit: pageSize + 1
@@ -632,7 +632,7 @@ struct ActivityFeedView: View {
     private func removeItemFromHistory(_ item: ActivityFeedItem) async {
         guard let metaDB = session.metaDB else { return }
         do {
-            try await metaDB.deleteActivityEvent(id: item.eventID)
+            try await metaDB.maintenanceStore.deleteActivityEvent(id: item.eventID)
             let currentFlat = visibleFlatItems
             let removedIndex = currentFlat.firstIndex(where: { $0.id == item.id })
 

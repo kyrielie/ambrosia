@@ -43,13 +43,13 @@ extension LibraryHealthViewModel {
             return
         }
 
-        async let snapshotsTask = metaDB.allAO3HealthSnapshots()
-        async let cacheAnthologiesTask = metaDB.allAnthologyCacheIDs()
+        async let snapshotsTask = metaDB.ao3MetadataStore.allAO3HealthSnapshots()
+        async let cacheAnthologiesTask = metaDB.ao3MetadataStore.allAnthologyCacheIDs()
         async let commentAnthologiesTask = library.anthologyBookIDs()
         async let calibreSeriesBookIDsTask = library.fetchCalibreSeriesBookIDs()
         async let ao3PublisherIDsTask = library.ao3PublisherBookIDs()
-        async let wipDismissalsTask = metaDB.dismissedMaintenanceKeys(kind: Self.dismissalKindWIP)
-        async let sequelDismissalsTask = metaDB.dismissedMaintenanceKeys(kind: Self.dismissalKindSequel)
+        async let wipDismissalsTask = metaDB.maintenanceStore.dismissedMaintenanceKeys(kind: Self.dismissalKindWIP)
+        async let sequelDismissalsTask = metaDB.maintenanceStore.dismissedMaintenanceKeys(kind: Self.dismissalKindSequel)
 
         let snapshots = await snapshotsTask
         let anthologyIDs = await cacheAnthologiesTask.union(commentAnthologiesTask)
@@ -183,10 +183,10 @@ extension LibraryHealthViewModel {
 
         let books = await library.bookSummaries(for: candidateIDs)
         let booksByID = Dictionary(uniqueKeysWithValues: books.map { ($0.id, $0) })
-        let metaByID = (try? await metaDB.ao3Metadata(for: candidateIDs)) ?? [:]
-        let statesByID = await metaDB.bookStates(for: candidateIDs)
+        let metaByID = (try? await metaDB.ao3MetadataStore.ao3Metadata(for: candidateIDs)) ?? [:]
+        let statesByID = await metaDB.readingHistoryStore.bookStates(for: candidateIDs)
         let datesAdded = await library.fetchDateAdded(for: candidateIDs)
-        let annotationsByID = await metaDB.annotationCounts(for: candidateIDs)
+        let annotationsByID = await metaDB.annotationStore.annotationCounts(for: candidateIDs)
 
         clusters = CalibreDuplicateManager.buildClusters(
             workIDs: workIDs,
@@ -219,7 +219,7 @@ extension LibraryHealthViewModel {
         let books = await library.bookSummaries(for: wipIDs)
         let booksByID = Dictionary(uniqueKeysWithValues: books.map { ($0.id, $0) })
         let datesAdded = await library.fetchDateAdded(for: wipIDs)
-        let statesByID = await metaDB.bookStates(for: wipIDs)
+        let statesByID = await metaDB.readingHistoryStore.bookStates(for: wipIDs)
         let skippedIDs = await metaDB.effectiveCollectionBookIDs(collectionID: SystemCollectionID.skipped)
         let readLaterIDs = session.effectiveReadLaterIDs
 
@@ -335,7 +335,7 @@ extension LibraryHealthViewModel {
                 isRestricted: nil
             )
         }
-        let statesByID = await metaDB.bookStates(for: allSeriesIDs)
+        let statesByID = await metaDB.readingHistoryStore.bookStates(for: allSeriesIDs)
         let duplicateLoserIDs = await library.duplicateLoserBookIDs()
         let finishedIDs = await metaDB.effectiveCollectionBookIDs(collectionID: SystemCollectionID.finished)
         let groups = buildSeriesGroups(
@@ -670,9 +670,9 @@ extension LibraryHealthViewModel {
         Task {
             do {
                 if item.isDismissed {
-                    try await metaDB.undismissMaintenanceItem(kind: Self.dismissalKindWIP, targetKey: key)
+                    try await metaDB.maintenanceStore.undismissMaintenanceItem(kind: Self.dismissalKindWIP, targetKey: key)
                 } else {
-                    try await metaDB.dismissMaintenanceItem(kind: Self.dismissalKindWIP, targetKey: key)
+                    try await metaDB.maintenanceStore.dismissMaintenanceItem(kind: Self.dismissalKindWIP, targetKey: key)
                 }
                 if let idx = staleWIPs.firstIndex(where: { $0.calibreID == item.calibreID }) {
                     staleWIPs[idx].isDismissed.toggle()
@@ -688,9 +688,9 @@ extension LibraryHealthViewModel {
         Task {
             do {
                 if item.isDismissed {
-                    try await metaDB.undismissMaintenanceItem(kind: Self.dismissalKindSequel, targetKey: item.seriesKey)
+                    try await metaDB.maintenanceStore.undismissMaintenanceItem(kind: Self.dismissalKindSequel, targetKey: item.seriesKey)
                 } else {
-                    try await metaDB.dismissMaintenanceItem(kind: Self.dismissalKindSequel, targetKey: item.seriesKey)
+                    try await metaDB.maintenanceStore.dismissMaintenanceItem(kind: Self.dismissalKindSequel, targetKey: item.seriesKey)
                 }
                 if let idx = sequelCheckItems.firstIndex(where: { $0.seriesKey == item.seriesKey }) {
                     sequelCheckItems[idx].isDismissed.toggle()

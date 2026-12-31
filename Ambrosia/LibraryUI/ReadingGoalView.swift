@@ -778,8 +778,8 @@ struct ReadingGoalView: View {
 
     func loadData() async {
         guard let metaDB = session.metaDB else { return }
-        let goal = await metaDB.currentReadingGoal()
-        let history = (try? await metaDB.recentReadingHistory(limit: 5000)) ?? []
+        let goal = await metaDB.readingHistoryStore.currentReadingGoal()
+        let history = (try? await metaDB.readingHistoryStore.recentReadingHistory(limit: 5000)) ?? []
 
         let uniqueBookIDs = Array(Set(history.map(\.calibreID)))
         var titles: [Int: String] = [:]
@@ -791,7 +791,7 @@ struct ReadingGoalView: View {
         }
 
         let (startDate, endDate) = resolveHorizonDates(insightsHorizon)
-        let newInsights = (try? await metaDB.readingStatsInsights(start: startDate, end: endDate)) ?? ReadingStatsInsights()
+        let newInsights = (try? await metaDB.readingHistoryStore.readingStatsInsights(start: startDate, end: endDate)) ?? ReadingStatsInsights()
 
         await MainActor.run {
             self.activeGoal = goal
@@ -817,7 +817,7 @@ struct ReadingGoalView: View {
             bySettingHour: 23, minute: 59, second: 59, of: goal.periodEnd
         ) ?? goal.periodEnd
 
-        let count = (try? await metaDB.completedBooksCount(start: start, end: end)) ?? 0
+        let count = (try? await metaDB.readingHistoryStore.completedBooksCount(start: start, end: end)) ?? 0
         await MainActor.run {
             self.historyReadCount = count
         }

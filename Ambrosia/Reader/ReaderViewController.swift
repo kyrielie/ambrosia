@@ -692,113 +692,95 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
         url: URL?,
         allowedBaseURLs: [URL]
     ) -> Bool {
-        guard type == .other else { return false }
-        guard let url else { return true }
-        if url.scheme?.lowercased() == "about" { return true }
-        guard url.isFileURL else { return false }
-        let targetPath = url.standardizedFileURL.path
-        return allowedBaseURLs.contains { base in
-            let basePath = base.standardizedFileURL.path
-            return targetPath == basePath || targetPath.hasPrefix(basePath + "/")
-        }
+        ReaderWebViewBridge.isAllowedNonLinkNavigation(
+            type: type,
+            url: url,
+            allowedBaseURLs: allowedBaseURLs
+        )
     }
 
-    func webView(_ webView: WKWebView,
-                 decidePolicyFor navigationAction: WKNavigationAction,
-                 decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
-        guard navigationAction.navigationType == .linkActivated else {
-            let allowed = Self.isAllowedNonLinkNavigation(
-                type: navigationAction.navigationType,
-                url: navigationAction.request.url,
-                allowedBaseURLs: workImageBaseURLs
-            )
-            decisionHandler(allowed ? .allow : .cancel)
-            return
-        }
-
-        guard ReaderPreferences.shared.allowReaderLinkClicks,
-              let url = navigationAction.request.url else {
-            decisionHandler(.cancel)
-            return
-        }
-
-        if url.scheme == "about" {
-            decisionHandler(.allow)
-            return
-        }
-
-        if url.scheme == "file" {
-            // In-book links (a "Table of Contents" chapter linking to other
-            // chapters, footnote/endnote cross-references, etc.) resolve
-            // relative to `baseURL`, which is the active work's own entry in
-            // `workImageBaseURLs` — the temp directory extracted images live
-            // in, NOT the spine XHTML (spine content is read straight out of
-            // the EPUB zip archive and never written to disk as standalone
-            // files). Letting WKWebView
-            // navigate to that resolved file:// URL directly always fails,
-            // since the target chapter file doesn't exist there. Resolve the
-            // link against the known spine instead and route it through the
-            // normal spine-loading pipeline. Anything that isn't a
-            // recognisable spine link (a genuine broken/missing file
-            // reference) is cancelled rather than allowed to navigate to a
-            // guaranteed-dead file:// URL.
-            navigateToInternalLink(url)
-            decisionHandler(.cancel)
-            return
-        }
-
-        let scheme = url.scheme?.lowercased() ?? ""
-        if scheme == "http" || scheme == "https" {
-            let forceExternal = navigationAction.modifierFlags.contains(.option)
-            if !forceExternal, AO3LinkParser.parse(url) != nil {
-                let currentID = activeCalibreID
-                let openInPlace = onRequestOpenLocalBook
-                let routeAO3 = hostContext.routeAO3Link
+    private func makeWebViewBridgeCallbacks() -> ReaderWebViewBridgeCallbacks {
+        ReaderWebViewBridgeCallbacks(
+            isTornDown: { [weak self] in self?.isTornDown ?? true },
+            onDidFinish: {},
+            onNavigateInternalLink: { [weak self] url in self?.navigateToInternalLink(url) },
+            onRouteAO3Link: { [weak self] url in
+                guard let self else { return }
+                let currentID = self.activeCalibreID
+                let openInPlace = self.onRequestOpenLocalBook
+                let routeAO3 = self.hostContext.routeAO3Link
                 Task { @MainActor in
                     await routeAO3(url, currentID, openInPlace)
                 }
-                decisionHandler(.cancel)
-                return
-            }
-            NSWorkspace.shared.open(url)
-            decisionHandler(.cancel)
-            return
-        }
-
-        if scheme == "ambrosia" {
-            let host = url.host?.lowercased() ?? ""
-            let firstSegment = url.pathComponents.dropFirst().first
-            if host == "book", let rawID = firstSegment, let targetID = Int(rawID),
-               let calibre = hostContext.library {
-                let openInPlace = onRequestOpenLocalBook
-                let openBookWindow = hostContext.openBookWindow
+            },
+            onOpenAmbrosiaBookID: { [weak self] targetID in
+                guard let self, let calibre = self.hostContext.library else { return }
+                let openInPlace = self.onRequestOpenLocalBook
+                let openBookWindow = self.hostContext.openBookWindow
                 Task { @MainActor in
                     guard let book = await calibre.books(
-                            ids: [targetID],
-                            offset: 0,
-                            limit: 1,
-                            sort: .title,
-                            ascending: true,
-                            context: "series-inline-nav"
-                          ).first else { return }
+                        ids: [targetID],
+                        offset: 0,
+                        limit: 1,
+                        sort: .title,
+                        ascending: true,
+                        context: "series-inline-nav"
+                    ).first else { return }
                     if let openInPlace {
                         openInPlace(book)
                     } else {
                         openBookWindow(book)
                     }
                 }
+            },
+            onPositionUpdate: { [weak self] col, total, spineIndex, fraction, percent in
+                guard let self else { return }
+                if let col, let total {
+                    self.currentColumn = col
+                    self.totalColumns = total
+                }
+                if let spineIndex, let fraction {
+                    self.applySpineProgress(globalIndex: spineIndex, fraction: fraction, totalPercent: percent)
+                } else if let fraction {
+                    let wholeBookPercent = self.estimatedWholeBookPercent(globalIndex: self.currentSpineIndex, fraction: fraction)
+                    self.applySpineProgress(globalIndex: self.currentSpineIndex, fraction: fraction, totalPercent: wholeBookPercent)
+                } else if let percent {
+                    let cid = self.activeCalibreID
+                    var st = self.bookState(for: cid)
+                    let clamped = min(max(percent, 0), 1)
+                    st.lastScrollOffset = clamped
+                    st.totalReadPercent = clamped
+                    self.bookStates[cid] = st
+                }
+                self.onReadingProgressChanged?()
+            },
+            onNextSpineItem: { [weak self] in self?.loadNextSpineItem() },
+            onPrevSpineItem: { [weak self] in self?.loadPreviousSpineItem() },
+            onHighlightAdded: { [weak self] annotation, cursorX, cursorY in
+                guard let self else { return }
+                self.pendingAnnotation = annotation
+                self.pendingCursorX = cursorX > 0 ? cursorX : self.webView.bounds.midX
+                self.pendingCursorY = cursorY > 0 ? cursorY : self.webView.bounds.midY
+            },
+            onHighlightTapped: { [weak self] uuid, clientX, clientY in
+                guard let self, let annotation = self.annotations.first(where: { $0.id == uuid }) else { return }
+                Task { @MainActor [weak self] in
+                    self?.presentEditAnnotationPopover(for: annotation, clientX: clientX, clientY: clientY)
+                }
             }
-            decisionHandler(.cancel)
-            return
-        }
+        )
+    }
 
-        if scheme == "mailto" {
-            NSWorkspace.shared.open(url)
-            decisionHandler(.cancel)
-            return
-        }
-
-        decisionHandler(.cancel)
+    func webView(_ webView: WKWebView,
+                 decidePolicyFor navigationAction: WKNavigationAction,
+                 decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
+        ReaderWebViewBridge.handlePolicy(
+            for: navigationAction,
+            allowedBaseURLs: workImageBaseURLs,
+            allowLinkClicks: ReaderPreferences.shared.allowReaderLinkClicks,
+            callbacks: makeWebViewBridgeCallbacks(),
+            decisionHandler: decisionHandler
+        )
     }
 
     /// Resolves an in-book file:// link (from a TOC chapter, footnote, etc.)
@@ -879,100 +861,14 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
     }
 
     static func jsStringLiteral(_ value: String) -> String {
-        guard let data = try? JSONSerialization.data(withJSONObject: [value]),
-              let json = String(data: data, encoding: .utf8)
-        else { return "\"\"" }
-        // json is a single-element JSON array like ["the string"] — slicing
-        // off the brackets gives a properly quoted/escaped JS string literal
-        // without hand-rolled escaping.
-        return String(json.dropFirst().dropLast())
+        ReaderWebViewBridge.jsStringLiteral(value)
     }
 
     // MARK: - WKScriptMessageHandler
 
     func userContentController(_ userContentController: WKUserContentController,
                                didReceive message: WKScriptMessage) {
-        switch message.name {
-
-        case "consoleLog":
-            #if DEBUG
-            if let body = message.body as? String {
-                print("[JS] \(body)")
-            }
-            #endif
-
-        case "positionUpdate":
-            guard let body = message.body as? String,
-                  let data = body.data(using: .utf8),
-                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-            else { return }
-
-            if let col = json["column"] as? Int, let total = json["totalColumns"] as? Int {
-                self.currentColumn = col
-                self.totalColumns = max(1, total)
-            }
-
-            // Scroll mode posts spineIndex/fraction plus a whole-book "percent".
-            // Paginated mode posts spine-local "fraction", so convert to an
-            // equal-weight whole-book estimate rather than overwriting totalReadPercent
-            // with chapter-local progress.
-            if json["spineIndex"] != nil, let fraction = Self.double(from: json["fraction"]) {
-                if let globalSpineIndex = json["spineIndex"] as? Int {
-                    applySpineProgress(globalIndex: globalSpineIndex, fraction: fraction, totalPercent: Self.double(from: json["percent"]))
-                }
-            } else if let fraction = Self.double(from: json["fraction"]) {
-                let wholeBookPercent = estimatedWholeBookPercent(globalIndex: currentSpineIndex, fraction: fraction)
-                applySpineProgress(globalIndex: currentSpineIndex, fraction: fraction, totalPercent: wholeBookPercent)
-            } else if let percent = Self.double(from: json["percent"]) {
-                let cid = activeCalibreID
-                var st = bookState(for: cid)
-                let clamped = min(max(percent, 0), 1)
-                st.lastScrollOffset = clamped
-                st.totalReadPercent = clamped
-                bookStates[cid] = st
-            }
-
-            self.onReadingProgressChanged?()
-
-        case "pageAction":
-            guard let body = message.body as? String else { return }
-            // JS ambrosiaNextPage/PrevPage posts JSON only when crossing spine boundaries.
-            if let data = body.data(using: .utf8),
-               let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let action = dict["action"] as? String {
-                switch action {
-                case "nextSpineItem": loadNextSpineItem()
-                case "prevSpineItem": loadPreviousSpineItem()
-                default: break
-                }
-            }
-
-        case "highlightAdded":
-            if let annotation = HighlightBridge.decodeAnnotation(from: message) {
-                pendingAnnotation = annotation
-                if let body = message.body as? String,
-                   let data = body.data(using: .utf8),
-                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                    let cursorX    = Self.cgFloat(from: json["cursorX"])
-                    let cursorY = Self.cgFloat(from: json["cursorY"])
-                    pendingCursorX    = cursorX > 0 ? cursorX : webView.bounds.midX
-                    pendingCursorY = cursorY > 0 ? cursorY : webView.bounds.midY
-                }
-            }
-
-        case "highlightTapped":
-            guard let tap = HighlightBridge.decodeTap(from: message) else { return }
-            let idWithDashes = tap.id.inserting(dashes: true)
-            guard let uuid = UUID(uuidString: idWithDashes),
-                  let annotation = annotations.first(where: { $0.id == uuid })
-            else { return }
-            Task { @MainActor [weak self] in
-                self?.presentEditAnnotationPopover(for: annotation, clientX: tap.locationX, clientY: tap.locationY)
-            }
-
-        default:
-            break
-        }
+        ReaderWebViewBridge.handleScriptMessage(message, callbacks: makeWebViewBridgeCallbacks())
     }
 
     // MARK: - Keyboard events

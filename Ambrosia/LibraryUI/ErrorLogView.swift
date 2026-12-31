@@ -138,7 +138,7 @@ struct ErrorLogView: View {
         }
         isLoading = true
         do {
-            entries = try await metaDB.recentErrors(limit: 500)
+            entries = try await metaDB.maintenanceStore.recentErrors(limit: 500)
             errorMessage = nil
         } catch {
             errorMessage = error.localizedDescription
@@ -170,7 +170,7 @@ struct ErrorLogView: View {
     private func clear() async {
         guard let metaDB = session.metaDB else { return }
         do {
-            try await metaDB.clearErrorLog()
+            try await metaDB.maintenanceStore.clearErrorLog()
             entries = []
         } catch {
             errorMessage = error.localizedDescription

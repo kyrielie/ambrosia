@@ -486,7 +486,7 @@ extension ReaderViewController {
         let workIDs = target.workIDs
         Task {
             if let metaDB = await MainActor.run(body: { self.hostContext.metaDB }) {
-                let fetched = await metaDB.bookStates(for: workIDs)
+                let fetched = await metaDB.readingHistoryStore.bookStates(for: workIDs)
                 await MainActor.run {
                     for (cid, st) in fetched where self.bookStates[cid] == nil {
                         self.bookStates[cid] = st

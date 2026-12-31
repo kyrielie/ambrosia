@@ -95,9 +95,30 @@ final class EmailLibraryViewController: NSViewController {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
+    override func viewDidAppear() {
+        super.viewDidAppear()
+        toolbarState.listCommandHandler = { [weak self] command in
+            self?.handleListCommand(command)
+        }
+    }
+
     override func viewWillDisappear() {
         super.viewWillDisappear()
         toolbarState.isEmailReaderSidebarVisible = false
+        toolbarState.listCommandHandler = nil
+    }
+
+    func handleListCommand(_ command: LibraryListCommand) {
+        let selected = sidebarVC.currentSelectedItems
+        let anchor = sidebarVC.selectionAnchor
+        LibraryCommandHandler.handle(
+            command,
+            selected: selected,
+            displayController: displayController,
+            presentCollectionPicker: { [weak self] calibreIDs, _ in
+                self?.showCollectionPicker(for: calibreIDs, relativeTo: anchor.rect, of: anchor.view)
+            }
+        )
     }
 
     // MARK: - Lifecycle

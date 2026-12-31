@@ -69,6 +69,11 @@ final class LibrarySession {
 
     /// Typed collection operations for the active library.
     var collectionStore: CollectionStore?
+    var annotationStore: AnnotationStore? { metaDB?.annotationStore }
+    var ao3MetadataStore: AO3MetadataStore? { metaDB?.ao3MetadataStore }
+    var readingHistoryStore: ReadingHistoryStore? { metaDB?.readingHistoryStore }
+    var visibilityRuleStore: VisibilityRuleStore? { metaDB?.visibilityRuleStore }
+    var maintenanceStore: LibraryMaintenanceStore? { metaDB?.maintenanceStore }
 
     // §4: Local RSS feed server. nil when disabled in Preferences (off by default).
     let feedServerController = FeedServerLifecycleController()

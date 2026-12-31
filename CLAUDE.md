@@ -102,6 +102,7 @@ Ambrosia follows a 5-layer unidirectional architecture: App Shell (`Ambrosia/App
 - Keep pure math, formatting, and non-UI engines in `Modules/AmbrosiaShared` so they run hostless in `AmbrosiaLogicTests`.
 - `.swiftlint.yml` enforces `file_length` and `type_body_length` at `warning: 1200` / `error: 1500` with zero `file_length`/`type_body_length` disables across production code. `scripts/check-architecture.sh` (invoked by `test.sh`) enforces these boundary rules automatically.
 - Keep List mode (`LibraryRootView`) and Email/Split mode (`EmailLibraryViewController` + `EmailSidebarViewController`) at full feature parity by adding new row actions, context menu items, and keyboard commands once in `LibraryDisplayController+RowActions.swift`, `LibraryContextMenuBuilder.swift`, and `LibraryCommandHandler.swift` instead of duplicating logic per mode.
+- Keep WebKit navigation/message handling, scroll HTML assembly, cosmetic CSS updates, and floating panel layout inside `ReaderWebViewBridge`, `ReaderDocumentLoader`, `ReaderStyleInjector`, and `ReaderPanelCoordinator` instead of growing `ReaderViewController`. Prefer typed per-domain store files under `Ambrosia/Database/Stores/` (`AnnotationStore`, `AO3MetadataStore`, `ReadingHistoryStore`, `VisibilityRuleStore`, `LibraryMaintenanceStore`) over raw `metaDB` calls in `LibraryUI/`.
 
 ## Local-only files
 

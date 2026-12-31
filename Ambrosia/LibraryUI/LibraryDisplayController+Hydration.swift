@@ -27,7 +27,7 @@ extension LibraryDisplayController {
             let rebuildSignpost = LaunchSignposts.begin("page.rebuildMetadata")
             defer { LaunchSignposts.end("page.rebuildMetadata", rebuildSignpost) }
 
-            async let pageMetadataTask = metaDB.ao3Metadata(for: pageIDs)
+            async let pageMetadataTask = metaDB.ao3MetadataStore.ao3Metadata(for: pageIDs)
             async let pageDiagnosticsTask = metaDB.ao3ExtractionDiagnostics(for: pageIDs)
             async let entriesTask = metaDB.seriesEntries(for: pageIDs)
             async let singletonWarningsTask = metaDB.singletonNonLeadingSeriesEntries(for: pageIDs)
@@ -68,7 +68,7 @@ extension LibraryDisplayController {
                 let allIDs = Array(Set(allEntries.map(\.calibreID)))
 
                 async let allBooksTask = library.booksForIDs(allIDs)
-                async let seriesMetadataTask = metaDB.ao3Metadata(for: allIDs)
+                async let seriesMetadataTask = metaDB.ao3MetadataStore.ao3Metadata(for: allIDs)
                 async let seriesDiagnosticsTask = metaDB.ao3ExtractionDiagnostics(for: allIDs)
                 async let fallbackWordCountsTask = library.fallbackWordCounts(ids: allIDs)
 
@@ -215,7 +215,7 @@ extension LibraryDisplayController {
         let ids = Array(idSet)
         guard !ids.isEmpty else { return }
         bookStatesTask = Task {
-            let states = await metaDB.bookStates(for: ids)
+            let states = await metaDB.readingHistoryStore.bookStates(for: ids)
             guard !Task.isCancelled else { return }
             self.bookStates = states
         }

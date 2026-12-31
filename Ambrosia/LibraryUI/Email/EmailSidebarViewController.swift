@@ -448,10 +448,22 @@ final class EmailSidebarViewController: NSViewController,
         return contextMenuProvider(clicked, selected, tableView, tableView.rect(ofRow: row))
     }
 
-    private func selectedItems(fallbackRow row: Int) -> [LibraryItem] {
-        let selected = tableView.selectedRowIndexes.compactMap { idx in
+    /// Currently selected rows in the email sidebar for shared keyboard commands.
+    var currentSelectedItems: [LibraryItem] {
+        tableView.selectedRowIndexes.compactMap { idx in
             idx >= 0 && idx < items.count ? items[idx] : nil
         }
+    }
+
+    /// Table view and rect for anchoring popovers triggered by keyboard commands.
+    var selectionAnchor: (view: NSView, rect: NSRect) {
+        let row = tableView.selectedRow >= 0 ? tableView.selectedRow : 0
+        let rect = row < items.count ? tableView.rect(ofRow: row) : tableView.bounds
+        return (tableView, rect)
+    }
+
+    private func selectedItems(fallbackRow row: Int) -> [LibraryItem] {
+        let selected = currentSelectedItems
         return selected.isEmpty ? [items[row]] : selected
     }
 
