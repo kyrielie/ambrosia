@@ -161,7 +161,7 @@ extension ReaderViewController {
             }
             var parser = EPUBParser(epubURL: epubURL)
             try parser.parse()
-            parser.ao3Record = primaryAO3Record
+            parser.ao3Record = primaryAO3Record?.toEPUBWorkMetadata()
             parser.seriesNavigation = await resolveSeriesNavigation(for: book.id)
             let imgBase = try EPUBParser.extractImages(from: epubURL, calibreID: book.id)
             return LoadedWorks(parsers: [parser], imageBaseURLs: [imgBase], ao3Records: [primaryAO3Record], workIDs: [book.id])
@@ -200,7 +200,7 @@ extension ReaderViewController {
                         }
                         var parser = EPUBParser(epubURL: epubURL)
                         try parser.parse()
-                        parser.ao3Record = record
+                        parser.ao3Record = record?.toEPUBWorkMetadata()
                         let imageBase = try EPUBParser.extractImages(from: epubURL, calibreID: work.id)
                         return LoadedSeriesWork(index: idx, parser: parser, imageBase: imageBase, record: record)
                     }

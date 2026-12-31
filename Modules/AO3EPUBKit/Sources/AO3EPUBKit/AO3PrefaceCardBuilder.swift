@@ -2,12 +2,12 @@
 import Foundation
 @preconcurrency import SwiftSoup
 
-/// Synthesizes canonical AO3-style `#preface` HTML cards from `AO3MetadataRecord`
+/// Synthesizes canonical AO3-style `#preface` HTML cards from `EPUBWorkMetadata`
 /// so non-AO3 generated EPUBs (FanFicFare, FicLab, FicHub, Nectar, Calibre) render
 /// identically to native AO3 EPUBs in the reader, with clickable AO3 tag links.
-enum AO3PrefaceCardBuilder {
+public enum AO3PrefaceCardBuilder {
 
-    static func isRecognizedNonAO3Frontmatter(in doc: Document) -> Bool {
+    public static func isRecognizedNonAO3Frontmatter(in doc: Document) -> Bool {
         let selectors = [
             "body.fff_titlepage",
             "table.fff_table",
@@ -24,8 +24,8 @@ enum AO3PrefaceCardBuilder {
         }
     }
 
-    static func buildPrefaceHTML(
-        record: AO3MetadataRecord,
+    public static func buildPrefaceHTML(
+        record: EPUBWorkMetadata,
         title: String?,
         summaryHTML: String? = nil,
         seriesNavigation: [AO3SeriesNavigationEntry] = []
@@ -116,7 +116,7 @@ enum AO3PrefaceCardBuilder {
         return "<dt\(cls)>\(xmlEscape(label)):</dt><dd\(cls)>\(links)</dd>"
     }
 
-    private static func buildBylineHTML(authors: [AO3AuthorEntry]) -> String {
+    private static func buildBylineHTML(authors: [EPUBAuthorEntry]) -> String {
         authors.map { author -> String in
             let display = author.pseud ?? author.username
             let escapedDisplay = xmlEscape(display)
@@ -132,7 +132,7 @@ enum AO3PrefaceCardBuilder {
         }.joined(separator: ", ")
     }
 
-    private static func buildStatsText(from record: AO3MetadataRecord) -> String {
+    private static func buildStatsText(from record: EPUBWorkMetadata) -> String {
         var items: [String] = []
         if let published = record.publishedDate, !published.isEmpty {
             items.append("Published: \(published)")
@@ -153,14 +153,17 @@ enum AO3PrefaceCardBuilder {
 
     /// Renders per-series inline navigation rows (`Previous` / `Part N of Series` / `Next`)
     /// shared by both the AO3 Preface Card and the end-of-work Endmatter section.
-    static func buildSeriesNavigationHTML(entries: [AO3SeriesNavigationEntry]) -> String {
+    public static func buildSeriesNavigationHTML(
+        entries: [AO3SeriesNavigationEntry],
+        bookLinkBuilder: (AO3SeriesAdjacentWork) -> String = { "ambrosia://book/\($0.calibreID)" }
+    ) -> String {
         guard !entries.isEmpty else { return "" }
         let rows = entries.map { entry -> String in
             var segments: [String] = []
             if let prev = entry.previousWork {
                 let prevTitle = xmlEscape(prev.title)
                 segments.append(
-                    "<a class=\"ao3-series-nav-link\" href=\"ambrosia://book/\(prev.calibreID)\" "
+                    "<a class=\"ao3-series-nav-link\" href=\"\(xmlEscape(bookLinkBuilder(prev)))\" "
                     + "title=\"\(prevTitle)\">&larr; Previous (Part \(prev.partIndex))</a>"
                 )
             }
@@ -176,7 +179,7 @@ enum AO3PrefaceCardBuilder {
             if let next = entry.nextWork {
                 let nextTitle = xmlEscape(next.title)
                 segments.append(
-                    "<a class=\"ao3-series-nav-link\" href=\"ambrosia://book/\(next.calibreID)\" "
+                    "<a class=\"ao3-series-nav-link\" href=\"\(xmlEscape(bookLinkBuilder(next)))\" "
                     + "title=\"\(nextTitle)\">Next (Part \(next.partIndex)) &rarr;</a>"
                 )
             }

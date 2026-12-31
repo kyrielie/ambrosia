@@ -116,7 +116,7 @@ enum BookInfoPresenter {
             defer { inFlightTask = nil }
             guard let window, !Task.isCancelled else { return }
             let metaDB = session?.metaDB
-            let fetchedAO3 = (try? await metaDB?.ao3Metadata(for: [book.id]))?[book.id]
+            let fetchedAO3 = (try? await metaDB?.ao3MetadataStore.ao3Metadata(for: [book.id]))?[book.id]
             guard !Task.isCancelled, window.attachedSheet == nil else { return }
             let infoVC = BookInfoViewController(
                 book: book,

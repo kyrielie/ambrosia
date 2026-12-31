@@ -57,21 +57,7 @@ enum PreferredReaderOption: String, CaseIterable, Identifiable {
 
 // MARK: - AO3WorkLayoutOrder
 
-/// The order in which AO3 metadata (tags/preface), title, author, and summary/notes are presented.
-enum AO3WorkLayoutOrder: String, CaseIterable, Identifiable {
-    case ao3Web
-    case titleFirst
-    case ao3EPUB
-
-    var id: String { rawValue }
-    var label: String {
-        switch self {
-        case .ao3Web: return "Tags Before Title (AO3 Web Order)"
-        case .titleFirst: return "Title First (Title, Tags, Summary)"
-        case .ao3EPUB: return "AO3 EPUB Order (Title, Link, Tags, Title)"
-        }
-    }
-}
+// AO3WorkLayoutOrder is defined in AO3EPUBKit (re-exported via EPUBKitExports.swift).
 
 // MARK: - ThemeTextAlignment
 

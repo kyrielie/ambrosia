@@ -204,6 +204,8 @@ targets:
         product: SQLite
       - package: ZIPFoundation
         product: ZIPFoundation
+      - package: SwiftSoup
+        product: SwiftSoup
     settings:
       base:
         ARCHS: [arm64, x86_64]

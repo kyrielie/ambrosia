@@ -2,7 +2,7 @@
 import Foundation
 
 /// Parsed destination for an Archive of Our Own URL.
-enum AO3LinkDestination: Equatable, Sendable {
+public enum AO3LinkDestination: Equatable, Sendable {
     case work(id: String, chapterID: String?)
     case series(id: String)
     case tag(name: String)
@@ -11,9 +11,9 @@ enum AO3LinkDestination: Equatable, Sendable {
 }
 
 /// Centralized AO3 URL parser and tag-URL encoder modeled on Nectar's `AO3Link`.
-enum AO3LinkParser {
+public enum AO3LinkParser {
 
-    static let recognizedHosts: Set<String> = [
+    public static let recognizedHosts: Set<String> = [
         "archiveofourown.org",
         "www.archiveofourown.org",
         "download.archiveofourown.org",
@@ -34,11 +34,11 @@ enum AO3LinkParser {
         "208.85.241.157"
     ]
 
-    static func isAO3Host(_ host: String) -> Bool {
+    public static func isAO3Host(_ host: String) -> Bool {
         recognizedHosts.contains(host.lowercased())
     }
 
-    static func isAO3URL(_ url: URL) -> Bool {
+    public static func isAO3URL(_ url: URL) -> Bool {
         guard let host = url.host else { return false }
         return isAO3Host(host)
     }
@@ -46,7 +46,7 @@ enum AO3LinkParser {
     /// Parses an AO3 URL into an in-app routable destination.
     /// Returns `nil` for non-AO3 hosts, explicit comment links (`#comments` / `show_comments=true`),
     /// or unrecognized AO3 paths.
-    static func parse(_ url: URL) -> AO3LinkDestination? {
+    public static func parse(_ url: URL) -> AO3LinkDestination? {
         guard let scheme = url.scheme?.lowercased(),
               scheme == "http" || scheme == "https",
               let host = url.host,
@@ -127,7 +127,7 @@ enum AO3LinkParser {
     }
 
     /// Encodes a canonical AO3 tag name into its standard AO3 tag works URL.
-    static func tagURL(for tag: String) -> URL? {
+    public static func tagURL(for tag: String) -> URL? {
         let trimmed = tag.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         var encoded = trimmed.replacingOccurrences(of: "/", with: "*s*")
@@ -139,13 +139,13 @@ enum AO3LinkParser {
         return URL(string: "https://archiveofourown.org/tags/\(percentEncoded)/works")
     }
 
-    static func collectionURL(for collection: String) -> URL? {
+    public static func collectionURL(for collection: String) -> URL? {
         let percentEncoded = collection.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? collection
         return URL(string: "https://archiveofourown.org/collections/\(percentEncoded)")
     }
 
     /// Decodes AO3's path escaping (`*s*`, `*a*`, `*d*`, `*q*`, `*h*`) and percent-encoding.
-    static func decodeAO3TagSegment(_ segment: String) -> String {
+    public static func decodeAO3TagSegment(_ segment: String) -> String {
         let percentDecoded = segment.removingPercentEncoding ?? segment
         return percentDecoded
             .replacingOccurrences(of: "*s*", with: "/")
@@ -156,7 +156,7 @@ enum AO3LinkParser {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    static func workURL(id: String, chapterID: String? = nil) -> URL? {
+    public static func workURL(id: String, chapterID: String? = nil) -> URL? {
         guard let cleanID = leadingASCIIID(id) else { return nil }
         if let chapterID, let cleanChapter = leadingASCIIID(chapterID) {
             return URL(string: "https://archiveofourown.org/works/\(cleanID)/chapters/\(cleanChapter)")
@@ -164,16 +164,16 @@ enum AO3LinkParser {
         return URL(string: "https://archiveofourown.org/works/\(cleanID)")
     }
 
-    static func workURLString(id: String, chapterID: String? = nil) -> String? {
+    public static func workURLString(id: String, chapterID: String? = nil) -> String? {
         workURL(id: id, chapterID: chapterID)?.absoluteString
     }
 
-    static func seriesURL(id: String) -> URL? {
+    public static func seriesURL(id: String) -> URL? {
         guard let cleanID = leadingASCIIID(id) else { return nil }
         return URL(string: "https://archiveofourown.org/series/\(cleanID)")
     }
 
-    static func seriesURLString(id: String) -> String? {
+    public static func seriesURLString(id: String) -> String? {
         seriesURL(id: id)?.absoluteString
     }
 
@@ -181,7 +181,7 @@ enum AO3LinkParser {
     /// Returns `nil` when the work matches `currentCalibreID` (so "Read on AO3"
     /// on the currently open work passes through to the external browser) or
     /// when no local copy exists. Prefers non-duplicate-loser IDs deterministically.
-    static func preferredLocalCalibreID(
+    public static func preferredLocalCalibreID(
         forWorkID workID: String,
         currentCalibreID: Int?,
         workIDMap: [Int: String],

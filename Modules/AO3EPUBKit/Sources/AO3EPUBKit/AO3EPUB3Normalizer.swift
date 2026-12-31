@@ -7,15 +7,16 @@ import ZIPFoundation
 /// into standards-compliant EPUB 3.0 containers adhering to the `epub-otwarchive` spec.
 /// Credit: Based on research and templates by Timothy Cyrus (tcyrus, https://archiveofourown.org/works/89438831)
 /// and Nectar's EPUB 3.3 generation engine.
-enum AO3EPUB3Normalizer {
+public enum AO3EPUB3Normalizer {
+    private static let exportLogger = Logger(subsystem: "com.kyrielie.ambrosia", category: "AO3EPUB3Normalizer")
 
-    enum NormalizerError: LocalizedError {
+    public enum NormalizerError: LocalizedError {
         case sourceArchiveUnreadable
         case destinationArchiveCreationFailed
         case missingContent
         case packagingFailed(String)
 
-        var errorDescription: String? {
+        public var errorDescription: String? {
             switch self {
             case .sourceArchiveUnreadable:
                 return "Failed to open and read the source EPUB archive."
@@ -30,10 +31,10 @@ enum AO3EPUB3Normalizer {
     }
 
     /// Normalizes a source EPUB into a clean EPUB 3 container at the destination path.
-    static func normalize( // swiftlint:disable:this function_body_length cyclomatic_complexity
+    public static func normalize( // swiftlint:disable:this function_body_length cyclomatic_complexity
         sourceEPUB: URL,
         destinationEPUB: URL,
-        metadata: AO3MetadataRecord?,
+        metadata: EPUBWorkMetadata?,
         bookTitle: String? = nil,
         authors: [String] = [],
         targetSeries: (name: String, index: Int)? = nil
@@ -49,19 +50,19 @@ enum AO3EPUB3Normalizer {
 
         let title = metadata.flatMap { record in
             record.storyURL != nil ? bookTitle : nil
-        } ?? parser.title.nilIfEmpty ?? bookTitle ?? "Untitled Work"
+        } ?? (parser.title.isEmpty ? nil : parser.title) ?? bookTitle ?? "Untitled Work"
 
-        let authorEntries: [AO3AuthorEntry] = {
+        let authorEntries: [EPUBAuthorEntry] = {
             if let metaAuthors = metadata?.authors, !metaAuthors.isEmpty {
                 return metaAuthors
             }
             if !authors.isEmpty {
-                return authors.map { AO3AuthorEntry(username: $0, pseud: nil, profileURL: nil, source: .calibre) }
+                return authors.map { EPUBAuthorEntry(username: $0) }
             }
             if !parser.opfCreators.isEmpty {
-                return parser.opfCreators.map { AO3AuthorEntry(username: $0, pseud: nil, profileURL: nil, source: .opfCreator) }
+                return parser.opfCreators.map { EPUBAuthorEntry(username: $0) }
             }
-            return [AO3AuthorEntry(username: "Anonymous", pseud: nil, profileURL: nil, source: .calibre)]
+            return [EPUBAuthorEntry(username: "Anonymous")]
         }()
 
         let language = metadata?.language ?? "en"
@@ -334,9 +335,10 @@ enum AO3EPUB3Normalizer {
         }
         let imprintData = hasImprint ? Data(AO3EPUB3Builder.buildImprint(
             title: title,
-            authors: authorEntries,
-            metadata: metadata,
-            language: language
+            epubAuthors: authorEntries,
+            workMetadata: metadata,
+            language: language,
+            tagURL: { AO3LinkParser.tagURL(for: $0) }
         ).utf8) : nil
         let tocData = Data(AO3EPUB3Builder.buildTOC(
             title: title,
@@ -367,8 +369,8 @@ enum AO3EPUB3Normalizer {
         let opfData = Data(AO3EPUB3Builder.buildPackageOPF(options: AO3EPUB3Builder.PackageOPFOptions(
             title: title,
             workID: metadata?.workID,
-            authors: authorEntries,
-            metadata: metadata,
+            epubAuthors: authorEntries,
+            workMetadata: metadata,
             language: language,
             chapters: chapters,
             hasImprint: hasImprint,
@@ -477,7 +479,7 @@ enum AO3EPUB3Normalizer {
         return noImports
     }
 
-    static func stripCSSImportRules(from css: String) -> String {
+    public static func stripCSSImportRules(from css: String) -> String {
         let withoutComments = css.replacingOccurrences(
             of: #"/\*[\s\S]*?\*/"#,
             with: "",
@@ -490,7 +492,7 @@ enum AO3EPUB3Normalizer {
         )
     }
 
-    static func sanitizeEPUBDOM(_ root: Element) {
+    public static func sanitizeEPUBDOM(_ root: Element) {
         _ = try? root.select("script, iframe, object, embed, form, input, button, base, meta, style, link, svg, math, textarea, select").remove()
 
         if let allElements = try? root.getAllElements() {
@@ -550,7 +552,7 @@ enum AO3EPUB3Normalizer {
         }
     }
 
-    static func isAllowedRasterDataImageURI(_ value: String) -> Bool {
+    public static func isAllowedRasterDataImageURI(_ value: String) -> Bool {
         let lower = value.lowercased()
         return lower.hasPrefix("data:image/png;base64,")
             || lower.hasPrefix("data:image/jpeg;base64,")
@@ -560,7 +562,7 @@ enum AO3EPUB3Normalizer {
             || lower.hasPrefix("data:image/avif;base64,")
     }
 
-    static func extractedURLScheme(from value: String) -> String? {
+    public static func extractedURLScheme(from value: String) -> String? {
         let cleaned = value.unicodeScalars.filter {
             !CharacterSet.controlCharacters.contains($0) && !CharacterSet.whitespacesAndNewlines.contains($0)
         }

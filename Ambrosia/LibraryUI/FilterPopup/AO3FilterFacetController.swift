@@ -84,16 +84,16 @@ final class AO3FilterFacetController {
 
         var statusMap: [AO3CompletionStatus: Set<Int>] = [:]
         for status in AO3CompletionStatus.allCases {
-            statusMap[status] = (try? await metaDB.ao3CompletionStatusIDs(status)) ?? []
+            statusMap[status] = (try? await metaDB.ao3MetadataStore.ao3CompletionStatusIDs(status)) ?? []
         }
 
         var collectionMap: [String: Set<Int>] = (try? await collectionStore?.membershipMap()) ?? [:]
         if expression.hasCompleteRules {
             if expression.referencesSeriesOrMergedCollection {
-                collectionMap[SystemCollectionID.seriesOrMergedName] = (try? await metaDB.leadsAtLeastOneSeriesIDs()) ?? []
+                collectionMap[SystemCollectionID.seriesOrMergedName] = (try? await metaDB.ao3MetadataStore.leadsAtLeastOneSeriesIDs()) ?? []
             }
             if expression.referencesFailedExtractionCollection {
-                let failedIDs = Set((try? await metaDB.allAO3Diagnostics(failedOnly: false).map(\.calibreID)) ?? [])
+                let failedIDs = Set((try? await metaDB.ao3MetadataStore.allAO3Diagnostics(failedOnly: false).map(\.calibreID)) ?? [])
                 collectionMap[SystemCollectionID.failedExtractionName] = failedIDs
             }
         }
@@ -104,7 +104,7 @@ final class AO3FilterFacetController {
         let seriesNamesMap: [Int: [String]]
         if expression.groups.flatMap(\.completeRules).contains(where: { $0.field == .series }) {
             let allIDsForSeries = await library.allCalibreIDs()
-            let seriesEntries = (try? await metaDB.seriesEntries(for: allIDsForSeries)) ?? []
+            let seriesEntries = (try? await metaDB.ao3MetadataStore.seriesEntries(for: allIDsForSeries)) ?? []
             seriesNamesMap = Dictionary(grouping: seriesEntries, by: \.calibreID)
                 .mapValues { $0.map(\.seriesName) }
         } else {
@@ -225,14 +225,14 @@ final class AO3FilterFacetController {
                cached.entries.count >= limit {
                 return Array(cached.entries.prefix(limit))
             }
-            let entries = await metaDB.canonicalFacetsUnconstrained(for: field, limit: limit)
+            let entries = await metaDB.facetQueryStore.canonicalFacetsUnconstrained(for: field, limit: limit)
             if let session, session.metaDB === metaDB, session.bookTagsRevision == bookTagsRevision {
                 session.wholeLibraryFacetCache[field] = (visibilityVersion, seedIdentity, bookTagsRevision, entries)
             }
             return entries
         }
         let ids = await scopedIDs(ignoring: field, state: state)
-        return await metaDB.canonicalFacets(for: field, scopedTo: ids, limit: limit)
+        return await metaDB.facetQueryStore.canonicalFacets(for: field, scopedTo: ids, limit: limit)
     }
 
     /// Rating counterpart to `topFacets(for:state:limit:visibilityVersion:)`.
@@ -249,14 +249,14 @@ final class AO3FilterFacetController {
                cached.bookTagsRevision == bookTagsRevision {
                 return cached.entries
             }
-            let entries = await metaDB.topRatingFacetsUnconstrained()
+            let entries = await metaDB.facetQueryStore.topRatingFacetsUnconstrained()
             if let session, session.metaDB === metaDB, session.bookTagsRevision == bookTagsRevision {
                 session.wholeLibraryRatingCache = (visibilityVersion, seedIdentity, bookTagsRevision, entries)
             }
             return entries
         }
         let ids = await scopedIDs(ignoring: nil, state: ratingScopedState)
-        return await metaDB.topRatingFacets(scopedTo: ids)
+        return await metaDB.facetQueryStore.topRatingFacets(scopedTo: ids)
     }
 
     /// Builds a throwaway `FilterExpression` representing every popup field's

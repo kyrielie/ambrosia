@@ -33,6 +33,14 @@ struct ReadingHistoryStore: ReadingHistoryStoring, Sendable {
         await metaDB.currentReadingGoal()
     }
 
+    func saveReadingGoal(targetBooksCount: Int, periodStart: Date, periodEnd: Date) async throws {
+        try await metaDB.saveReadingGoal(targetBooksCount: targetBooksCount, periodStart: periodStart, periodEnd: periodEnd)
+    }
+
+    func deleteReadingGoal(id: Int64) async throws {
+        try await metaDB.deleteReadingGoal(id: id)
+    }
+
     func completedBooksCount(start: Date, end: Date, threshold: Double = 0.98) async throws -> Int {
         try await metaDB.completedBooksCount(start: start, end: end, threshold: threshold)
     }
@@ -43,6 +51,14 @@ struct ReadingHistoryStore: ReadingHistoryStoring, Sendable {
 
     func recentReadingHistory(limit: Int = 200) async throws -> [ReadingHistoryEntry] {
         try await metaDB.recentReadingHistory(limit: limit)
+    }
+
+    func clearReadingHistory() async throws {
+        try await metaDB.clearReadingHistory()
+    }
+
+    func transferBookState(fromLoserID loserID: Int, toWinnerID winnerID: Int) async throws {
+        try await metaDB.transferBookState(fromLoserID: loserID, toWinnerID: winnerID)
     }
 }
 

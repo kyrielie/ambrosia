@@ -59,7 +59,7 @@ final class SearchActivityLog {
             return
         }
         Task {
-            try? await metaDB.recordActivityEvent(
+            try? await metaDB.maintenanceStore.recordActivityEvent(
                 kind: .search,
                 occurredAt: entry.date,
                 calibreID: nil,

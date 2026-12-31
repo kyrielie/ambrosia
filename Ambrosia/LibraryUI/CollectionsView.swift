@@ -132,7 +132,7 @@ struct CollectionsView: View {
                         membership = prevMembership
                         selectedCollectionID = prevSelected
                         renamingID = prevRenaming
-                        _ = try? await session.metaDB?.logError(
+                        _ = try? await session.metaDB?.maintenanceStore.logError(
                             subsystem: "Collections",
                             operation: "deleteCollection",
                             message: error.localizedDescription
@@ -283,7 +283,7 @@ struct CollectionsView: View {
                 do {
                     try await session.collectionStore?.bulkAdd(calibreIDs: ids, to: targetCollectionID)
                 } catch {
-                    _ = try? await session.metaDB?.logError(
+                    _ = try? await session.metaDB?.maintenanceStore.logError(
                         subsystem: "Collections",
                         operation: "handleDrop",
                         message: error.localizedDescription
@@ -642,7 +642,7 @@ struct CollectionsView: View {
         let idsArray = Array(memberIDs)
         async let booksTask = library.booksForIDs(idsArray)
         async let datesTask = session.collectionStore?.memberAddedDates(for: collectionID)
-        let states = await session.metaDB?.bookStates(for: idsArray) ?? [:]
+        let states = await session.metaDB?.readingHistoryStore.bookStates(for: idsArray) ?? [:]
         let (books, dates) = await (booksTask, (try? datesTask) ?? [:])
         let progressMap = states.mapValues { $0.totalReadPercent }
         await MainActor.run {
@@ -703,7 +703,7 @@ struct CollectionsView: View {
                 collections = try await store.collections()
                 membership = try await store.membershipByCollectionID()
             } catch {
-                _ = try? await session.metaDB?.logError(
+                _ = try? await session.metaDB?.maintenanceStore.logError(
                     subsystem: "collections",
                     operation: "reload",
                     message: "Failed to reload collections: \(error.localizedDescription)"

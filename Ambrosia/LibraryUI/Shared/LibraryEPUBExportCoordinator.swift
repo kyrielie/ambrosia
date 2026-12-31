@@ -21,7 +21,7 @@ enum LibraryEPUBExportCoordinator {
         let currentBlockedIDs = ReaderPreferences.shared.hideBlockedBooks
             ? session.cachedBlockedIDs
             : []
-        guard let entries = try? await metaDB.seriesEntries(for: bookIDs) else { return [:] }
+        guard let entries = try? await metaDB.ao3MetadataStore.seriesEntries(for: bookIDs) else { return [:] }
         let excluded = currentAnthologyIDs
             .union(currentDuplicateLoserIDs)
             .union(currentBlockedIDs)

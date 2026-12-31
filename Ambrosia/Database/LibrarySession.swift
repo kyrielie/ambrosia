@@ -74,6 +74,7 @@ final class LibrarySession {
     var readingHistoryStore: ReadingHistoryStore? { metaDB?.readingHistoryStore }
     var visibilityRuleStore: VisibilityRuleStore? { metaDB?.visibilityRuleStore }
     var maintenanceStore: LibraryMaintenanceStore? { metaDB?.maintenanceStore }
+    var facetQueryStore: FacetQueryStore? { metaDB?.facetQueryStore }
 
     // §4: Local RSS feed server. nil when disabled in Preferences (off by default).
     let feedServerController = FeedServerLifecycleController()

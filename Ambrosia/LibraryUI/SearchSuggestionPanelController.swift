@@ -102,7 +102,7 @@ extension LibraryWindowController {
                 guard let self else { return }
                 let rules = await multiQuery.asFilterRules { tag in
                     if let metaDB {
-                        return await metaDB.canonicalTerm(for: tag)
+                        return await metaDB.ao3MetadataStore.canonicalTerm(for: tag)
                     }
                     return tag
                 }
@@ -133,7 +133,7 @@ extension LibraryWindowController {
             let committedText = text
             searchCommitTask = Task { @MainActor [weak self] in
                 guard let self else { return }
-                let resolved = await metaDB.canonicalTerm(for: query.tagTerms[0])
+                let resolved = await metaDB.ao3MetadataStore.canonicalTerm(for: query.tagTerms[0])
                 guard !Task.isCancelled,
                       session?.metaDB === metaDB,
                       self.searchToolbarItem?.searchField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) == committedText else {

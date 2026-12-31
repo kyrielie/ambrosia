@@ -434,23 +434,6 @@ final class EmailBookCellView: NSTableCellView {
     }
 
     private func configureSeriesPills(_ series: SeriesGroup, searchBadge: SearchMatchBadge?) {
-        let store = ThemePaletteStore.shared
-        let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        let surface = store.resolvedDerivedSurface(isDark: isDark)
-        let palette = store.badgeColorPalette
-        let accent = store.appAccentPalette
-        let pillStyle = store.badgePillStyle
-        let distinguishPlatonic = store.distinguishPlatonic
-        let themeKey = "\(isDark ? 1 : 0)|\(palette.rawValue)|\(accent.rawValue)|\(pillStyle.rawValue)|\(distinguishPlatonic ? 1 : 0)|\(surface.card)"
-        let maxSidebarPills = 12
-        var seen = Set<String>()
-        var entries: [(label: String, role: AO3TagRole, key: String)] = []
-        entries.reserveCapacity(maxSidebarPills)
-        var signature: [String] = []
-        signature.reserveCapacity(maxSidebarPills + (searchBadge == nil ? 0 : 1))
-        if let searchBadge {
-            signature.append("badge|\(searchBadge.label)")
-        }
         let buckets: [([String], AO3TagRole)] = [
             (series.allRatings, .rating),
             (series.allFandoms, .fandom),
@@ -461,59 +444,26 @@ final class EmailBookCellView: NSTableCellView {
             (series.allAdditionalTags, .freeform),
             (series.allTags, .freeform)
         ]
-        var count = 0
-        outer: for (values, role) in buckets {
-            for value in values {
-                let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !trimmed.isEmpty, seen.insert(trimmed).inserted else { continue }
-                let key = "ser|\(themeKey)|\(role)|\(trimmed)"
-                entries.append((trimmed, role, key))
-                signature.append(key)
-                count += 1
-                if count >= maxSidebarPills { break outer }
-            }
-        }
-        if signature == lastPillSignature, pillPool.count >= signature.count {
-            metadataClip.isHidden = signature.isEmpty
-            return
-        }
-        var specs: [PillSpec] = []
-        specs.reserveCapacity(signature.count)
-        if let searchBadge {
-            specs.append(PillSpec(
-                label: searchBadge.label,
-                foreground: searchBadge.nsColor,
-                background: searchBadge.nsColor.withAlphaComponent(0.16).cgColor,
-                key: "badge|\(searchBadge.label)"
-            ))
-        }
-        for entry in entries {
-            let resolved = BadgeColorTable.colors(
-                for: entry.label,
-                role: entry.role,
-                palette: palette,
-                accent: accent,
-                pillStyle: pillStyle,
-                isDark: isDark,
-                surface: surface,
-                distinguishPlatonic: distinguishPlatonic
-            )
-            specs.append(PillSpec(
-                label: entry.label,
-                foreground: resolved.nsForeground,
-                background: resolved.nsBackground.cgColor,
-                key: entry.key
-            ))
-        }
-        applyPillSpecs(specs)
+        configureThemedPills(prefix: "ser", buckets: buckets, maxPills: 12, searchBadge: searchBadge)
     }
 
     private func configureMetadataPills(_ metadata: AO3MetadataRecord?, searchBadge: SearchMatchBadge?) {
-        var signature: [String] = []
-        if let searchBadge {
-            signature.append("badge|\(searchBadge.label)")
-        }
-        var entries: [(label: String, role: AO3TagRole, key: String)] = []
+        let buckets: [([String], AO3TagRole)] = metadata.map {
+            [
+                ($0.fandoms, .fandom),
+                ($0.relationships, .relationship),
+                ($0.characters, .character)
+            ]
+        } ?? []
+        configureThemedPills(prefix: "meta", buckets: buckets, maxPills: nil, searchBadge: searchBadge)
+    }
+
+    private func configureThemedPills(
+        prefix: String,
+        buckets: [([String], AO3TagRole)],
+        maxPills: Int?,
+        searchBadge: SearchMatchBadge?
+    ) {
         let store = ThemePaletteStore.shared
         let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         let surface = store.resolvedDerivedSurface(isDark: isDark)
@@ -521,22 +471,26 @@ final class EmailBookCellView: NSTableCellView {
         let accent = store.appAccentPalette
         let pillStyle = store.badgePillStyle
         let distinguishPlatonic = store.distinguishPlatonic
-        if let metadata {
-            let themeKey = "\(isDark ? 1 : 0)|\(palette.rawValue)|\(accent.rawValue)|\(pillStyle.rawValue)|\(distinguishPlatonic ? 1 : 0)|\(surface.card)"
-            var seen = Set<String>()
-            let buckets: [([String], AO3TagRole)] = [
-                (metadata.fandoms, .fandom),
-                (metadata.relationships, .relationship),
-                (metadata.characters, .character)
-            ]
-            for (values, role) in buckets {
-                for value in values {
-                    let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !trimmed.isEmpty, seen.insert(trimmed).inserted else { continue }
-                    let key = "meta|\(themeKey)|\(role)|\(trimmed)"
-                    entries.append((trimmed, role, key))
-                    signature.append(key)
-                }
+        let themeKey = "\(isDark ? 1 : 0)|\(palette.rawValue)|\(accent.rawValue)|\(pillStyle.rawValue)|\(distinguishPlatonic ? 1 : 0)|\(surface.card)"
+
+        var seen = Set<String>()
+        var entries: [(label: String, role: AO3TagRole, key: String)] = []
+        var signature: [String] = []
+        if let maxPills {
+            entries.reserveCapacity(maxPills)
+            signature.reserveCapacity(maxPills + (searchBadge == nil ? 0 : 1))
+        }
+        if let searchBadge {
+            signature.append("badge|\(searchBadge.label)")
+        }
+        outer: for (values, role) in buckets {
+            for value in values {
+                let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty, seen.insert(trimmed).inserted else { continue }
+                let key = "\(prefix)|\(themeKey)|\(role)|\(trimmed)"
+                entries.append((trimmed, role, key))
+                signature.append(key)
+                if let maxPills, entries.count >= maxPills { break outer }
             }
         }
         if signature == lastPillSignature, pillPool.count >= signature.count {
@@ -588,20 +542,7 @@ final class EmailBookCellView: NSTableCellView {
             return
         }
 
-        var items: [(label: String, systemImage: String)] = []
-        items.reserveCapacity(4)
-        if let chapterText = stats.chapterText {
-            items.append((chapterText, stats.isComplete ? "checkmark.circle" : "clock"))
-        }
-        if let wordText = stats.wordText {
-            items.append((wordText, "text.word.spacing"))
-        }
-        if let publishedText = stats.publishedText {
-            items.append(("Pub \(publishedText)", "calendar"))
-        }
-        if let updatedText = stats.normalizedUpdatedText {
-            items.append(("Upd \(updatedText)", "arrow.triangle.2.circlepath"))
-        }
+        let items = stats.chipItems
 
         while statChipPool.count < items.count {
             let chip = Self.makeReusableStatChip()
@@ -753,38 +694,6 @@ final class EmailBookCellView: NSTableCellView {
         pill.drawsBackground = false
         pill.isBezeled = false
         pill.wantsLayer = true
-        pill.layer?.cornerRadius = 7
-        pill.setContentCompressionResistancePriority(.required, for: .horizontal)
-        pill.setContentHuggingPriority(.required, for: .horizontal)
-        return pill
-    }
-
-    private static func metadataPill(label: String, color: NSColor) -> NSTextField {
-        let pill = NSTextField(labelWithString: label)
-        pill.font = NSFont.systemFont(ofSize: 10)
-        pill.textColor = color
-        pill.lineBreakMode = .byTruncatingTail
-        pill.maximumNumberOfLines = 1
-        pill.drawsBackground = false
-        pill.isBezeled = false
-        pill.wantsLayer = true
-        pill.layer?.backgroundColor = color.withAlphaComponent(0.16).cgColor
-        pill.layer?.cornerRadius = 7
-        pill.setContentCompressionResistancePriority(.required, for: .horizontal)
-        pill.setContentHuggingPriority(.required, for: .horizontal)
-        return pill
-    }
-
-    private static func metadataPill(label: String, resolved: BadgeColorTable.ResolvedColors) -> NSTextField {
-        let pill = NSTextField(labelWithString: label)
-        pill.font = NSFont.systemFont(ofSize: 10)
-        pill.textColor = resolved.nsForeground
-        pill.lineBreakMode = .byTruncatingTail
-        pill.maximumNumberOfLines = 1
-        pill.drawsBackground = false
-        pill.isBezeled = false
-        pill.wantsLayer = true
-        pill.layer?.backgroundColor = resolved.nsBackground.cgColor
         pill.layer?.cornerRadius = 7
         pill.setContentCompressionResistancePriority(.required, for: .horizontal)
         pill.setContentHuggingPriority(.required, for: .horizontal)

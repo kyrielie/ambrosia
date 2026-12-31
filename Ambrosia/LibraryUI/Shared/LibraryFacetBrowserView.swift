@@ -453,14 +453,14 @@ struct LibraryFacetBrowserView: View {
         let result: FacetPage
         switch category {
         case .ratings:
-            result = await metaDB.browseRatingFacets(query: query, sortOrder: order)
+            result = await metaDB.facetQueryStore.browseRatingFacets(query: query, sortOrder: order)
         case .series:
-            result = await metaDB.browseSeriesFacets(query: query, sortOrder: order, limit: limit)
+            result = await metaDB.facetQueryStore.browseSeriesFacets(query: query, sortOrder: order, limit: limit)
         case .titleKeywords:
             result = .empty
         default:
             if let field = category.facetField {
-                result = await metaDB.browseFacets(for: field, query: query, sortOrder: order, limit: limit)
+                result = await metaDB.facetQueryStore.browseFacets(for: field, query: query, sortOrder: order, limit: limit)
             } else {
                 result = .empty
             }

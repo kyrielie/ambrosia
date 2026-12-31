@@ -77,7 +77,7 @@ final class AO3PrefaceCardBuilderTests: XCTestCase {
             from: nectarXHTML,
             isFirstSpineItem: true,
             ao3Order: .ao3Web,
-            ao3Record: nil
+            ao3Record: nil as AO3MetadataRecord?
         )
         XCTAssertTrue(rendered.contains("ao3-preface-card"))
         XCTAssertTrue(rendered.contains("tags-dl tags"))

@@ -178,7 +178,7 @@ final class AO3EPUB3ExportTests: XCTestCase {
         try AO3EPUB3Normalizer.normalize(
             sourceEPUB: rawEPUBURL,
             destinationEPUB: targetEPUBURL,
-            metadata: nil,
+            metadata: nil as EPUBWorkMetadata?,
             bookTitle: "Synthetic Fanfic",
             authors: ["Test Author"]
         )
@@ -329,7 +329,7 @@ final class AO3EPUB3ExportTests: XCTestCase {
         try AO3EPUB3Normalizer.normalize(
             sourceEPUB: rawEPUBURL,
             destinationEPUB: targetEPUBURL,
-            metadata: nil,
+            metadata: nil as EPUBWorkMetadata?,
             bookTitle: "AO3 Fanfic",
             authors: ["Jane Doe"]
         )
@@ -491,7 +491,7 @@ final class AO3EPUB3ExportTests: XCTestCase {
         try AO3EPUB3Normalizer.normalize(
             sourceEPUB: rawEPUBURL,
             destinationEPUB: normalizedEPUBURL,
-            metadata: nil,
+            metadata: nil as EPUBWorkMetadata?,
             bookTitle: "Linked Work",
             authors: ["Jane Doe"]
         )
@@ -640,7 +640,7 @@ final class AO3EPUB3ExportTests: XCTestCase {
         try AO3EPUB3Normalizer.normalize(
             sourceEPUB: rawEPUBURL,
             destinationEPUB: normalizedEPUBURL,
-            metadata: nil
+            metadata: nil as EPUBWorkMetadata?
         )
 
         guard let normalizedArchive = try? Archive(url: normalizedEPUBURL, accessMode: .read, pathEncoding: nil) else {

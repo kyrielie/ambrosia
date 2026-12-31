@@ -654,7 +654,7 @@ struct FilterBuilder {
     private func loadTagCoverage(allIDs: [Int]) async -> TagCoverage? {
         guard let metaDB else { return nil }
         let start = LibraryFilterDebug.now()
-        guard let covered = try? await metaDB.calibreIDsWithBookTags() else { return nil }
+        guard let covered = try? await metaDB.facetQueryStore.calibreIDsWithBookTags() else { return nil }
         let coverage = TagCoverage(
             covered: covered,
             uncovered: Set(allIDs).subtracting(covered),
@@ -746,10 +746,10 @@ struct FilterBuilder {
         let members: Set<Int>
         if rule.field == .relationshipCount {
             let value = Int(rule.value.trimmingCharacters(in: .whitespaces)) ?? 1
-            members = await metaDB.relationshipCountMembers(value: value, variants: rule.usesVariants)
+            members = await metaDB.facetQueryStore.relationshipCountMembers(value: value, variants: rule.usesVariants)
         } else if let role = rule.listedRole {
             let terms = tagExpansions[rule.value] ?? [rule.value]
-            members = await metaDB.listedPositionMembers(
+            members = await metaDB.facetQueryStore.listedPositionMembers(
                 role: role,
                 terms: terms,
                 limit: rule.effectiveLimit,
@@ -772,10 +772,10 @@ struct FilterBuilder {
     private func listedCoverage(_ rule: FilterRule) async -> Set<Int> {
         guard let metaDB else { return [] }
         if rule.field == .relationshipCount {
-            return await metaDB.listedRoleCoverage(role: .relationship)
+            return await metaDB.facetQueryStore.listedRoleCoverage(role: .relationship)
         }
         guard let role = rule.listedRole else { return [] }
-        return await metaDB.listedRoleCoverage(role: role)
+        return await metaDB.facetQueryStore.listedRoleCoverage(role: role)
     }
 
     /// Phase 5: mirrors `MatchingSubqueryBuilder.seriesFragment`'s op/matcher

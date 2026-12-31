@@ -89,13 +89,13 @@ struct FilterEvaluator {
         var statusMap: [AO3CompletionStatus: Set<Int>] = [:]
         if let metaDB {
             for status in statusValues {
-                statusMap[status] = (try? await metaDB.ao3CompletionStatusIDs(status)) ?? []
+                statusMap[status] = (try? await metaDB.ao3MetadataStore.ao3CompletionStatusIDs(status)) ?? []
             }
             if needsCollection && expression.referencesSeriesOrMergedCollection {
-                collectionMap[SystemCollectionID.seriesOrMergedName] = (try? await metaDB.leadsAtLeastOneSeriesIDs()) ?? []
+                collectionMap[SystemCollectionID.seriesOrMergedName] = (try? await metaDB.ao3MetadataStore.leadsAtLeastOneSeriesIDs()) ?? []
             }
             if needsCollection && expression.referencesFailedExtractionCollection {
-                let failedIDs = Set((try? await metaDB.allAO3Diagnostics(failedOnly: false).map(\.calibreID)) ?? [])
+                let failedIDs = Set((try? await metaDB.ao3MetadataStore.allAO3Diagnostics(failedOnly: false).map(\.calibreID)) ?? [])
                 collectionMap[SystemCollectionID.failedExtractionName] = failedIDs
             }
         }
@@ -116,7 +116,7 @@ struct FilterEvaluator {
         if rules.contains(where: { $0.field == .series }), let metaDB {
             let ids: [Int]
             if let candidates { ids = Array(candidates) } else { ids = await library.allCalibreIDs() }
-            let entries = (try? await metaDB.seriesEntries(for: ids)) ?? []
+            let entries = (try? await metaDB.ao3MetadataStore.seriesEntries(for: ids)) ?? []
             seriesNamesMap = Dictionary(grouping: entries, by: \.calibreID).mapValues { $0.map(\.seriesName) }
         }
         guard !Task.isCancelled else { return nil }

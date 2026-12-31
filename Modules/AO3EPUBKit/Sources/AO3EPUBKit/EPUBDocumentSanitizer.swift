@@ -9,7 +9,7 @@ extension EPUBParser {
 
     /// Strip all active content and publisher CSS (link/style/style= attributes/script) using SwiftSoup,
     /// and inject userCSS before </head>. Sets window.currentSpineIndex for JS.
-    static func sanitise(
+    public static func sanitise(
         _ xhtml: String,
         userCSS: String,
         spineIndex: Int,
@@ -19,7 +19,7 @@ extension EPUBParser {
         ao3Order: AO3WorkLayoutOrder = .ao3Web,
         hideStandardAO3Afterword: Bool = false,
         showChapterCommentLinks: Bool = true,
-        ao3Record: AO3MetadataRecord? = nil,
+        ao3Record: EPUBWorkMetadata? = nil,
         seriesNavigation: [AO3SeriesNavigationEntry] = []
     ) -> String {
         let effectiveFirstSpine = isFirstSpineItem ?? (spineIndex == 0)
@@ -77,7 +77,7 @@ extension EPUBParser {
 
     /// Extracts the content between <body> and </body> tags, or the whole string if not found,
     /// after stripping publisher CSS, styles, and active content.
-    static func extractBodyContent(
+    public static func extractBodyContent(
         from xhtml: String,
         isFirstSpineItem: Bool,
         removeParagraphIndents: Bool = false,
@@ -85,7 +85,7 @@ extension EPUBParser {
         ao3Order: AO3WorkLayoutOrder = .ao3Web,
         hideStandardAO3Afterword: Bool = false,
         showChapterCommentLinks: Bool = true,
-        ao3Record: AO3MetadataRecord? = nil,
+        ao3Record: EPUBWorkMetadata? = nil,
         seriesNavigation: [AO3SeriesNavigationEntry] = []
     ) -> String {
         guard let doc = parseDocument(xhtml) else {
@@ -116,24 +116,24 @@ extension EPUBParser {
         return (try? doc.html()) ?? ""
     }
 
-    struct DOMTransformOptions: Sendable {
-        let isFirstSpineItem: Bool
-        let removeParagraphIndents: Bool
-        let collapseSpacerParagraphs: Bool
-        let ao3Order: AO3WorkLayoutOrder
-        let hideStandardAO3Afterword: Bool
-        let showChapterCommentLinks: Bool
-        let ao3Record: AO3MetadataRecord?
-        let seriesNavigation: [AO3SeriesNavigationEntry]
+    public struct DOMTransformOptions: Sendable {
+        public let isFirstSpineItem: Bool
+        public let removeParagraphIndents: Bool
+        public let collapseSpacerParagraphs: Bool
+        public let ao3Order: AO3WorkLayoutOrder
+        public let hideStandardAO3Afterword: Bool
+        public let showChapterCommentLinks: Bool
+        public let ao3Record: EPUBWorkMetadata?
+        public let seriesNavigation: [AO3SeriesNavigationEntry]
 
-        init(
+        public init(
             isFirstSpineItem: Bool = false,
             removeParagraphIndents: Bool = false,
             collapseSpacerParagraphs: Bool = false,
             ao3Order: AO3WorkLayoutOrder = .ao3Web,
             hideStandardAO3Afterword: Bool = false,
             showChapterCommentLinks: Bool = true,
-            ao3Record: AO3MetadataRecord? = nil,
+            ao3Record: EPUBWorkMetadata? = nil,
             seriesNavigation: [AO3SeriesNavigationEntry] = []
         ) {
             self.isFirstSpineItem = isFirstSpineItem
@@ -149,7 +149,7 @@ extension EPUBParser {
 
     /// Normalizes an AO3 chapter href (`/works/<workID>/chapters/<chapterID>`)
     /// into a canonical `#comments` URL for per-chapter comment boxes.
-    static func chapterCommentURL(fromHref rawHref: String?) -> String? {
+    public static func chapterCommentURL(fromHref rawHref: String?) -> String? {
         guard let raw = rawHref?.trimmingCharacters(in: .whitespacesAndNewlines),
               !raw.isEmpty,
               let url = URL(string: raw),
@@ -170,7 +170,7 @@ extension EPUBParser {
     }
 
     /// Shared DOM cleanup and AO3 preface/afterword formatting used by both paginated and scroll rendering.
-    static func applyDOMTransforms(to doc: Document, options: DOMTransformOptions) {
+    public static func applyDOMTransforms(to doc: Document, options: DOMTransformOptions) {
         cleanDOM(
             doc,
             removeParagraphIndents: options.removeParagraphIndents,
@@ -229,7 +229,7 @@ extension EPUBParser {
     /// Ambrosia `#imprint`) into the canonical `#preface` + `dl.tags` card structure.
     private static func normalizeNonAO3PrefaceDOM(
         in doc: Document,
-        ao3Record: AO3MetadataRecord?,
+        ao3Record: EPUBWorkMetadata?,
         seriesNavigation: [AO3SeriesNavigationEntry] = []
     ) {
         // Native AO3 EPUB already has #preface with dl.tags.
@@ -270,7 +270,7 @@ extension EPUBParser {
     }
 
     /// Parses XHTML/HTML using SwiftSoup XML parser first, falling back to HTML parser.
-    static func parseDocument(_ xhtml: String) -> Document? {
+    public static func parseDocument(_ xhtml: String) -> Document? {
         if let doc = try? Parser.xmlParser().parseInput(xhtml, "") {
             _ = doc.outputSettings().prettyPrint(pretty: false).syntax(syntax: .html).charset(.utf8)
             return doc
@@ -284,7 +284,7 @@ extension EPUBParser {
 
     /// Single-pass DOM cleaning: strips stylesheet links, style blocks, inline styles, scripts,
     /// and active attributes (event handlers, javascript: URLs).
-    static func cleanDOM(_ doc: Document, removeParagraphIndents: Bool, collapseSpacerParagraphs: Bool) {
+    public static func cleanDOM(_ doc: Document, removeParagraphIndents: Bool, collapseSpacerParagraphs: Bool) {
         // 1. Remove active and styling elements
         let selector = "link[rel*='stylesheet'], link[rel*='Stylesheet'], style, script, iframe, "
             + "object, embed, base, meta[http-equiv], form, noscript, template"
@@ -377,7 +377,7 @@ extension EPUBParser {
 
     /// CSS class given to blank spacer paragraphs; the rule lives in
     /// `ReaderPreferences.css(paginated:)`.
-    static let spacerParagraphClass = "ambrosia-spacer"
+    public static let spacerParagraphClass = "ambrosia-spacer"
 
     private static let blankInlineWrappers: Set<String> = [
         "span", "em", "i", "strong", "b", "u", "s", "small", "sub", "sup", "font", "a"
@@ -385,7 +385,7 @@ extension EPUBParser {
 
     /// True when `element` is empty `<p></p>` or contains only whitespace-only text nodes
     /// (`&nbsp;` counts, it is category Zs), `<br>`, or inline wrappers around those.
-    static func isBlankBlock(_ element: Element) -> Bool {
+    public static func isBlankBlock(_ element: Element) -> Bool {
         let nodes = element.getChildNodes()
         if nodes.isEmpty {
             return element.tagName().lowercased() == "p"
@@ -483,7 +483,7 @@ extension EPUBParser {
     /// Blank elements (whitespace and `<br>` only) are left alone so blank
     /// lines, and the spacer paragraph toggle, keep working. This deletes
     /// text, so it shifts character offsets (see docs/reader.md).
-    static func stripLeadingIndentWhitespaceDOM(in doc: Document) {
+    public static func stripLeadingIndentWhitespaceDOM(in doc: Document) {
         guard let elements = try? doc.select("p, div, li, h1, h2, h3, h4, h5, h6, blockquote, td, th") else { return }
         for el in elements {
             guard let firstNode = el.getChildNodes().first as? TextNode, !isBlankBlock(el) else { continue }
@@ -690,7 +690,7 @@ extension EPUBParser {
     }
 
     /// Shared regex-based cleanup applied by both paginated and scroll fallback paths.
-    static func applyFallbackBodyTransforms(
+    public static func applyFallbackBodyTransforms(
         _ html: String,
         isFirstSpineItem: Bool,
         removeParagraphIndents: Bool
@@ -711,7 +711,7 @@ extension EPUBParser {
 
     /// Fail-closed fallback when SwiftSoup parsing fails on severely malformed markup.
     /// Never passes untrusted raw HTML into WKWebView via regex sanitisation.
-    static func fallbackSanitise(
+    public static func fallbackSanitise(
         _ xhtml: String,
         userCSS: String,
         spineIndex: Int,
@@ -771,9 +771,9 @@ extension EPUBParser {
     }
 
     /// Builds the end-of-book AO3 endmatter: work URL, comment link, series links.
-    /// Appended after the last spine item when an AO3MetadataRecord is available.
-    static func buildAO3Endmatter(
-        record: AO3MetadataRecord,
+    /// Appended after the last spine item when an EPUBWorkMetadata is available.
+    public static func buildAO3Endmatter(
+        record: EPUBWorkMetadata,
         workURL: String,
         seriesNavigation: [AO3SeriesNavigationEntry] = []
     ) -> String {
@@ -799,7 +799,7 @@ extension EPUBParser {
 
     /// Strips all HTML tags, returning raw text content only.
     /// Used for UTF-16 offset arithmetic — must match JS TreeWalker text-node iteration.
-    static func stripAllTags(from html: String) -> String {
+    public static func stripAllTags(from html: String) -> String {
         html.replacingOccurrences(of: #"<[^>]+>"#, with: "", options: .regularExpression)
     }
 }

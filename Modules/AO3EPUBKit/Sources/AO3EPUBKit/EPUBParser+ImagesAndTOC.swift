@@ -19,7 +19,7 @@ extension EPUBParser {
     private static let maxBookImagesBytes: UInt64 = 250 * 1024 * 1024   // 250 MB per book
 
     @discardableResult
-    static func extractImages(from epubURL: URL, calibreID: Int) throws -> URL {
+    public static func extractImages(from epubURL: URL, calibreID: Int) throws -> URL {
         let stdPath = epubURL.standardizedFileURL.path
         let attrs = try? FileManager.default.attributesOfItem(atPath: stdPath)
         let fileSize = (attrs?[.size] as? NSNumber)?.uint64Value ?? 0
@@ -135,7 +135,7 @@ extension EPUBParser {
         #"(<image[^>]+xlink:href\s*=\s*')(?!file://|https?://|data:)([^']+)(')"#
     ].compactMap { try? NSRegularExpression(pattern: $0, options: [.caseInsensitive]) }
 
-    static func rewriteImageReferences(in html: String, imageBaseURL: URL) -> String {
+    public static func rewriteImageReferences(in html: String, imageBaseURL: URL) -> String {
         guard html.range(of: "<img", options: .caseInsensitive) != nil
                 || html.range(of: "<image", options: .caseInsensitive) != nil else {
             return html
@@ -175,7 +175,7 @@ extension EPUBParser {
 
     /// Synthesizes a chapter list when the EPUB has no usable navigation map.
     /// The provider returns the raw XHTML for a local spine index.
-    static func synthesizedTOC(
+    public static func synthesizedTOC(
         spine: [SpineItem],
         rawHTMLForSpineIndex: (Int) -> String?
     ) -> [TOCEntry] {
@@ -234,7 +234,7 @@ extension EPUBParser {
     /// a silently-wrong jump target is worse than a visibly-missing entry.
     ///
     /// Not private: called from EPUBParser.swift's parse().
-    static func parseTOC(archive: Archive, opfParser: FullOPFParser, spine: [SpineItem], opfBasePath: String) -> [TOCEntry] {
+    public static func parseTOC(archive: Archive, opfParser: FullOPFParser, spine: [SpineItem], opfBasePath: String) -> [TOCEntry] {
         var spineIndexByDecodedHref: [String: Int] = Dictionary(minimumCapacity: spine.count)
         for item in spine {
             let decodedHref = item.href.removingPercentEncoding ?? item.href

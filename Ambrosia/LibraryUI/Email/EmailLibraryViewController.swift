@@ -562,7 +562,7 @@ final class EmailLibraryViewController: NSViewController {
         markBookOpenedTask = Task { [weak self] in
             guard let self, !Task.isCancelled else { return }
             if let metaDB = self.session.metaDB {
-                try? await metaDB.markBookOpened(calibreID: cid)
+                try? await metaDB.readingHistoryStore.markBookOpened(calibreID: cid)
             }
         }
         return rvc

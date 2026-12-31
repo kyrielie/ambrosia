@@ -14,7 +14,7 @@ import Foundation
 /// Builds `SeriesGroup` values from a page's series-membership rows plus the
 /// AO3/Calibre metadata needed to aggregate them.
 ///
-/// `allEntries` must already be the "keys" fetch (`metaDB.seriesEntries(keys:)`
+/// `allEntries` must already be the "keys" fetch (`metaDB.ao3MetadataStore.seriesEntries(keys:)`
 /// over every series key touched by the page), not just the page's own
 /// `seriesEntries(for:)` rows — the group needs every member, not just the ones
 /// on the current page. `byID` must resolve every calibreID present in

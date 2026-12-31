@@ -28,9 +28,9 @@ extension LibraryDisplayController {
             defer { LaunchSignposts.end("page.rebuildMetadata", rebuildSignpost) }
 
             async let pageMetadataTask = metaDB.ao3MetadataStore.ao3Metadata(for: pageIDs)
-            async let pageDiagnosticsTask = metaDB.ao3ExtractionDiagnostics(for: pageIDs)
-            async let entriesTask = metaDB.seriesEntries(for: pageIDs)
-            async let singletonWarningsTask = metaDB.singletonNonLeadingSeriesEntries(for: pageIDs)
+            async let pageDiagnosticsTask = metaDB.ao3MetadataStore.ao3ExtractionDiagnostics(for: pageIDs)
+            async let entriesTask = metaDB.ao3MetadataStore.seriesEntries(for: pageIDs)
+            async let singletonWarningsTask = metaDB.ao3MetadataStore.singletonNonLeadingSeriesEntries(for: pageIDs)
 
             let pageMetadata: [Int: AO3MetadataRecord]
             do {
@@ -56,7 +56,7 @@ extension LibraryDisplayController {
                 )
                 let seriesKeys = groupedEntries.keys.sorted()
 
-                async let allEntriesTask = metaDB.seriesEntries(keys: seriesKeys)
+                async let allEntriesTask = metaDB.ao3MetadataStore.seriesEntries(keys: seriesKeys)
 
                 let allEntries: [SeriesCacheEntry]
                 do {
@@ -69,7 +69,7 @@ extension LibraryDisplayController {
 
                 async let allBooksTask = library.booksForIDs(allIDs)
                 async let seriesMetadataTask = metaDB.ao3MetadataStore.ao3Metadata(for: allIDs)
-                async let seriesDiagnosticsTask = metaDB.ao3ExtractionDiagnostics(for: allIDs)
+                async let seriesDiagnosticsTask = metaDB.ao3MetadataStore.ao3ExtractionDiagnostics(for: allIDs)
                 async let fallbackWordCountsTask = library.fallbackWordCounts(ids: allIDs)
 
                 let allBooks = await allBooksTask

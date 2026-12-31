@@ -216,7 +216,7 @@ final class FTSSearchViewModel {
                 let fetchedBooks = await calibreLibrary.booksForIDs(matchedIDs)
                 guard !Task.isCancelled else { return }
 
-                let ao3Map = (try? await session.metaDB?.ao3Metadata(for: matchedIDs)) ?? [:]
+                let ao3Map = (try? await session.metaDB?.ao3MetadataStore.ao3Metadata(for: matchedIDs)) ?? [:]
                 guard !Task.isCancelled else { return }
 
                 var initialItems: [FTSResultItem] = []
@@ -348,7 +348,7 @@ final class FTSSearchViewModel {
                 let bookIDs = Array(Set(matches.map { $0.calibreID }))
                 let fetchedBooks = await calibreLibrary.booksForIDs(bookIDs)
                 let bookMap = Dictionary(uniqueKeysWithValues: fetchedBooks.map { ($0.id, $0) })
-                let ao3Map = (try? await session.metaDB?.ao3Metadata(for: bookIDs)) ?? [:]
+                let ao3Map = (try? await session.metaDB?.ao3MetadataStore.ao3Metadata(for: bookIDs)) ?? [:]
 
                 var initialItems: [SemanticResultItem] = []
                 for match in matches {

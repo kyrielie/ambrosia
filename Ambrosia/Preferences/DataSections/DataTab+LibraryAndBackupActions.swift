@@ -178,7 +178,7 @@ extension DataTab {
     func refreshTagSeedVisibility() {
         guard let metaDB = session.metaDB else { return }
         Task {
-            _ = try? await metaDB.syncTagCanonicalMapIfNeeded()
+            _ = try? await metaDB.ao3MetadataStore.syncTagCanonicalMapIfNeeded()
             await session.recomputeBlockedIDs()
         }
     }
@@ -190,11 +190,11 @@ extension DataTab {
         Task {
             defer { isRebuildingSynonyms = false }
             do {
-                try await metaDB.clearAO3TagSynonymCacheAndReloadSeeds()
-                _ = try await metaDB.syncTagCanonicalMapIfNeeded()
+                try await metaDB.ao3MetadataStore.clearAO3TagSynonymCacheAndReloadSeeds()
+                _ = try await metaDB.ao3MetadataStore.syncTagCanonicalMapIfNeeded()
                 await session.recomputeBlockedIDs()
                 if tagSeedConfig.isEnabled {
-                    let counts = try await metaDB.ao3TagSeedCounts()
+                    let counts = try await metaDB.ao3MetadataStore.ao3TagSeedCounts()
                     tagSynonymCacheMessage = counts.synonyms > 0
                         ? "Rebuilt synonym cache (\(counts.canonicalTags) canonical tags, \(counts.synonyms) synonyms)."
                         : "Synonym cache cleared (no active synonym database)."
@@ -217,16 +217,16 @@ extension DataTab {
             return
         }
         let allIDs = await library.allBookIDs()
-        let extracted = (try? await metaDB.existingAO3MetadataIDs()) ?? []
-        let attempted = (try? await metaDB.attemptedAO3ExtractionIDs()) ?? []
-        let indexed = (try? await metaDB.existingBookIndexIDs()) ?? []
+        let extracted = (try? await metaDB.ao3MetadataStore.existingAO3MetadataIDs()) ?? []
+        let attempted = (try? await metaDB.ao3MetadataStore.attemptedAO3ExtractionIDs()) ?? []
+        let indexed = (try? await metaDB.maintenanceStore.existingBookIndexIDs()) ?? []
         let processed = extracted.union(attempted).union(indexed)
         let pending = allIDs.filter { !processed.contains($0) }.count
         let total = allIDs.count
         ao3ExtractionStatus = pending == 0
             ? .complete(extracted: extracted.count, total: total)
             : .partial(extracted: extracted.count, total: total, pending: pending)
-        outdatedEPUBs = (try? await metaDB.fetchOutdatedEPUBs()) ?? []
+        outdatedEPUBs = (try? await metaDB.maintenanceStore.fetchOutdatedEPUBs()) ?? []
     }
 
     func chooseNectarBackupForMetadataImport() {
@@ -254,7 +254,7 @@ extension DataTab {
                     ascending: true,
                     context: "nectar-metadata-import"
                 )
-                let existingAO3 = (try? await metaDB.ao3Metadata(for: allIDs)) ?? [:]
+                let existingAO3 = (try? await metaDB.ao3MetadataStore.ao3Metadata(for: allIDs)) ?? [:]
                 let preview = NectarBackupImporter.previewMetadataImport(
                     inspection: inspection,
                     libraryBooks: books,
@@ -285,7 +285,7 @@ extension DataTab {
                     metaDB: metaDB,
                     checkedAt: checkedAt
                 )
-                let updatedOutdated = (try? await metaDB.fetchOutdatedEPUBs()) ?? []
+                let updatedOutdated = (try? await metaDB.maintenanceStore.fetchOutdatedEPUBs()) ?? []
                 await MainActor.run {
                     outdatedEPUBs = updatedOutdated
                     nectarImportStatusMessage =

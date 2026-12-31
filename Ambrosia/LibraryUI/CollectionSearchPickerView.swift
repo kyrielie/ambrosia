@@ -123,7 +123,7 @@ struct CollectionSearchPickerView: View {
             collections = try await store.collections()
             membership = try await store.membershipByCollectionID()
         } catch {
-            _ = try? await session.metaDB?.logError(
+            _ = try? await session.metaDB?.maintenanceStore.logError(
                 subsystem: "collections",
                 operation: "reloadPicker",
                 message: "Failed to reload collection picker: \(error.localizedDescription)"
@@ -156,7 +156,7 @@ struct CollectionSearchPickerView: View {
                 await onChange?()
             } catch {
                 membership[collection.id] = previousMembers
-                _ = try? await session.metaDB?.logError(
+                _ = try? await session.metaDB?.maintenanceStore.logError(
                     subsystem: "collections",
                     operation: "toggleMembership",
                     message: "Failed to update collection membership: \(error.localizedDescription)"
@@ -175,7 +175,7 @@ struct CollectionSearchPickerView: View {
                 await reload()
                 await onChange?()
             } catch {
-                _ = try? await session.metaDB?.logError(
+                _ = try? await session.metaDB?.maintenanceStore.logError(
                     subsystem: "collections",
                     operation: "createCollection",
                     message: "Failed to create collection: \(error.localizedDescription)"

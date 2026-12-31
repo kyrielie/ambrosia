@@ -552,7 +552,7 @@ struct ActivityFeedView: View {
         do {
             let activeKinds = kinds(for: filter)
             async let countsTask = metaDB.maintenanceStore.activityEventCounts()
-            async let pageTask = metaDB.fetchActivityEvents(
+            async let pageTask = metaDB.maintenanceStore.fetchActivityEvents(
                 kinds: activeKinds,
                 limit: pageSize + 1
             )
@@ -595,7 +595,7 @@ struct ActivityFeedView: View {
         }
         isLoadingMore = true
         do {
-            let rawEvents = try await metaDB.fetchActivityEvents(
+            let rawEvents = try await metaDB.maintenanceStore.fetchActivityEvents(
                 kinds: kinds(for: filter),
                 beforeOccurredAt: cursorDate,
                 beforeID: cursorID,
@@ -667,7 +667,7 @@ struct ActivityFeedView: View {
             : LibraryQueryHelpers.indexed(await library.booksForIDs(bookIDs).map { ($0.id, $0) })
 
         let annIDs = events.compactMap { $0.kind == .annotation ? $0.entityID : nil }
-        let annotationMap = try await metaDB.annotations(byIDs: annIDs)
+        let annotationMap = try await metaDB.annotationStore.annotations(byIDs: annIDs)
 
         let searchDecoder = JSONDecoder()
         searchDecoder.dateDecodingStrategy = .iso8601
@@ -757,7 +757,7 @@ struct ActivityFeedView: View {
     private func clearActivityAndSearchHistory() async {
         guard let metaDB = session.metaDB else { return }
         do {
-            try await metaDB.clearActivityAndSearchHistory()
+            try await metaDB.maintenanceStore.clearActivityAndSearchHistory()
             SearchActivityLog.shared.resetDeduplicationState()
             await loadInitialPage()
         } catch {
@@ -769,7 +769,7 @@ struct ActivityFeedView: View {
     private func clearReadingHistory() async {
         guard let metaDB = session.metaDB else { return }
         do {
-            try await metaDB.clearReadingHistory()
+            try await metaDB.readingHistoryStore.clearReadingHistory()
             NotificationCenter.default.post(name: .bookStateDidChange, object: nil)
             await WidgetSnapshotWriter.shared.flushNow(session: session, force: true)
             await loadInitialPage()

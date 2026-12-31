@@ -448,7 +448,7 @@ extension VisibilityRulesView {
             }
 
             do {
-                guard let savedRule = try await session.metaDB?.addVisibilityRule(
+                guard let savedRule = try await session.metaDB?.visibilityRuleStore.addVisibilityRule(
                     ruleType: .block,
                     field: category.visibilityField,
                     value: resolved,
@@ -462,7 +462,7 @@ extension VisibilityRulesView {
                 }
 
                 if cancelledUndoTokens.remove(token) != nil {
-                    try? await session.metaDB?.deleteVisibilityRule(id: savedRule.id)
+                    try? await session.metaDB?.visibilityRuleStore.deleteVisibilityRule(id: savedRule.id)
                     await session.refreshVisibilityRules()
                     return
                 }
@@ -550,7 +550,7 @@ extension VisibilityRulesView {
         }
         Task { @MainActor in
             do {
-                try await session.metaDB?.deleteVisibilityRule(id: undo.rule.id)
+                try await session.metaDB?.visibilityRuleStore.deleteVisibilityRule(id: undo.rule.id)
                 await session.refreshVisibilityRules()
                 await reload(refreshInputs: false)
             } catch {
@@ -564,7 +564,7 @@ extension VisibilityRulesView {
     }
 
     func resolveValue(_ raw: String, for category: FacetBrowseCategory) async -> String {
-        if category.visibilityField == .tag, let canonical = await session.metaDB?.canonicalTerm(for: raw) {
+        if category.visibilityField == .tag, let canonical = await session.metaDB?.ao3MetadataStore.canonicalTerm(for: raw) {
             return canonical
         }
         return raw
@@ -591,7 +591,7 @@ extension VisibilityRulesView {
 
         Task { @MainActor in
             do {
-                if let saved = try await session.metaDB?.addVisibilityRule(
+                if let saved = try await session.metaDB?.visibilityRuleStore.addVisibilityRule(
                     ruleType: ruleType,
                     field: field,
                     value: value,
@@ -639,7 +639,7 @@ extension VisibilityRulesView {
 
         Task { @MainActor in
             do {
-                try await session.metaDB?.setVisibilityRuleEnabled(id: rule.id, enabled: enabled)
+                try await session.metaDB?.visibilityRuleStore.setVisibilityRuleEnabled(id: rule.id, enabled: enabled)
                 await session.refreshVisibilityRules()
                 await reload(refreshInputs: false)
             } catch {
@@ -664,7 +664,7 @@ extension VisibilityRulesView {
         if rule.id < 0 { return }
         Task { @MainActor in
             do {
-                try await session.metaDB?.deleteVisibilityRule(id: rule.id)
+                try await session.metaDB?.visibilityRuleStore.deleteVisibilityRule(id: rule.id)
                 await session.refreshVisibilityRules()
                 await reload(refreshInputs: false)
             } catch {
@@ -679,7 +679,7 @@ extension VisibilityRulesView {
 
     func allowlistBook(_ book: CalibreBook) {
         Task { @MainActor in
-            let ao3 = (try? await session.metaDB?.ao3Metadata(for: [book.id]))?[book.id]
+            let ao3 = (try? await session.metaDB?.ao3MetadataStore.ao3Metadata(for: [book.id]))?[book.id]
             let field: VisibilityRuleField = (ao3?.workID != nil) ? .workID : .calibreID
             let value = ao3?.workID ?? String(book.id)
             commitRule(ruleType: .allow, field: field, value: value, matchMode: .exact)
@@ -698,7 +698,7 @@ extension VisibilityRulesView {
             var addedCount = 0
             for draft in result.drafts {
                 do {
-                    _ = try await session.metaDB?.addVisibilityRule(
+                    _ = try await session.metaDB?.visibilityRuleStore.addVisibilityRule(
                         ruleType: ruleType,
                         field: draft.field,
                         value: draft.value,
@@ -727,7 +727,7 @@ extension VisibilityRulesView {
         guard !targetIDs.isEmpty else { return }
         Task { @MainActor in
             do {
-                try await session.metaDB?.deleteVisibilityRules(ids: targetIDs)
+                try await session.metaDB?.visibilityRuleStore.deleteVisibilityRules(ids: targetIDs)
                 await session.refreshVisibilityRules()
                 await reload(refreshInputs: false)
             } catch {
@@ -743,7 +743,7 @@ extension VisibilityRulesView {
 
     @MainActor
     func reload(refreshInputs: Bool) async {
-        let loadedRules = await session.metaDB?.allVisibilityRules() ?? []
+        let loadedRules = await session.metaDB?.visibilityRuleStore.allVisibilityRules() ?? []
         let pendingOptimistic = rules.filter { $0.id < 0 }
         let loadedKeys = Set(loadedRules.map { "\($0.ruleType.rawValue)|\($0.field.rawValue)|\($0.value.lowercased())" })
         let stillPending = pendingOptimistic.filter {
@@ -755,7 +755,7 @@ extension VisibilityRulesView {
         if tagValues.isEmpty {
             tagCategoryMap = [:]
         } else {
-            let rolesByName = await session.metaDB?.tagRoles(for: tagValues) ?? [:]
+            let rolesByName = await session.metaDB?.visibilityRuleStore.tagRoles(for: tagValues) ?? [:]
             var map = tagCategoryMap
             for tag in tagValues {
                 let roles = rolesByName[tag] ?? []

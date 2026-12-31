@@ -6,7 +6,7 @@ import Testing
 @Suite("MetaDomainStoresBehavioral")
 struct MetaDomainStoresBehavioralTests {
 
-    @Test("LibrarySession exposes all five typed domain stores backed by the active metaDB")
+    @Test("LibrarySession exposes all six typed domain stores backed by the active metaDB")
     @MainActor
     func sessionStoreExposure() async throws {
         let tempDir = FileManager.default.temporaryDirectory
@@ -20,6 +20,7 @@ struct MetaDomainStoresBehavioralTests {
         #expect(session.readingHistoryStore == nil)
         #expect(session.visibilityRuleStore == nil)
         #expect(session.maintenanceStore == nil)
+        #expect(session.facetQueryStore == nil)
 
         session.metaDB = try AmbrosiaMetaDB(libraryURL: tempDir)
         let historyStore = try #require(session.readingHistoryStore)
@@ -27,6 +28,7 @@ struct MetaDomainStoresBehavioralTests {
         let annotationStore = try #require(session.annotationStore)
         let ao3Store = try #require(session.ao3MetadataStore)
         let visibilityStore = try #require(session.visibilityRuleStore)
+        let facetStore = try #require(session.facetQueryStore)
 
         try await historyStore.markBookOpened(calibreID: 77)
         let states = await historyStore.bookStates(for: [77])
@@ -38,11 +40,18 @@ struct MetaDomainStoresBehavioralTests {
 
         let annCounts = await annotationStore.annotationCounts(for: [77])
         #expect((annCounts[77] ?? 0) == 0)
+        let byIDs = try await annotationStore.annotations(byIDs: [])
+        #expect(byIDs.isEmpty)
 
         let meta = try await ao3Store.ao3Metadata(for: [77])
         #expect(meta.isEmpty)
 
         let rules = await visibilityStore.allVisibilityRules()
         #expect(rules.isEmpty)
+
+        let ratingFacets = await facetStore.topRatingFacetsUnconstrained()
+        #expect(ratingFacets.isEmpty)
+        let browsePage = await facetStore.browseRatingFacets()
+        #expect(browsePage.entries.isEmpty)
     }
 }

@@ -827,7 +827,7 @@ struct ReadingGoalView: View {
         Task {
             guard let metaDB = session.metaDB else { return }
             do {
-                try await metaDB.saveReadingGoal(
+                try await metaDB.readingHistoryStore.saveReadingGoal(
                     targetBooksCount: targetInput,
                     periodStart: periodStart,
                     periodEnd: periodEnd
@@ -839,7 +839,7 @@ struct ReadingGoalView: View {
                     }
                 }
             } catch {
-                _ = try? await metaDB.logError(subsystem: "ReadingGoal", operation: "saveReadingGoal", message: error.localizedDescription)
+                _ = try? await metaDB.maintenanceStore.logError(subsystem: "ReadingGoal", operation: "saveReadingGoal", message: error.localizedDescription)
                 await MainActor.run {
                     let alert = NSAlert()
                     alert.messageText = "Failed to Save Goal"
@@ -855,7 +855,7 @@ struct ReadingGoalView: View {
         Task {
             guard let metaDB = session.metaDB else { return }
             do {
-                try await metaDB.deleteReadingGoal(id: goal.id)
+                try await metaDB.readingHistoryStore.deleteReadingGoal(id: goal.id)
                 await MainActor.run {
                     self.activeGoal = nil
                     self.historyReadCount = nil
@@ -864,7 +864,7 @@ struct ReadingGoalView: View {
                     }
                 }
             } catch {
-                _ = try? await metaDB.logError(subsystem: "ReadingGoal", operation: "deleteReadingGoal", message: error.localizedDescription)
+                _ = try? await metaDB.maintenanceStore.logError(subsystem: "ReadingGoal", operation: "deleteReadingGoal", message: error.localizedDescription)
                 await MainActor.run {
                     let alert = NSAlert()
                     alert.messageText = "Failed to Delete Goal"

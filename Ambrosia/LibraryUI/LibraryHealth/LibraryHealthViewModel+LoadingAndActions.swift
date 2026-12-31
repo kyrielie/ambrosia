@@ -145,7 +145,7 @@ extension LibraryHealthViewModel {
                 unlinkedSeriesCount: unlinkedSeriesItems.count,
                 sequelQueueCount: sequelCheckItems.filter { !$0.isDismissed }.count
             )
-            try? await metaDB.saveLibraryHealthSummary(summary)
+            try? await metaDB.maintenanceStore.saveLibraryHealthSummary(summary)
             guard generation == reloadGeneration, !Task.isCancelled, session.activePath == expectedPath else {
                 if generation == reloadGeneration { isLoading = false }
                 return
@@ -220,7 +220,7 @@ extension LibraryHealthViewModel {
         let booksByID = Dictionary(uniqueKeysWithValues: books.map { ($0.id, $0) })
         let datesAdded = await library.fetchDateAdded(for: wipIDs)
         let statesByID = await metaDB.readingHistoryStore.bookStates(for: wipIDs)
-        let skippedIDs = await metaDB.effectiveCollectionBookIDs(collectionID: SystemCollectionID.skipped)
+        let skippedIDs = await metaDB.maintenanceStore.effectiveCollectionBookIDs(collectionID: SystemCollectionID.skipped)
         let readLaterIDs = session.effectiveReadLaterIDs
 
         var items: [StaleWIPItem] = []
@@ -291,7 +291,7 @@ extension LibraryHealthViewModel {
         }
 
         // Series gaps & sequel queue
-        let rawEntries = await metaDB.allSeriesCacheEntries()
+        let rawEntries = await metaDB.ao3MetadataStore.allSeriesCacheEntries()
         let allEntries = includeNonAO3Works
             ? rawEntries
             : rawEntries.filter { ao3BookIDs.contains($0.calibreID) || ($0.ao3SeriesID?.isEmpty == false) }
@@ -337,7 +337,7 @@ extension LibraryHealthViewModel {
         }
         let statesByID = await metaDB.readingHistoryStore.bookStates(for: allSeriesIDs)
         let duplicateLoserIDs = await library.duplicateLoserBookIDs()
-        let finishedIDs = await metaDB.effectiveCollectionBookIDs(collectionID: SystemCollectionID.finished)
+        let finishedIDs = await metaDB.maintenanceStore.effectiveCollectionBookIDs(collectionID: SystemCollectionID.finished)
         let groups = buildSeriesGroups(
             allEntries: allEntries,
             byID: booksByID,
@@ -500,7 +500,7 @@ extension LibraryHealthViewModel {
         Task {
             do {
                 for loserID in cluster.loserIDs {
-                    try await metaDB.transferBookState(fromLoserID: loserID, toWinnerID: cluster.winnerID)
+                    try await metaDB.readingHistoryStore.transferBookState(fromLoserID: loserID, toWinnerID: cluster.winnerID)
                 }
                 migratedClusterIDs.insert(cluster.workID)
                 statusMessage = "Migrated state for \"\(cluster.title)\"."
@@ -541,7 +541,7 @@ extension LibraryHealthViewModel {
             var clusterSucceeded = true
             for loser in matchingLosers {
                 do {
-                    try await metaDB.transferBookState(fromLoserID: loser.calibreID, toWinnerID: cluster.winnerID)
+                    try await metaDB.readingHistoryStore.transferBookState(fromLoserID: loser.calibreID, toWinnerID: cluster.winnerID)
                     migratedCount += 1
                 } catch {
                     clusterSucceeded = false
@@ -631,7 +631,7 @@ extension LibraryHealthViewModel {
             guard !cluster.loserIDs.isEmpty else { continue }
             do {
                 for loserID in cluster.loserIDs {
-                    try await metaDB.transferBookState(fromLoserID: loserID, toWinnerID: cluster.winnerID)
+                    try await metaDB.readingHistoryStore.transferBookState(fromLoserID: loserID, toWinnerID: cluster.winnerID)
                 }
                 migratedClusterIDs.insert(cluster.workID)
                 migrated += 1

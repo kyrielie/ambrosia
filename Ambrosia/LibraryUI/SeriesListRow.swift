@@ -352,7 +352,7 @@ struct SeriesListRow: View, Equatable {
     static func exportManifest(for series: SeriesGroup) {
         Task { @MainActor in
             let workIDs = series.works.map(\.id)
-            let metaByID = (try? await LibraryRouter.shared.session?.metaDB?.ao3Metadata(for: workIDs)) ?? [:]
+            let metaByID = (try? await LibraryRouter.shared.session?.metaDB?.ao3MetadataStore.ao3Metadata(for: workIDs)) ?? [:]
             let report = SeriesGapAnalyzer.analyze(series: series, metadataByID: metaByID)
             let panel = NSSavePanel()
             panel.allowedContentTypes = [.plainText, .html]
@@ -408,7 +408,7 @@ struct SeriesListRow: View, Equatable {
             Task {
                 var metaByID: [Int: AO3MetadataRecord] = [:]
                 if let metaDB = session.metaDB {
-                    metaByID = (try? await metaDB.ao3Metadata(for: seriesSnapshot.works.map(\.id))) ?? [:]
+                    metaByID = (try? await metaDB.ao3MetadataStore.ao3Metadata(for: seriesSnapshot.works.map(\.id))) ?? [:]
                 }
                 do {
                     let metaSnapshot = metaByID

@@ -1,27 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import Foundation
 
-/// A local library work adjacent to the currently open work within a single series.
-struct AO3SeriesAdjacentWork: Equatable, Sendable {
-    let calibreID: Int
-    let title: String
-    let partIndex: Int
-}
-
-/// Resolved inline navigation links for one series membership of the current work.
-/// Works belonging to multiple series receive one entry per membership.
-struct AO3SeriesNavigationEntry: Equatable, Sendable {
-    let seriesName: String
-    let ao3SeriesID: String?
-    let currentPartIndex: Int
-    let totalLocalParts: Int
-    let previousWork: AO3SeriesAdjacentWork?
-    let nextWork: AO3SeriesAdjacentWork?
-    let firstWork: AO3SeriesAdjacentWork?
-    let hasGapBefore: Bool
-    let hasGapAfter: Bool
-}
-
 /// Resolves per-series adjacent works from local `SeriesCacheEntry` rows.
 /// Modeled on Nectar's multi-series navigation model so works belonging to
 /// multiple series never collapse to a single "first membership wins" link.

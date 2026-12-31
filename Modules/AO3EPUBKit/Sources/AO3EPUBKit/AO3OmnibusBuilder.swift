@@ -5,7 +5,7 @@ import SwiftSoup
 import ZIPFoundation
 
 /// Policy controlling how incomplete fanfiction series (missing sequential works) are compiled.
-enum IncompleteSeriesPolicy: String, CaseIterable, Sendable {
+public enum IncompleteSeriesPolicy: String, CaseIterable, Sendable {
     /// Omit from omnibus compilation until all sequential parts are present.
     case skip
     /// Warn the user and export a link manifest to download missing parts first.
@@ -15,7 +15,7 @@ enum IncompleteSeriesPolicy: String, CaseIterable, Sendable {
 }
 
 /// Policy controlling how ongoing/unfinished WIP series are compiled.
-enum UnfinishedSeriesPolicy: String, CaseIterable, Sendable {
+public enum UnfinishedSeriesPolicy: String, CaseIterable, Sendable {
     /// Clearly mark omnibus frontmatter and metadata with [WIP] status and compilation date.
     case tagAsWIP
     /// Exclude ongoing series from omnibus generation until marked complete by the author.
@@ -23,16 +23,16 @@ enum UnfinishedSeriesPolicy: String, CaseIterable, Sendable {
 }
 
 /// Bundles multi-work fanfiction series into a unified, standards-compliant EPUB 3.0 omnibus.
-enum AO3OmnibusBuilder {
+public enum AO3OmnibusBuilder {
 
-    enum OmnibusError: LocalizedError {
+    public enum OmnibusError: LocalizedError {
         case seriesIncomplete(missingIndices: [Int])
         case manifestRequired(manifest: String)
         case seriesUnfinished
         case emptySeries
         case buildFailed(String)
 
-        var errorDescription: String? {
+        public var errorDescription: String? {
             switch self {
             case .seriesIncomplete(let indices):
                 return "The series is missing parts: \(indices.map(String.init).joined(separator: ", "))."
@@ -48,35 +48,41 @@ enum AO3OmnibusBuilder {
         }
     }
 
-    struct OmnibusPart: Sendable {
-        let partIndex: Int
-        let title: String
-        let isPlaceholder: Bool
-        let chapters: [AO3EPUB3Builder.ChapterItem]
+    public struct OmnibusPart: Sendable {
+        public let partIndex: Int
+        public let title: String
+        public let isPlaceholder: Bool
+        public let chapters: [AO3EPUB3Builder.ChapterItem]
+
+        public init(partIndex: Int, title: String, isPlaceholder: Bool, chapters: [AO3EPUB3Builder.ChapterItem]) {
+            self.partIndex = partIndex
+            self.title = title
+            self.isPlaceholder = isPlaceholder
+            self.chapters = chapters
+        }
     }
 
     /// Compiles a series into a single EPUB 3 omnibus container.
-    static func buildOmnibus( // swiftlint:disable:this function_body_length
-        series: SeriesGroup,
-        libraryRoot: URL,
-        metadataByID: [Int: AO3MetadataRecord],
+    public static func buildOmnibus( // swiftlint:disable:this function_body_length
+        input series: EPUBSeriesInput,
         incompletePolicy: IncompleteSeriesPolicy = .includeWithPlaceholders,
         unfinishedPolicy: UnfinishedSeriesPolicy = .tagAsWIP,
+        generatorName: String = "Ambrosia",
+        manifestBuilder: (() -> String)? = nil,
         destinationEPUB: URL
     ) throws {
         guard !series.works.isEmpty else {
             throw OmnibusError.emptySeries
         }
 
-        let report = SeriesGapAnalyzer.analyze(series: series, metadataByID: metadataByID)
-
         // 1. Evaluate incomplete series policy
-        if !report.missingIndices.isEmpty {
+        if !series.missingIndices.isEmpty {
             switch incompletePolicy {
             case .skip:
-                throw OmnibusError.seriesIncomplete(missingIndices: report.missingIndices)
+                throw OmnibusError.seriesIncomplete(missingIndices: series.missingIndices)
             case .warnWithManifest:
-                let manifest = SeriesGapManifestBuilder.generateTextManifest(report: report)
+                let manifest = manifestBuilder?()
+                    ?? "Missing parts in \(series.seriesName): \(series.missingIndices.map(String.init).joined(separator: ", "))"
                 throw OmnibusError.manifestRequired(manifest: manifest)
             case .includeWithPlaceholders:
                 break // Proceed with placeholders
@@ -90,7 +96,7 @@ enum AO3OmnibusBuilder {
         }
 
         let omnibusTitle = series.seriesName + (isWIP ? " [WIP]" : "") + " (Omnibus)"
-        let language = series.works.first.flatMap { metadataByID[$0.id]?.language } ?? "en"
+        let language = series.works.first?.metadata?.language ?? "en"
         let bcp47 = AO3LanguageMap.bcp47Tag(for: language)
 
         // 3. Extract chapters and assets across all available books
@@ -109,9 +115,9 @@ enum AO3OmnibusBuilder {
         ]
 
         // Map works by part index
-        var worksByPart: [Int: CalibreBook] = [:]
+        var worksByPart: [Int: EPUBSeriesWorkInput] = [:]
         for work in series.works {
-            if let meta = metadataByID[work.id] {
+            if let meta = work.metadata {
                 for seriesEntry in meta.series where seriesEntry.name.caseInsensitiveCompare(series.seriesName) == .orderedSame {
                     worksByPart[seriesEntry.index] = work
                 }
@@ -121,12 +127,12 @@ enum AO3OmnibusBuilder {
         var unassignedWorks = series.works.filter { work in
             !worksByPart.values.contains { $0.id == work.id }
         }
-        for part in 1...report.totalKnownParts where worksByPart[part] == nil && !unassignedWorks.isEmpty {
+        for part in 1...series.totalKnownParts where worksByPart[part] == nil && !unassignedWorks.isEmpty {
             worksByPart[part] = unassignedWorks.removeFirst()
         }
 
-        for partIndex in 1...report.totalKnownParts {
-            if let book = worksByPart[partIndex], let epubURL = book.epubURL(libraryRoot: libraryRoot) {
+        for partIndex in 1...series.totalKnownParts {
+            if let book = worksByPart[partIndex], let epubURL = book.epubURL {
                 // Parse member book
                 var parser = EPUBParser(epubURL: epubURL)
                 try? parser.parse()
@@ -220,14 +226,14 @@ enum AO3OmnibusBuilder {
                     isPlaceholder: false,
                     chapters: chapters
                 ))
-            } else if report.missingIndices.contains(partIndex) {
+            } else if series.missingIndices.contains(partIndex) {
                 // Insert placeholder part
                 let placeholderHTML = """
                 <section class="series-placeholder-part" epub:type="part">
                     <h2>Part \(partIndex): Missing Work</h2>
                     <div class="placeholder-notice">
                         <p><em>This work is missing from your local library compilation.</em></p>
-                        \(report.ao3SeriesID.map { "<p>Canonical Series URL: <a href=\"https://archiveofourown.org/series/\(xmlEscape($0))\">AO3 Series Page</a></p>" } ?? "")
+                        \(series.ao3SeriesID.map { "<p>Canonical Series URL: <a href=\"https://archiveofourown.org/series/\(xmlEscape($0))\">AO3 Series Page</a></p>" } ?? "")
                     </div>
                 </section>
                 """
@@ -318,8 +324,8 @@ enum AO3OmnibusBuilder {
                 </header>
                 <dl class="tags">
                     <dt>Series:</dt><dd>\(xmlEscapeIncludingApostrophe(series.seriesName))</dd>
-                    <dt>Works:</dt><dd>\(parts.count) parts (\(report.presentIndices.count) present, \(report.missingIndices.count) missing\(
-                        report.hiddenIndices.isEmpty ? "" : ", \(report.hiddenIndices.count) hidden"
+                    <dt>Works:</dt><dd>\(parts.count) parts (\(series.presentIndices.count) present, \(series.missingIndices.count) missing\(
+                        series.hiddenIndices.isEmpty ? "" : ", \(series.hiddenIndices.count) hidden"
                     ))</dd>
                     <dt>Word Count:</dt><dd>\(formatNumber(series.totalWordCount)) words</dd>
                     \(fandomsTag)
@@ -346,11 +352,11 @@ enum AO3OmnibusBuilder {
         <body epub:type="backmatter">
             <section class="afterword" epub:type="afterword">
                 <h2>Series Afterword &amp; Statistics</h2>
-                <p>This omnibus edition was compiled by Ambrosia on \(DateFormatters.utcDateString()).</p>
+                <p>This omnibus edition was compiled by \(xmlEscape(generatorName)) on \(DateFormatters.utcDateString()).</p>
                 <ul>
                     <li>Total Works Compiled: \(parts.count)</li>
                     <li>Total Words: \(formatNumber(series.totalWordCount))</li>
-                    \(report.ao3SeriesID.map { "<li>AO3 Series ID: \(xmlEscape($0))</li>" } ?? "")
+                    \(series.ao3SeriesID.map { "<li>AO3 Series ID: \(xmlEscape($0))</li>" } ?? "")
                 </ul>
             </section>
         </body>
@@ -370,14 +376,14 @@ enum AO3OmnibusBuilder {
         }
 
         let authorEntries = series.allAuthors.map {
-            AO3AuthorEntry(username: $0, pseud: nil, profileURL: nil, source: .calibre)
+            EPUBAuthorEntry(username: $0)
         }
-        let seriesIdentifierURL = report.ao3SeriesID.map { "https://archiveofourown.org/series/\($0)" }
+        let seriesIdentifierURL = series.ao3SeriesID.map { "https://archiveofourown.org/series/\($0)" }
         let opfContent = AO3EPUB3Builder.buildPackageOPF(options: AO3EPUB3Builder.PackageOPFOptions(
             title: omnibusTitle,
             workID: nil,
-            authors: authorEntries,
-            metadata: nil,
+            epubAuthors: authorEntries,
+            workMetadata: nil,
             language: language,
             chapters: allChapters,
             hasPreface: false,
@@ -479,10 +485,10 @@ enum AO3OmnibusBuilder {
         try Self.installStagedEPUB(from: tempEPUB, to: destinationEPUB)
     }
 
-    static let maxSingleImageBytes = 50 * 1024 * 1024
-    static let maxTotalImageBytes = 250 * 1024 * 1024
+    public static let maxSingleImageBytes = 50 * 1024 * 1024
+    public static let maxTotalImageBytes = 250 * 1024 * 1024
 
-    static func installStagedEPUB(from tempURL: URL, to destinationURL: URL) throws {
+    public static func installStagedEPUB(from tempURL: URL, to destinationURL: URL) throws {
         let fm = FileManager.default
         if fm.fileExists(atPath: destinationURL.path) {
             do {

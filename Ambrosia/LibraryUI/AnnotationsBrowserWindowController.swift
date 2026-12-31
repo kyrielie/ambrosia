@@ -46,7 +46,7 @@ final class AnnotationsBrowserViewModel {
 
         let matches: [(annotation: Annotation, calibreID: Int)]
         do {
-            matches = try await metaDB.searchAnnotations(
+            matches = try await metaDB.annotationStore.searchAnnotations(
                 query: query,
                 scopeCalibreID: scopeCalibreID,
                 scopeSpineIndex: scopeSpine,
@@ -73,7 +73,7 @@ final class AnnotationsBrowserViewModel {
 
     func deleteAnnotation(_ annotation: Annotation, calibreID: Int, session: LibrarySession) async {
         do {
-            try await session.metaDB?.deleteAnnotation(id: annotation.id, calibreID: calibreID)
+            try await session.metaDB?.annotationStore.deleteAnnotation(id: annotation.id, calibreID: calibreID)
             await reload(session: session)
         } catch {
             let alert = NSAlert()

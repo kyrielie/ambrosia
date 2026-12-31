@@ -173,7 +173,7 @@ struct AO3ExtractionDiagnosticsSheet: View {
         .task {
             var items: [AO3ExtractionDiagnostic] = []
             if let metaDB = session.metaDB {
-                items = (try? await metaDB.allAO3Diagnostics(failedOnly: false)) ?? []
+                items = (try? await metaDB.ao3MetadataStore.allAO3Diagnostics(failedOnly: false)) ?? []
             }
             diagnostics = items.sorted { $0.calibreID < $1.calibreID }
             if let library = session.library {

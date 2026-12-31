@@ -36,7 +36,7 @@ extension EPUBParser {
     ///   (whitespace, `&nbsp;` or `<br>` only) get the `ambrosia-spacer`
     ///   class; the user stylesheet collapses them to zero height. Text is
     ///   not modified, so character offsets do not change.
-    func html(
+    public func html(
         for item: SpineItem,
         userCSS: String,
         globalSpineIndex: Int? = nil,
@@ -113,8 +113,8 @@ extension EPUBParser {
     /// Returns just the concatenated body sections and optional AO3 endmatter
     /// without wrapping in an outer `<!DOCTYPE html><html><head><style>...` frame.
     /// Used by multi-work series loading so the whole series is wrapped in a single document.
-    func mergedBodySections(
-        ao3Record: AO3MetadataRecord? = nil,
+    public func mergedBodySections(
+        ao3Record: EPUBWorkMetadata? = nil,
         spineIndexOffset: Int = 0,
         imageBaseOverride: URL? = nil,
         removeParagraphIndents: Bool = false,
@@ -204,9 +204,9 @@ extension EPUBParser {
         return bodyChunks.joined(separator: "\n")
     }
 
-    func mergedHTML(
+    public func mergedHTML(
         userCSS: String,
-        ao3Record: AO3MetadataRecord? = nil,
+        ao3Record: EPUBWorkMetadata? = nil,
         spineIndexOffset: Int = 0,
         imageBaseOverride: URL? = nil,
         removeParagraphIndents: Bool = false,
@@ -249,7 +249,7 @@ extension EPUBParser {
 
     /// Resolves a normalized BCP-47 language tag for `<html lang="...">` from
     /// OPF `dc:language` or AO3 language metadata, falling back to `"en"`.
-    static func resolvedHTMLLang(opfLanguage: String?, ao3Language: String?) -> String {
+    public static func resolvedHTMLLang(opfLanguage: String?, ao3Language: String?) -> String {
         let candidates = [opfLanguage, ao3Language]
         let namedMap: [String: String] = [
             "english": "en",
@@ -296,7 +296,7 @@ extension EPUBParser {
     /// preface and title page for display (removing `p.message`, headings and the
     /// `div.byline` wrapper depending on the AO3 layout preference). The reader keeps
     /// using `html(for:)`.
-    func rawXHTML(for item: SpineItem, archive: Archive) throws -> String {
+    public func rawXHTML(for item: SpineItem, archive: Archive) throws -> String {
         guard let entry = archive[item.href],
               let data  = Self.extract(entry, from: archive)
         else { throw EPUBError.missingSpineItem(item.href) }
@@ -310,7 +310,7 @@ extension EPUBParser {
     /// counting convention in PaginationJS and HighlightBridge.
     /// Pass `options` to apply the same rendered DOM transforms used by
     /// `sanitise` / `extractBodyContent` so UTF-16 offsets stay aligned (Invariant 5).
-    func plainText(
+    public func plainText(
         for item: SpineItem,
         options: DOMTransformOptions? = nil,
         archive preopenedArchive: Archive? = nil
@@ -327,7 +327,7 @@ extension EPUBParser {
     }
 
     /// Extracts UTF-16-aligned plain text from raw XHTML using optional rendered DOM transforms.
-    static func plainText(fromXHTML raw: String, options: DOMTransformOptions? = nil) -> String {
+    public static func plainText(fromXHTML raw: String, options: DOMTransformOptions? = nil) -> String {
         guard let doc = Self.parseDocument(raw) else {
             return Self.stripAllTags(from: raw)
         }

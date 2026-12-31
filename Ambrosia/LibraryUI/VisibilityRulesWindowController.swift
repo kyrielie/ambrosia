@@ -146,7 +146,7 @@ enum BlockedMenuBuilder {
     ) {
         Task { @MainActor in
             do {
-                _ = try await session.metaDB?.addVisibilityRule(
+                _ = try await session.metaDB?.visibilityRuleStore.addVisibilityRule(
                     ruleType: .block,
                     field: field,
                     value: value,

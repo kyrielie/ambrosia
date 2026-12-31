@@ -30,6 +30,9 @@ report_check "No import AppKit in Ambrosia/Database/MetaDB/ or Stores/" "$out3"
 out4="$(grep -rnE 'swiftlint:disable.*\b(file_length|type_body_length)\b' Ambrosia/ Modules/ AmbrosiaWidgets/ || true)"
 report_check "No swiftlint:disable file_length or type_body_length in production Swift" "$out4"
 
+out6="$(grep -rnE '\bmetaDB\??\.[a-z][A-Za-z0-9_]*' Ambrosia/LibraryUI/ Ambrosia/Preferences/ | grep -vE ':[0-9]+:[[:space:]]*//' | grep -vE '\bmetaDB\??\.(ao3MetadataStore|annotationStore|readingHistoryStore|visibilityRuleStore|maintenanceStore|facetQueryStore)\b' || true)"
+report_check "No direct raw metaDB calls in LibraryUI/ or Preferences/ (use Database/Stores/)" "$out6"
+
 if [[ "$failures" -ne 0 ]]; then
     echo "Architecture guardrail check failed ($failures violation(s))." >&2
     exit 1

@@ -58,7 +58,7 @@ extension DataTab {
                 }
                 if let metaDB = session.metaDB {
                     do {
-                        try await metaDB.vacuumAndCheckpoint()
+                        try await metaDB.maintenanceStore.vacuumAndCheckpoint()
                     } catch {
                         compactionErrors.append(error.localizedDescription)
                     }
@@ -164,7 +164,7 @@ extension DataTab {
                     if Task.isCancelled || session.activeURL != url { break }
                     let batchIDs = Array(idsToIndex[start..<min(start + batchSize, idsToIndex.count)])
                     let batchBooks = await library.booksForIDs(batchIDs)
-                    let batchAO3 = (try? await metaDB?.ao3Metadata(for: batchIDs)) ?? [:]
+                    let batchAO3 = (try? await metaDB?.ao3MetadataStore.ao3Metadata(for: batchIDs)) ?? [:]
                     let batchDocs = await Task.detached(priority: .userInitiated) {
                         batchBooks.map { book in
                             (id: book.id, text: WorkEmbeddingSynthesizer.synthesize(book: book, ao3: batchAO3[book.id]))
@@ -325,7 +325,7 @@ extension DataTab {
         guard let metaDB = session.metaDB else { return }
         Task {
             do {
-                try await metaDB.clearActivityAndSearchHistory()
+                try await metaDB.maintenanceStore.clearActivityAndSearchHistory()
                 SearchActivityLog.shared.resetDeduplicationState()
                 historyActionMessage = "Activity and search history cleared."
             } catch {
@@ -338,7 +338,7 @@ extension DataTab {
         guard let metaDB = session.metaDB else { return }
         Task {
             do {
-                try await metaDB.clearReadingHistory()
+                try await metaDB.readingHistoryStore.clearReadingHistory()
                 NotificationCenter.default.post(name: .bookStateDidChange, object: nil)
                 await WidgetSnapshotWriter.shared.flushNow(session: session, force: true)
                 historyActionMessage = "Reading history cleared."

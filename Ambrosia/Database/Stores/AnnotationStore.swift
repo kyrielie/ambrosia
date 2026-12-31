@@ -16,6 +16,10 @@ struct AnnotationStore: AnnotationStoring, Sendable {
         try await metaDB.annotations(for: calibreID, spineIndex: spineIndex)
     }
 
+    func annotations(byIDs ids: [String]) async throws -> [String: Annotation] {
+        try await metaDB.annotations(byIDs: ids)
+    }
+
     func annotationCount(for calibreID: Int) async -> Int {
         await metaDB.annotationCount(for: calibreID)
     }
@@ -34,6 +38,22 @@ struct AnnotationStore: AnnotationStoring, Sendable {
 
     func recentAnnotations(limit: Int = 250) async throws -> [(annotation: Annotation, calibreID: Int)] {
         try await metaDB.recentAnnotations(limit: limit)
+    }
+
+    func searchAnnotations(
+        query: String,
+        scopeCalibreID: Int? = nil,
+        scopeSpineIndex: Int? = nil,
+        filterType: AmbrosiaMetaDB.AnnotationFilterType = .all,
+        colorKey: AnnotationColor? = nil
+    ) async throws -> [(annotation: Annotation, calibreID: Int)] {
+        try await metaDB.searchAnnotations(
+            query: query,
+            scopeCalibreID: scopeCalibreID,
+            scopeSpineIndex: scopeSpineIndex,
+            filterType: filterType,
+            colorKey: colorKey
+        )
     }
 }
 

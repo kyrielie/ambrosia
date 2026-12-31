@@ -92,7 +92,7 @@ enum FilterRuleFactory {
     /// `AmbrosiaMetaDB` (Invariant 10) before building the rule.
     static func rule(for suggestion: SearchSuggestion, metaDB: AmbrosiaMetaDB?) async -> FilterRule? {
         if suggestion.kind == .tag, let metaDB {
-            let resolved = await metaDB.canonicalTerm(for: suggestion.value)
+            let resolved = await metaDB.ao3MetadataStore.canonicalTerm(for: suggestion.value)
             return rule(kind: .tag, value: suggestion.value, resolvedTagValue: resolved)
         }
         return rule(kind: suggestion.kind, value: suggestion.value)
