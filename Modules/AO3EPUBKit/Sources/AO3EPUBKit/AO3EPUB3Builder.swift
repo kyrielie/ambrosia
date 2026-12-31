@@ -4,15 +4,15 @@ import Foundation
 /// Constructs EPUB 3.0 compliant XML and XHTML5 assets matching the `epub-otwarchive` specification.
 /// Credit: Based on research and templates by Timothy Cyrus (tcyrus, https://archiveofourown.org/works/89438831)
 /// and Nectar's EPUB 3.3 generation engine.
-enum AO3EPUB3Builder {
+public enum AO3EPUB3Builder {
 
-    struct ChapterItem: Sendable, Equatable {
-        let id: String
-        let title: String
-        let htmlBody: String
-        let chapterNotes: String?
+    public struct ChapterItem: Sendable, Equatable {
+        public let id: String
+        public let title: String
+        public let htmlBody: String
+        public let chapterNotes: String?
 
-        init(id: String, title: String, htmlBody: String, chapterNotes: String? = nil) {
+        public init(id: String, title: String, htmlBody: String, chapterNotes: String? = nil) {
             self.id = id
             self.title = title
             self.htmlBody = htmlBody
@@ -22,7 +22,7 @@ enum AO3EPUB3Builder {
 
     // MARK: - Container XML
 
-    static func containerXML() -> String {
+    public static func containerXML() -> String {
         """
         <?xml version="1.0" encoding="UTF-8"?>
         <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
@@ -35,25 +35,25 @@ enum AO3EPUB3Builder {
 
     // MARK: - Package OPF
 
-    struct PackageOPFOptions: Sendable {
-        var title: String
-        var workID: String?
-        var authors: [AO3AuthorEntry]
-        var metadata: AO3MetadataRecord?
-        var language: String
-        var chapters: [ChapterItem]
-        var hasImprint: Bool
-        var hasPreface: Bool
-        var hasAfterword: Bool
-        var primarySeries: (name: String, index: Int)?
-        var additionalManifestItems: [(id: String, href: String, mediaType: String, properties: String?)]
-        var identifierURLOverride: String?
+    public struct PackageOPFOptions: Sendable {
+        public var title: String
+        public var workID: String?
+        public var authors: [EPUBAuthorEntry]
+        public var metadata: EPUBWorkMetadata?
+        public var language: String
+        public var chapters: [ChapterItem]
+        public var hasImprint: Bool
+        public var hasPreface: Bool
+        public var hasAfterword: Bool
+        public var primarySeries: (name: String, index: Int)?
+        public var additionalManifestItems: [(id: String, href: String, mediaType: String, properties: String?)]
+        public var identifierURLOverride: String?
 
-        init(
+        public init(
             title: String,
             workID: String? = nil,
-            authors: [AO3AuthorEntry] = [],
-            metadata: AO3MetadataRecord? = nil,
+            epubAuthors: [EPUBAuthorEntry] = [],
+            workMetadata: EPUBWorkMetadata? = nil,
             language: String = "en",
             chapters: [ChapterItem] = [],
             hasImprint: Bool = true,
@@ -65,8 +65,8 @@ enum AO3EPUB3Builder {
         ) {
             self.title = title
             self.workID = workID
-            self.authors = authors
-            self.metadata = metadata
+            self.authors = epubAuthors
+            self.metadata = workMetadata
             self.language = language
             self.chapters = chapters
             self.hasImprint = hasImprint
@@ -78,7 +78,7 @@ enum AO3EPUB3Builder {
         }
     }
 
-    static func buildPackageOPF(options: PackageOPFOptions) -> String {
+    public static func buildPackageOPF(options: PackageOPFOptions) -> String {
         let bcp47 = AO3LanguageMap.bcp47Tag(for: options.language)
         let identifierURL = options.identifierURLOverride
             ?? options.workID.map { "https://archiveofourown.org/works/\($0)" }
@@ -209,7 +209,7 @@ enum AO3EPUB3Builder {
 
     // MARK: - Hierarchical TOC
 
-    static func buildTOC(
+    public static func buildTOC(
         title: String,
         chapters: [ChapterItem],
         language: String,
@@ -282,7 +282,7 @@ enum AO3EPUB3Builder {
 
     // MARK: - NCX Fallback Document
 
-    static func buildNCX(
+    public static func buildNCX(
         title: String,
         chapters: [ChapterItem],
         workID: String?,
@@ -345,12 +345,15 @@ enum AO3EPUB3Builder {
 
     // MARK: - Imprint Page
 
-    static func buildImprint(
+    public static func buildImprint(
         title: String,
-        authors: [AO3AuthorEntry],
-        metadata: AO3MetadataRecord?,
-        language: String
+        epubAuthors: [EPUBAuthorEntry],
+        workMetadata: EPUBWorkMetadata?,
+        language: String,
+        tagURL: (String) -> URL? = { _ in nil }
     ) -> String {
+        let authors = epubAuthors
+        let metadata = workMetadata
         let bcp47 = AO3LanguageMap.bcp47Tag(for: language)
         let authorNames = authors.isEmpty ? "Anonymous" : authors.map { $0.pseud ?? $0.username }.joined(separator: ", ")
 
@@ -359,7 +362,7 @@ enum AO3EPUB3Builder {
         func linkedTags(_ items: [String]) -> String {
             items.map { item in
                 let escaped = xmlEscapeIncludingApostrophe(item)
-                if let url = AO3LinkParser.tagURL(for: item) {
+                if let url = tagURL(item) {
                     return "<a href=\"\(xmlEscapeIncludingApostrophe(url.absoluteString))\">\(escaped)</a>"
                 }
                 return escaped
@@ -434,7 +437,7 @@ enum AO3EPUB3Builder {
 
     // MARK: - Preface & Afterword
 
-    static func buildPreface(
+    public static func buildPreface(
         content: String,
         language: String
     ) -> String {
@@ -465,14 +468,14 @@ enum AO3EPUB3Builder {
         """
     }
 
-    static func buildPreface(
+    public static func buildPreface(
         notes: String,
         language: String
     ) -> String {
         buildPreface(content: notes, language: language)
     }
 
-    static func buildChapter(
+    public static func buildChapter(
         chapter: ChapterItem,
         language: String
     ) -> String {
@@ -516,7 +519,7 @@ enum AO3EPUB3Builder {
 
     // MARK: - Stylesheets
 
-    static func pageStylesCSS() -> String {
+    public static func pageStylesCSS() -> String {
         """
         @page {
             margin-bottom: 5pt;
@@ -525,7 +528,7 @@ enum AO3EPUB3Builder {
         """
     }
 
-    static func ao3Stylesheet() -> String {
+    public static func ao3Stylesheet() -> String {
         """
         @charset "utf-8";
         body {

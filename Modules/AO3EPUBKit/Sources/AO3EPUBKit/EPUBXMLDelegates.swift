@@ -6,12 +6,14 @@ import Foundation
 // MARK: - XML SAX Delegates
 
 /// Parses META-INF/container.xml to extract the OPF rootfile path.
-class ContainerParser: NSObject, XMLParserDelegate {
-    var rootfilePath: String?
+public class ContainerParser: NSObject, XMLParserDelegate {
+    public override init() { super.init() }
 
-    func parser(_ parser: XMLParser, didStartElement element: String,
-                namespaceURI: String?, qualifiedName _: String?,
-                attributes attr: [String: String]) {
+    public var rootfilePath: String?
+
+    public func parser(_ parser: XMLParser, didStartElement element: String,
+                       namespaceURI: String?, qualifiedName _: String?,
+                       attributes attr: [String: String]) {
         if element == "rootfile", rootfilePath == nil {
             rootfilePath = attr["full-path"]
         }
@@ -20,15 +22,17 @@ class ContainerParser: NSObject, XMLParserDelegate {
 
 /// Parses an EPUB3 nav document's `<nav epub:type="toc">` list, tracking
 /// `<ol>` nesting depth for TOCEntry.depth.
-class NavTOCParser: NSObject, XMLParserDelegate {
-    struct RawEntry {
-        let id: String
-        let title: String
-        let href: String
-        let depth: Int
+public class NavTOCParser: NSObject, XMLParserDelegate {
+    public override init() { super.init() }
+
+    public struct RawEntry: Sendable, Equatable {
+        public let id: String
+        public let title: String
+        public let href: String
+        public let depth: Int
     }
 
-    var entries: [RawEntry] = []
+    public var entries: [RawEntry] = []
 
     private var inTOCNav = false
     private var navDepth = 0        // nesting depth of <nav> elements, to detect the matching close
@@ -38,9 +42,9 @@ class NavTOCParser: NSObject, XMLParserDelegate {
     private var titleBuffer = ""
     private var counter = 0
 
-    func parser(_ parser: XMLParser, didStartElement element: String,
-                namespaceURI: String?, qualifiedName qName: String?,
-                attributes attr: [String: String]) {
+    public func parser(_ parser: XMLParser, didStartElement element: String,
+                       namespaceURI: String?, qualifiedName qName: String?,
+                       attributes attr: [String: String]) {
         let local = Self.localName(element, qName)
         switch local {
         case "nav":
@@ -61,12 +65,12 @@ class NavTOCParser: NSObject, XMLParserDelegate {
         }
     }
 
-    func parser(_ parser: XMLParser, foundCharacters string: String) {
+    public func parser(_ parser: XMLParser, foundCharacters string: String) {
         if inAnchor { titleBuffer += string }
     }
 
-    func parser(_ parser: XMLParser, didEndElement element: String,
-                namespaceURI: String?, qualifiedName qName: String?) {
+    public func parser(_ parser: XMLParser, didEndElement element: String,
+                       namespaceURI: String?, qualifiedName qName: String?) {
         let local = Self.localName(element, qName)
         switch local {
         case "nav":
@@ -97,15 +101,17 @@ class NavTOCParser: NSObject, XMLParserDelegate {
 }
 
 /// Parses an EPUB2 NCX document's `<navPoint>` tree, tracking nesting depth.
-class NCXParser: NSObject, XMLParserDelegate {
-    struct RawEntry {
-        let id: String
-        let title: String
-        let href: String
-        let depth: Int
+public class NCXParser: NSObject, XMLParserDelegate {
+    public override init() { super.init() }
+
+    public struct RawEntry: Sendable, Equatable {
+        public let id: String
+        public let title: String
+        public let href: String
+        public let depth: Int
     }
 
-    var entries: [RawEntry] = []
+    public var entries: [RawEntry] = []
 
     private struct NavFrame {
         let id: String
@@ -120,9 +126,9 @@ class NCXParser: NSObject, XMLParserDelegate {
     private var inNavLabelText = false
     private var titleBuffer = ""
 
-    func parser(_ parser: XMLParser, didStartElement element: String,
-                namespaceURI: String?, qualifiedName _: String?,
-                attributes attr: [String: String]) {
+    public func parser(_ parser: XMLParser, didStartElement element: String,
+                       namespaceURI: String?, qualifiedName _: String?,
+                       attributes attr: [String: String]) {
         switch element {
         case "navPoint":
             let id = attr["id"] ?? "nav-\(slots.count)"
@@ -141,12 +147,12 @@ class NCXParser: NSObject, XMLParserDelegate {
         }
     }
 
-    func parser(_ parser: XMLParser, foundCharacters string: String) {
+    public func parser(_ parser: XMLParser, foundCharacters string: String) {
         if inNavLabelText { titleBuffer += string }
     }
 
-    func parser(_ parser: XMLParser, didEndElement element: String,
-                namespaceURI: String?, qualifiedName _: String?) {
+    public func parser(_ parser: XMLParser, didEndElement element: String,
+                       namespaceURI: String?, qualifiedName _: String?) {
         switch element {
         case "text":
             if inNavLabelText {
@@ -180,43 +186,45 @@ class NCXParser: NSObject, XMLParserDelegate {
 
 /// Full OPF parser: extracts manifest (id→href, id→mediaType), spine order, dc:title, dc:creator,
 /// and (§7.2, Phase 6) dc:description, dc:date, dc:publisher, dc:subject — all in the same single pass.
-class FullOPFParser: NSObject, XMLParserDelegate {
+public class FullOPFParser: NSObject, XMLParserDelegate {
+    public override init() { super.init() }
+
     /// manifest id → href (relative to OPF directory)
-    var manifest: [String: String] = [:]
+    public var manifest: [String: String] = [:]
     /// manifest id → media-type
-    var manifestMediaTypes: [String: String] = [:]
+    public var manifestMediaTypes: [String: String] = [:]
     /// manifest id → properties attribute (space-separated token list, e.g. "nav")
-    var manifestProperties: [String: String] = [:]
+    public var manifestProperties: [String: String] = [:]
     /// spine idrefs in document order
-    var spineIdrefs: [String] = []
+    public var spineIdrefs: [String] = []
     /// dc:title value
-    var dcTitle: String?
+    public var dcTitle: String?
     /// dc:creator values, in document order. The OPF spec allows multiple
     /// `<dc:creator>` elements; one element may itself hold a comma-joined
     /// list of names (observed AO3 export shape), so this captures each
     /// element's raw text without splitting it further — callers decide how
     /// to split.
-    var dcCreators: [String] = []
+    public var dcCreators: [String] = []
     /// dc:description value (§7.2). First non-empty element wins, same
     /// first-wins convention as dcTitle.
-    var dcDescription: String?
+    public var dcDescription: String?
     /// dc:date value (§7.2), captured as raw text — not yet parsed/validated
     /// as ISO-8601; see book_index.pub_date.
-    var dcDate: String?
+    public var dcDate: String?
     /// dc:publisher value (§7.2).
-    var dcPublisher: String?
+    public var dcPublisher: String?
     /// dc:subject value (§7.2). The OPF spec allows multiple `<dc:subject>`
     /// elements; joined with ", " the same way dcCreators' individual
     /// elements are captured whole rather than split.
-    var dcSubjects: [String] = []
+    public var dcSubjects: [String] = []
     /// True when `<meta property="rendition:layout">pre-paginated</meta>` is set.
-    var isFixedLayout = false
+    public var isFixedLayout = false
     /// dc:identifier value (e.g. AO3 URL or UUID)
-    var dcIdentifier: String?
+    public var dcIdentifier: String?
     /// dc:language value
-    var dcLanguage: String?
+    public var dcLanguage: String?
     /// `<meta property="nectar:kudos">` value
-    var nectarKudos: Int?
+    public var nectarKudos: Int?
 
     private var inManifest  = false
     private var inSpine     = false
@@ -241,9 +249,9 @@ class FullOPFParser: NSObject, XMLParserDelegate {
     private var inNectarKudos = false
     private var nectarKudosBuffer = ""
 
-    func parser(_ parser: XMLParser, didStartElement element: String,
-                namespaceURI: String?, qualifiedName _: String?,
-                attributes attr: [String: String]) {
+    public func parser(_ parser: XMLParser, didStartElement element: String,
+                       namespaceURI: String?, qualifiedName _: String?,
+                       attributes attr: [String: String]) {
         switch element {
         case "manifest":
             inManifest = true
@@ -287,7 +295,7 @@ class FullOPFParser: NSObject, XMLParserDelegate {
         }
     }
 
-    func parser(_ parser: XMLParser, foundCharacters string: String) {
+    public func parser(_ parser: XMLParser, foundCharacters string: String) {
         if inTitle { titleBuffer += string }
         if inCreator { creatorBuffer += string }
         if inDescription { descriptionBuffer += string }
@@ -300,12 +308,12 @@ class FullOPFParser: NSObject, XMLParserDelegate {
         if inNectarKudos { nectarKudosBuffer += string }
     }
 
-    func parser(_ parser: XMLParser, foundCDATA CDATABlock: Data) {
+    public func parser(_ parser: XMLParser, foundCDATA CDATABlock: Data) {
         if inDescription, let str = String(data: CDATABlock, encoding: .utf8) { descriptionBuffer += str }
     }
 
-    func parser(_ parser: XMLParser, didEndElement element: String,
-                namespaceURI: String?, qualifiedName _: String?) {
+    public func parser(_ parser: XMLParser, didEndElement element: String,
+                       namespaceURI: String?, qualifiedName _: String?) {
         switch element {
         case "manifest":  inManifest = false
         case "spine":     inSpine    = false

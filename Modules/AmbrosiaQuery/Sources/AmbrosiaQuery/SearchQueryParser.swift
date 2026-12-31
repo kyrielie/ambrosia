@@ -17,40 +17,40 @@ import Foundation
 /// a token (Return or suggestion tap), it is immediately translated into a
 /// FilterRule and the search field is cleared. The parser is also used to
 /// detect the active prefix while the user is still typing, to drive suggestions.
-struct SearchQuery {
-    let tagTerms: [String]
-    let authorTerms: [String]
-    let titleTerms: [String]
-    let seriesTerms: [String]
-    let statusTerms: [String]
-    let fulltextPhrase: String?
-    let plainTerms: [String]
+public struct SearchQuery: Sendable {
+    public let tagTerms: [String]
+    public let authorTerms: [String]
+    public let titleTerms: [String]
+    public let seriesTerms: [String]
+    public let statusTerms: [String]
+    public let fulltextPhrase: String?
+    public let plainTerms: [String]
 
-    var scopedTagTerms: [SearchTerm] = []
-    var scopedAuthorTerms: [SearchTerm] = []
-    var scopedTitleTerms: [SearchTerm] = []
-    var scopedSeriesTerms: [SearchTerm] = []
-    var semanticPhrase: String?
+    public var scopedTagTerms: [SearchTerm] = []
+    public var scopedAuthorTerms: [SearchTerm] = []
+    public var scopedTitleTerms: [SearchTerm] = []
+    public var scopedSeriesTerms: [SearchTerm] = []
+    public var semanticPhrase: String?
 
-    var excludedTagTerms: [String] = []
-    var excludedAuthorTerms: [String] = []
-    var excludedTitleTerms: [String] = []
-    var excludedSeriesTerms: [String] = []
-    var scopedExcludedTagTerms: [SearchTerm] = []
-    var scopedExcludedAuthorTerms: [SearchTerm] = []
-    var scopedExcludedTitleTerms: [SearchTerm] = []
-    var scopedExcludedSeriesTerms: [SearchTerm] = []
-    var wordCountGT: Int?
-    var wordCountLT: Int?
+    public var excludedTagTerms: [String] = []
+    public var excludedAuthorTerms: [String] = []
+    public var excludedTitleTerms: [String] = []
+    public var excludedSeriesTerms: [String] = []
+    public var scopedExcludedTagTerms: [SearchTerm] = []
+    public var scopedExcludedAuthorTerms: [SearchTerm] = []
+    public var scopedExcludedTitleTerms: [SearchTerm] = []
+    public var scopedExcludedSeriesTerms: [SearchTerm] = []
+    public var wordCountGT: Int?
+    public var wordCountLT: Int?
 
     /// IDs matched by full-text search. When non-nil, plainTerms are replaced
     /// by this explicit ID set in the SQL layer.
-    var ftsMatchedIDs: [Int]?
+    public var ftsMatchedIDs: [Int]?
 
     /// Pre-resolved synonym expansions for each tag term, populated asynchronously
     /// by the caller via `AmbrosiaMetaDB.expandedTerms(for:)` before any SQL is built.
     /// When nil for a given term, `whereClause` falls back to the raw term.
-    var expandedTagTerms: [String: [String]] = [:]
+    public var expandedTagTerms: [String: [String]] = [:]
 
     /// True when a single scoped-prefix token's value contains a second known
     /// prefix token (e.g. "tag:horror author:smith"). Only one prefix is parsed
@@ -58,9 +58,9 @@ struct SearchQuery {
     /// value — so this flags the case where that's probably not what the user
     /// intended, without changing parsing behavior (see Phase 5 of the gap
     /// closure plan; multi-token parsing is explicitly out of scope here).
-    var hasTrailingPrefixWarning: Bool = false
+    public var hasTrailingPrefixWarning: Bool = false
 
-    var isEmpty: Bool {
+    public var isEmpty: Bool {
         tagTerms.isEmpty && authorTerms.isEmpty &&
             titleTerms.isEmpty && seriesTerms.isEmpty &&
             statusTerms.isEmpty &&
@@ -82,7 +82,7 @@ struct SearchQuery {
     /// `resolvedTagTerm` is the canonical form of `tagTerms[0]` after synonym
     /// resolution, provided by the async caller via `AmbrosiaMetaDB.canonicalTerm`.
     /// When nil (seeds disabled or metaDB unavailable), the raw tag term is used.
-    func asSingleFilterRule(resolvedTagTerm: String? = nil) -> FilterRule? {
+    public func asSingleFilterRule(resolvedTagTerm: String? = nil) -> FilterRule? {
         guard excludedTagTerms.isEmpty && excludedAuthorTerms.isEmpty
             && excludedTitleTerms.isEmpty && excludedSeriesTerms.isEmpty
             && wordCountGT == nil && wordCountLT == nil else {
@@ -97,7 +97,7 @@ struct SearchQuery {
             let resolvedTag = resolvedTagTerm ?? term.value
             // AO3 rating/warning/category tags get their proper field and operator.
             // Rating tags default to .ratingAtMost — almost always the right intent.
-            let kind = AO3TagKind.classify(resolvedTag)
+            let kind = QueryTagClassification.classify(resolvedTag)
             let field = kind.filterField
             let op: FilterOperator
             switch term.mode {
@@ -166,7 +166,7 @@ struct SearchQuery {
 
     /// Converts all scoped terms in this query into an array of `FilterRule`s.
     /// Tags are canonicalized via `canonicalTagResolver` if provided.
-    func asFilterRules(canonicalTagResolver: (@Sendable (String) async -> String)? = nil) async -> [FilterRule] {
+    public func asFilterRules(canonicalTagResolver: (@Sendable (String) async -> String)? = nil) async -> [FilterRule] {
         var rules: [FilterRule] = []
 
         for (index, tag) in tagTerms.enumerated() {
@@ -177,7 +177,7 @@ struct SearchQuery {
                 resolved = tag
             }
             let term = scopedTagTerms.indices.contains(index) ? scopedTagTerms[index] : SearchTerm.parse(prefixValue: tag)
-            let kind = AO3TagKind.classify(resolved)
+            let kind = QueryTagClassification.classify(resolved)
             let field = kind.filterField
             let op: FilterOperator
             switch term.mode {
@@ -266,7 +266,7 @@ struct SearchQuery {
             } else {
                 resolved = term.value
             }
-            let kind = AO3TagKind.classify(resolved)
+            let kind = QueryTagClassification.classify(resolved)
             let field = kind.filterField
             let op: FilterOperator
             switch term.mode {
@@ -323,21 +323,21 @@ struct SearchQuery {
     }
 
     /// Returns validation error messages for any invalid or overlong `.regex` terms in this query.
-    var regexValidationErrors: [String] {
+    public var regexValidationErrors: [String] {
         let allTerms = scopedTagTerms + scopedAuthorTerms + scopedTitleTerms + scopedSeriesTerms
             + scopedExcludedTagTerms + scopedExcludedAuthorTerms + scopedExcludedTitleTerms + scopedExcludedSeriesTerms
         return allTerms.compactMap { term in
             guard term.mode == .regex else { return nil }
-            return RegexCache.validate(pattern: term.value)
+            return FilterRule.validateRegexPattern(term.value)
         }
     }
 
     // Convenience init without seriesTerms
-    init(tagTerms: [String], authorTerms: [String], titleTerms: [String],
-         plainTerms: [String], ftsMatchedIDs: [Int]? = nil,
-         scopedTagTerms: [SearchTerm]? = nil, scopedAuthorTerms: [SearchTerm]? = nil,
-         scopedTitleTerms: [SearchTerm]? = nil, scopedSeriesTerms: [SearchTerm]? = nil,
-         semanticPhrase: String? = nil) {
+    public init(tagTerms: [String], authorTerms: [String], titleTerms: [String],
+                plainTerms: [String], ftsMatchedIDs: [Int]? = nil,
+                scopedTagTerms: [SearchTerm]? = nil, scopedAuthorTerms: [SearchTerm]? = nil,
+                scopedTitleTerms: [SearchTerm]? = nil, scopedSeriesTerms: [SearchTerm]? = nil,
+                semanticPhrase: String? = nil) {
         self.tagTerms      = tagTerms
         self.authorTerms   = authorTerms
         self.titleTerms    = titleTerms
@@ -353,11 +353,11 @@ struct SearchQuery {
         self.semanticPhrase = semanticPhrase
     }
 
-    init(tagTerms: [String], authorTerms: [String], titleTerms: [String],
-         seriesTerms: [String], plainTerms: [String], ftsMatchedIDs: [Int]? = nil,
-         scopedTagTerms: [SearchTerm]? = nil, scopedAuthorTerms: [SearchTerm]? = nil,
-         scopedTitleTerms: [SearchTerm]? = nil, scopedSeriesTerms: [SearchTerm]? = nil,
-         semanticPhrase: String? = nil) {
+    public init(tagTerms: [String], authorTerms: [String], titleTerms: [String],
+                seriesTerms: [String], plainTerms: [String], ftsMatchedIDs: [Int]? = nil,
+                scopedTagTerms: [SearchTerm]? = nil, scopedAuthorTerms: [SearchTerm]? = nil,
+                scopedTitleTerms: [SearchTerm]? = nil, scopedSeriesTerms: [SearchTerm]? = nil,
+                semanticPhrase: String? = nil) {
         self.tagTerms      = tagTerms
         self.authorTerms   = authorTerms
         self.titleTerms    = titleTerms
@@ -373,12 +373,12 @@ struct SearchQuery {
         self.semanticPhrase = semanticPhrase
     }
 
-    init(tagTerms: [String], authorTerms: [String], titleTerms: [String],
-         seriesTerms: [String], statusTerms: [String], fulltextPhrase: String? = nil,
-         plainTerms: [String], ftsMatchedIDs: [Int]? = nil,
-         scopedTagTerms: [SearchTerm]? = nil, scopedAuthorTerms: [SearchTerm]? = nil,
-         scopedTitleTerms: [SearchTerm]? = nil, scopedSeriesTerms: [SearchTerm]? = nil,
-         semanticPhrase: String? = nil) {
+    public init(tagTerms: [String], authorTerms: [String], titleTerms: [String],
+                seriesTerms: [String], statusTerms: [String], fulltextPhrase: String? = nil,
+                plainTerms: [String], ftsMatchedIDs: [Int]? = nil,
+                scopedTagTerms: [SearchTerm]? = nil, scopedAuthorTerms: [SearchTerm]? = nil,
+                scopedTitleTerms: [SearchTerm]? = nil, scopedSeriesTerms: [SearchTerm]? = nil,
+                semanticPhrase: String? = nil) {
         self.tagTerms      = tagTerms
         self.authorTerms   = authorTerms
         self.titleTerms    = titleTerms
@@ -401,7 +401,7 @@ struct SearchQuery {
 // `LibraryWindowController` to parse multi-rule expressions like "tag:x author:y").
 // The simpler `parse` method remains active across direct callers and parses a single
 // prefix or plain terms. Both parser entry points are live.
-struct SearchQueryParser {
+public struct SearchQueryParser: Sendable {
 
     /// Trims whitespace and strips one pair of surrounding double quotes.
     private static func unquoted(_ val: String) -> String {
@@ -418,7 +418,7 @@ struct SearchQueryParser {
     /// spaces included — so "tag:Middle School" becomes tagTerms: ["Middle School"].
     /// This matches the commit behaviour where the whole field content after the
     /// prefix is the value.
-    static func parse(_ input: String) -> SearchQuery {
+    public static func parse(_ input: String) -> SearchQuery {
         let trimmed = input.trimmingCharacters(in: .whitespaces)
 
         // Check for a leading prefix that consumes the rest of the string.
@@ -564,7 +564,7 @@ struct SearchQueryParser {
 
     /// Parse multiple tokens (e.g. `author:Alice tag:"Slow Burn" title:Secret -tag:Angst words:>50k`)
     /// into structured scoped lists, numeric ranges, and remaining plain search words.
-    static func parseMultiToken(_ input: String) -> SearchQuery {
+    public static func parseMultiToken(_ input: String) -> SearchQuery {
         let trimmed = input.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else {
             return SearchQuery(tagTerms: [], authorTerms: [], titleTerms: [], seriesTerms: [], plainTerms: [])
@@ -900,7 +900,7 @@ struct SearchQueryParser {
     }
 
     /// Removes any `fulltext:...` token from the search text, preserving other tokens and quotes.
-    static func removingFulltext(from input: String) -> String {
+    public static func removingFulltext(from input: String) -> String {
         let tokens = tokenize(input)
         let filtered = tokens.filter { !$0.lowercased().hasPrefix("fulltext:") }
         return filtered.joined(separator: " ").trimmingCharacters(in: .whitespaces)
@@ -912,7 +912,7 @@ struct SearchQueryParser {
 extension String {
     /// Returns the typed value after the last occurrence of a known prefix, or nil.
     /// e.g. "tag:Middle Sc" → activePrefixValue(for: "tag:") → "Middle Sc"
-    func activePrefixValue(for prefix: String) -> String? {
+    public func activePrefixValue(for prefix: String) -> String? {
         let lower = lowercased()
         guard lower.hasPrefix(prefix.lowercased()) else { return nil }
         return String(dropFirst(prefix.count))

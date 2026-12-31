@@ -1,11 +1,11 @@
 import Foundation
 
 /// Maps AO3 language codes and display names to valid IETF BCP 47 language tags per the `epub-otwarchive` spec.
-enum AO3LanguageMap {
+public enum AO3LanguageMap {
 
     /// Maps AO3 language short codes or display names to standard IETF BCP 47 tags.
     /// Rejects malformed or injection-containing strings by falling back to `"en"`.
-    static func bcp47Tag(for ao3Code: String?) -> String {
+    public static func bcp47Tag(for ao3Code: String?) -> String {
         guard let raw = ao3Code?.lowercased().trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
             return "en"
         }

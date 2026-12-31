@@ -54,7 +54,7 @@ public enum AO3TagRole: UInt8, Sendable, CaseIterable, Hashable {
     }
 
     /// The `FilterField` corresponding to this tag role.
-    var filterField: FilterField {
+    public var filterField: FilterField {
         switch self {
         case .rating:   return .rating
         case .category: return .category

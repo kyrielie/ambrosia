@@ -35,4 +35,10 @@ if [[ "$failures" -ne 0 ]]; then
     exit 1
 fi
 
+if grep -rnE "^import (AppKit|SwiftUI|WebKit)" "$ROOT_DIR/Modules/AmbrosiaQuery/Sources" "$ROOT_DIR/Modules/AO3EPUBKit/Sources" 2>/dev/null; then
+  echo "ERROR: UI framework imports are forbidden in Modules/AmbrosiaQuery and Modules/AO3EPUBKit." >&2
+  exit 1
+fi
+echo "OK: No AppKit/SwiftUI/WebKit imports in Modules/AmbrosiaQuery or Modules/AO3EPUBKit"
+
 echo "All architecture guardrails passed."

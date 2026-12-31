@@ -79,6 +79,7 @@ final class AO3EPUB3ExportTests: XCTestCase {
     func testPackageOPFSeriesInjection() {
         let opf = AO3EPUB3Builder.buildPackageOPF(options: AO3EPUB3Builder.PackageOPFOptions(
             title: "Series Book",
+            workMetadata: nil,
             primarySeries: (name: "Epic Trilogy", index: 2)
         ))
 

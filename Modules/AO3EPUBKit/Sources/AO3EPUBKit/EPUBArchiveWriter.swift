@@ -2,7 +2,7 @@
 import Foundation
 import ZIPFoundation
 
-extension Archive {
+public extension Archive {
     /// Writes the mandatory uncompressed OCF `mimetype` entry as entry #1.
     func writeEPUBMimetype() throws {
         try addDataEntry(

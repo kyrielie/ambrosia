@@ -2,7 +2,7 @@ import Foundation
 
 // MARK: - Filter field
 
-enum FilterField: String, CaseIterable, Identifiable, Codable {
+public enum FilterField: String, CaseIterable, Identifiable, Codable, Sendable {
     case title
     case authorName
     case tag
@@ -23,9 +23,9 @@ enum FilterField: String, CaseIterable, Identifiable, Codable {
     case firstCharacter
     case relationshipCount
 
-    var id: String { rawValue }
+    public var id: String { rawValue }
 
-    var label: String {
+    public var label: String {
         switch self {
         case .title:             return "Title"
         case .authorName:        return "Author"
@@ -49,7 +49,7 @@ enum FilterField: String, CaseIterable, Identifiable, Codable {
         }
     }
 
-    var expectsText: Bool {
+    public var expectsText: Bool {
         switch self {
         case .title, .authorName, .tag, .rating, .warning, .category, .series, .comment,
              .collection, .status, .fulltext, .firstRelationship, .firstCharacter:
@@ -60,14 +60,14 @@ enum FilterField: String, CaseIterable, Identifiable, Codable {
     }
 
     /// Whether filtering this field requires a JOIN against a related table.
-    var requiresJoin: Bool {
+    public var requiresJoin: Bool {
         switch self {
         case .authorName, .tag, .rating, .warning, .category: return true
         default: return false
         }
     }
 
-    static var visibleCases: [FilterField] { allCases }
+    public static var visibleCases: [FilterField] { allCases }
 }
 
 // MARK: - AO3CompletionStatus
@@ -78,13 +78,13 @@ enum FilterField: String, CaseIterable, Identifiable, Codable {
 // FilterRule.value strings and typed search text continue to resolve correctly.
 // Does NOT touch SystemCollectionID.finished ("Finished" reading collection).
 
-enum AO3CompletionStatus: String, CaseIterable, Identifiable {
+public enum AO3CompletionStatus: String, CaseIterable, Identifiable, Sendable {
     case complete       = "Complete"
     case workInProgress = "Work in Progress"
 
-    var id: String { rawValue }
+    public var id: String { rawValue }
 
-    init?(userValue: String) {
+    public init?(userValue: String) {
         switch userValue.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
         case "complete", "finished":
             self = .complete
@@ -98,7 +98,7 @@ enum AO3CompletionStatus: String, CaseIterable, Identifiable {
 
 // MARK: - Filter operator
 
-enum FilterOperator: String, CaseIterable, Identifiable, Codable {
+public enum FilterOperator: String, CaseIterable, Identifiable, Codable, Sendable {
     case contains
     case notContains
     case equals
@@ -115,9 +115,9 @@ enum FilterOperator: String, CaseIterable, Identifiable, Codable {
     /// Books with "Not Rated" are excluded.
     case ratingAtLeast
 
-    var id: String { rawValue }
+    public var id: String { rawValue }
 
-    var label: String {
+    public var label: String {
         switch self {
         case .contains:     return "contains"
         case .notContains:  return "does not contain"
@@ -133,14 +133,14 @@ enum FilterOperator: String, CaseIterable, Identifiable, Codable {
         }
     }
 
-    static var numericOperators: [FilterOperator] { [.equals, .notEquals] }
-    static var textOperators: [FilterOperator] {
+    public static var numericOperators: [FilterOperator] { [.equals, .notEquals] }
+    public static var textOperators: [FilterOperator] {
         [.contains, .notContains, .equals, .startsWith, .matchesWord, .notMatchesWord, .matchesRegex, .notMatchesRegex]
     }
-    static var exactOperators: [FilterOperator] { [.equals, .notEquals] }
-    static var ratingOperators: [FilterOperator] { [.equals, .notEquals, .ratingAtMost, .ratingAtLeast] }
+    public static var exactOperators: [FilterOperator] { [.equals, .notEquals] }
+    public static var ratingOperators: [FilterOperator] { [.equals, .notEquals, .ratingAtMost, .ratingAtLeast] }
 
-    var isNegated: Bool {
+    public var isNegated: Bool {
         switch self {
         case .notContains, .notEquals, .notMatchesWord, .notMatchesRegex:
             return true
@@ -150,7 +150,7 @@ enum FilterOperator: String, CaseIterable, Identifiable, Codable {
     }
 
     /// The negation counterpart, or nil when the operator has none.
-    var negatedCounterpart: FilterOperator? {
+    public var negatedCounterpart: FilterOperator? {
         switch self {
         case .contains:        return .notContains
         case .notContains:     return .contains
@@ -168,34 +168,34 @@ enum FilterOperator: String, CaseIterable, Identifiable, Codable {
 
 // MARK: - Filter conjunction
 
-enum FilterConjunction: String, CaseIterable, Identifiable, Codable {
+public enum FilterConjunction: String, CaseIterable, Identifiable, Codable, Sendable {
     case and = "AND"
     case or  = "OR"
-    var id: String { rawValue }
-    var label: String { rawValue }
+    public var id: String { rawValue }
+    public var label: String { rawValue }
 }
 
 // MARK: - ListedRole
 
-enum ListedRole: String, Sendable {
+public enum ListedRole: String, Sendable {
     case relationship
     case character
 
-    var jsonColumn: String {
+    public var jsonColumn: String {
         switch self {
         case .relationship: return "relationships_json"
         case .character:    return "characters_json"
         }
     }
 
-    var tagType: AO3TagRole {
+    public var tagType: AO3TagRole {
         switch self {
         case .relationship: return .relationship
         case .character:    return .character
         }
     }
 
-    var dbTagType: String {
+    public var dbTagType: String {
         switch self {
         case .relationship: return "relationship"
         case .character:    return "character"
@@ -205,15 +205,15 @@ enum ListedRole: String, Sendable {
 
 // MARK: - FilterRule
 
-struct FilterRule: Identifiable, Codable, Equatable {
-    var id: UUID = UUID()
-    var field: FilterField
-    var op: FilterOperator
-    var value: String
-    var limit: Int?
-    var matchVariants: Bool?
+public struct FilterRule: Identifiable, Codable, Equatable, Sendable {
+    public var id: UUID = UUID()
+    public var field: FilterField
+    public var op: FilterOperator
+    public var value: String
+    public var limit: Int?
+    public var matchVariants: Bool?
 
-    init(
+    public init(
         field: FilterField = .title,
         op: FilterOperator = .contains,
         value: String = "",
@@ -227,7 +227,7 @@ struct FilterRule: Identifiable, Codable, Equatable {
         self.matchVariants = matchVariants
     }
 
-    var listedRole: ListedRole? {
+    public var listedRole: ListedRole? {
         switch field {
         case .firstRelationship: return .relationship
         case .firstCharacter:    return .character
@@ -235,26 +235,26 @@ struct FilterRule: Identifiable, Codable, Equatable {
         }
     }
 
-    static let limitPresets = [1, 2, 3, 5]
+    public static let limitPresets = [1, 2, 3, 5]
 
-    static func defaultLimit(for role: ListedRole) -> Int {
+    public static func defaultLimit(for role: ListedRole) -> Int {
         switch role {
         case .relationship: return 1
         case .character:    return 3
         }
     }
 
-    var effectiveLimit: Int {
+    public var effectiveLimit: Int {
         guard let role = listedRole else { return 1 }
         let raw = limit ?? Self.defaultLimit(for: role)
         return min(max(raw, 1), 10)
     }
 
-    var usesVariants: Bool {
+    public var usesVariants: Bool {
         matchVariants ?? false
     }
 
-    var cacheToken: String {
+    public var cacheToken: String {
         let base = "\(field.rawValue).\(op.rawValue)=\(value)"
         switch field {
         case .firstRelationship, .firstCharacter:
@@ -268,7 +268,7 @@ struct FilterRule: Identifiable, Codable, Equatable {
         }
     }
 
-    var displayLabel: String {
+    public var displayLabel: String {
         let text: String
         switch field {
         case .firstRelationship:
@@ -284,14 +284,35 @@ struct FilterRule: Identifiable, Codable, Equatable {
     }
 
     /// Non-nil when this rule uses a regex operator with an invalid or overlong pattern.
-    var regexValidationError: String? {
+    public var regexValidationError: String? {
         guard op == .matchesRegex || op == .notMatchesRegex else { return nil }
         let trimmed = value.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return nil }
-        return RegexCache.validate(pattern: trimmed)
+        return Self.validateRegexPattern(trimmed)
     }
 
-    var isComplete: Bool {
+    private static let maxRegexPatternLength = 512
+
+    static func validateRegexPattern(
+        _ pattern: String,
+        options: NSRegularExpression.Options = [.caseInsensitive]
+    ) -> String? {
+        if pattern.utf16.count > maxRegexPatternLength {
+            return "Regex pattern exceeds maximum length of \(maxRegexPatternLength) characters."
+        }
+        if pattern.range(of: #"\\[1-9]"#, options: .regularExpression) != nil
+            || pattern.range(of: #"\([^()]*[*+?{][^()]*\)\s*[*+?{]"#, options: .regularExpression) != nil {
+            return "Regex pattern uses nested quantifiers or backreferences that are disallowed for safety."
+        }
+        do {
+            _ = try NSRegularExpression(pattern: pattern, options: options)
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    public var isComplete: Bool {
         switch field {
         case .crossover:
             return true
@@ -307,7 +328,7 @@ struct FilterRule: Identifiable, Codable, Equatable {
         }
     }
 
-    var numericValue: Int? { Int(value) }
+    public var numericValue: Int? { Int(value) }
 
     /// Operators valid for the current field.
     ///
@@ -328,7 +349,7 @@ struct FilterRule: Identifiable, Codable, Equatable {
     /// freshly-switched-to-`.tag` row (via the field Picker's
     /// `.onChange`-driven reset to `availableOperators[0]`) still defaults
     /// to `.contains`, unchanged from before this fix.
-    var availableOperators: [FilterOperator] {
+    public var availableOperators: [FilterOperator] {
         switch field {
         case .rating:
             return FilterOperator.ratingOperators
@@ -346,13 +367,13 @@ struct FilterRule: Identifiable, Codable, Equatable {
     }
 
     /// True only when the counterpart exists AND this rule's field offers it.
-    var canToggleNegation: Bool {
+    public var canToggleNegation: Bool {
         guard let other = op.negatedCounterpart else { return false }
         return availableOperators.contains(other)
     }
 
     /// Field-aware display label for operators in UI pickers.
-    func operatorLabel(_ op: FilterOperator) -> String {
+    public func operatorLabel(_ op: FilterOperator) -> String {
         if field == .tag && op == .startsWith {
             return "name starts with"
         }
@@ -372,34 +393,39 @@ struct FilterRule: Identifiable, Codable, Equatable {
 ///
 /// The top-level conjunction is stored on the first group; it is the conjunction
 /// used *between* groups (not within them). Within a group, `conjunction` applies.
-struct FilterGroup: Identifiable, Codable, Equatable {
-    var id: UUID = UUID()
-    var rules: [FilterRule]
+public struct FilterGroup: Identifiable, Codable, Equatable, Sendable {
+    public var id: UUID = UUID()
+    public var rules: [FilterRule]
     /// How rules within this group are joined.
-    var conjunction: FilterConjunction
+    public var conjunction: FilterConjunction
 
-    init(rules: [FilterRule] = [], conjunction: FilterConjunction = .and) {
+    public init(rules: [FilterRule] = [], conjunction: FilterConjunction = .and) {
         self.rules = rules
         self.conjunction = conjunction
     }
 
-    var isComplete: Bool { rules.contains(where: \.isComplete) }
-    var completeRules: [FilterRule] { rules.filter(\.isComplete) }
+    public var isComplete: Bool { rules.contains(where: \.isComplete) }
+    public var completeRules: [FilterRule] { rules.filter(\.isComplete) }
 }
 
 // MARK: - FilterExpression
 
 /// The full filter state: a list of groups joined by `groupConjunction`.
-struct FilterExpression: Codable, Equatable {
-    var groups: [FilterGroup]
+public struct FilterExpression: Codable, Equatable, Sendable {
+    public var groups: [FilterGroup]
     /// How groups are joined to each other.
-    var groupConjunction: FilterConjunction
+    public var groupConjunction: FilterConjunction
 
-    init() {
+    public init() {
         groups = [FilterGroup()]
         groupConjunction = .or
     }
 
-    var isEmpty: Bool { groups.allSatisfy { $0.rules.isEmpty } }
-    var hasCompleteRules: Bool { groups.contains { $0.isComplete } }
+    public init(groups: [FilterGroup], groupConjunction: FilterConjunction = .or) {
+        self.groups = groups
+        self.groupConjunction = groupConjunction
+    }
+
+    public var isEmpty: Bool { groups.allSatisfy { $0.rules.isEmpty } }
+    public var hasCompleteRules: Bool { groups.contains { $0.isComplete } }
 }

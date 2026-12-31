@@ -48,6 +48,10 @@ options:
 packages:
   AmbrosiaShared:
     path: Modules/AmbrosiaShared
+  AmbrosiaQuery:
+    path: Modules/AmbrosiaQuery
+  AO3EPUBKit:
+    path: Modules/AO3EPUBKit
   SQLite:
     url: https://github.com/stephencelis/SQLite.swift.git
     from: 0.16.0
@@ -88,6 +92,10 @@ targets:
         embed: true
       - package: AmbrosiaShared
         product: AmbrosiaShared
+      - package: AmbrosiaQuery
+        product: AmbrosiaQuery
+      - package: AO3EPUBKit
+        product: AO3EPUBKit
       - package: SQLite
         product: SQLite
       - package: ZIPFoundation
@@ -188,8 +196,14 @@ targets:
       - target: Ambrosia
       - package: AmbrosiaShared
         product: AmbrosiaShared
+      - package: AmbrosiaQuery
+        product: AmbrosiaQuery
+      - package: AO3EPUBKit
+        product: AO3EPUBKit
       - package: SQLite
         product: SQLite
+      - package: ZIPFoundation
+        product: ZIPFoundation
     settings:
       base:
         ARCHS: [arm64, x86_64]
@@ -210,6 +224,10 @@ targets:
     dependencies:
       - package: AmbrosiaShared
         product: AmbrosiaShared
+      - package: AmbrosiaQuery
+        product: AmbrosiaQuery
+      - package: AO3EPUBKit
+        product: AO3EPUBKit
     settings:
       base:
         ARCHS: [arm64, x86_64]

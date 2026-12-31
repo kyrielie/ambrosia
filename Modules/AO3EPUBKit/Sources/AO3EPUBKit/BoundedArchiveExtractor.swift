@@ -3,11 +3,11 @@ import ZIPFoundation
 
 /// Bounded ZIPFoundation extraction helpers that abort immediately when an entry
 /// exceeds `maxBytes`, preventing zip-bomb RAM or disk exhaustion.
-enum BoundedArchiveExtractor {
-    enum ExtractionError: Error, LocalizedError {
+public enum BoundedArchiveExtractor {
+    public enum ExtractionError: Error, LocalizedError, Sendable {
         case exceededMaxBytes(limit: Int)
 
-        var errorDescription: String? {
+        public var errorDescription: String? {
             switch self {
             case .exceededMaxBytes(let limit):
                 return "Archive entry exceeded maximum allowed size of \(limit) bytes."
@@ -15,11 +15,11 @@ enum BoundedArchiveExtractor {
         }
     }
 
-    static let defaultManifestMaxBytes = 1 * 1024 * 1024
-    static let defaultSpineHTMLMaxBytes = 20 * 1024 * 1024
-    static let defaultBackupDBMaxBytes = 512 * 1024 * 1024
+    public static let defaultManifestMaxBytes = 1 * 1024 * 1024
+    public static let defaultSpineHTMLMaxBytes = 20 * 1024 * 1024
+    public static let defaultBackupDBMaxBytes = 512 * 1024 * 1024
 
-    static func extractData(
+    public static func extractData(
         _ entry: Entry,
         from archive: Archive,
         maxBytes: Int
@@ -34,7 +34,7 @@ enum BoundedArchiveExtractor {
         return data
     }
 
-    static func extractToFile(
+    public static func extractToFile(
         _ entry: Entry,
         from archive: Archive,
         to destinationURL: URL,
