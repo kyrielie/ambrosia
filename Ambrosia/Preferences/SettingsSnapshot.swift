@@ -29,7 +29,7 @@ struct AppearancePresetSnapshot: Codable, Equatable {
     var libraryLightTextColor: String
     var libraryDarkTextColor: String
     var appAccentPaletteRaw: Int
-    var surfacePaletteRaw: Int
+    var surfacePaletteRaw: Int?
     var badgeColorPaletteRaw: Int
     var useInsetCards: Bool
     var cardCornerStyleRaw: Int?
@@ -235,7 +235,7 @@ extension ReaderPreferences {
             libraryLightTextColor: libraryLightTextColor,
             libraryDarkTextColor: libraryDarkTextColor,
             appAccentPaletteRaw: resolvedThemeStore.appAccentPalette.rawValue,
-            surfacePaletteRaw: resolvedThemeStore.surfacePalette.rawValue,
+            surfacePaletteRaw: nil,
             badgeColorPaletteRaw: resolvedThemeStore.badgeColorPalette.rawValue,
             useInsetCards: resolvedThemeStore.useInsetCards,
             cardCornerStyleRaw: nil,
@@ -299,9 +299,6 @@ extension ThemePaletteStore {
     func apply(_ snapshot: AppearancePresetSnapshot) {
         if let accent = AppAccentPalette(rawValue: snapshot.appAccentPaletteRaw) {
             appAccentPalette = accent
-        }
-        if let surface = SurfacePalette(rawValue: snapshot.surfacePaletteRaw) {
-            surfacePalette = surface
         }
         badgeColorPalette = BadgeColorPalette.fromStoredRawValue(snapshot.badgeColorPaletteRaw)
         useInsetCards = snapshot.useInsetCards

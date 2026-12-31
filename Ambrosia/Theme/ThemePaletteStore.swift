@@ -3,9 +3,10 @@ import AmbrosiaShared
 import AppKit
 import Observation
 import SwiftUI
+import Synchronization
 
 /// Centralized observable store for Ambrosia's UI chrome palettes
-/// (`AppAccentPalette`, `SurfacePalette`, `BadgeColorPalette`).
+/// (`AppAccentPalette`, OKLCH surface seed, `BadgeColorPalette`).
 ///
 /// Works alongside `ReaderPreferences` (which owns `libraryAppearanceMode`,
 /// `highlightPalette`, and `ReaderTheme` paper settings) so SwiftUI views update
@@ -15,33 +16,31 @@ import SwiftUI
 @MainActor
 final class ThemePaletteStore {
 
-    private nonisolated static let surfaceSnapshotLock = NSLock()
-    private nonisolated(unsafe) static var cachedLightSurface = OKLCHColorEngine.deriveSurface(
-        hue: 245,
-        tintStrength: 0,
-        harmony: .matched,
-        isDark: false
-    )
-    private nonisolated(unsafe) static var cachedDarkSurface = OKLCHColorEngine.deriveSurface(
-        hue: 245,
-        tintStrength: 0,
-        harmony: .matched,
-        isDark: true
+    private struct SurfaceSnapshotPair: Sendable {
+        var light: OKLCHDerivedSurface
+        var dark: OKLCHDerivedSurface
+    }
+
+    private nonisolated static let surfaceSnapshotMutex = Mutex(
+        SurfaceSnapshotPair(
+            light: OKLCHColorEngine.deriveSurface(hue: 245, tintStrength: 0, harmony: .matched, isDark: false),
+            dark: OKLCHColorEngine.deriveSurface(hue: 245, tintStrength: 0, harmony: .matched, isDark: true)
+        )
     )
 
     nonisolated static func threadSafeDerivedSurface(isDark: Bool) -> OKLCHDerivedSurface {
-        surfaceSnapshotLock.lock()
-        defer { surfaceSnapshotLock.unlock() }
-        return isDark ? cachedDarkSurface : cachedLightSurface
+        surfaceSnapshotMutex.withLock { pair in
+            isDark ? pair.dark : pair.light
+        }
     }
 
     func syncThreadSafeSurfaceSnapshot() {
         let light = resolvedDerivedSurface(isDark: false)
         let dark = resolvedDerivedSurface(isDark: true)
-        Self.surfaceSnapshotLock.lock()
-        Self.cachedLightSurface = light
-        Self.cachedDarkSurface = dark
-        Self.surfaceSnapshotLock.unlock()
+        Self.surfaceSnapshotMutex.withLock { pair in
+            pair.light = light
+            pair.dark = dark
+        }
     }
 
     static let shared: ThemePaletteStore = {
@@ -58,7 +57,6 @@ final class ThemePaletteStore {
 
     private enum Keys {
         static let appAccentPalette = "theme.appAccentPalette"
-        static let surfacePalette = "theme.surfacePalette"
         static let badgeColorPalette = "theme.badgeColorPalette"
         static let useInsetCards = "theme.useInsetCards"
         static let useDeepFilterBar = "theme.useDeepFilterBar"
@@ -89,25 +87,6 @@ final class ThemePaletteStore {
         }
     }
 
-    var surfacePalette: SurfacePalette {
-        didSet {
-            guard oldValue != surfacePalette else { return }
-            userDefaults.set(surfacePalette.rawValue, forKey: Keys.surfacePalette)
-            let seed = surfacePalette.legacyWheelSeed
-            if !isSyncingLegacySurface {
-                isSyncingLegacySurface = true
-                seedHue = seed.hue
-                tintStrength = seed.tintStrength
-                accentHarmony = seed.harmony
-                isSyncingLegacySurface = false
-            }
-            if self === Self.shared {
-                syncThreadSafeSurfaceSnapshot()
-            }
-            NotificationCenter.default.post(name: .surfacePaletteDidChange, object: self)
-        }
-    }
-
     private struct DerivedSurfaceCacheKey: Equatable {
         let hue: Double
         let tintStrength: Double
@@ -115,7 +94,6 @@ final class ThemePaletteStore {
         let isDark: Bool
     }
 
-    private var isSyncingLegacySurface = false
     @ObservationIgnored private var isUpdatingSeedAtomically = false
     @ObservationIgnored private var lightDerivedCache: (key: DerivedSurfaceCacheKey, surface: OKLCHDerivedSurface)?
     @ObservationIgnored private var darkDerivedCache: (key: DerivedSurfaceCacheKey, surface: OKLCHDerivedSurface)?
@@ -346,16 +324,6 @@ final class ThemePaletteStore {
             self.appAccentPalette = .default
         }
 
-        let resolvedSurfacePalette: SurfacePalette
-        if userDefaults.object(forKey: Keys.surfacePalette) != nil {
-            resolvedSurfacePalette = SurfacePalette(
-                rawValue: userDefaults.integer(forKey: Keys.surfacePalette)
-            ) ?? .default
-        } else {
-            resolvedSurfacePalette = .default
-        }
-        self.surfacePalette = resolvedSurfacePalette
-
         let storedBadgeRaw = userDefaults.object(forKey: Keys.badgeColorPalette) != nil
             ? userDefaults.integer(forKey: Keys.badgeColorPalette)
             : nil
@@ -427,14 +395,6 @@ final class ThemePaletteStore {
             } else {
                 self.accentHarmony = .matched
             }
-        } else if resolvedSurfacePalette != .default {
-            let migrated = resolvedSurfacePalette.legacyWheelSeed
-            self.seedHue = migrated.hue
-            self.tintStrength = migrated.tintStrength
-            self.accentHarmony = migrated.harmony
-            userDefaults.set(migrated.hue, forKey: Keys.seedHue)
-            userDefaults.set(migrated.tintStrength, forKey: Keys.tintStrength)
-            userDefaults.set(migrated.harmony.rawValue, forKey: Keys.accentHarmony)
         } else {
             self.seedHue = 245.0
             self.tintStrength = 0.0
@@ -540,10 +500,10 @@ final class ThemePaletteStore {
         }
     }
 
-    func resolvedSurfaceHexSet(isDark: Bool) -> SurfacePalette.HexSet? {
+    func resolvedSurfaceHexSet(isDark: Bool) -> SurfaceHexSet? {
         guard hasCustomSurface else { return nil }
         let derived = resolvedDerivedSurface(isDark: isDark)
-        return SurfacePalette.HexSet(
+        return SurfaceHexSet(
             windowBackground: derived.window,
             sidebarBackground: derived.sidebar,
             listBackground: derived.list,
@@ -580,9 +540,6 @@ final class ThemePaletteStore {
     func resetSurfaceToDefault() {
         tintStrength = 0.0
         accentHarmony = .matched
-        isSyncingLegacySurface = true
-        surfacePalette = .default
-        isSyncingLegacySurface = false
         appAccentPalette = .default
     }
 
@@ -660,7 +617,6 @@ final class ThemePaletteStore {
     func resetToDefaults() {
         appAccentPalette = .default
         useThemeActionIconColors = false
-        surfacePalette = .default
         badgeColorPalette = .default
         badgePillStyle = .tinted
         distinguishPlatonic = true
@@ -680,232 +636,5 @@ final class ThemePaletteStore {
         maxVisibleTags = 30
         showRowStats = true
         showLastOpenedIndicator = true
-    }
-}
-
-enum SurfacePaletteRole {
-    case window
-    case sidebar
-    case list
-    case card
-    case toolbar
-}
-
-private struct SurfaceBackgroundModifier: ViewModifier {
-    let role: SurfacePaletteRole
-    let fallback: Color
-    let opacity: Double
-    let scope: AmbrosiaAppearanceScope
-
-    @Bindable private var themeStore = ThemePaletteStore.shared
-    @Bindable private var prefs = ReaderPreferences.shared
-    @Environment(\.colorScheme) private var systemColorScheme
-
-    private var isDark: Bool {
-        _ = prefs.libraryAppearanceMode
-        _ = prefs.appearanceMode
-        return scope.isDark(systemColorScheme: systemColorScheme)
-    }
-
-    private var resolvedColor: Color {
-        guard themeStore.hasCustomSurface else {
-            return fallback
-        }
-        switch role {
-        case .window:  return themeStore.resolvedWindowBackground(isDark: isDark)
-        case .sidebar: return themeStore.resolvedSidebarBackground(isDark: isDark)
-        case .list:    return themeStore.resolvedListBackground(isDark: isDark)
-        case .card:    return themeStore.resolvedCardBackground(isDark: isDark)
-        case .toolbar: return themeStore.resolvedToolbarBackground(isDark: isDark)
-        }
-    }
-
-    func body(content: Content) -> some View {
-        content.background(resolvedColor.opacity(opacity))
-    }
-}
-
-private struct AmbrosiaWindowStylingModifier: ViewModifier {
-    let role: SurfacePaletteRole
-    let fallback: Color
-    let scope: AmbrosiaAppearanceScope
-
-    @Bindable private var prefs = ReaderPreferences.shared
-
-    func body(content: Content) -> some View {
-        _ = prefs.libraryAppearanceMode
-        _ = prefs.appearanceMode
-        return content
-            .surfaceBackground(role, fallback: fallback, scope: scope)
-            .appAccentTint(scope: scope)
-            .preferredColorScheme(scope.resolvedColorScheme)
-    }
-}
-
-extension View {
-    func surfaceBackground(
-        _ role: SurfacePaletteRole,
-        fallback: Color = Color(nsColor: .windowBackgroundColor),
-        opacity: Double = 1.0,
-        scope: AmbrosiaAppearanceScope = .library
-    ) -> some View {
-        modifier(SurfaceBackgroundModifier(role: role, fallback: fallback, opacity: opacity, scope: scope))
-    }
-
-    func appAccentTint(scope: AmbrosiaAppearanceScope = .library) -> some View {
-        modifier(AppAccentTintModifier(scope: scope))
-    }
-
-    func ambrosiaWindowStyling(
-        role: SurfacePaletteRole = .window,
-        fallback: Color = Color(nsColor: .windowBackgroundColor),
-        scope: AmbrosiaAppearanceScope = .library
-    ) -> some View {
-        modifier(AmbrosiaWindowStylingModifier(role: role, fallback: fallback, scope: scope))
-    }
-
-    func filterBarBackground(forcedDark: Bool? = nil) -> some View {
-        modifier(FilterBarBackgroundModifier(forcedDark: forcedDark))
-    }
-
-    /// Unified Ambrosia card chrome using `DesignTokens.Radius`, the active
-    /// surface palette card fill, and hairline border.
-    func ambrosiaCard(
-        radius: CGFloat = DesignTokens.Radius.md,
-        bordered: Bool = true,
-        opacity: Double = 1.0,
-        scope: AmbrosiaAppearanceScope = .library
-    ) -> some View {
-        modifier(AmbrosiaCardModifier(radius: radius, bordered: bordered, opacity: opacity, scope: scope))
-    }
-}
-
-private struct AmbrosiaCardModifier: ViewModifier {
-    let radius: CGFloat
-    let bordered: Bool
-    let opacity: Double
-    let scope: AmbrosiaAppearanceScope
-
-    @Bindable private var themeStore = ThemePaletteStore.shared
-    @Bindable private var prefs = ReaderPreferences.shared
-    @Environment(\.colorScheme) private var systemColorScheme
-
-    private var isDark: Bool {
-        _ = prefs.libraryAppearanceMode
-        _ = prefs.appearanceMode
-        return scope.isDark(systemColorScheme: systemColorScheme)
-    }
-
-    private var fillColor: Color {
-        themeStore.hasCustomSurface
-            ? themeStore.resolvedCardBackground(isDark: isDark)
-            : Color(nsColor: .controlBackgroundColor)
-    }
-
-    private var borderColor: Color {
-        themeStore.hasCustomSurface
-            ? themeStore.resolvedHairline(isDark: isDark)
-            : Color(nsColor: .separatorColor).opacity(0.4)
-    }
-
-    func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        content
-            .background(fillColor.opacity(opacity), in: shape)
-            .clipShape(shape)
-            .overlay {
-                if bordered {
-                    shape.stroke(borderColor, lineWidth: 1)
-                }
-            }
-    }
-}
-
-private struct FilterBarBackgroundModifier: ViewModifier {
-    let forcedDark: Bool?
-    @Bindable private var themeStore = ThemePaletteStore.shared
-    @Bindable private var prefs = ReaderPreferences.shared
-    @Environment(\.colorScheme) private var systemColorScheme
-
-    private var isDark: Bool {
-        if let forcedDark { return forcedDark }
-        _ = prefs.libraryAppearanceMode
-        return AmbrosiaAppearanceScope.library.isDark(systemColorScheme: systemColorScheme)
-    }
-
-    private var hasSurfacePalette: Bool {
-        themeStore.hasCustomSurface
-    }
-
-    func body(content: Content) -> some View {
-        content
-            .background(backgroundLayer)
-            .overlay(alignment: .top) {
-                if themeStore.filterBarStyle == .glass {
-                    Rectangle()
-                        .fill(Color.white.opacity(isDark ? 0.14 : 0.6))
-                        .frame(height: 1)
-                }
-            }
-            .overlay(alignment: .bottom) {
-                if hasSurfacePalette {
-                    Rectangle()
-                        .fill(themeStore.resolvedHairline(isDark: isDark))
-                        .frame(height: 1)
-                } else {
-                    Divider()
-                }
-            }
-    }
-
-    @ViewBuilder
-    private var backgroundLayer: some View {
-        switch themeStore.filterBarStyle {
-        case .standard:
-            if hasSurfacePalette {
-                themeStore.resolvedToolbarBackground(isDark: isDark)
-            } else {
-                Color(nsColor: .windowBackgroundColor)
-            }
-
-        case .deep:
-            if hasSurfacePalette {
-                themeStore.resolvedSidebarBackground(isDark: isDark)
-                    .overlay(Color.black.opacity(isDark ? 0.22 : 0.06))
-            } else {
-                Color(nsColor: .underPageBackgroundColor)
-                    .overlay(Color.primary.opacity(isDark ? 0.04 : 0.03))
-            }
-
-        case .glass:
-            Rectangle()
-                .fill(.regularMaterial)
-                .overlay {
-                    if hasSurfacePalette {
-                        themeStore.resolvedToolbarBackground(isDark: isDark).opacity(0.28)
-                    }
-                }
-        }
-    }
-}
-
-private struct AppAccentTintModifier: ViewModifier {
-    let scope: AmbrosiaAppearanceScope
-    @Bindable private var themeStore = ThemePaletteStore.shared
-    @Bindable private var prefs = ReaderPreferences.shared
-    @Environment(\.colorScheme) private var systemColorScheme
-
-    private var isDark: Bool {
-        _ = prefs.libraryAppearanceMode
-        _ = prefs.appearanceMode
-        return scope.isDark(systemColorScheme: systemColorScheme)
-    }
-
-    func body(content: Content) -> some View {
-        if themeStore.hasCustomSurface || themeStore.appAccentPalette != .default {
-            content.tint(themeStore.resolvedAccentColor(isDark: isDark))
-        } else {
-            content.tint(nil)
-        }
     }
 }

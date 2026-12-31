@@ -120,7 +120,6 @@ final class AmbrosiaWindowAppearanceSync {
             _ = store.seedHue
             _ = store.tintStrength
             _ = store.accentHarmony
-            _ = store.surfacePalette
             _ = store.appAccentPalette
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in

@@ -152,9 +152,8 @@ final class SettingsSnapshotTests: XCTestCase {
         try prefs.importSettingsBundle(decoded, themeStore: themeStore)
 
         XCTAssertEqual(prefs.selectedTheme, .paper)
-        XCTAssertEqual(themeStore.seedHue, SurfacePalette.rosePine.legacyWheelSeed.hue, accuracy: 0.01)
-        XCTAssertEqual(themeStore.tintStrength, SurfacePalette.rosePine.legacyWheelSeed.tintStrength, accuracy: 0.01)
-        XCTAssertEqual(themeStore.accentHarmony, SurfacePalette.rosePine.legacyWheelSeed.harmony)
+        XCTAssertEqual(themeStore.tintStrength, 0.0, accuracy: 0.01)
+        XCTAssertEqual(themeStore.accentHarmony, .matched)
         XCTAssertEqual(themeStore.badgeColorPalette, .semantic)
         XCTAssertEqual(themeStore.badgePillStyle, .tinted)
     }

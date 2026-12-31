@@ -5,28 +5,16 @@ import XCTest
 @MainActor
 final class ThemePalettesTests: XCTestCase {
 
-    func testAllSurfacePaletteHexSetsParseAndDifferLightVsDark() {
-        XCTAssertNil(SurfacePalette.default.lightHexSet)
-        XCTAssertNil(SurfacePalette.default.darkHexSet)
-
-        for palette in SurfacePalette.allCases where palette != .default {
-            guard let light = palette.lightHexSet, let dark = palette.darkHexSet else {
-                XCTFail("Expected light and dark HexSets for \(palette)")
-                continue
-            }
-            XCTAssertNotEqual(light, dark, "\(palette) should have distinct light and dark palettes")
-            XCTAssertNotEqual(light.listBackground, light.cardBackground, "\(palette) light container vs card must differ")
-            XCTAssertNotEqual(dark.listBackground, dark.cardBackground, "\(palette) dark container vs card must differ")
-
-            for hex in [
-                light.windowBackground, light.sidebarBackground, light.listBackground,
-                light.cardBackground, light.searchFieldBackground, light.toolbarBackground,
-                light.vibrantText, light.secondaryText, light.hairline,
-                dark.windowBackground, dark.sidebarBackground, dark.listBackground,
-                dark.cardBackground, dark.searchFieldBackground, dark.toolbarBackground,
-                dark.vibrantText, dark.secondaryText, dark.hairline
-            ] {
-                XCTAssertNotNil(NSColor(cssHex: hex), "Invalid hex \(hex) in \(palette)")
+    func testOKLCHDerivedSurfaceHexSetsParseAndDifferLightVsDark() {
+        for hue in stride(from: 0.0, through: 300.0, by: 60.0) {
+            let light = OKLCHColorEngine.deriveSurface(hue: hue, tintStrength: 0.55, harmony: .matched, isDark: false)
+            let dark = OKLCHColorEngine.deriveSurface(hue: hue, tintStrength: 0.55, harmony: .matched, isDark: true)
+            XCTAssertNotEqual(light, dark)
+            XCTAssertNotEqual(light.list, light.card)
+            XCTAssertNotEqual(dark.list, dark.card)
+            for hex in [light.window, light.sidebar, light.list, light.card, light.toolbar, light.text, light.secondaryText, light.hairline,
+                        dark.window, dark.sidebar, dark.list, dark.card, dark.toolbar, dark.text, dark.secondaryText, dark.hairline] {
+                XCTAssertNotNil(NSColor(cssHex: hex), "Invalid hex \(hex) at hue \(hue)")
             }
         }
     }
@@ -136,21 +124,21 @@ final class ThemePalettesTests: XCTestCase {
 
         let store = ThemePaletteStore(userDefaults: defaults)
         XCTAssertEqual(store.appAccentPalette, .default)
-        XCTAssertEqual(store.surfacePalette, .default)
         XCTAssertEqual(store.badgeColorPalette, .default)
 
         store.appAccentPalette = .berry
-        store.surfacePalette = .slate
+        store.setSeed(hue: 215, tintStrength: 0.45)
         store.badgeColorPalette = .semantic
 
         let reloaded = ThemePaletteStore(userDefaults: defaults)
         XCTAssertEqual(reloaded.appAccentPalette, .berry)
-        XCTAssertEqual(reloaded.surfacePalette, .slate)
+        XCTAssertEqual(reloaded.seedHue, 215, accuracy: 0.01)
+        XCTAssertEqual(reloaded.tintStrength, 0.45, accuracy: 0.01)
         XCTAssertEqual(reloaded.badgeColorPalette, .semantic)
 
         reloaded.resetToDefaults()
         XCTAssertEqual(reloaded.appAccentPalette, .default)
-        XCTAssertEqual(reloaded.surfacePalette, .default)
+        XCTAssertEqual(reloaded.tintStrength, 0.0, accuracy: 0.01)
         XCTAssertEqual(reloaded.badgeColorPalette, .default)
     }
 
@@ -171,7 +159,7 @@ final class ThemePalettesTests: XCTestCase {
         XCTAssertTrue(store.showCardBorder)
         XCTAssertEqual(store.rowDensity, .comfortable)
 
-        store.surfacePalette = .rosePine
+        store.setSeed(hue: 350, tintStrength: 60)
         store.readerToolbarStyle = .tinted
         store.filterBarStyle = .glass
         store.useInsetCards = true
@@ -189,7 +177,6 @@ final class ThemePalettesTests: XCTestCase {
         XCTAssertNotNil(reloaded.resolvedSurfaceHexSet(isDark: false))
         XCTAssertNotNil(reloaded.resolvedSurfaceHexSet(isDark: true))
         XCTAssertTrue(reloaded.hasCustomSurface)
-        XCTAssertEqual(SurfacePalette.rosePine.matchingAccent, .rosePine)
 
         reloaded.resetToDefaults()
         XCTAssertEqual(reloaded.readerToolbarStyle, .default)
@@ -243,31 +230,26 @@ final class ThemePalettesTests: XCTestCase {
         }
     }
 
-    func testLegacySurfacePaletteMigratesToOKLCHWheelSeed() {
-        for legacy in SurfacePalette.allCases where legacy != .default {
-            let suiteName = "com.kyrielie.ambrosia.tests.migrate.\(legacy.rawValue).\(UUID().uuidString)"
-            guard let defaults = UserDefaults(suiteName: suiteName) else {
-                XCTFail("Could not create ephemeral UserDefaults suite")
-                continue
-            }
-            defer { defaults.removePersistentDomain(forName: suiteName) }
-
-            defaults.set(legacy.rawValue, forKey: "theme.surfacePalette")
-            let store = ThemePaletteStore(userDefaults: defaults)
-            let expected = legacy.legacyWheelSeed
-            XCTAssertEqual(store.seedHue, expected.hue, accuracy: 0.01)
-            XCTAssertEqual(store.tintStrength, expected.tintStrength, accuracy: 0.01)
-            XCTAssertEqual(store.accentHarmony, expected.harmony)
-            XCTAssertTrue(store.hasCustomSurface)
-            XCTAssertNotNil(store.resolvedSurfaceHexSet(isDark: false))
-            XCTAssertNotNil(store.resolvedSurfaceHexSet(isDark: true))
-
-            store.resetSurfaceToDefault()
-            XCTAssertFalse(store.hasCustomSurface)
-            XCTAssertEqual(store.tintStrength, 0.0, accuracy: 0.01)
-            XCTAssertEqual(store.accentHarmony, .matched)
-            XCTAssertNil(store.resolvedSurfaceHexSet(isDark: false))
+    func testOKLCHSeedResetClearsCustomSurface() {
+        let suiteName = "com.kyrielie.ambrosia.tests.oklch-reset.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suiteName) else {
+            XCTFail("Could not create ephemeral UserDefaults suite")
+            return
         }
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = ThemePaletteStore(userDefaults: defaults)
+        store.setSeed(hue: 350, tintStrength: 60)
+        store.accentHarmony = .complementary
+        XCTAssertTrue(store.hasCustomSurface)
+        XCTAssertNotNil(store.resolvedSurfaceHexSet(isDark: false))
+        XCTAssertNotNil(store.resolvedSurfaceHexSet(isDark: true))
+
+        store.resetSurfaceToDefault()
+        XCTAssertFalse(store.hasCustomSurface)
+        XCTAssertEqual(store.tintStrength, 0.0, accuracy: 0.01)
+        XCTAssertEqual(store.accentHarmony, .matched)
+        XCTAssertNil(store.resolvedSurfaceHexSet(isDark: false))
     }
 
     func testOKLCHPolarWheelCoordinateRoundTripAndClamping() {
