@@ -86,10 +86,7 @@ struct LibraryRootView: View {
     }
 
     var activeCollectionID: String? {
-        let collectionRules = toolbarState.filterExpression.groups.flatMap(\.rules)
-            .filter { $0.field == .collection && $0.op == .equals }
-        guard collectionRules.count == 1 else { return nil }
-        return collectionRules[0].value
+        displayController.activeCollectionFilterName
     }
 
     // MARK: - Body & Root Content
@@ -405,56 +402,22 @@ struct LibraryRootView: View {
     func handleListCommand(_ command: LibraryListCommand) {
         let selected = displayController.selectedItems
         guard !selected.isEmpty else { return }
-        let targetBooks = selected.flatMap(\.contextBooks)
-
-        switch command {
-        case .openSelected:
-            openItems(selected)
-        case .toggleLike:
-            if selected.count == 1, let first = selected.first {
-                switch first {
-                case .series(let series):
-                    if series.isFlaggable { toggleLike(for: series) }
-                case .book(let book), .orphanedSeriesEntry(let book, _):
-                    toggleLike(for: book)
-                }
-            } else {
-                for item in selected {
-                    switch item {
-                    case .series(let series):
-                        if series.isFlaggable { toggleLike(for: series) }
-                    case .book(let book), .orphanedSeriesEntry(let book, _):
-                        toggleLike(for: book)
-                    }
-                }
+        LibraryCommandHandler.handle(
+            command,
+            selected: selected,
+            displayController: displayController,
+            presentCollectionPicker: { calibreIDs, anchorItem in
+                showCollectionPickerPopover(for: calibreIDs, itemID: anchorItem.id)
+            },
+            presentSeriesWorksPopover: { series, anchorItem in
+                popoverController.show(
+                    SeriesIndexPopoverView(series: series),
+                    forItemID: anchorItem.id,
+                    session: session,
+                    colorScheme: prefs.resolvedLibraryColorScheme
+                )
             }
-        case .toggleReadLater:
-            if selected.count == 1, let first = selected.first {
-                switch first {
-                case .series(let series):
-                    if series.isFlaggable { toggleReadLater(for: series) }
-                case .book(let book), .orphanedSeriesEntry(let book, _):
-                    toggleReadLater(for: book)
-                }
-            } else {
-                addToReadLater(targetBooks)
-            }
-        case .markRead:
-            markRead(targetBooks)
-        case .skip:
-            skip(targetBooks)
-        case .addToCollection:
-            guard let anchorItem = selected.first else { return }
-            showCollectionPickerPopover(for: targetBooks.map(\.id), itemID: anchorItem.id)
-        case .showSeriesWorks:
-            guard selected.count == 1, case .series(let series) = selected.first else { return }
-            popoverController.show(
-                SeriesIndexPopoverView(series: series),
-                forItemID: selected[0].id,
-                session: session,
-                colorScheme: prefs.resolvedLibraryColorScheme
-            )
-        }
+        )
     }
 
     func openItems(_ targets: [LibraryItem]) {
@@ -487,136 +450,31 @@ struct LibraryRootView: View {
     }
 
     func presentBookInfo(for book: CalibreBook) {
-        guard let window = LibraryRouter.shared.libraryWindowController?.window ?? NSApp.keyWindow else { return }
-        let libraryWC = window.windowController as? LibraryWindowController
-        BookInfoPresenter.present(
-            book: book,
-            ao3Record: nil,
-            session: session,
-            in: window,
-            onFilterTag: libraryWC.map { wc in
-                { [weak wc] tag, field in
-                    wc?.filterLibraryByTag(tag, field: field)
-                }
-            },
-            onOpenInReader: {
-                LibraryRouter.shared.openReaderWindow(book: book)
-            }
-        )
+        BookInfoPresenter.presentFromLibrary(book: book, session: session, in: nil)
     }
 
     func buildContextMenu(clicked: LibraryItem, selected: [LibraryItem]) -> NSMenu {
-        let menu = NSMenu()
-        let isMulti = selected.count > 1
-        let targetBooks = selected.flatMap(\.contextBooks)
-
-        if !isMulti, case .series(let series) = clicked {
-            menu.addItem(ClosureMenuItem(title: "Open Series") {
-                LibraryRouter.shared.openReaderWindow(target: .series(series))
-            })
-            menu.addItem(ClosureMenuItem(title: "Show Individual Works") {
-                popoverController.show(
-                    SeriesIndexPopoverView(series: series),
-                    forItemID: clicked.id,
-                    session: session,
-                    colorScheme: prefs.resolvedLibraryColorScheme
-                )
-            })
-            menu.addItem(ClosureMenuItem(title: "Reveal in Finder") {
-                LibraryRouter.shared.revealInFinder(books: series.works)
-            })
-            menu.addItem(.separator())
-
-            let likeState = session.seriesLikeState(for: series, collectionID: SystemCollectionID.liked)
-            let likeItem = ClosureMenuItem(title: likeState == .full ? "Unlike Series" : "Like Series") {
-                toggleLike(for: series)
-            }
-            likeItem.isEnabled = series.isFlaggable
-            menu.addItem(likeItem)
-
-            let rlState = session.seriesLikeState(for: series, collectionID: SystemCollectionID.readLater)
-            let rlItem = ClosureMenuItem(
-                title: rlState == .full ? "Remove Series from Read Later" : "Add Series to Read Later"
-            ) {
-                toggleReadLater(for: series)
-            }
-            rlItem.isEnabled = series.isFlaggable
-            menu.addItem(rlItem)
-
-            menu.addItem(ClosureMenuItem(title: "Mark Series as Read") { markRead(series.works) })
-            menu.addItem(ClosureMenuItem(title: "Reset Series Reading Progress") { resetProgress(series.works) })
-            menu.addItem(ClosureMenuItem(title: "Skip Series") { skip(series.works) })
-            menu.addItem(.separator())
-            menu.addItem(ClosureMenuItem(title: "Add to Collection…") {
-                showCollectionPickerPopover(for: series.works.map(\.id), itemID: clicked.id)
-            })
-            if let activeCollectionID {
-                menu.addItem(ClosureMenuItem(title: "Remove from Collection") {
-                    removeFromCollection(named: activeCollectionID, calibreIDs: series.works.map(\.id))
-                })
-            }
-            menu.addItem(.separator())
-            menu.addItem(ClosureMenuItem(title: "Export Missing Works Manifest…") {
-                SeriesListRow.exportManifest(for: series)
-            })
-            menu.addItem(ClosureMenuItem(title: "Export Series as Omnibus EPUB 3…") {
-                SeriesListRow.exportOmnibus(for: series)
-            })
-            return menu
-        }
-
-        if isMulti {
-            menu.addItem(ClosureMenuItem(title: "Open \(selected.count) Items") {
-                openItems(selected)
-            })
-        } else {
-            menu.addItem(ClosureMenuItem(title: "Open") {
-                open([clicked.primaryBook])
-            })
-            menu.addItem(ClosureMenuItem(title: "Book Info…") {
-                presentBookInfo(for: clicked.primaryBook)
-            })
-        }
-        menu.addItem(ClosureMenuItem(title: "Reveal in Finder") {
-            LibraryRouter.shared.revealInFinder(books: targetBooks)
-        })
-        menu.addItem(.separator())
-
-        if !isMulti {
-            let book = clicked.primaryBook
-            let isLiked = session.effectiveLikedIDs.contains(book.id)
-            let isInReadLater = session.effectiveReadLaterIDs.contains(book.id)
-            menu.addItem(ClosureMenuItem(title: isLiked ? "Unlike" : "Like") { toggleLike(for: book) })
-            menu.addItem(ClosureMenuItem(title: isInReadLater ? "Remove from Read Later" : "Add to Read Later") {
-                toggleReadLater(for: book)
-            })
-        } else {
-            menu.addItem(ClosureMenuItem(title: "Add to Read Later") { addToReadLater(targetBooks) })
-        }
-
-        menu.addItem(ClosureMenuItem(title: "Mark as Read") { markRead(targetBooks) })
-        menu.addItem(ClosureMenuItem(title: "Reset Reading Progress") { resetProgress(targetBooks) })
-        menu.addItem(ClosureMenuItem(title: "Skip") { skip(targetBooks) })
-        menu.addItem(.separator())
-        menu.addItem(ClosureMenuItem(title: "Add to Collection…") {
-            showCollectionPickerPopover(for: targetBooks.map(\.id), itemID: clicked.id)
-        })
-        if let activeCollectionID {
-            menu.addItem(ClosureMenuItem(title: "Remove from Collection") {
-                removeFromCollection(named: activeCollectionID, calibreIDs: targetBooks.map(\.id))
-            })
-        }
-
-        if !isMulti, let primary = targetBooks.first,
-           let blockMenuItem = BlockedMenuBuilder.makeSubmenuItem(
-               for: targetBooks,
-               ao3Metadata: displayController.ao3Metadata[primary.id],
-               session: session
-           ) {
-            menu.addItem(.separator())
-            menu.addItem(blockMenuItem)
-        }
-        return menu
+        LibraryContextMenuBuilder.makeMenu(
+            clicked: clicked,
+            selected: selected,
+            displayController: displayController,
+            presentation: LibraryContextMenuPresentation(
+                presentBookInfo: { book in
+                    presentBookInfo(for: book)
+                },
+                presentCollectionPicker: { calibreIDs, item in
+                    showCollectionPickerPopover(for: calibreIDs, itemID: item.id)
+                },
+                presentSeriesWorksPopover: { series, item in
+                    popoverController.show(
+                        SeriesIndexPopoverView(series: series),
+                        forItemID: item.id,
+                        session: session,
+                        colorScheme: prefs.resolvedLibraryColorScheme
+                    )
+                }
+            )
+        )
     }
 
     @ViewBuilder

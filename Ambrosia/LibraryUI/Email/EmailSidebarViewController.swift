@@ -24,14 +24,7 @@ final class EmailSidebarViewController: NSViewController,
     var onLoadMore: (() -> Void)?
     var onEditFilter: (() -> Void)?
     var onClearFilter: (() -> Void)?
-    var onContextMenuSetLiked: (([CalibreBook], Bool) -> Void)?
-    var onContextMenuSkip: (([CalibreBook]) -> Void)?
-    var onContextMenuMarkRead: (([CalibreBook]) -> Void)?
-    var onContextMenuResetProgress: (([CalibreBook]) -> Void)?
-    var onContextMenuOpen: (([CalibreBook]) -> Void)?
-    var onContextMenuReadLater: (([CalibreBook]) -> Void)?
-    var onContextMenuCollectionPicker: (([CalibreBook], NSView, NSRect) -> Void)?
-    var onContextMenuRemoveFromCollection: (([CalibreBook], String) -> Void)?
+    var contextMenuProvider: ((_ clicked: LibraryItem, _ selected: [LibraryItem], _ anchorView: NSView, _ anchorRect: NSRect) -> NSMenu)?
     var onToggleLiked: (([CalibreBook]) -> Void)?
     var onToggleReadLater: (([CalibreBook]) -> Void)?
     var onToggleSeriesLiked: ((SeriesGroup) -> Void)?
@@ -449,211 +442,17 @@ final class EmailSidebarViewController: NSViewController,
     // MARK: - Context menu (called by SidebarTableView on right-click)
 
     func contextMenu(for row: Int) -> NSMenu? {
-        guard row >= 0, row < items.count else { return nil }
-        let book = items[row].primaryBook
-        let selectedBooks = contextBooks(fallbackRow: row)
-        let isBulk = selectedBooks.count > 1
+        guard row >= 0, row < items.count, let contextMenuProvider else { return nil }
+        let clicked = items[row]
+        let selected = selectedItems(fallbackRow: row)
+        return contextMenuProvider(clicked, selected, tableView, tableView.rect(ofRow: row))
+    }
 
-        let menu = NSMenu()
-
-        // Open
-        let openItem = NSMenuItem(title: isBulk ? "Open Selected" : "Open", action: #selector(contextOpen(_:)), keyEquivalent: "")
-        openItem.target = self
-        openItem.representedObject = selectedBooks
-        menu.addItem(openItem)
-
-        // Book Info (single item)
-        if !isBulk {
-            let infoItem = NSMenuItem(title: "Book Info…", action: #selector(contextBookInfo(_:)), keyEquivalent: "")
-            infoItem.target = self
-            infoItem.representedObject = book
-            menu.addItem(infoItem)
+    private func selectedItems(fallbackRow row: Int) -> [LibraryItem] {
+        let selected = tableView.selectedRowIndexes.compactMap { idx in
+            idx >= 0 && idx < items.count ? items[idx] : nil
         }
-
-        // Reveal in Finder
-        let revealTitle = isBulk ? "Reveal Selected in Finder" : "Reveal in Finder"
-        let revealItem = NSMenuItem(title: revealTitle, action: #selector(contextRevealInFinder(_:)), keyEquivalent: "")
-        revealItem.target = self
-        revealItem.representedObject = selectedBooks
-        menu.addItem(revealItem)
-
-        menu.addItem(.separator())
-
-        // Like / Unlike & Read Later (series-aware when right-clicking a single grouped series)
-        if !isBulk, case .series(let series) = items[row] {
-            if series.isFlaggable {
-                let seriesLiked = series.seriesID.map { likedSeriesFlags[$0] != nil } ?? false
-                let likeItem = NSMenuItem(
-                    title: seriesLiked ? "Unlike Series" : "Like Series",
-                    action: #selector(contextToggleSeriesLiked(_:)),
-                    keyEquivalent: ""
-                )
-                likeItem.target = self
-                likeItem.representedObject = series
-                menu.addItem(likeItem)
-
-                let seriesReadLater = series.seriesID.map { readLaterSeriesFlags[$0] != nil } ?? false
-                let readLaterItem = NSMenuItem(
-                    title: seriesReadLater ? "Remove Series from Read Later" : "Add Series to Read Later",
-                    action: #selector(contextToggleSeriesReadLater(_:)),
-                    keyEquivalent: ""
-                )
-                readLaterItem.target = self
-                readLaterItem.representedObject = series
-                menu.addItem(readLaterItem)
-            }
-        } else {
-            if isBulk {
-                let likeItem = NSMenuItem(title: "Like Selected", action: #selector(contextLike(_:)), keyEquivalent: "")
-                likeItem.target = self
-                likeItem.representedObject = ["books": selectedBooks, "liked": true] as [String: Any]
-                menu.addItem(likeItem)
-                let unlikeItem = NSMenuItem(title: "Unlike Selected", action: #selector(contextLike(_:)), keyEquivalent: "")
-                unlikeItem.target = self
-                unlikeItem.representedObject = ["books": selectedBooks, "liked": false] as [String: Any]
-                menu.addItem(unlikeItem)
-            } else {
-                let likeTitle = likedIDs.contains(book.id) ? "Unlike" : "Like"
-                let likeItem  = NSMenuItem(title: likeTitle, action: #selector(contextLike(_:)), keyEquivalent: "")
-                likeItem.target = self
-                likeItem.representedObject = ["books": selectedBooks, "liked": !likedIDs.contains(book.id)] as [String: Any]
-                menu.addItem(likeItem)
-            }
-
-            let singleReadLaterTitle = readLaterIDs.contains(book.id) ? "Remove from Read Later" : "Add to Read Later"
-            let readLaterItem = NSMenuItem(
-                title: isBulk ? "Add Selected to Read Later" : singleReadLaterTitle,
-                action: #selector(contextReadLater(_:)),
-                keyEquivalent: ""
-            )
-            readLaterItem.target = self
-            readLaterItem.representedObject = selectedBooks
-            menu.addItem(readLaterItem)
-        }
-
-        let markReadItem = NSMenuItem(title: isBulk ? "Mark Selected as Read" : "Mark as Read", action: #selector(contextMarkRead(_:)), keyEquivalent: "")
-        markReadItem.target = self
-        markReadItem.representedObject = selectedBooks
-        menu.addItem(markReadItem)
-
-        let resetItem = NSMenuItem(title: "Reset Reading Progress", action: #selector(contextResetProgress(_:)), keyEquivalent: "")
-        resetItem.target = self
-        resetItem.representedObject = selectedBooks
-        menu.addItem(resetItem)
-
-        let skipItem = NSMenuItem(title: isBulk ? "Skip Selected" : "Skip", action: #selector(contextSkip(_:)), keyEquivalent: "")
-        skipItem.target = self
-        skipItem.representedObject = selectedBooks
-        menu.addItem(skipItem)
-
-        menu.addItem(.separator())
-
-        let collectionItem = NSMenuItem(title: "Add to Collection…", action: #selector(contextShowCollectionPicker(_:)), keyEquivalent: "")
-        collectionItem.target = self
-        collectionItem.representedObject = ["books": selectedBooks, "row": row] as [String: Any]
-        menu.addItem(collectionItem)
-
-        if let activeCollectionID {
-            let removeItem = NSMenuItem(title: "Remove from Collection", action: #selector(contextRemoveFromCollection(_:)), keyEquivalent: "")
-            removeItem.target = self
-            removeItem.representedObject = ["books": selectedBooks, "collectionID": activeCollectionID] as [String: Any]
-            menu.addItem(removeItem)
-        }
-
-        if !isBulk,
-           let blockMenuItem = BlockedMenuBuilder.makeSubmenuItem(
-               for: selectedBooks,
-               ao3Metadata: ao3Metadata[book.id],
-               session: LibraryRouter.shared.session
-           ) {
-            menu.addItem(.separator())
-            menu.addItem(blockMenuItem)
-        }
-
-        return menu
-    }
-
-    @objc private func contextOpen(_ sender: NSMenuItem) {
-        guard let books = sender.representedObject as? [CalibreBook] else { return }
-        onContextMenuOpen?(books)
-    }
-
-    @objc private func contextBookInfo(_ sender: NSMenuItem) {
-        guard let book = sender.representedObject as? CalibreBook,
-              let window = view.window else { return }
-        let libraryWC = window.windowController as? LibraryWindowController
-        BookInfoPresenter.present(
-            book: book,
-            ao3Record: ao3Metadata[book.id],
-            session: LibraryRouter.shared.session,
-            in: window,
-            onFilterTag: libraryWC.map { wc in
-                { [weak wc] tag, field in
-                    wc?.filterLibraryByTag(tag, field: field)
-                }
-            },
-            onOpenInReader: {
-                LibraryRouter.shared.openReaderWindow(book: book)
-            }
-        )
-    }
-
-    @objc private func contextRevealInFinder(_ sender: NSMenuItem) {
-        guard let books = sender.representedObject as? [CalibreBook] else { return }
-        LibraryRouter.shared.revealInFinder(books: books)
-    }
-
-    @objc private func contextLike(_ sender: NSMenuItem) {
-        guard let dict = sender.representedObject as? [String: Any],
-              let books = dict["books"] as? [CalibreBook],
-              let liked = dict["liked"] as? Bool else { return }
-        onContextMenuSetLiked?(books, liked)
-    }
-
-    @objc private func contextSkip(_ sender: NSMenuItem) {
-        guard let books = sender.representedObject as? [CalibreBook] else { return }
-        onContextMenuSkip?(books)
-    }
-
-    @objc private func contextMarkRead(_ sender: NSMenuItem) {
-        guard let books = sender.representedObject as? [CalibreBook] else { return }
-        onContextMenuMarkRead?(books)
-    }
-
-    @objc private func contextResetProgress(_ sender: NSMenuItem) {
-        guard let books = sender.representedObject as? [CalibreBook] else { return }
-        onContextMenuResetProgress?(books)
-    }
-
-    @objc private func contextReadLater(_ sender: NSMenuItem) {
-        guard let books = sender.representedObject as? [CalibreBook] else { return }
-        onContextMenuReadLater?(books)
-    }
-
-    @objc private func contextToggleSeriesLiked(_ sender: NSMenuItem) {
-        guard let series = sender.representedObject as? SeriesGroup else { return }
-        onToggleSeriesLiked?(series)
-    }
-
-    @objc private func contextToggleSeriesReadLater(_ sender: NSMenuItem) {
-        guard let series = sender.representedObject as? SeriesGroup else { return }
-        onToggleSeriesReadLater?(series)
-    }
-
-    @objc private func contextShowCollectionPicker(_ sender: NSMenuItem) {
-        guard let dict = sender.representedObject as? [String: Any],
-              let books = dict["books"] as? [CalibreBook],
-              let row = dict["row"] as? Int,
-              row >= 0,
-              row < tableView.numberOfRows else { return }
-        onContextMenuCollectionPicker?(books, tableView, tableView.rect(ofRow: row))
-    }
-
-    @objc private func contextRemoveFromCollection(_ sender: NSMenuItem) {
-        guard let dict = sender.representedObject as? [String: Any],
-              let books = dict["books"] as? [CalibreBook],
-              let collectionID = dict["collectionID"] as? String else { return }
-        onContextMenuRemoveFromCollection?(books, collectionID)
+        return selected.isEmpty ? [items[row]] : selected
     }
 
     func updateSelectionForContextClick(row: Int, event: NSEvent) {
@@ -672,13 +471,6 @@ final class EmailSidebarViewController: NSViewController,
         } else if !tableView.selectedRowIndexes.contains(row) {
             tableView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
         }
-    }
-
-    private func contextBooks(fallbackRow row: Int) -> [CalibreBook] {
-        let selected = tableView.selectedRowIndexes.compactMap { idx in
-            idx >= 0 && idx < items.count ? items[idx].contextBooks : nil
-        }.flatMap { $0 }
-        return selected.isEmpty ? items[row].contextBooks : selected
     }
 
     private func reloadItemsPreservingSingleSelection(from oldItems: [LibraryItem]) {

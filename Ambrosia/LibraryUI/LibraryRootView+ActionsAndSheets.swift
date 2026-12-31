@@ -38,40 +38,7 @@ extension LibraryRootView {
     }
 
     func skip(_ books: [CalibreBook]) {
-        let ids = books.map(\.id)
-        guard !ids.isEmpty else { return }
-        let targetStore = session.collectionStore
-        let prevSkipped = session.cachedSkippedIDs
-        let prevExplicitRL = session.explicitReadLaterIDs
-        let prevEffectiveRL = session.effectiveReadLaterIDs
-
-        session.cachedSkippedIDs.formUnion(ids)
-        session.explicitReadLaterIDs.subtract(ids)
-        session.effectiveReadLaterIDs.subtract(ids)
-        session.bumpVisibilityVersion()
-        session.bumpCollectionVersion()
-
-        Task { @MainActor in
-            do {
-                try await targetStore?.skip(calibreIDs: ids)
-                guard session.collectionStore === targetStore else { return }
-                await displayController.refreshVisibilitySnapshots(resetPage: false)
-            } catch {
-                if session.collectionStore === targetStore {
-                    session.cachedSkippedIDs = prevSkipped
-                    session.explicitReadLaterIDs = prevExplicitRL
-                    session.effectiveReadLaterIDs = prevEffectiveRL
-                    session.bumpVisibilityVersion()
-                    session.bumpCollectionVersion()
-                    await displayController.refreshVisibilitySnapshots(resetPage: false)
-                }
-                let alert = NSAlert()
-                alert.messageText = "Could Not Skip Works"
-                alert.informativeText = error.localizedDescription
-                alert.alertStyle = .warning
-                await WindowSheetPresenter.presentAlert(alert)
-            }
-        }
+        displayController.skip(calibreIDs: books.map(\.id))
     }
 
     func markRead(_ books: [CalibreBook]) {
@@ -513,24 +480,5 @@ struct RowCardStyleModifier: ViewModifier {
         } else {
             base
         }
-    }
-}
-
-final class ClosureMenuItem: NSMenuItem {
-    private let handler: () -> Void
-
-    init(title: String, handler: @escaping () -> Void) {
-        self.handler = handler
-        super.init(title: title, action: #selector(invoke), keyEquivalent: "")
-        self.target = self
-    }
-
-    @available(*, unavailable)
-    required init(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    @objc private func invoke() {
-        handler()
     }
 }

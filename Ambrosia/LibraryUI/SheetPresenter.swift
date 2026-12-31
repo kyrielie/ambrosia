@@ -130,3 +130,34 @@ enum BookInfoPresenter {
         }
     }
 }
+
+extension BookInfoPresenter {
+    /// Standard library-window entry point that wires tag-filter navigation and
+    /// reader opening through `LibraryWindowController` and `LibraryRouter`.
+    @MainActor
+    static func presentFromLibrary(
+        book: CalibreBook,
+        ao3Record: AO3MetadataRecord? = nil,
+        session: LibrarySession?,
+        in window: NSWindow?
+    ) {
+        guard let targetWindow = window ?? LibraryRouter.shared.libraryWindowController?.window ?? NSApp.keyWindow else {
+            return
+        }
+        let libraryWC = targetWindow.windowController as? LibraryWindowController
+        present(
+            book: book,
+            ao3Record: ao3Record,
+            session: session,
+            in: targetWindow,
+            onFilterTag: libraryWC.map { wc in
+                { [weak wc] tag, field in
+                    wc?.filterLibraryByTag(tag, field: field)
+                }
+            },
+            onOpenInReader: {
+                LibraryRouter.shared.openReaderWindow(book: book)
+            }
+        )
+    }
+}

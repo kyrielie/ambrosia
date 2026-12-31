@@ -101,6 +101,7 @@ Ambrosia follows a 5-layer unidirectional architecture: App Shell (`Ambrosia/App
 - Do not reference `AppDelegate.shared` outside `Ambrosia/App/`; use `LibraryRouter` (or `ReaderHostContext` inside `Ambrosia/Reader/`).
 - Keep pure math, formatting, and non-UI engines in `Modules/AmbrosiaShared` so they run hostless in `AmbrosiaLogicTests`.
 - `.swiftlint.yml` enforces `file_length` and `type_body_length` at `warning: 1200` / `error: 1500` with zero `file_length`/`type_body_length` disables across production code. `scripts/check-architecture.sh` (invoked by `test.sh`) enforces these boundary rules automatically.
+- Keep List mode (`LibraryRootView`) and Email/Split mode (`EmailLibraryViewController` + `EmailSidebarViewController`) at full feature parity by adding new row actions, context menu items, and keyboard commands once in `LibraryDisplayController+RowActions.swift`, `LibraryContextMenuBuilder.swift`, and `LibraryCommandHandler.swift` instead of duplicating logic per mode.
 
 ## Local-only files
 

@@ -68,10 +68,7 @@ final class EmailLibraryViewController: NSViewController {
     }
 
     var activeCollectionID: String? {
-        let collectionRules = toolbarState.filterExpression.groups.flatMap(\.rules)
-            .filter { $0.field == .collection && $0.op == .equals }
-        guard collectionRules.count == 1 else { return nil }
-        return collectionRules[0].value
+        displayController.activeCollectionFilterName
     }
 
     // MARK: - Initializers
@@ -148,21 +145,7 @@ final class EmailLibraryViewController: NSViewController {
         sidebarVC.onClearFilter = { [weak self] in
             self?.displayController.clearAllFilters()
         }
-        sidebarVC.onContextMenuOpen = { books in
-            for book in books {
-                LibraryRouter.shared.openReaderWindow(book: book)
-            }
-        }
-        sidebarVC.onContextMenuSetLiked = { [weak self] books, liked in
-            guard let self, !books.isEmpty else { return }
-            CollectionAssignment.toggleLiked(
-                calibreIDs: books.map(\.id),
-                session: self.session,
-                desiredState: liked
-            ) {
-                await self.displayController.refreshVisibilitySnapshots(resetPage: false)
-            }
-        }
+
         sidebarVC.onToggleLiked = { [weak self] books in
             guard let self, !books.isEmpty else { return }
             CollectionAssignment.toggleLiked(calibreIDs: books.map(\.id), session: self.session) {
@@ -179,40 +162,29 @@ final class EmailLibraryViewController: NSViewController {
             }
         }
         sidebarVC.onToggleSeriesReadLater = { [weak self] series in
-            guard let self else { return }
-            CollectionAssignment.toggleReadLater(series: series, session: self.session) {
-                await self.displayController.refreshVisibilitySnapshots(resetPage: false)
-            }
+            self?.displayController.toggleReadLater(series: series)
         }
-        sidebarVC.onContextMenuReadLater = { [weak self] books in
-            guard let self, !books.isEmpty else { return }
-            CollectionAssignment.toggleReadLater(
-                calibreIDs: books.map(\.id),
-                session: self.session,
-                desiredState: true
-            ) {
-                await self.displayController.refreshVisibilitySnapshots(resetPage: false)
-            }
-        }
-        sidebarVC.onContextMenuSkip = { [weak self] books in
-            guard let self else { return }
-            Task {
-                try? await self.session.collectionStore?.skip(calibreIDs: books.map(\.id))
-                await self.displayController.refreshVisibilitySnapshots(resetPage: false)
-            }
-        }
-        sidebarVC.onContextMenuMarkRead = { [weak self] books in
-            self?.markRead(books)
-        }
-        sidebarVC.onContextMenuResetProgress = { [weak self] books in
-            self?.resetProgress(books)
-        }
-        sidebarVC.onContextMenuCollectionPicker = { [weak self] books, anchorView, anchorRect in
-            guard let self else { return }
-            self.showCollectionPicker(for: books.map(\.id), relativeTo: anchorRect, of: anchorView)
-        }
-        sidebarVC.onContextMenuRemoveFromCollection = { [weak self] books, collectionID in
-            self?.removeFromCollection(named: collectionID, calibreIDs: books.map(\.id))
+        sidebarVC.contextMenuProvider = { [weak self] clicked, selected, anchorView, anchorRect in
+            guard let self else { return NSMenu() }
+            return LibraryContextMenuBuilder.makeMenu(
+                clicked: clicked,
+                selected: selected,
+                displayController: self.displayController,
+                presentation: LibraryContextMenuPresentation(
+                    presentBookInfo: { [weak self] book in
+                        guard let self else { return }
+                        BookInfoPresenter.presentFromLibrary(
+                            book: book,
+                            ao3Record: self.displayController.ao3Metadata[book.id],
+                            session: self.session,
+                            in: self.view.window
+                        )
+                    },
+                    presentCollectionPicker: { [weak self] calibreIDs, _ in
+                        self?.showCollectionPicker(for: calibreIDs, relativeTo: anchorRect, of: anchorView)
+                    }
+                )
+            )
         }
 
         splitVC = AmbrosiaEmailSplitViewController()
