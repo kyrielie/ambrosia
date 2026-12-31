@@ -334,8 +334,8 @@ extension LocalFeedServer {
             prefsSnapshot = await visibilitySnapshotProvider(library)
         } else {
             prefsSnapshot = await MainActor.run {
-                let sessionBlocked = (AppDelegate.shared?.session.library === library)
-                    ? (AppDelegate.shared?.session.cachedBlockedIDs ?? [])
+                let sessionBlocked = (LibraryRouter.shared.session?.library === library)
+                    ? (LibraryRouter.shared.session?.cachedBlockedIDs ?? [])
                     : []
                 return FeedVisibilityPreferencesSnapshot(
                     showSkipped: ReaderPreferences.shared.showSkippedCollection,

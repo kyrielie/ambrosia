@@ -237,7 +237,7 @@ struct SeriesListRow: View, Equatable {
                         }
                     }
                     Button("Reveal in Finder") {
-                        AppDelegate.shared?.revealInFinder(books: series.works)
+                        LibraryRouter.shared.revealInFinder(books: series.works)
                     }
                     Divider()
                     Button(effectiveLikeState == .full ? "Unlike Series" : "Like Series") {
@@ -352,7 +352,7 @@ struct SeriesListRow: View, Equatable {
     static func exportManifest(for series: SeriesGroup) {
         Task { @MainActor in
             let workIDs = series.works.map(\.id)
-            let metaByID = (try? await AppDelegate.shared?.session.metaDB?.ao3Metadata(for: workIDs)) ?? [:]
+            let metaByID = (try? await LibraryRouter.shared.session?.metaDB?.ao3Metadata(for: workIDs)) ?? [:]
             let report = SeriesGapAnalyzer.analyze(series: series, metadataByID: metaByID)
             let panel = NSSavePanel()
             panel.allowedContentTypes = [.plainText, .html]
@@ -389,7 +389,7 @@ struct SeriesListRow: View, Equatable {
 
     @MainActor
     static func exportOmnibus(for series: SeriesGroup) {
-        guard let session = AppDelegate.shared?.session,
+        guard let session = LibraryRouter.shared.session,
               let libraryRoot = session.activeURL else { return }
 
         let panel = NSSavePanel()

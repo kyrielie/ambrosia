@@ -700,7 +700,7 @@ struct SortSection: View {
     @Environment(LibrarySession.self) private var session: LibrarySession?
 
     private var hasKudos: Bool {
-        session?.hasKudosData ?? AppDelegate.shared?.session.hasKudosData ?? false
+        session?.hasKudosData ?? LibraryRouter.shared.session?.hasKudosData ?? false
     }
 
     var body: some View {

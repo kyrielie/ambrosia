@@ -29,7 +29,7 @@ struct RSSTab: View {
                     .foregroundStyle(.secondary)
 
                 if rssCollections.isEmpty {
-                    Text(rssCollections.isEmpty && AppDelegate.shared?.session?.isOpen == true
+                    Text(rssCollections.isEmpty && LibraryRouter.shared.session?.isOpen == true
                             ? "No collections in the current library."
                             : "Open a library to configure per-collection publishing.")
                         .font(.callout)

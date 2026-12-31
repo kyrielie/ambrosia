@@ -42,7 +42,7 @@ final class PreferencesWindowController: NSWindowController {
         if let existing = _shared {
             return existing
         }
-        guard let session = AppDelegate.shared?.session else {
+        guard let session = LibraryRouter.shared.session else {
             return nil
         }
         let controller = PreferencesWindowController(session: session)

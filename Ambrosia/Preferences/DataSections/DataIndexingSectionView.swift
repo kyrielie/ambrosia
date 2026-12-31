@@ -306,7 +306,7 @@ extension DataTab {
                             .foregroundStyle(.secondary)
                         Spacer()
                         Button("Open Activity…") {
-                            AppDelegate.shared?.libraryWindowController?.showActivity()
+                            LibraryRouter.shared.libraryWindowController?.showActivity()
                         }
                     }
 

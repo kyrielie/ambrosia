@@ -50,7 +50,7 @@ struct LibraryTab: View {
                 .font(.callout)
 
                 Button("Export EPUBs…") {
-                    AppDelegate.shared?.libraryWindowController?.triggerEPUBExport()
+                    LibraryRouter.shared.libraryWindowController?.triggerEPUBExport()
                 }
                 .controlSize(.small)
             } header: {

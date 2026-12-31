@@ -29,7 +29,7 @@ final class LibraryHealthWindowController: ToolWindowController {
         if let tab {
             shared.viewModel.selectedTab = tab
         }
-        if !shared.hasRootView, let session = AppDelegate.shared?.session {
+        if !shared.hasRootView, let session = LibraryRouter.shared.session {
             shared.setRootView(LibraryHealthView(session: session, viewModel: shared.viewModel))
         }
         shared.presentWindow()
@@ -309,7 +309,7 @@ struct LibraryHealthView: View {
         Task { @MainActor in
             let books = await library.booksForIDs([calibreID])
             if let book = books.first {
-                AppDelegate.shared?.openReaderWindow(book: book)
+                LibraryRouter.shared.openReaderWindow(book: book)
             }
         }
     }
@@ -319,7 +319,7 @@ struct LibraryHealthView: View {
         Task { @MainActor in
             let books = await library.booksForIDs([calibreID])
             if let book = books.first {
-                AppDelegate.shared?.revealInFinder(book: book)
+                LibraryRouter.shared.revealInFinder(book: book)
             }
         }
     }

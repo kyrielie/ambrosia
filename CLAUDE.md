@@ -95,7 +95,12 @@ assumptions against current code. Plans are references, not current contracts.
 
 ## Structural boundaries
 
-Do not add new feature state or orchestration directly into large coordinator types (`LibrarySession`, `CalibreLibrary`, `LibraryDisplayController`, `LibraryWindowController`, `ReaderViewController`, `DataSettingsTab`, `WidgetSnapshot`, `WidgetSnapshotWriter`). Extract a dedicated collaborator type with explicit inputs or a pure stateless helper instead of adding `+Extension.swift` files that share mutable state. `.swiftlint.yml` enforces `file_length` and `type_body_length` at `warning: 1200` / `error: 1500` with zero `file_length`/`type_body_length` disables across production code.
+Ambrosia follows a 5-layer unidirectional architecture: App Shell (`Ambrosia/App/`, `LibraryRouter`) -> Presentation Surfaces (`LibraryUI/`, `Reader/`, `Preferences/`, `AmbrosiaWidgets/`) -> Domain Coordinators (`LibrarySession`, `LibraryDisplayController`, `ReaderProgressTracker`, `ReaderSearchCoordinator`, `EPUBParser`) -> Storage Actors & Domain Stores (`CalibreLibrary`, `AmbrosiaMetaDB`, `AmbrosiaMetaDBReader`, `Ambrosia/Database/Stores/`) -> Pure Shared Package (`Modules/AmbrosiaShared`).
+
+- Do not add new feature state or orchestration directly into large coordinator types (`LibrarySession`, `CalibreLibrary`, `LibraryDisplayController`, `LibraryWindowController`, `ReaderViewController`, `DataSettingsTab`, `WidgetSnapshot`, `WidgetSnapshotWriter`). Extract a dedicated collaborator type, `@Observable` view model, or domain store facade with explicit inputs instead of adding `+Extension.swift` files that share mutable state.
+- Do not reference `AppDelegate.shared` outside `Ambrosia/App/`; use `LibraryRouter` (or `ReaderHostContext` inside `Ambrosia/Reader/`).
+- Keep pure math, formatting, and non-UI engines in `Modules/AmbrosiaShared` so they run hostless in `AmbrosiaLogicTests`.
+- `.swiftlint.yml` enforces `file_length` and `type_body_length` at `warning: 1200` / `error: 1500` with zero `file_length`/`type_body_length` disables across production code. `scripts/check-architecture.sh` (invoked by `test.sh`) enforces these boundary rules automatically.
 
 ## Local-only files
 

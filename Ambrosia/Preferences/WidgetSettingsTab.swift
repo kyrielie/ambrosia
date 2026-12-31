@@ -156,7 +156,7 @@ struct WidgetSettingsTab: View {
                                 }
                                 .controlSize(.small)
                                 Button("Use Current Library Filter") {
-                                    if let active = AppDelegate.shared?.libraryWindowController?.toolbarStateForCommands?.filterExpression {
+                                    if let active = LibraryRouter.shared.libraryWindowController?.toolbarStateForCommands?.filterExpression {
                                         bookFilter = active
                                         selectedPreset = BookPoolPreset.match(active)
                                         WidgetPreferences.bookFilter = active
@@ -200,7 +200,7 @@ struct WidgetSettingsTab: View {
                             showingQuoteFilterSheet = true
                         }
                         Button("Use Current Library Filter") {
-                            if let active = AppDelegate.shared?.libraryWindowController?.toolbarStateForCommands?.filterExpression {
+                            if let active = LibraryRouter.shared.libraryWindowController?.toolbarStateForCommands?.filterExpression {
                                 quoteBookFilter = active
                                 WidgetPreferences.quoteBookFilter = active
                                 triggerForceRefresh()

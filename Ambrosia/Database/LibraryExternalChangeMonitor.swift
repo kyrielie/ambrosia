@@ -7,9 +7,9 @@ import os
 extension LibrarySession {
 
     func installActivationObserverIfNeeded() {
-        guard activationObserver == nil else { return }
-        activationObserver = NotificationCenter.default.addObserver(
-            forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
+        guard activationObserverBag.isEmpty else { return }
+        activationObserverBag.addObserver(
+            forName: NSApplication.didBecomeActiveNotification
         ) { [weak self] _ in
             Task { @MainActor [weak self] in await self?.checkForLibraryChanges() }
         }

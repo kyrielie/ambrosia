@@ -98,7 +98,7 @@ private struct BookDetailContent: View {
                 HStack {
                     Spacer()
                     Button {
-                        AppDelegate.shared?.openReaderWindow(book: book)
+                        LibraryRouter.shared.openReaderWindow(book: book)
                     } label: {
                         Label("Open Book", systemImage: "book.fill")
                     }
@@ -163,9 +163,7 @@ private struct BookDetailContent: View {
 
     private func tagPill(_ label: String, role: AO3TagRole) -> some View {
         Button {
-            if let appDelegate = AppDelegate.shared {
-                DeepLinkRouter.openLibraryFilter(field: .tag, op: .equals, value: label, appDelegate: appDelegate)
-            }
+            LibraryRouter.shared.openLibraryFilter(field: .tag, op: .equals, value: label)
         } label: {
             AO3TagPill(label: label, role: role)
         }

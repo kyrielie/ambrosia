@@ -35,8 +35,8 @@ struct AO3ExtractionDiagnosticsSheet: View {
                 }
                 Spacer()
                 Button("View in Library") {
-                    AppDelegate.shared?.showLibraryWindow()
-                    AppDelegate.shared?.libraryWindowController?.showFailedExtractions()
+                    LibraryRouter.shared.showLibraryWindow()
+                    LibraryRouter.shared.libraryWindowController?.showFailedExtractions()
                     dismiss()
                 }
                 .controlSize(.small)
@@ -131,7 +131,7 @@ struct AO3ExtractionDiagnosticsSheet: View {
                                 Task {
                                     if let book = await session.library?.booksForIDs([item.calibreID]).first {
                                         await MainActor.run {
-                                            AppDelegate.shared?.openReaderWindow(book: book)
+                                            LibraryRouter.shared.openReaderWindow(book: book)
                                         }
                                     }
                                 }

@@ -23,7 +23,7 @@ struct ShortcutRecorderView: NSViewRepresentable {
 
     final class RecorderButton: NSButton {
         var onRecord: ((KeyBinding) -> Void)?
-        nonisolated(unsafe) private var monitor: Any?
+        private let observerBag = AppKitObserverBag()
         private var isRecording = false
 
         init() {
@@ -37,19 +37,11 @@ struct ShortcutRecorderView: NSViewRepresentable {
         @available(*, unavailable)
         required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-        deinit {
-            MainThreadEventMonitorCleanup.remove(monitor)
-            MainThreadEventMonitorCleanup.remove(mouseDownMonitor)
-            if let windowResignObserver { NotificationCenter.default.removeObserver(windowResignObserver) }
-        }
-
         func updateTitle(binding: KeyBinding?) {
             guard !isRecording else { return }
             title = binding?.displayString ?? "Click to set"
         }
 
-        nonisolated(unsafe) private var mouseDownMonitor: Any?
-        nonisolated(unsafe) private var windowResignObserver: NSObjectProtocol?
         private var previousTitle: String = "Click to set"
 
         override func viewDidMoveToWindow() {
@@ -70,7 +62,7 @@ struct ShortcutRecorderView: NSViewRepresentable {
             previousTitle = title
             title = "Type shortcut…"
 
-            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            if let keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: { [weak self] event in
                 guard let self else { return event }
 
                 if event.keyCode == 53 { // Esc cancels
@@ -85,22 +77,25 @@ struct ShortcutRecorderView: NSViewRepresentable {
                 }
 
                 return event
+            }) {
+                observerBag.addEventMonitor(keyMonitor)
             }
 
-            mouseDownMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
+            if let clickMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown, handler: { [weak self] event in
                 guard let self, self.isRecording else { return event }
                 let point = self.convert(event.locationInWindow, from: nil)
                 if !self.bounds.contains(point) {
                     self.stopRecording()
                 }
                 return event
+            }) {
+                observerBag.addEventMonitor(clickMonitor)
             }
 
             if let window {
-                windowResignObserver = NotificationCenter.default.addObserver(
+                observerBag.addObserver(
                     forName: NSWindow.didResignKeyNotification,
-                    object: window,
-                    queue: .main
+                    object: window
                 ) { [weak self] _ in
                     MainActor.assumeIsolated {
                         self?.stopRecording()
@@ -111,18 +106,7 @@ struct ShortcutRecorderView: NSViewRepresentable {
 
         private func stopRecording() {
             isRecording = false
-            if let monitor {
-                NSEvent.removeMonitor(monitor)
-                self.monitor = nil
-            }
-            if let mouseDownMonitor {
-                NSEvent.removeMonitor(mouseDownMonitor)
-                self.mouseDownMonitor = nil
-            }
-            if let windowResignObserver {
-                NotificationCenter.default.removeObserver(windowResignObserver)
-                self.windowResignObserver = nil
-            }
+            observerBag.removeAll()
             title = previousTitle
         }
     }

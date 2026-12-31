@@ -58,3 +58,11 @@ Ambrosia is a native macOS EPUB reader for AO3-heavy Calibre libraries.
 - `WidgetLoopbackServer` validates `POST /widget-action` requests against cross-origin `Origin` headers, non-loopback `Host` headers, non-`application/json` `Content-Type`, and payloads over 4 KB (`maxActionBodyBytes = 4096`), tracks `lastBindError`, and guards `updateCachedPayload(_:generation:)` with a monotonic generation token so stale `clearSnapshot()` calls cannot overwrite newer snapshots.
 - `WidgetRatingCeilingPreference` and `WidgetDefaultStylePreference` live alongside `WidgetPreferences` in `Ambrosia/SystemIntegration/WidgetPreferences.swift`.
 - `String.nilIfEmpty` and `String.firstRegexCapture(in:pattern:)` are consolidated in `Ambrosia/Utilities/String+Utilities.swift`.
+
+## Architecture Guardrails (Phases A to C)
+
+- Cross-window and app-shell navigation outside `Ambrosia/App/` routes through `LibraryRouter` (`Ambrosia/App/LibraryRouter.swift`) and `ReaderHostContext` (`Ambrosia/Reader/ReaderHostContext.swift`), with zero `AppDelegate.shared` reach-throughs in `LibraryUI/`, `Reader/`, `Preferences/`, `Networking/`, `Database/`, or `Utilities/`.
+- `Ambrosia/Database/Stores/MetaDomainStores.swift` exposes narrow `Sendable` domain store facades (`AnnotationStore`, `AO3MetadataStore`, `ReadingHistoryStore`, `VisibilityRuleStore`, `LibraryMaintenanceStore`) over `AmbrosiaMetaDB` and `AmbrosiaMetaDBReader`.
+- `LibraryPreferences` (`Ambrosia/Preferences/LibraryPreferences.swift`) and `ReaderPreferenceTypes` (`Ambrosia/Preferences/ReaderPreferenceTypes.swift`) separate library/feed/search preferences from reader typography and layout settings.
+- Pure engines (`DateFormatters`, `VectorMath`, `ReadingGoalCalculator`, `WordCountFormatting`, `TypoDistance`) live in `Modules/AmbrosiaShared` and are tested hostless in `AmbrosiaLogicTests`.
+- `scripts/check-architecture.sh` (run automatically by `test.sh`) verifies zero `AppDelegate.shared` escapes, zero `SwiftUI` imports in `Ambrosia/Database/`, zero `AppKit` imports in `Ambrosia/Database/MetaDB/` or `Ambrosia/Database/Stores/`, and zero `file_length`/`type_body_length` SwiftLint disables.

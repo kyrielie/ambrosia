@@ -17,7 +17,7 @@ extension DataTab {
 
                 HStack {
                     Button {
-                        AppDelegate.shared?.chooseLibraryFolder()
+                        LibraryRouter.shared.chooseLibraryFolder()
                     } label: {
                         Label("Open Library…", systemImage: "folder.badge.plus")
                     }
@@ -144,7 +144,7 @@ extension DataTab {
                     Button(tagSeedConfig.isEnabled ? "Rebuild Synonym Cache" : "Clear Synonym Cache") {
                         clearTagSynonymCache()
                     }
-                    .disabled(AppDelegate.shared?.session?.metaDB == nil || isRebuildingSynonyms)
+                    .disabled(LibraryRouter.shared.session?.metaDB == nil || isRebuildingSynonyms)
 
                     if isRebuildingSynonyms {
                         ProgressView()
@@ -169,14 +169,14 @@ extension DataTab {
                     Button("Re-extract AO3 metadata") {
                         confirmReextract()
                     }
-                    .disabled(AppDelegate.shared?.session?.isOpen != true)
+                    .disabled(LibraryRouter.shared.session?.isOpen != true)
 
                     Spacer()
 
                     Button("View Diagnostics…") {
                         showDiagnosticsSheet = true
                     }
-                    .disabled(AppDelegate.shared?.session?.isOpen != true)
+                    .disabled(LibraryRouter.shared.session?.isOpen != true)
                     .controlSize(.small)
                 }
                 ao3ExtractionStatusView
@@ -189,7 +189,7 @@ extension DataTab {
                     } label: {
                         Label("Import AO3 Metadata from Nectar Backup…", systemImage: "square.and.arrow.down")
                     }
-                    .disabled(AppDelegate.shared?.session?.isOpen != true || isInspectingNectarBackup)
+                    .disabled(LibraryRouter.shared.session?.isOpen != true || isInspectingNectarBackup)
 
                     if isInspectingNectarBackup {
                         ProgressView()
@@ -462,7 +462,7 @@ extension DataTab {
                 if reachable {
                     if !isActive {
                         Button("Switch") {
-                            AppDelegate.shared?.openLibraryAtURL(URL(fileURLWithPath: entry.lastKnownPath), activateLibraryWindow: false)
+                            LibraryRouter.shared.openLibraryAtURL(URL(fileURLWithPath: entry.lastKnownPath), activateLibraryWindow: false)
                             reloadKnownLibraries()
                         }
                         .controlSize(.small)
@@ -491,7 +491,7 @@ extension DataTab {
                 }
                 if !isActive {
                     Button("Switch to Library") {
-                        AppDelegate.shared?.openLibraryAtURL(URL(fileURLWithPath: entry.lastKnownPath), activateLibraryWindow: false)
+                        LibraryRouter.shared.openLibraryAtURL(URL(fileURLWithPath: entry.lastKnownPath), activateLibraryWindow: false)
                         reloadKnownLibraries()
                     }
                 }

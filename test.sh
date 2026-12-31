@@ -98,6 +98,20 @@ if [[ "$RUN_LINT" -eq 1 ]]; then
     echo "==> SwiftLint not installed, skipping (install with: brew install swiftlint)" >&2
     echo "    or re-run with --no-lint to silence this notice." >&2
   fi
+
+  if [[ -x "./scripts/check-architecture.sh" ]]; then
+    echo "==> Running architecture guardrails"
+    echo "=== Architecture Guardrails ===" >> "$results_file"
+    set +e
+    ./scripts/check-architecture.sh >> "$results_file" 2>&1
+    arch_status=$?
+    set -e
+    if [[ "$arch_status" -ne 0 ]]; then
+      echo "==> Architecture guardrails failed" >&2
+      status=1
+    fi
+    echo "" >> "$results_file"
+  fi
 fi
 
 verify_test_completeness() {

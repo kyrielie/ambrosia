@@ -105,7 +105,7 @@ extension DataTab {
 
     func removeLibrary(_ entry: LibraryIndexEntry, deleteMetadata: Bool, closeIfActive: Bool) {
         if closeIfActive {
-            AppDelegate.shared?.closeCurrentLibrary()
+            LibraryRouter.shared.closeCurrentLibrary()
         }
         LibraryIndexManager.shared.remove(hash: entry.hash, deleteAppSupportMetadata: deleteMetadata)
         LibraryRegistry.shared.remove(entry.lastKnownPath)
@@ -185,7 +185,7 @@ extension DataTab {
 
     func clearTagSynonymCache() {
         tagSynonymCacheMessage = nil
-        guard let metaDB = AppDelegate.shared?.session?.metaDB else { return }
+        guard let metaDB = LibraryRouter.shared.session?.metaDB else { return }
         isRebuildingSynonyms = true
         Task {
             defer { isRebuildingSynonyms = false }
@@ -314,7 +314,7 @@ extension DataTab {
         alert.addButton(withTitle: "Cancel")
         WindowSheetPresenter.presentAlert(alert) { response in
             guard response == .alertFirstButtonReturn else { return }
-            AppDelegate.shared?.session?.reextractAO3Metadata()
+            LibraryRouter.shared.session?.reextractAO3Metadata()
         }
     }
 

@@ -358,14 +358,11 @@ final class LibrarySession {
     @ObservationIgnored var knownFingerprint: LibraryFingerprint?
     @ObservationIgnored var isCheckingLibrary = false
     @ObservationIgnored var lastLibraryCheckAt: Date?
-    @ObservationIgnored nonisolated(unsafe) var activationObserver: NSObjectProtocol?
+    @ObservationIgnored let activationObserverBag = AppKitObserverBag()
     /// Rapid focus toggles inside this window do not repeat the aggregate query.
     static let libraryCheckMinimumInterval: TimeInterval = 2
 
     deinit {
-        if let activationObserver {
-            NotificationCenter.default.removeObserver(activationObserver)
-        }
         if let token = cacheRegistryToken {
             Task { @MainActor in
                 CacheRegistry.shared.unregister(token)
@@ -401,7 +398,7 @@ final class LibrarySession {
                 onBeforeLibrarySwitch()
             } else {
                 ReaderWindowController.closeAllWindows()
-                AppDelegate.shared?.libraryWindowController?.libraryViewController?.activeEmailVC?.clearSelectionForLibrarySwitch()
+                LibraryRouter.shared.libraryWindowController?.libraryViewController?.activeEmailVC?.clearSelectionForLibrarySwitch()
             }
             await CollectionAssignment.flushAndResetAndWait(for: self)
             SearchActivityLog.shared.resetDeduplicationState()

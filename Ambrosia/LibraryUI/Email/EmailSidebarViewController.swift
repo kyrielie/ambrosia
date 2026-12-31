@@ -564,7 +564,7 @@ final class EmailSidebarViewController: NSViewController,
            let blockMenuItem = BlockedMenuBuilder.makeSubmenuItem(
                for: selectedBooks,
                ao3Metadata: ao3Metadata[book.id],
-               session: AppDelegate.shared?.session
+               session: LibraryRouter.shared.session
            ) {
             menu.addItem(.separator())
             menu.addItem(blockMenuItem)
@@ -585,7 +585,7 @@ final class EmailSidebarViewController: NSViewController,
         BookInfoPresenter.present(
             book: book,
             ao3Record: ao3Metadata[book.id],
-            session: AppDelegate.shared?.session,
+            session: LibraryRouter.shared.session,
             in: window,
             onFilterTag: libraryWC.map { wc in
                 { [weak wc] tag, field in
@@ -593,14 +593,14 @@ final class EmailSidebarViewController: NSViewController,
                 }
             },
             onOpenInReader: {
-                AppDelegate.shared?.openReaderWindow(book: book)
+                LibraryRouter.shared.openReaderWindow(book: book)
             }
         )
     }
 
     @objc private func contextRevealInFinder(_ sender: NSMenuItem) {
         guard let books = sender.representedObject as? [CalibreBook] else { return }
-        AppDelegate.shared?.revealInFinder(books: books)
+        LibraryRouter.shared.revealInFinder(books: books)
     }
 
     @objc private func contextLike(_ sender: NSMenuItem) {
@@ -806,11 +806,11 @@ extension EmailSidebarViewController {
         for row in rows where row >= 0 && row < items.count {
             switch items[row] {
             case .book(let book):
-                AppDelegate.shared?.openReaderWindow(book: book)
+                LibraryRouter.shared.openReaderWindow(book: book)
             case .series(let series):
-                AppDelegate.shared?.openReaderWindow(target: .series(series))
+                LibraryRouter.shared.openReaderWindow(target: .series(series))
             case .orphanedSeriesEntry(let book, _):
-                AppDelegate.shared?.openReaderWindow(book: book)
+                LibraryRouter.shared.openReaderWindow(book: book)
             }
         }
     }
@@ -830,7 +830,7 @@ extension EmailSidebarViewController {
         BookInfoPresenter.present(
             book: book,
             ao3Record: ao3Metadata[book.id],
-            session: AppDelegate.shared?.session,
+            session: LibraryRouter.shared.session,
             in: window,
             onFilterTag: libraryWC.map { wc in
                 { [weak wc] tag, field in
@@ -838,7 +838,7 @@ extension EmailSidebarViewController {
                 }
             },
             onOpenInReader: {
-                AppDelegate.shared?.openReaderWindow(book: book)
+                LibraryRouter.shared.openReaderWindow(book: book)
             }
         )
     }

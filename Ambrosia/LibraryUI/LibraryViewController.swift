@@ -63,7 +63,7 @@ class LibraryViewController: NSViewController {
         let dropView = EPUBDropTargetView { [weak self] urls in
             self?.setDropOverlayVisible(false)
             guard self?.session.activePath != nil else { return }
-            AppDelegate.shared?.presentImportTriage(urls: urls)
+            LibraryRouter.shared.presentImportTriage(urls: urls)
         } onDragStateChange: { [weak self] isDragging in
             self?.setDropOverlayVisible(isDragging)
         }

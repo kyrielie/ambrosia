@@ -316,7 +316,7 @@ struct AnnotationsBrowserView: View {
     }
 
     private func jumpTo(annotation: Annotation, book: CalibreBook) {
-        AppDelegate.shared?.openReaderWindow(book: book, jumpToAnnotation: annotation)
+        LibraryRouter.shared.openReaderWindow(book: book, jumpToAnnotation: annotation)
     }
 }
 

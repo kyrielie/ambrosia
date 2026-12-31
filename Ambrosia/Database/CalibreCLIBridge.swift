@@ -79,7 +79,7 @@ enum CalibreCLIBridge {
     @MainActor
     static func openReaderBookIDs() -> Set<Int> {
         var ids = ReaderWindowController.openBookIDs()
-        if let embeddedID = AppDelegate.shared?.libraryWindowController?
+        if let embeddedID = LibraryRouter.shared.libraryWindowController?
             .libraryViewController?.currentReaderVC?.activeCalibreID {
             ids.insert(embeddedID)
         }

@@ -66,7 +66,7 @@ final class LibraryToolbarState {
     var viewMode: LibraryViewMode = .list {
         didSet {
             Task { @MainActor in
-                AppDelegate.shared?.updateReaderMenuState()
+                LibraryRouter.shared.updateReaderMenuState()
             }
         }
     }

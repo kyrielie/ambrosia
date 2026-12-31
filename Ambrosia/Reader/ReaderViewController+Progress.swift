@@ -133,18 +133,7 @@ extension ReaderViewController {
     }
 
     static func normalizedSpineHref(_ href: String) -> String {
-        let trimmed = href.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return "" }
-        var components: [String] = []
-        for part in trimmed.split(separator: "/") {
-            if part == "." || part.isEmpty { continue }
-            if part == ".." {
-                if !components.isEmpty { components.removeLast() }
-            } else {
-                components.append(String(part))
-            }
-        }
-        return components.joined(separator: "/")
+        ReaderProgressTracker.normalizedSpineHref(href)
     }
 
     func handleBatchRenderReport(
@@ -284,21 +273,21 @@ extension ReaderViewController {
     }
 
     var canGoPrevious: Bool {
-        switch currentMode {
-        case .paginated:
-            return currentColumn > 0 || currentSpineIndex > 0
-        case .scroll:
-            return true
-        }
+        ReaderProgressTracker.canGoPrevious(
+            mode: currentMode,
+            currentColumn: currentColumn,
+            currentSpineIndex: currentSpineIndex
+        )
     }
 
     var canGoNext: Bool {
-        switch currentMode {
-        case .paginated:
-            return currentColumn + 1 < totalColumns || currentSpineIndex + 1 < spineMap.count
-        case .scroll:
-            return true
-        }
+        ReaderProgressTracker.canGoNext(
+            mode: currentMode,
+            currentColumn: currentColumn,
+            totalColumns: totalColumns,
+            currentSpineIndex: currentSpineIndex,
+            totalSpineCount: spineMap.count
+        )
     }
 
     var canGoPreviousChapter: Bool {
@@ -310,14 +299,13 @@ extension ReaderViewController {
     }
 
     var pageProgress: ReaderPageProgress {
-        let percent = bookState?.totalReadPercent ?? 0.0
-        return ReaderPageProgress(
+        ReaderProgressTracker.makePageProgress(
             mode: currentMode,
             currentColumn: currentColumn,
             totalColumns: totalColumns,
             currentSpineIndex: currentSpineIndex,
             totalSpineCount: spineMap.count,
-            totalPercent: percent
+            totalReadPercent: bookState?.totalReadPercent
         )
     }
 

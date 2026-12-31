@@ -461,9 +461,9 @@ struct LibraryRootView: View {
         for item in targets {
             switch item.readingTarget {
             case .singleBook(let book):
-                AppDelegate.shared?.openReaderWindow(book: book)
+                LibraryRouter.shared.openReaderWindow(book: book)
             case .series(let series):
-                AppDelegate.shared?.openReaderWindow(target: .series(series))
+                LibraryRouter.shared.openReaderWindow(target: .series(series))
             }
         }
     }
@@ -487,7 +487,7 @@ struct LibraryRootView: View {
     }
 
     func presentBookInfo(for book: CalibreBook) {
-        guard let window = AppDelegate.shared?.libraryWindowController?.window ?? NSApp.keyWindow else { return }
+        guard let window = LibraryRouter.shared.libraryWindowController?.window ?? NSApp.keyWindow else { return }
         let libraryWC = window.windowController as? LibraryWindowController
         BookInfoPresenter.present(
             book: book,
@@ -500,7 +500,7 @@ struct LibraryRootView: View {
                 }
             },
             onOpenInReader: {
-                AppDelegate.shared?.openReaderWindow(book: book)
+                LibraryRouter.shared.openReaderWindow(book: book)
             }
         )
     }
@@ -512,7 +512,7 @@ struct LibraryRootView: View {
 
         if !isMulti, case .series(let series) = clicked {
             menu.addItem(ClosureMenuItem(title: "Open Series") {
-                AppDelegate.shared?.openReaderWindow(target: .series(series))
+                LibraryRouter.shared.openReaderWindow(target: .series(series))
             })
             menu.addItem(ClosureMenuItem(title: "Show Individual Works") {
                 popoverController.show(
@@ -523,7 +523,7 @@ struct LibraryRootView: View {
                 )
             })
             menu.addItem(ClosureMenuItem(title: "Reveal in Finder") {
-                AppDelegate.shared?.revealInFinder(books: series.works)
+                LibraryRouter.shared.revealInFinder(books: series.works)
             })
             menu.addItem(.separator())
 
@@ -578,7 +578,7 @@ struct LibraryRootView: View {
             })
         }
         menu.addItem(ClosureMenuItem(title: "Reveal in Finder") {
-            AppDelegate.shared?.revealInFinder(books: targetBooks)
+            LibraryRouter.shared.revealInFinder(books: targetBooks)
         })
         menu.addItem(.separator())
 
@@ -734,7 +734,7 @@ struct LibraryRootView: View {
                 blockTagPill(tag: tag, field: field)
             },
             onLikeToggle: { toggleLike(for: series) },
-            onOpen: { AppDelegate.shared?.openReaderWindow(target: .series(series)) },
+            onOpen: { LibraryRouter.shared.openReaderWindow(target: .series(series)) },
             readLaterState: session.seriesLikeState(for: series, collectionID: SystemCollectionID.readLater),
             onReadLaterToggle: { toggleReadLater(for: series) },
             onSkip: { skip(series.works) },

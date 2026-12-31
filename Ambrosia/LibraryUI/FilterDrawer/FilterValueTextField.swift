@@ -174,10 +174,8 @@ private struct SuggestionAnchorView: NSViewRepresentable {
 
         private var panel: NSPanel?
         private var hostingController: NSHostingController<FilterSuggestionListView>?
-        nonisolated(unsafe) private var mouseMonitor: Any?
+        private let mouseMonitorBag = AppKitObserverBag()
         private static let panelWidth: CGFloat = 260
-
-        deinit { removeMouseMonitor() }
 
         func show(
             suggestions: [SuggestionMatch],
@@ -341,21 +339,21 @@ private struct SuggestionAnchorView: NSViewRepresentable {
 
         private func installMouseMonitor(panel: NSPanel, anchorView: NSView) {
             removeMouseMonitor()
-            mouseMonitor = NSEvent.addLocalMonitorForEvents(
-                matching: [.leftMouseDown, .rightMouseDown]
-            ) { [weak self, weak panel] event in
-                guard let panel else { return event }
-                if event.window === panel { return event }
-                self?.hide()
-                return event
+            if let token = NSEvent.addLocalMonitorForEvents(
+                matching: [.leftMouseDown, .rightMouseDown],
+                handler: { [weak self, weak panel] event in
+                    guard let panel else { return event }
+                    if event.window === panel { return event }
+                    self?.hide()
+                    return event
+                }
+            ) {
+                mouseMonitorBag.addEventMonitor(token)
             }
         }
 
         nonisolated func removeMouseMonitor() {
-            if let monitor = mouseMonitor {
-                mouseMonitor = nil
-                MainThreadEventMonitorCleanup.remove(monitor)
-            }
+            mouseMonitorBag.removeAll()
         }
     }
 }

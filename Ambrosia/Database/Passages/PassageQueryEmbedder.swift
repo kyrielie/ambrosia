@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import Accelerate
 import CoreML
+import AmbrosiaShared
 import Foundation
 
 // MARK: - Passage Query Embedder

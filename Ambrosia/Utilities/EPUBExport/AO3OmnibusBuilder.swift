@@ -1,5 +1,6 @@
 import AmbrosiaShared
 import Foundation
+import os
 import SwiftSoup
 import ZIPFoundation
 
@@ -400,8 +401,13 @@ enum AO3OmnibusBuilder {
             .appendingPathComponent(".ambrosia-omnibus-\(UUID().uuidString).tmp.epub")
         defer { try? FileManager.default.removeItem(at: tempEPUB) }
 
-        guard let destArchive = try? Archive(url: tempEPUB, accessMode: .create, pathEncoding: nil) else {
-            throw OmnibusError.buildFailed("Failed to create destination archive.")
+        let destArchive: Archive
+        do {
+            destArchive = try Archive(url: tempEPUB, accessMode: .create, pathEncoding: nil)
+        } catch {
+            Logger(subsystem: "com.ambrosia.app", category: "EPUBExport")
+                .error("Failed to create omnibus EPUB archive: \(error.localizedDescription)")
+            throw OmnibusError.buildFailed("Failed to create destination archive: \(error.localizedDescription)")
         }
 
         try destArchive.writeEPUBMimetype()

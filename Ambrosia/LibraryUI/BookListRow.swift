@@ -314,12 +314,12 @@ struct BookListRow: View, Equatable {
                         onOpen()
                     }
                     Button("Book Info…") {
-                        guard let window = AppDelegate.shared?.libraryWindowController?.window ?? NSApp.keyWindow else { return }
+                        guard let window = LibraryRouter.shared.libraryWindowController?.window ?? NSApp.keyWindow else { return }
                         let libraryWC = window.windowController as? LibraryWindowController
                         BookInfoPresenter.present(
                             book: book,
                             ao3Record: nil,
-                            session: AppDelegate.shared?.session,
+                            session: LibraryRouter.shared.session,
                             in: window,
                             onFilterTag: libraryWC.map { wc in
                                 { [weak wc] tag, field in
@@ -327,12 +327,12 @@ struct BookListRow: View, Equatable {
                                 }
                             },
                             onOpenInReader: {
-                                AppDelegate.shared?.openReaderWindow(book: book)
+                                LibraryRouter.shared.openReaderWindow(book: book)
                             }
                         )
                     }
                     Button("Reveal in Finder") {
-                        AppDelegate.shared?.revealInFinder(book: book)
+                        LibraryRouter.shared.revealInFinder(book: book)
                     }
                     Divider()
                     Button(effectiveLiked ? "Unlike" : "Like") { onLikeToggle() }

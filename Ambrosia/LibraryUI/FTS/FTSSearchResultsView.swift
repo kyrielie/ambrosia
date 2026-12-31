@@ -59,11 +59,11 @@ final class FTSSearchViewModel {
     private var lastActivePath: String?
 
     var isLexicalAvailable: Bool {
-        ReaderPreferences.shared.enableFullTextSearch && (AppDelegate.shared?.session.hasFulltextIndex ?? false)
+        ReaderPreferences.shared.enableFullTextSearch && (LibraryRouter.shared.session?.hasFulltextIndex ?? false)
     }
 
     var isSemanticAvailable: Bool {
-        AppDelegate.shared?.session.hasPassageIndex ?? false
+        LibraryRouter.shared.session?.hasPassageIndex ?? false
     }
 
     func isModeAvailable(_ searchMode: FTSSearchMode) -> Bool {
@@ -79,12 +79,12 @@ final class FTSSearchViewModel {
             if !ReaderPreferences.shared.enableFullTextSearch {
                 return "Full-text search is disabled in Settings ▸ Data."
             }
-            if AppDelegate.shared?.session.hasFulltextIndex != true {
+            if LibraryRouter.shared.session?.hasFulltextIndex != true {
                 return "Full-text search index not found for this library. You can build it in Settings ▸ Data."
             }
             return nil
         case .semantic:
-            if AppDelegate.shared?.session.hasPassageIndex != true {
+            if LibraryRouter.shared.session?.hasPassageIndex != true {
                 return "Semantic passage index not found for this library. Import or build one in Settings ▸ Data."
             }
             return nil
@@ -171,7 +171,7 @@ final class FTSSearchViewModel {
             return
         }
 
-        guard let session = AppDelegate.shared?.session else {
+        guard let session = LibraryRouter.shared.session else {
             errorMessage = "No active library session."
             return
         }
@@ -297,7 +297,7 @@ final class FTSSearchViewModel {
             return
         }
 
-        guard let session = AppDelegate.shared?.session else {
+        guard let session = LibraryRouter.shared.session else {
             errorMessage = "No active library session."
             return
         }
@@ -417,7 +417,7 @@ final class FTSSearchViewModel {
     }
 
     private func currentFilterIDs() async -> Set<Int>? {
-        guard let lwc = AppDelegate.shared?.libraryWindowController,
+        guard let lwc = LibraryRouter.shared.libraryWindowController,
               let lvc = lwc.contentViewController as? LibraryViewController else {
             return nil
         }
@@ -426,7 +426,7 @@ final class FTSSearchViewModel {
                 let searchQuery = !lvc.toolbarState.searchText.isEmpty
                     ? SearchQueryParser.parseMultiToken(lvc.toolbarState.searchText)
                     : SearchQuery(tagTerms: [], authorTerms: [], titleTerms: [], plainTerms: [])
-                let ids = await AppDelegate.shared?.session.library?.fetchAllMatchingIDs(
+                let ids = await LibraryRouter.shared.session?.library?.fetchAllMatchingIDs(
                     query: searchQuery,
                     filter: lvc.toolbarState.filterExpression,
                     restrictIDs: nil
@@ -437,7 +437,7 @@ final class FTSSearchViewModel {
         }
         if !lvc.toolbarState.searchText.isEmpty {
             let searchQuery = SearchQueryParser.parseMultiToken(lvc.toolbarState.searchText)
-            let ids = await AppDelegate.shared?.session.library?.fetchAllMatchingIDs(
+            let ids = await LibraryRouter.shared.session?.library?.fetchAllMatchingIDs(
                 query: searchQuery,
                 filter: nil,
                 restrictIDs: nil
@@ -456,7 +456,7 @@ struct FTSSearchResultsView: View {
     @Bindable private var prefs = ReaderPreferences.shared
     @Environment(\.colorScheme) private var colorScheme
     @FocusState private var isSearchFieldFocused: Bool
-    @State private var readLaterIDs: Set<Int> = AppDelegate.shared?.session.effectiveReadLaterIDs ?? []
+    @State private var readLaterIDs: Set<Int> = LibraryRouter.shared.session?.effectiveReadLaterIDs ?? []
 
     private var effectiveIsDark: Bool {
         _ = prefs.libraryAppearanceMode
@@ -479,28 +479,28 @@ struct FTSSearchResultsView: View {
             syncSessionState()
             isSearchFieldFocused = true
         }
-        .onChange(of: AppDelegate.shared?.session.activePath) { _, _ in
+        .onChange(of: LibraryRouter.shared.session?.activePath) { _, _ in
             syncSessionState()
         }
-        .onChange(of: AppDelegate.shared?.session.hasFulltextIndex) { _, _ in
-            viewModel.syncWithSession(activePath: AppDelegate.shared?.session.activePath)
+        .onChange(of: LibraryRouter.shared.session?.hasFulltextIndex) { _, _ in
+            viewModel.syncWithSession(activePath: LibraryRouter.shared.session?.activePath)
         }
         .onReceive(NotificationCenter.default.publisher(for: .bookStateDidChange)) { _ in
-            let updated = AppDelegate.shared?.session.effectiveReadLaterIDs ?? []
+            let updated = LibraryRouter.shared.session?.effectiveReadLaterIDs ?? []
             if updated != readLaterIDs {
                 readLaterIDs = updated
             }
         }
-        .onChange(of: AppDelegate.shared?.session.hasPassageIndex) { _, _ in
-            viewModel.syncWithSession(activePath: AppDelegate.shared?.session.activePath)
+        .onChange(of: LibraryRouter.shared.session?.hasPassageIndex) { _, _ in
+            viewModel.syncWithSession(activePath: LibraryRouter.shared.session?.activePath)
         }
         .onChange(of: ReaderPreferences.shared.enableFullTextSearch) { _, _ in
-            viewModel.syncWithSession(activePath: AppDelegate.shared?.session.activePath)
+            viewModel.syncWithSession(activePath: LibraryRouter.shared.session?.activePath)
         }
     }
 
     private func syncSessionState() {
-        if let session = AppDelegate.shared?.session {
+        if let session = LibraryRouter.shared.session {
             readLaterIDs = session.effectiveReadLaterIDs
             viewModel.syncWithSession(activePath: session.activePath)
         }
@@ -771,7 +771,7 @@ struct FTSSearchResultsView: View {
     // MARK: - Actions
 
     private func openBook(_ book: CalibreBook, snippet: FTSOccurrenceSnippet?) {
-        AppDelegate.shared?.openReaderWindow(
+        LibraryRouter.shared.openReaderWindow(
             book: book,
             jumpToSnippet: snippet,
             searchQuery: viewModel.queryText
@@ -779,7 +779,7 @@ struct FTSSearchResultsView: View {
     }
 
     private func openBook(_ book: CalibreBook, passage: SemanticPassageMatch) {
-        AppDelegate.shared?.openReaderWindow(
+        LibraryRouter.shared.openReaderWindow(
             book: book,
             jumpToPassage: passage,
             searchQuery: viewModel.queryText
@@ -787,7 +787,7 @@ struct FTSSearchResultsView: View {
     }
 
     private func selectInLibrary(_ book: CalibreBook) {
-        guard let lwc = AppDelegate.shared?.libraryWindowController else { return }
+        guard let lwc = LibraryRouter.shared.libraryWindowController else { return }
         lwc.showWindow(nil)
         lwc.window?.makeKeyAndOrderFront(nil)
         if let lvc = lwc.contentViewController as? LibraryViewController {
@@ -803,7 +803,7 @@ struct FTSSearchResultsView: View {
     }
 
     private func toggleReadLater(for book: CalibreBook) {
-        guard let session = AppDelegate.shared?.session else { return }
+        guard let session = LibraryRouter.shared.session else { return }
         CollectionAssignment.toggleReadLater(calibreIDs: [book.id], session: session) {
             self.readLaterIDs = session.effectiveReadLaterIDs
         }

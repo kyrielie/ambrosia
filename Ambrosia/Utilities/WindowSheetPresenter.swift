@@ -26,7 +26,7 @@ enum WindowSheetPresenter {
         if let main = NSApp.mainWindow, main.isVisible {
             return main
         }
-        if let library = AppDelegate.shared?.libraryWindowController?.window, library.isVisible {
+        if let library = LibraryRouter.shared.libraryWindowController?.window, library.isVisible {
             return library
         }
         return NSApp.windows.first(where: { $0.isVisible && !$0.isSheet })

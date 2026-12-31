@@ -29,7 +29,7 @@ extension LibraryRootView {
 
     func open(_ books: [CalibreBook]) {
         for book in books {
-            AppDelegate.shared?.openReaderWindow(book: book)
+            LibraryRouter.shared.openReaderWindow(book: book)
         }
     }
 
@@ -157,7 +157,7 @@ extension LibraryRootView {
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 420)
             Button("Open Library…") {
-                AppDelegate.shared?.chooseLibraryFolder()
+                LibraryRouter.shared.chooseLibraryFolder()
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
@@ -174,7 +174,7 @@ extension LibraryRootView {
 
                     ForEach(recents.prefix(3), id: \.self) { path in
                         Button {
-                            AppDelegate.shared?.openLibraryAtURL(URL(fileURLWithPath: path))
+                            LibraryRouter.shared.openLibraryAtURL(URL(fileURLWithPath: path))
                         } label: {
                             HStack(spacing: 6) {
                                 Image(systemName: "folder")
@@ -198,7 +198,7 @@ extension LibraryRootView {
                 Task { @MainActor in
                     var isDir: ObjCBool = false
                     if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue {
-                        AppDelegate.shared?.openLibraryAtURL(url)
+                        LibraryRouter.shared.openLibraryAtURL(url)
                     }
                 }
             }
@@ -222,7 +222,7 @@ extension LibraryRootView {
                 .frame(maxWidth: 440)
             HStack(spacing: 12) {
                 Button("Open Another Library…") {
-                    AppDelegate.shared?.chooseLibraryFolder()
+                    LibraryRouter.shared.chooseLibraryFolder()
                 }
                 .buttonStyle(.borderedProminent)
 
@@ -260,7 +260,7 @@ extension LibraryRootView {
                 .buttonStyle(.borderedProminent)
 
                 Button("Choose Another Library…") {
-                    AppDelegate.shared?.chooseLibraryFolder()
+                    LibraryRouter.shared.chooseLibraryFolder()
                 }
                 .buttonStyle(.bordered)
             }
@@ -294,7 +294,7 @@ extension LibraryRootView {
                     WindowSheetPresenter.presentAlert(alert)
                 }
             }
-            AppDelegate.shared?.openLibraryAtURL(url)
+            LibraryRouter.shared.openLibraryAtURL(url)
         }
     }
 
@@ -314,7 +314,7 @@ extension LibraryRootView {
             if hiddenBySettings {
                 Button("Open Library Settings…") { PreferencesWindowController.show(tab: .library) }
             } else {
-                Button("Import Books…") { AppDelegate.shared?.importBooksFromPanel() }
+                Button("Import Books…") { LibraryRouter.shared.importBooksFromPanel() }
                     .buttonStyle(.borderedProminent)
             }
             Spacer()
@@ -415,7 +415,7 @@ extension LibraryRootView {
                         progressAlert.accessoryView = progressBar
 
                         var exportTask: Task<Void, Never>?
-                        let win = AppDelegate.shared?.libraryWindowController?.window ?? NSApp.mainWindow ?? NSApp.keyWindow
+                        let win = LibraryRouter.shared.libraryWindowController?.window ?? NSApp.mainWindow ?? NSApp.keyWindow
                         exportLogger.info("Starting EPUB export UI session. Target window resolved: \(win != nil)")
                         if let win {
                             if let existingSheet = win.attachedSheet {

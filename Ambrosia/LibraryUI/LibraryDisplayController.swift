@@ -62,7 +62,7 @@ final class LibraryDisplayController {
     var selectedBook: CalibreBook? {
         didSet {
             Task { @MainActor in
-                AppDelegate.shared?.updateReaderMenuState()
+                LibraryRouter.shared.updateReaderMenuState()
             }
         }
     }

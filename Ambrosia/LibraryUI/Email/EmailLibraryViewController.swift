@@ -51,7 +51,7 @@ final class EmailLibraryViewController: NSViewController {
     var selectedBook: CalibreBook? { selectedTarget?.primaryBook }
     private(set) weak var currentReaderVC: ReaderViewController? {
         didSet {
-            AppDelegate.shared?.updateReaderMenuState()
+            LibraryRouter.shared.updateReaderMenuState()
         }
     }
     private var readerLocalFindState = LocalReaderFindState()
@@ -134,7 +134,7 @@ final class EmailLibraryViewController: NSViewController {
         sidebarVC.toolbarState = toolbarState
         sidebarVC.onSelect = { [weak self] target in self?.setSelectedTarget(target) }
         sidebarVC.onOpen = { target in
-            AppDelegate.shared?.openReaderWindow(target: target)
+            LibraryRouter.shared.openReaderWindow(target: target)
         }
         sidebarVC.onLoadMore = { [weak self] in
             self?.displayController.loadNextBatchIfAvailable()
@@ -150,7 +150,7 @@ final class EmailLibraryViewController: NSViewController {
         }
         sidebarVC.onContextMenuOpen = { books in
             for book in books {
-                AppDelegate.shared?.openReaderWindow(book: book)
+                LibraryRouter.shared.openReaderWindow(book: book)
             }
         }
         sidebarVC.onContextMenuSetLiked = { [weak self] books, liked in
@@ -523,12 +523,12 @@ final class EmailLibraryViewController: NSViewController {
 
     private func makeRightVC() -> NSViewController {
         guard let target = selectedTarget else { return makePlaceholderVC() }
-        let rvc = ReaderViewController(target: target, hostContext: ReaderHostContext.live(from: AppDelegate.shared, session: session))
+        let rvc = ReaderViewController(target: target, hostContext: LibraryRouter.shared.makeReaderHostContext(session: session))
         currentReaderVC = rvc
         rvc.onReadingProgressChanged = { [weak self, weak rvc] in
             Task { @MainActor in
                 guard let self, let rvc, self.currentReaderVC === rvc else { return }
-                AppDelegate.shared?.updateReaderMenuState()
+                LibraryRouter.shared.updateReaderMenuState()
             }
         }
         rvc.onAnnotationsChanged = { [weak self, weak rvc] annotations in
@@ -814,7 +814,7 @@ final class EmailLibraryViewController: NSViewController {
                 }
             },
             onOpenInReader: {
-                AppDelegate.shared?.openReaderWindow(book: book)
+                LibraryRouter.shared.openReaderWindow(book: book)
             }
         )
     }

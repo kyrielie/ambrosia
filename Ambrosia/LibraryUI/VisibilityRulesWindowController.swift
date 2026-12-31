@@ -356,7 +356,7 @@ struct VisibilityRulesView: View {
                 .controlSize(.small)
 
                 Button("Use Current Library Filter") {
-                    if let active = AppDelegate.shared?.libraryWindowController?.toolbarStateForCommands?.filterExpression,
+                    if let active = LibraryRouter.shared.libraryWindowController?.toolbarStateForCommands?.filterExpression,
                        !active.isEmpty {
                         importFilterExpression(active, as: activeRuleType)
                     } else {

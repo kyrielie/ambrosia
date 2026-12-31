@@ -369,7 +369,7 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
                 self?.filterLibraryByTag(tag, field: field)
             },
             onOpenInReader: {
-                AppDelegate.shared?.openReaderWindow(book: currentBook)
+                LibraryRouter.shared.openReaderWindow(book: currentBook)
             }
         )
     }

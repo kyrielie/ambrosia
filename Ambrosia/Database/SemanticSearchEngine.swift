@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import Accelerate
+import AmbrosiaShared
 import Foundation
 import NaturalLanguage
 import os

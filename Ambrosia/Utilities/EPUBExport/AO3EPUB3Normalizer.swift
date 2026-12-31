@@ -1,4 +1,5 @@
 import Foundation
+import os
 import SwiftSoup
 import ZIPFoundation
 
@@ -386,7 +387,12 @@ enum AO3EPUB3Normalizer {
         }
 
         do {
-            guard let destArchive = try? Archive(url: tempDestination, accessMode: .create, pathEncoding: nil) else {
+            let destArchive: Archive
+            do {
+                destArchive = try Archive(url: tempDestination, accessMode: .create, pathEncoding: nil)
+            } catch {
+                Logger(subsystem: "com.ambrosia.app", category: "EPUBExport")
+                    .error("Failed to create normalized EPUB archive: \(error.localizedDescription)")
                 throw NormalizerError.destinationArchiveCreationFailed
             }
 

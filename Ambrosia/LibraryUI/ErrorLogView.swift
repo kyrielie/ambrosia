@@ -161,7 +161,7 @@ struct ErrorLogView: View {
         Task { @MainActor in
             let books = await library.booksForIDs([calibreID])
             if let book = books.first {
-                AppDelegate.shared?.openReaderWindow(book: book)
+                LibraryRouter.shared.openReaderWindow(book: book)
             }
         }
     }

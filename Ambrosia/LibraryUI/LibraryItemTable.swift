@@ -459,7 +459,7 @@ struct LibraryItemTable<Row: View>: NSViewRepresentable {
             BookInfoPresenter.present(
                 book: book,
                 ao3Record: nil,
-                session: AppDelegate.shared?.session,
+                session: LibraryRouter.shared.session,
                 in: window,
                 onFilterTag: libraryWC.map { wc in
                     { [weak wc] tag, field in
@@ -467,7 +467,7 @@ struct LibraryItemTable<Row: View>: NSViewRepresentable {
                     }
                 },
                 onOpenInReader: {
-                    AppDelegate.shared?.openReaderWindow(book: book)
+                    LibraryRouter.shared.openReaderWindow(book: book)
                 }
             )
         }

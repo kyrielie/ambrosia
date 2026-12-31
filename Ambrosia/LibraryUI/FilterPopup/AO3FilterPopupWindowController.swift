@@ -98,7 +98,7 @@ final class AO3FilterPopupWindowController: NSWindowController, NSWindowDelegate
             let facetController = await AO3FilterFacetController.make(
                 toolbarState: toolbarState, metaDB: metaDB, library: library,
                 ftsLibrary: ftsLibrary, collectionStore: collectionStore,
-                session: AppDelegate.shared?.session
+                session: LibraryRouter.shared.session
             )
             guard !Task.isCancelled else { return }
             wc.installContent(state: wc.state, toolbarState: toolbarState,
@@ -141,7 +141,7 @@ final class AO3FilterPopupWindowController: NSWindowController, NSWindowDelegate
         if let cached = displayController.cachedAO3FilterPopupState, cached.capturedDigest == liveDigest {
             self.state = cached
         } else {
-            AppDelegate.shared?.session.ensureSuggestionSnapshotsLoaded()
+            LibraryRouter.shared.session?.ensureSuggestionSnapshotsLoaded()
             let fresh = AO3FilterPopupState(capturedDigest: liveDigest)
             fresh.hydrate(from: toolbarState.filterExpression) { tagName in
                 library.suggestionStore.tagRoles(for: tagName)
@@ -250,7 +250,7 @@ final class AO3FilterPopupWindowController: NSWindowController, NSWindowDelegate
     private func refreshIfDigestChanged(toolbarState: LibraryToolbarState, visibilityVersion: Int) async {
         let liveDigest = AO3FilterPopupDigest.current(toolbarState: toolbarState)
         guard liveDigest != state.capturedDigest else { return }
-        guard let session = AppDelegate.shared?.session,
+        guard let session = LibraryRouter.shared.session,
               let metaDB = session.metaDB, let library = session.library else { return }
         session.ensureSuggestionSnapshotsLoaded()
         let fresh = AO3FilterPopupState(capturedDigest: liveDigest)
@@ -295,7 +295,7 @@ final class AO3FilterPopupWindowController: NSWindowController, NSWindowDelegate
 
         loadTask?.cancel()
         loadTask = Task {
-            guard let session = AppDelegate.shared?.session,
+            guard let session = LibraryRouter.shared.session,
                   let metaDB = session.metaDB, let library = session.library else { return }
             let facetController = await AO3FilterFacetController.make(
                 toolbarState: toolbarState, metaDB: metaDB, library: library,
