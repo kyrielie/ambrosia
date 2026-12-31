@@ -28,14 +28,14 @@ extension ReaderViewController {
             if (window.ambrosiaNavigateToOffset) { window.ambrosiaNavigateToOffset(\(offset)); }
             if (window.ambrosiaGlowPassage) { window.ambrosiaGlowPassage(\(offset), \(length), \(anchorLiteral)); }
             """
-            webView.evaluateJavaScript(js, completionHandler: nil)
+            webBridge.evaluate(js)
             savePaginatedProgress()
         } else {
             scrollToCharOffset(offset, spineIndex: targetSpine)
             let js = """
             if (window.ambrosiaGlowPassage) { window.ambrosiaGlowPassage(\(offset), \(length), \(anchorLiteral), \(targetSpine)); }
             """
-            webView.evaluateJavaScript(js, completionHandler: nil)
+            webBridge.evaluate(js)
         }
     }
 
@@ -74,7 +74,7 @@ extension ReaderViewController {
             }
         } else {
             let js = "window.scrollTo(0, document.body.scrollHeight * \(fraction));"
-            webView.evaluateJavaScript(js) { [weak self] _, _ in
+            webBridge.evaluate(js) { [weak self] _, _ in
                 guard let self, !term.isEmpty else { return }
                 self.performFindAndJump(term)
             }
@@ -88,7 +88,7 @@ extension ReaderViewController {
             guard let self else { return }
             if self.currentMode == .paginated {
                 let js = "if (window.ambrosiaNavigateToOffset) { window.ambrosiaNavigateToOffset(\(offset)); }"
-                self.webView.evaluateJavaScript(js, completionHandler: nil)
+                self.webBridge.evaluate(js)
                 self.savePaginatedProgress()
                 return
             }
@@ -121,7 +121,7 @@ extension ReaderViewController {
                 if (window.ambrosiaNavigateToOffset) { window.ambrosiaNavigateToOffset(\(offset)); }
                 if (window.ambrosiaHighlight) { window.ambrosiaHighlight(\(offset)); }
                 """
-                self.webView.evaluateJavaScript(js, completionHandler: nil)
+                self.webBridge.evaluate(js)
                 self.savePaginatedProgress()
                 return
             }
@@ -182,12 +182,9 @@ extension ReaderViewController {
             }
         })();
         """
-        webView.evaluateJavaScript(js, completionHandler: nil)
+        webBridge.evaluate(js)
         let spineLiteral = spineIndex.map(String.init) ?? "null"
-        webView.evaluateJavaScript(
-            "if (window.ambrosiaHighlight) window.ambrosiaHighlight(\(offset), \(spineLiteral));",
-            completionHandler: nil
-        )
+        webBridge.evaluate("if (window.ambrosiaHighlight) window.ambrosiaHighlight(\(offset), \(spineLiteral));")
     }
 
     // MARK: - Search in Work (Honeycrisp Search Bar)
@@ -257,7 +254,7 @@ extension ReaderViewController {
     /// position and snap to its column.
     func snapFoundSelectionToColumn() {
         guard currentMode == .paginated else { return }
-        webView.evaluateJavaScript("""
+        webBridge.evaluate("""
         (function() {
             var sel = window.getSelection();
             if (!sel || sel.rangeCount === 0) return -1;
@@ -372,7 +369,7 @@ extension ReaderViewController {
             return count;
         })();
         """
-        webView.evaluateJavaScript(js) { [weak self] value, _ in
+        webBridge.evaluate(js) { [weak self] value, _ in
             guard let self, self.findCountToken == token else { return }
             if let number = value as? NSNumber {
                 completion(number.intValue)

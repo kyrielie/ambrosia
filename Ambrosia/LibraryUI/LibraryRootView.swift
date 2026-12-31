@@ -1,4 +1,3 @@
-// swiftlint:disable file_length type_body_length
 import AmbrosiaShared
 import SwiftUI
 import UniformTypeIdentifiers
@@ -11,22 +10,22 @@ import UniformTypeIdentifiers
 // metadata hydration are managed centrally by `displayController`.
 
 struct LibraryRootView: View {
-    @Environment(LibrarySession.self) private var session
-    @Environment(LibraryToolbarState.self) private var toolbarState
-    @Environment(LibraryDisplayController.self) private var displayController
+    @Environment(LibrarySession.self) var session
+    @Environment(LibraryToolbarState.self) var toolbarState
+    @Environment(LibraryDisplayController.self) var displayController
     @Environment(\.colorScheme) private var systemColorScheme
-    @Bindable private var prefs = ReaderPreferences.shared
+    @Bindable var prefs = ReaderPreferences.shared
     @Bindable private var themeStore = ThemePaletteStore.shared
 
     // MARK: - View Identity & Scroll Position
 
-    @State private var selection: Set<String> = []
-    @State private var popoverController = LibraryRowPopoverController()
-    @State private var filterRibbonContentHeight: CGFloat = 0
+    @State var selection: Set<String> = []
+    @State var popoverController = LibraryRowPopoverController()
+    @State var filterRibbonContentHeight: CGFloat = 0
 
     // MARK: - Resolved Library Colors
 
-    private var effectiveIsDark: Bool {
+    var effectiveIsDark: Bool {
         switch prefs.libraryAppearanceMode {
         case .system: return systemColorScheme == .dark
         case .light:  return false
@@ -34,7 +33,7 @@ struct LibraryRootView: View {
         }
     }
 
-    private var libraryBGColor: Color {
+    var libraryBGColor: Color {
         switch prefs.libraryColorMode {
         case .systemDefault:
             return themeStore.resolvedWindowBackground(isDark: effectiveIsDark)
@@ -46,7 +45,7 @@ struct LibraryRootView: View {
         }
     }
 
-    private var libraryTextColor: Color {
+    var libraryTextColor: Color {
         switch prefs.libraryColorMode {
         case .systemDefault:
             if let hex = themeStore.resolvedSurfaceHexSet(isDark: effectiveIsDark)?.vibrantText,
@@ -62,7 +61,7 @@ struct LibraryRootView: View {
         }
     }
 
-    private var librarySecondaryTextColor: Color {
+    var librarySecondaryTextColor: Color {
         switch prefs.libraryColorMode {
         case .systemDefault:
             return themeStore.resolvedSecondaryText(isDark: effectiveIsDark)
@@ -75,7 +74,7 @@ struct LibraryRootView: View {
         toolbarState.activeFilterResult?.totalCount ?? displayController.filteredCount ?? session.totalCount
     }
 
-    private var scrollResetKey: String {
+    var scrollResetKey: String {
         let path = session.library?.root.path ?? ""
         let page = displayController.offsetState.currentPage
         let sort = toolbarState.sortField.rawValue
@@ -86,7 +85,7 @@ struct LibraryRootView: View {
         return "\(path)-\(page)-\(sort)-\(asc)-\(group)-\(search)-\(token)"
     }
 
-    private var activeCollectionID: String? {
+    var activeCollectionID: String? {
         let collectionRules = toolbarState.filterExpression.groups.flatMap(\.rules)
             .filter { $0.field == .collection && $0.op == .equals }
         guard collectionRules.count == 1 else { return nil }
@@ -121,7 +120,7 @@ struct LibraryRootView: View {
             }
     }
 
-    private var mainLayout: some View {
+    var mainLayout: some View {
         HStack(spacing: 0) {
             if toolbarState.showAO3FilterSidebar {
                 AO3FilterSidebarView()
@@ -133,7 +132,7 @@ struct LibraryRootView: View {
         .animation(.easeInOut(duration: 0.2), value: toolbarState.showAO3FilterSidebar)
     }
 
-    private var rootContent: some View {
+    var rootContent: some View {
         VStack(spacing: 0) {
             Divider()
             if displayController.rebuildDegraded {
@@ -176,7 +175,7 @@ struct LibraryRootView: View {
 
     // MARK: - Status Banners
 
-    private var degradedDataBanner: some View {
+    var degradedDataBanner: some View {
         Button {
             displayController.rebuildItems()
         } label: {
@@ -190,7 +189,7 @@ struct LibraryRootView: View {
         .background(Color.yellow.opacity(0.15))
     }
 
-    private func searchFailureBanner(message: String, canRetry: Bool) -> some View {
+    func searchFailureBanner(message: String, canRetry: Bool) -> some View {
         HStack(spacing: 8) {
             Label(message, systemImage: "exclamationmark.triangle")
                 .font(.callout)
@@ -209,7 +208,7 @@ struct LibraryRootView: View {
 
     // MARK: - Active Filter Chip
 
-    private func activeFilterChip(count: Int?, countPending: Bool) -> some View {
+    func activeFilterChip(count: Int?, countPending: Bool) -> some View {
         let completeRules = toolbarState.filterExpression.groups.flatMap(\.rules).filter(\.isComplete)
         return VStack(alignment: .leading, spacing: 4) {
             HStack {
@@ -321,7 +320,7 @@ struct LibraryRootView: View {
 
     // MARK: - Item List
 
-    private var listContainerBackground: Color {
+    var listContainerBackground: Color {
         switch prefs.libraryColorMode {
         case .systemDefault:
             return themeStore.resolvedListBackground(isDark: effectiveIsDark)
@@ -330,13 +329,13 @@ struct LibraryRootView: View {
         }
     }
 
-    private var libraryHairlineColor: Color {
+    var libraryHairlineColor: Color {
         prefs.libraryColorMode == .systemDefault
             ? themeStore.resolvedHairline(isDark: effectiveIsDark)
             : Color(nsColor: .separatorColor)
     }
 
-    private var rowLayoutVersion: Int {
+    var rowLayoutVersion: Int {
         var hasher = Hasher()
         hasher.combine(themeStore.useInsetCards)
         hasher.combine(themeStore.rowDensity)
@@ -350,7 +349,7 @@ struct LibraryRootView: View {
         return hasher.finalize()
     }
 
-    private var rowContentVersion: Int {
+    var rowContentVersion: Int {
         var hasher = Hasher()
         hasher.combine(rowLayoutVersion)
         hasher.combine(session.collectionVersion)
@@ -377,7 +376,7 @@ struct LibraryRootView: View {
         return hasher.finalize()
     }
 
-    private var itemList: some View {
+    var itemList: some View {
         LibraryItemTable(
             items: displayController.items,
             selection: $selection,
@@ -403,7 +402,7 @@ struct LibraryRootView: View {
         )
     }
 
-    private func handleListCommand(_ command: LibraryListCommand) {
+    func handleListCommand(_ command: LibraryListCommand) {
         let selected = displayController.selectedItems
         guard !selected.isEmpty else { return }
         let targetBooks = selected.flatMap(\.contextBooks)
@@ -458,7 +457,7 @@ struct LibraryRootView: View {
         }
     }
 
-    private func openItems(_ targets: [LibraryItem]) {
+    func openItems(_ targets: [LibraryItem]) {
         for item in targets {
             switch item.readingTarget {
             case .singleBook(let book):
@@ -469,7 +468,7 @@ struct LibraryRootView: View {
         }
     }
 
-    private func showCollectionPickerPopover(for calibreIDs: [Int], itemID: String) {
+    func showCollectionPickerPopover(for calibreIDs: [Int], itemID: String) {
         let picker = CollectionSearchPickerView(
             calibreIDs: calibreIDs,
             onChange: {
@@ -487,7 +486,7 @@ struct LibraryRootView: View {
         )
     }
 
-    private func presentBookInfo(for book: CalibreBook) {
+    func presentBookInfo(for book: CalibreBook) {
         guard let window = AppDelegate.shared?.libraryWindowController?.window ?? NSApp.keyWindow else { return }
         let libraryWC = window.windowController as? LibraryWindowController
         BookInfoPresenter.present(
@@ -506,7 +505,7 @@ struct LibraryRootView: View {
         )
     }
 
-    private func buildContextMenu(clicked: LibraryItem, selected: [LibraryItem]) -> NSMenu {
+    func buildContextMenu(clicked: LibraryItem, selected: [LibraryItem]) -> NSMenu {
         let menu = NSMenu()
         let isMulti = selected.count > 1
         let targetBooks = selected.flatMap(\.contextBooks)
@@ -621,7 +620,7 @@ struct LibraryRootView: View {
     }
 
     @ViewBuilder
-    private func itemRow(_ item: LibraryItem) -> some View {
+    func itemRow(_ item: LibraryItem) -> some View {
         switch item {
         case .book(let book):
             bookRow(book, warningsOverride: nil, id: item.id)
@@ -632,7 +631,7 @@ struct LibraryRootView: View {
         }
     }
 
-    private var rowCardBackground: Color {
+    var rowCardBackground: Color {
         if prefs.libraryColorMode == .custom {
             return themeStore.useInsetCards
                 ? themeStore.resolvedCardBackground(isDark: effectiveIsDark)
@@ -647,7 +646,7 @@ struct LibraryRootView: View {
         return themeStore.resolvedCardBackground(isDark: effectiveIsDark)
     }
 
-    private func bookRow(_ book: CalibreBook, warningsOverride: [SingletonSeriesWarning]?, id: String) -> some View {
+    func bookRow(_ book: CalibreBook, warningsOverride: [SingletonSeriesWarning]?, id: String) -> some View {
         BookListRow(
             book: book,
             bookState: displayController.bookStates[book.id],
@@ -720,7 +719,7 @@ struct LibraryRootView: View {
         ))
     }
 
-    private func seriesRow(_ series: SeriesGroup, id: String) -> some View {
+    func seriesRow(_ series: SeriesGroup, id: String) -> some View {
         SeriesListRow(
             series: series,
             hideFanworksTagPill: prefs.hideFanworksTagPill,
@@ -791,11 +790,11 @@ struct LibraryRootView: View {
         ))
     }
 
-    private var currentTagPillStyle: AO3TagPillStyle {
+    var currentTagPillStyle: AO3TagPillStyle {
         AO3TagPillStyle.current(store: themeStore, isDark: effectiveIsDark)
     }
 
-    private func addTagPillRule(tag: String, field: FilterField) {
+    func addTagPillRule(tag: String, field: FilterField) {
         guard !LibraryQueryHelpers.hasCompleteRule(
             field: field, value: tag, in: displayController.toolbarState.filterExpression
         ) else { return }
@@ -803,13 +802,13 @@ struct LibraryRootView: View {
         displayController.addOrReplaceRule(rule)
     }
 
-    private func excludeTagPillRule(tag: String, field: FilterField) {
+    func excludeTagPillRule(tag: String, field: FilterField) {
         let baseRule = FilterRuleFactory.tagPillRule(label: tag, field: field)
         let negatedRule = FilterRule(field: baseRule.field, op: .notEquals, value: baseRule.value)
         displayController.addOrReplaceRule(negatedRule)
     }
 
-    private func blockTagPill(tag: String, field: FilterField) {
+    func blockTagPill(tag: String, field: FilterField) {
         let visibilityField: VisibilityRuleField
         switch field {
         case .rating:     visibilityField = .rating
@@ -821,556 +820,4 @@ struct LibraryRootView: View {
         BlockedMenuBuilder.confirmAndAddRule(field: visibilityField, value: tag, session: session)
     }
 
-    // MARK: - Row Actions & Mutations
-
-    private func removeFromCollection(named collectionName: String, calibreIDs: [Int]) {
-        CollectionAssignment.removeFromCollection(
-            named: collectionName, calibreIDs: calibreIDs, session: session
-        ) {
-            await displayController.refreshVisibilitySnapshots(resetPage: false)
-        }
-    }
-
-    private func toggleLike(for book: CalibreBook) {
-        CollectionAssignment.toggleLiked(calibreIDs: [book.id], session: session) {
-            await displayController.refreshVisibilitySnapshots(resetPage: false)
-        }
-    }
-
-    private func toggleLike(for series: SeriesGroup) {
-        CollectionAssignment.toggleLiked(series: series, session: session) {
-            await displayController.refreshVisibilitySnapshots(resetPage: false)
-        }
-    }
-
-    private func toggleReadLater(for book: CalibreBook) {
-        CollectionAssignment.toggleReadLater(calibreIDs: [book.id], session: session) {
-            await displayController.refreshVisibilitySnapshots(resetPage: false)
-        }
-    }
-
-    private func toggleReadLater(for series: SeriesGroup) {
-        CollectionAssignment.toggleReadLater(series: series, session: session) {
-            await displayController.refreshVisibilitySnapshots(resetPage: false)
-        }
-    }
-
-    private func open(_ books: [CalibreBook]) {
-        for book in books {
-            AppDelegate.shared?.openReaderWindow(book: book)
-        }
-    }
-
-    private func addToReadLater(_ books: [CalibreBook]) {
-        let ids = books.map(\.id)
-        guard !ids.isEmpty else { return }
-        CollectionAssignment.toggleReadLater(
-            calibreIDs: ids,
-            session: session,
-            desiredState: true
-        ) {
-            await displayController.refreshVisibilitySnapshots(resetPage: false)
-        }
-    }
-
-    private func skip(_ books: [CalibreBook]) {
-        let ids = books.map(\.id)
-        guard !ids.isEmpty else { return }
-        let targetStore = session.collectionStore
-        let prevSkipped = session.cachedSkippedIDs
-        let prevExplicitRL = session.explicitReadLaterIDs
-        let prevEffectiveRL = session.effectiveReadLaterIDs
-
-        session.cachedSkippedIDs.formUnion(ids)
-        session.explicitReadLaterIDs.subtract(ids)
-        session.effectiveReadLaterIDs.subtract(ids)
-        session.bumpVisibilityVersion()
-        session.bumpCollectionVersion()
-
-        Task { @MainActor in
-            do {
-                try await targetStore?.skip(calibreIDs: ids)
-                guard session.collectionStore === targetStore else { return }
-                await displayController.refreshVisibilitySnapshots(resetPage: false)
-            } catch {
-                if session.collectionStore === targetStore {
-                    session.cachedSkippedIDs = prevSkipped
-                    session.explicitReadLaterIDs = prevExplicitRL
-                    session.effectiveReadLaterIDs = prevEffectiveRL
-                    session.bumpVisibilityVersion()
-                    session.bumpCollectionVersion()
-                    await displayController.refreshVisibilitySnapshots(resetPage: false)
-                }
-                let alert = NSAlert()
-                alert.messageText = "Could Not Skip Works"
-                alert.informativeText = error.localizedDescription
-                alert.alertStyle = .warning
-                await WindowSheetPresenter.presentAlert(alert)
-            }
-        }
-    }
-
-    private func markRead(_ books: [CalibreBook]) {
-        CollectionAssignment.markRead(calibreIDs: books.map(\.id), session: session) {
-            displayController.refreshBookStates()
-        }
-    }
-
-    private func resetProgress(_ books: [CalibreBook]) {
-        CollectionAssignment.resetProgress(calibreIDs: books.map(\.id), session: session) {
-            displayController.refreshBookStates()
-        }
-    }
-
-    // MARK: - Footer & Pagination
-
-    private var footer: some View {
-        HStack(spacing: 16) {
-            Button {
-                displayController.previousPage()
-            } label: {
-                Label("Previous", systemImage: "chevron.left")
-            }
-            .disabled(!displayController.hasPreviousPage)
-            .buttonStyle(.borderless)
-            .help("Previous Page (⌃⌘←)")
-            Spacer()
-            if session.isOpen {
-                HStack(spacing: 10) {
-                    if displayController.shouldGroupSeriesRows {
-                        if let total = displayController.visibleTotalCount {
-                            let totalPages = max(1, Int(ceil(Double(total) / Double(displayController.pageSize))))
-                            Text("Page \(displayController.offsetState.currentPage + 1) of \(totalPages)")
-                                .font(.callout).foregroundStyle(.secondary)
-                        } else {
-                            Text("\(displayController.items.count) item\(displayController.items.count == 1 ? "" : "s") on this page")
-                                .font(.callout).foregroundStyle(.secondary)
-                        }
-                    } else {
-                        let start = displayController.books.isEmpty ? 0 : displayController.offsetState.currentPage * displayController.pageSize + 1
-                        let end   = displayController.offsetState.currentPage * displayController.pageSize + displayController.books.count
-                        Text("\(start)–\(end) of \(displayController.visibleTotalCount ?? displayCount)").font(.callout).foregroundStyle(.secondary)
-                    }
-                    let showingHidden = !prefs.hideBlockedBooks && !session.cachedBlockedIDs.isEmpty
-                    if !prefs.showFilterRibbon && (toolbarState.hasActiveFilter || displayController.activeFullTextPhrase != nil || showingHidden) {
-                        Button {
-                            prefs.showFilterRibbon = true
-                        } label: {
-                            Label("Show Filters", systemImage: "line.3.horizontal.decrease.circle")
-                                .font(.caption)
-                        }
-                        .buttonStyle(.borderless)
-                        .help("Show Filter Ribbon (⌃⌘F)")
-                    }
-                }
-            }
-            Spacer()
-            Button {
-                displayController.nextPage()
-            } label: {
-                HStack(spacing: 4) {
-                    Text("Next")
-                    Image(systemName: "chevron.right")
-                }
-            }
-            .disabled(!displayController.hasNextPage)
-            .buttonStyle(.borderless)
-            .help("Next Page (⌃⌘→)")
-        }
-        .padding(.horizontal, 16).padding(.vertical, 8)
-        .background(libraryBGColor)
-    }
-
-    // MARK: - Empty States
-
-    private var emptyLibraryState: some View {
-        VStack(spacing: 16) {
-            Spacer()
-            Image(systemName: "books.vertical")
-                .font(.system(size: 56))
-                .foregroundStyle(.tertiary)
-            Text("No Library Open")
-                .font(.title2.weight(.semibold))
-            Text("Open an existing Calibre library or select a folder of EPUB files to get started.")
-                .font(.body)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 420)
-            Button("Open Library…") {
-                AppDelegate.shared?.chooseLibraryFolder()
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-            .padding(.top, 4)
-
-            let recents = LibraryRegistry.shared.knownPaths.filter { LibraryRegistry.shared.isValid($0) }
-            if !recents.isEmpty {
-                VStack(spacing: 8) {
-                    Text("Recent Libraries")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .textCase(.uppercase)
-                        .padding(.top, 16)
-
-                    ForEach(recents.prefix(3), id: \.self) { path in
-                        Button {
-                            AppDelegate.shared?.openLibraryAtURL(URL(fileURLWithPath: path))
-                        } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: "folder")
-                                Text(LibraryRegistry.shared.displayName(for: path))
-                            }
-                            .font(.callout)
-                        }
-                        .buttonStyle(.borderless)
-                    }
-                }
-            }
-
-            Spacer()
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .preventInitialButtonFocus()
-        .onDrop(of: [.fileURL], isTargeted: nil) { providers in
-            guard let provider = providers.first else { return false }
-            _ = provider.loadObject(ofClass: NSURL.self) { item, _ in
-                guard let url = item as? URL else { return }
-                Task { @MainActor in
-                    var isDir: ObjCBool = false
-                    if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue {
-                        AppDelegate.shared?.openLibraryAtURL(url)
-                    }
-                }
-            }
-            return true
-        }
-    }
-
-    private var disconnectedVolumeState: some View {
-        let volName = session.disconnectedVolumeName ?? "External Drive"
-        return VStack(spacing: 16) {
-            Spacer()
-            Image(systemName: "externaldrive.badge.xmark")
-                .font(.system(size: 56))
-                .foregroundStyle(.orange)
-            Text("Drive Disconnected")
-                .font(.title2.weight(.semibold))
-            Text("The library is located on \"\(volName)\" which is currently disconnected. Reconnect the drive to resume reading.")
-                .font(.body)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 440)
-            HStack(spacing: 12) {
-                Button("Open Another Library…") {
-                    AppDelegate.shared?.chooseLibraryFolder()
-                }
-                .buttonStyle(.borderedProminent)
-
-                Button("Locate Library…") {
-                    locateMissingLibrary()
-                }
-                .buttonStyle(.bordered)
-            }
-            .padding(.top, 4)
-            Spacer()
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .preventInitialButtonFocus()
-    }
-
-    private var missingLibraryState: some View {
-        let libName = session.missingLibraryName ?? "Library"
-        let path = session.activePath ?? ""
-        return VStack(spacing: 16) {
-            Spacer()
-            Image(systemName: "folder.badge.questionmark")
-                .font(.system(size: 56))
-                .foregroundStyle(.orange)
-            Text("Library Not Found")
-                .font(.title2.weight(.semibold))
-            Text("Ambrosia could not find \"\(libName)\" at:\n\(path)\n\nThe folder may have been moved, renamed, or deleted.")
-                .font(.body)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 460)
-            HStack(spacing: 12) {
-                Button("Locate Library…") {
-                    locateMissingLibrary()
-                }
-                .buttonStyle(.borderedProminent)
-
-                Button("Choose Another Library…") {
-                    AppDelegate.shared?.chooseLibraryFolder()
-                }
-                .buttonStyle(.bordered)
-            }
-            .padding(.top, 4)
-            Spacer()
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .preventInitialButtonFocus()
-    }
-
-    private func locateMissingLibrary() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.allowsMultipleSelection = false
-        panel.prompt = "Select Library"
-        panel.message = "Locate the moved or renamed library folder."
-
-        let currentPath = session.activePath
-        WindowSheetPresenter.presentPanel(panel) { response in
-            guard response == .OK, let url = panel.url else { return }
-            if let currentPath {
-                let oldHash = Ambrosia.libraryHash(for: URL(fileURLWithPath: currentPath))
-                do {
-                    try LibraryIndexManager.shared.relink(oldHash: oldHash, newLibraryURL: url)
-                } catch {
-                    let alert = NSAlert()
-                    alert.messageText = "Could Not Re-link Library"
-                    alert.informativeText = error.localizedDescription
-                    alert.alertStyle = .warning
-                    WindowSheetPresenter.presentAlert(alert)
-                }
-            }
-            AppDelegate.shared?.openLibraryAtURL(url)
-        }
-    }
-
-    private var loadingState: some View {
-        VStack(spacing: 12) {
-            Spacer(); ProgressView(); Text("Loading…").foregroundStyle(.secondary); Spacer()
-        }.frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private var emptyBooksState: some View {
-        let hiddenBySettings = session.totalCount > 0
-        return VStack(spacing: 10) {
-            Spacer()
-            Image(systemName: "books.vertical").font(.system(size: 40)).foregroundStyle(.quaternary)
-            Text(hiddenBySettings ? "All works are hidden by your settings" : "This library has no works")
-                .font(.title3).foregroundStyle(.secondary)
-            if hiddenBySettings {
-                Button("Open Library Settings…") { PreferencesWindowController.show(tab: .library) }
-            } else {
-                Button("Import Books…") { AppDelegate.shared?.importBooksFromPanel() }
-                    .buttonStyle(.borderedProminent)
-            }
-            Spacer()
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private var noResultsState: some View {
-        let hasActiveFilters = !toolbarState.searchText.isEmpty || !toolbarState.filterExpression.isEmpty
-        return VStack(spacing: 10) {
-            Spacer()
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 36))
-                .foregroundStyle(.quaternary)
-            Text("No matching works")
-                .font(.title3)
-                .foregroundStyle(.secondary)
-            if hasActiveFilters {
-                Button("Clear Filters") {
-                    toolbarState.searchText = ""
-                    displayController.clearAllFilters()
-                }
-            }
-            Spacer()
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    // MARK: - Sheets & Export Presentation
-
-    private func attachSheets<V: View>(to view: V) -> some View {
-        view
-            .onChange(of: toolbarState.triggerExport) {
-                if toolbarState.triggerExport {
-                    ExportManager.presentExportPanel(
-                        books: displayController.books,
-                        session: session,
-                        filterResult: toolbarState.activeFilterResult,
-                        toolbarState: toolbarState
-                    )
-                    toolbarState.triggerExport = false
-                }
-            }
-            .onChange(of: toolbarState.triggerAnnotationExport) {
-                if toolbarState.triggerAnnotationExport {
-                    AnnotationExportManager.presentExportPanel(session: session)
-                    toolbarState.triggerAnnotationExport = false
-                }
-            }
-            .onChange(of: toolbarState.triggerEPUBExport) {
-                if toolbarState.triggerEPUBExport {
-                    toolbarState.triggerEPUBExport = false
-                    guard let libraryRoot = session.library?.root else { return }
-                    Task { @MainActor in
-                        let rows = await ExportManager.buildExportRows(
-                            currentPageBooks: displayController.books,
-                            session: session,
-                            filterResult: toolbarState.activeFilterResult,
-                            toolbarState: toolbarState
-                        )
-                        let count = rows.count
-                        guard count > 0 else {
-                            let alert = NSAlert()
-                            alert.messageText = "Nothing to Export"
-                            alert.informativeText = "No matching EPUBs found with the current filter."
-                            _ = await WindowSheetPresenter.presentAlert(alert)
-                            return
-                        }
-
-                        let confirm = NSAlert()
-                        confirm.messageText = "Export \(count) EPUB\(count == 1 ? "" : "s")?"
-                        confirm.informativeText = "This will copy \(count) EPUB file\(count == 1 ? "" : "s") " +
-                            "to a folder you choose. Large libraries may take a minute."
-                        confirm.addButton(withTitle: "Export")
-                        confirm.addButton(withTitle: "Cancel")
-                        guard await WindowSheetPresenter.presentAlert(confirm) == .alertFirstButtonReturn else { return }
-
-                        let panel = NSOpenPanel()
-                        panel.canChooseFiles = false
-                        panel.canChooseDirectories = true
-                        panel.canCreateDirectories = true
-                        panel.prompt = "Choose Export Folder"
-                        guard await WindowSheetPresenter.presentPanel(panel) == .OK, let destination = panel.url else { return }
-
-                        let progressAlert = NSAlert()
-                        progressAlert.messageText = "Exporting EPUBs…"
-                        progressAlert.informativeText = "Copying 0 of \(count)"
-                        let okButton = progressAlert.addButton(withTitle: "OK")
-                        okButton.isEnabled = false
-                        let cancelButton = progressAlert.addButton(withTitle: "Cancel")
-                        let progressBar = NSProgressIndicator()
-                        progressBar.style = .bar
-                        progressBar.isIndeterminate = false
-                        progressBar.minValue = 0
-                        progressBar.maxValue = Double(count)
-                        progressBar.doubleValue = 0
-                        progressBar.frame = NSRect(x: 0, y: 0, width: 300, height: 20)
-                        progressAlert.accessoryView = progressBar
-
-                        var exportTask: Task<Void, Never>?
-                        let win = AppDelegate.shared?.libraryWindowController?.window ?? NSApp.mainWindow ?? NSApp.keyWindow
-                        exportLogger.info("Starting EPUB export UI session. Target window resolved: \(win != nil)")
-                        if let win {
-                            if let existingSheet = win.attachedSheet {
-                                exportLogger.warning("Dismissing pre-existing sheet before attaching export progress sheet")
-                                win.endSheet(existingSheet)
-                            }
-                            progressAlert.beginSheetModal(for: win) { response in
-                                if response == .alertSecondButtonReturn {
-                                    exportTask?.cancel()
-                                }
-                                exportLogger.info("Export progress sheet callback invoked (dismissed)")
-                            }
-                        }
-                        let task = Task {
-                            let ao3Map = LibraryQueryHelpers.indexed(rows.compactMap { row in
-                                row.ao3.map { (row.book.id, $0) }
-                            })
-                            let seriesEntriesByBook = await LibraryEPUBExportCoordinator.visibleSeriesEntries(
-                                for: rows.map(\.book.id),
-                                groupBySeries: toolbarState.groupBySeries,
-                                session: session
-                            )
-                            guard !Task.isCancelled else { return }
-                            let (copied, skipped) = await ExportManager.exportEPUBs(
-                                books: rows.map(\.book),
-                                libraryRoot: libraryRoot,
-                                options: ExportManager.ExportEPUBsOptions(
-                                    destination: destination,
-                                    ao3Map: ao3Map,
-                                    groupBySeries: toolbarState.groupBySeries,
-                                    seriesEntries: seriesEntriesByBook
-                                ),
-                                progress: { done in
-                                    Task { @MainActor in
-                                        progressBar.doubleValue = Double(done)
-                                        progressAlert.informativeText = "Copying \(done) of \(count)"
-                                    }
-                                }
-                            )
-                            guard !Task.isCancelled else { return }
-
-                            await MainActor.run {
-                                exportLogger.info("Export completed (\(copied) copied, \(skipped.count) skipped). Updating alert in-place.")
-                                if skipped.isEmpty {
-                                    progressAlert.messageText = "Export Complete"
-                                    let sfx = copied == 1 ? "" : "s"
-                                    progressAlert.informativeText = "Successfully exported \(copied) EPUB\(sfx) to:\n\(destination.path)"
-                                    progressAlert.alertStyle = .informational
-                                } else {
-                                    progressAlert.messageText = "Export Finished with Warnings"
-                                    let skippedList = skipped.prefix(8).joined(separator: "\n")
-                                    let more = skipped.count > 8 ? "\n… and \(skipped.count - 8) more." : ""
-                                    let sfx = copied == 1 ? "" : "s"
-                                    progressAlert.informativeText = "Copied \(copied) EPUB\(sfx).\n\nCould not copy:\n\(skippedList)\(more)"
-                                    progressAlert.alertStyle = .warning
-                                }
-                                progressBar.isHidden = true
-                                cancelButton.isEnabled = false
-                                okButton.isEnabled = true
-                                okButton.keyEquivalent = "\r"
-                            }
-                        }
-                        exportTask = task
-                        await task.value
-                    }
-                }
-            }
-    }
-}
-
-private struct RowCardStyleModifier: ViewModifier {
-    let useInsetCards: Bool
-    let showCardBorder: Bool
-    let rowDensity: RowDensity
-    let cornerRadius: CGFloat
-    let background: Color
-    let hairlineColor: Color
-
-    func body(content: Content) -> some View {
-        let base = content
-            .padding(.horizontal, 16)
-            .padding(.vertical, rowDensity.rowVerticalPadding)
-            .background(background)
-
-        if useInsetCards {
-            base
-                .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
-                .overlay {
-                    if showCardBorder {
-                        RoundedRectangle(cornerRadius: cornerRadius)
-                            .stroke(hairlineColor.opacity(0.85), lineWidth: 0.5)
-                    }
-                }
-                .padding(.horizontal, 12)
-        } else {
-            base
-        }
-    }
-}
-
-private final class ClosureMenuItem: NSMenuItem {
-    private let handler: () -> Void
-
-    init(title: String, handler: @escaping () -> Void) {
-        self.handler = handler
-        super.init(title: title, action: #selector(invoke), keyEquivalent: "")
-        self.target = self
-    }
-
-    @available(*, unavailable)
-    required init(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    @objc private func invoke() {
-        handler()
-    }
 }

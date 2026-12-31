@@ -247,3 +247,11 @@ On any change, `LibrarySession.checkForLibraryChanges` posts `.libraryContentsDi
 - `LibraryItemTable` uses generic `HostingTableCellView<Row>` and `MeasuringRowWrapper<Row>` without `AnyView` erasure so SwiftUI structural identity and `.equatable()` remain intact on cell reuse.
 - `EmailBookCellView` short-circuits `lastPillSignature` before calling `BadgeColorTable.colors(...)`, passes the cached `OKLCHDerivedSurface`, pools its 4 stat chips in `configureStatsRow(_:)`, and avoids array/sort allocation in `tableView(_:heightOfRow:)`.
 - `FTSSearchResultsView` hoists `ResultCardStyle` via environment so `FTSTypographicCardView` and `PassageTypographicCardView` avoid per-card `.ambrosiaCard` and `.surfaceBackground` Observation subscriptions.
+
+## Window Controller File Split
+
+`LibraryWindowController` (`Ambrosia/LibraryUI/LibraryWindowController.swift`) is decomposed into four focused files:
+- `LibraryWindowController.swift`: window lifecycle, appearance sync, and toolbar command actions.
+- `LibraryToolbarCoordinator.swift`: `NSToolbarDelegate`, item builders, sort/export menus, and toolbar/menu validation.
+- `SearchSuggestionPanelController.swift`: `NSSearchFieldDelegate`, search/filter commit flow, non-activating suggestion `NSPanel`, and event monitor teardown.
+- `LibraryWindowController+ReaderForwarding.swift`: embedded reader menu/shortcut action forwarding.

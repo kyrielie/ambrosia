@@ -78,14 +78,18 @@ final class PaginationEngine: NSObject {
 
     // MARK: State
 
-    private weak var webView: WKWebView?
+    private let webBridge: ReaderWebBridge
     private var colsPerScreen: Int = 1
     private var pendingRestorePosition: RestorePosition = .start
     private(set) var isReady = false
 
-    init(webView: WKWebView) {
-        self.webView = webView
+    init(webBridge: ReaderWebBridge) {
+        self.webBridge = webBridge
         super.init()
+    }
+
+    convenience init(webView: WKWebView) {
+        self.init(webBridge: ReaderWebBridge.ephemeral(for: webView))
     }
 
     func setColsPerScreen(_ cols: ColsPerScreen) {
@@ -98,7 +102,7 @@ final class PaginationEngine: NSObject {
     /// CSS is already baked into the loaded HTML, so no delay is needed to
     /// wait for layout to settle.
     func applyLayout(restorePosition: RestorePosition) {
-        guard let webViewRef = webView else { return }
+        guard !webBridge.isTornDown else { return }
         isReady = false
         pendingRestorePosition = restorePosition
 
@@ -113,9 +117,7 @@ final class PaginationEngine: NSObject {
             restoreCallJS = "window.ambrosiaScrollToFraction(\(clamped));"
         }
 
-        let hasUserScript = webViewRef.configuration.userContentController.userScripts.contains {
-            $0.source.contains("__ambrosiaPaginationInstalled")
-        }
+        let hasUserScript = webBridge.hasUserScript(containing: "__ambrosiaPaginationInstalled")
         let preamble = hasUserScript ? "" : PaginationJS.script + "\n"
         let setupJS = """
         \(preamble)(function() {
@@ -126,7 +128,7 @@ final class PaginationEngine: NSObject {
         })();
         """
 
-        webViewRef.evaluateJavaScript(setupJS) { [weak self] result, error in
+        webBridge.evaluate(setupJS) { [weak self] result, error in
             guard let self else { return }
             if let error {
                 #if DEBUG
@@ -153,8 +155,8 @@ final class PaginationEngine: NSObject {
     /// spine reload, so the reload can request .fraction(f) as its restore
     /// position. Does NOT reapply layout itself — see invariant 8.
     func currentFraction(completion: @escaping (Double) -> Void) {
-        guard isReady, let webViewRef = webView else { completion(0); return }
-        webViewRef.evaluateJavaScript("window.ambrosiaProgressFraction();") { result, _ in
+        guard isReady, !webBridge.isTornDown else { completion(0); return }
+        webBridge.evaluate("window.ambrosiaProgressFraction();") { result, _ in
             completion((result as? Double) ?? 0)
         }
     }
@@ -166,25 +168,25 @@ final class PaginationEngine: NSObject {
     func handleKeyDown(_ key: NavigationKey) {
         guard isReady else { return }
         switch key {
-        case .forward:  webView?.evaluateJavaScript("window.ambrosiaNextPage();", completionHandler: nil)
-        case .backward: webView?.evaluateJavaScript("window.ambrosiaPrevPage();", completionHandler: nil)
+        case .forward:  webBridge.evaluate("window.ambrosiaNextPage();")
+        case .backward: webBridge.evaluate("window.ambrosiaPrevPage();")
         }
     }
 
     func scrollToColumn(_ column: Int) {
         guard isReady else { return }
-        webView?.evaluateJavaScript("window.ambrosiaScrollToColumn(\(column));", completionHandler: nil)
+        webBridge.evaluate("window.ambrosiaScrollToColumn(\(column));")
     }
 
     func scrollToFraction(_ fraction: Double) {
         guard isReady else { return }
         let clamped = max(0, min(1, fraction))
-        webView?.evaluateJavaScript("window.ambrosiaScrollToFraction(\(clamped));", completionHandler: nil)
+        webBridge.evaluate("window.ambrosiaScrollToFraction(\(clamped));")
     }
 
     func scrollToOffset(_ charOffset: Int) {
         guard isReady else { return }
-        webView?.evaluateJavaScript("window.ambrosiaNavigateToOffset(\(charOffset));", completionHandler: nil)
+        webBridge.evaluate("window.ambrosiaNavigateToOffset(\(charOffset));")
     }
 
     func scrollToAnchor(_ id: String) {
@@ -192,11 +194,11 @@ final class PaginationEngine: NSObject {
         guard let data = try? JSONSerialization.data(withJSONObject: [id]),
               let json = String(data: data, encoding: .utf8) else { return }
         let literal = String(json.dropFirst().dropLast())
-        webView?.evaluateJavaScript("window.ambrosiaScrollToAnchor(\(literal));", completionHandler: nil)
+        webBridge.evaluate("window.ambrosiaScrollToAnchor(\(literal));")
     }
 
     func queryProgress(completion: @escaping (_ result: (fraction: Double, column: Int, total: Int)?) -> Void) {
-        guard isReady, let webViewRef = webView else { completion(nil); return }
+        guard isReady, !webBridge.isTornDown else { completion(nil); return }
         let progressJS = """
         (typeof window.ambrosiaProgressFraction === 'function'
             && typeof window.ambrosiaCurrentColumn === 'function'
@@ -208,7 +210,7 @@ final class PaginationEngine: NSObject {
             })
             : null;
         """
-        webViewRef.evaluateJavaScript(progressJS) { [weak self] result, _ in
+        webBridge.evaluate(progressJS) { [weak self] result, _ in
             guard let self, self.isReady,
                   let str = result as? String,
                   let data = str.data(using: .utf8),

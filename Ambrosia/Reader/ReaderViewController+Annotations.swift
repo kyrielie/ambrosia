@@ -70,7 +70,7 @@ extension ReaderViewController {
         })();
         """
 
-        webView.evaluateJavaScript(sentenceJS) { [weak self] result, _ in
+        webBridge.evaluate(sentenceJS) { [weak self] result, _ in
             guard let self else { return }
             let previewText = (result as? String) ?? ""
             let currentRef = self.spineMap.ref(atGlobalIndex: self.currentSpineIndex)
@@ -83,7 +83,7 @@ extension ReaderViewController {
             let workCalibreID = self.spineMap.workIDs.count > 1 ? calibreID : nil
             HighlightBridge.capturePointContext(
                 offset: offset,
-                in: self.webView,
+                in: self.webBridge,
                 workCalibreID: workCalibreID
             ) { [weak self] quotePrefix, quoteSuffix, chapterTitle in
                 guard let self else { return }
@@ -117,15 +117,12 @@ extension ReaderViewController {
                         self.annotations = previousAnnotations
                         self.annotationCalibreID = previousCalibreIDs
                         self.onAnnotationsChanged?(previousAnnotations)
-                        HighlightBridge.removeHighlight(id: annotation.id, from: self.webView)
+                        HighlightBridge.removeHighlight(id: annotation.id, from: self.webBridge)
                         self.refreshSidebarIfVisible()
                     }
                 }
 
-                self.webView.evaluateJavaScript(
-                    "if (window.ambrosiaHighlight) { window.ambrosiaHighlight(\(offset)); }",
-                    completionHandler: nil
-                )
+                self.webBridge.evaluate("if (window.ambrosiaHighlight) { window.ambrosiaHighlight(\(offset)); }")
                 self.flushPosition()
                 self.refreshSidebarIfVisible()
                 self.showHUD("Bookmark saved")
@@ -233,14 +230,14 @@ extension ReaderViewController {
                     self.annotations = previousAnnotations
                     self.annotationCalibreID = previousCalibreIDs
                     self.onAnnotationsChanged?(previousAnnotations)
-                    HighlightBridge.removeHighlight(id: final.id, from: self.webView)
+                    HighlightBridge.removeHighlight(id: final.id, from: self.webBridge)
                     self.refreshSidebarIfVisible()
                 }
                 self.flushPosition()
                 self.refreshSidebarIfVisible()
 
                 if !final.isPointAnnotation && !shouldReloadForTextEdit {
-                    HighlightBridge.clearHighlights(from: self.webView) { [weak self] in
+                    HighlightBridge.clearHighlights(from: self.webBridge) { [weak self] in
                         guard let self else { return }
                         self.restoreVisibleHighlights(from: existing)
                     }
@@ -315,7 +312,7 @@ extension ReaderViewController {
                 self.onAnnotationsChanged?(self.annotations)
                 self.refreshSidebarIfVisible()
                 if !didChangeText {
-                    HighlightBridge.clearHighlights(from: self.webView) { [weak self] in
+                    HighlightBridge.clearHighlights(from: self.webBridge) { [weak self] in
                         guard let self else { return }
                         self.restoreVisibleHighlights(from: self.annotations)
                     }
@@ -341,7 +338,7 @@ extension ReaderViewController {
                     self.annotations = previousAnnotations
                     self.onAnnotationsChanged?(previousAnnotations)
                     self.refreshSidebarIfVisible()
-                    HighlightBridge.clearHighlights(from: self.webView) { [weak self] in
+                    HighlightBridge.clearHighlights(from: self.webBridge) { [weak self] in
                         guard let self else { return }
                         self.restoreVisibleHighlights(from: previousAnnotations)
                     }
@@ -431,7 +428,7 @@ extension ReaderViewController {
                     self.lastInjectedHighlightSignature = nextSignature
                     self.hasInjectedHighlightsForCurrentLoad = !visibleRanged.isEmpty
                     if shouldClear {
-                        HighlightBridge.clearHighlights(from: self.webView) { [weak self] in
+                        HighlightBridge.clearHighlights(from: self.webBridge) { [weak self] in
                             guard let self else { return }
                             if !visibleRanged.isEmpty {
                                 self.restoreVisibleHighlights(from: merged)
@@ -470,7 +467,7 @@ extension ReaderViewController {
             for (workID, workAnnotations) in grouped {
                 HighlightBridge.restoreHighlights(
                     workAnnotations,
-                    into: webView,
+                    into: webBridge,
                     workCalibreID: workID
                 ) { [weak self] report in
                     self?.handleBatchRenderReport(report, spineIndex: targetSpine, spineHref: targetHref)
@@ -478,7 +475,7 @@ extension ReaderViewController {
             }
         } else {
             let expectedGeneration = renderGeneration
-            HighlightBridge.restoreHighlights(ranged, into: webView) { [weak self] report in
+            HighlightBridge.restoreHighlights(ranged, into: webBridge) { [weak self] report in
                 self?.handleBatchRenderReport(
                     report,
                     spineIndex: targetSpine,

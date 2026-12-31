@@ -78,3 +78,12 @@ On open, the series seed and the extraction scan each read `CalibreLibrary.libra
 On any change the session clears `filterResultCache` and `ruleMatchCache`, calls `CalibreLibrary.clearQueryCaches()` (`pageCache`, `countCache`, `groupAwareCountCache`, `sortedIDsCache`), refreshes `totalCount`, then starts a new coordinated sync generation and re-runs extraction and the series seed exactly as `startBackgroundWork` does (both are fingerprint-gated and the stored markers now differ, so both scan). A run already in progress is superseded; extraction recomputes its missing set, so nothing is lost. The check and each scan compute the fingerprint separately, so a change costs three `MAX(last_modified)` passes; measure before optimizing.
 
 Unverified: which Calibre edits bump `books.last_modified` (an edit that changes only a series assignment may not), and `MAX(last_modified)` is probably an unindexed pass over `books`; time `fingerprint.compute` in a Release build.
+
+## Collaborator File Split
+
+`LibrarySession` (`Ambrosia/Database/LibrarySession.swift`) acts as the `@Observable @MainActor` lifecycle facade and delegates cohesive subsystems across:
+- `Ambrosia/Database/LibraryCacheCoordinator.swift`: collection snapshots, visibility blocklist recomputation, filter result LRU cache, memory-pressure cache trimming, and cached health summary.
+- `Ambrosia/Database/LibraryExternalChangeMonitor.swift`: activation-time `metadata.db` change detection and removable volume disconnect/reconnect handling.
+- `Ambrosia/Database/LibraryFTSResolver.swift`: full-text search (`full-text-search.db`), passage DB, and semantic engine resolution.
+- `Ambrosia/Database/FeedServerLifecycleController.swift`: optional LAN `LocalFeedServer` lifecycle and per-library auto-restart state.
+- `Ambrosia/Database/LibraryAO3ExtractionCoordinator.swift`: background AO3 metadata extraction, tag seed import, and series sync.

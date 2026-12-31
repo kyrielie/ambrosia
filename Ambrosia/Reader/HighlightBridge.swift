@@ -10,32 +10,17 @@ enum HighlightBridge {
 
     static var selectionListenerJS: String { ReaderScriptBundle.selectionListener }
 
-    private nonisolated(unsafe) static var annotationEngineAssocKey: UInt8 = 0
+    private static let annotationEngineMarker = "__ambrosiaAnnotationEngineInstalled"
 
-    private static func hasAnnotationEngineUserScript(in webView: WKWebView) -> Bool {
-        let controller = webView.configuration.userContentController
-        if objc_getAssociatedObject(controller, &annotationEngineAssocKey) != nil {
-            return true
+    static func injectSelectionListener(into webBridge: ReaderWebBridge) {
+        if !webBridge.hasUserScript(containing: annotationEngineMarker) {
+            webBridge.evaluate(AnnotationEngineJS.script)
         }
-        let found = controller.userScripts.contains {
-            $0.source.contains("__ambrosiaAnnotationEngineInstalled")
-        }
-        if found {
-            objc_setAssociatedObject(
-                controller,
-                &annotationEngineAssocKey,
-                NSNumber(value: true),
-                .OBJC_ASSOCIATION_RETAIN_NONATOMIC
-            )
-        }
-        return found
+        webBridge.evaluate(selectionListenerJS)
     }
 
     static func injectSelectionListener(into webView: WKWebView) {
-        if !hasAnnotationEngineUserScript(in: webView) {
-            webView.evaluateJavaScript(AnnotationEngineJS.script, completionHandler: nil)
-        }
-        webView.evaluateJavaScript(selectionListenerJS, completionHandler: nil)
+        injectSelectionListener(into: ReaderWebBridge.ephemeral(for: webView))
     }
 
     // MARK: - Single-pass batched restore + self-healing re-anchor
@@ -76,7 +61,7 @@ enum HighlightBridge {
 
     static func restoreHighlights(
         _ annotations: [Annotation],
-        into webView: WKWebView,
+        into webBridge: ReaderWebBridge,
         workCalibreID: Int? = nil,
         completion: ((BatchRenderReport?) -> Void)? = nil
     ) {
@@ -105,11 +90,11 @@ enum HighlightBridge {
             return
         }
         let base64 = encoded.base64EncodedString()
-        let preamble = hasAnnotationEngineUserScript(in: webView) ? "" : AnnotationEngineJS.script + "\n"
+        let preamble = webBridge.hasUserScript(containing: annotationEngineMarker) ? "" : AnnotationEngineJS.script + "\n"
         let callJS = """
         \(preamble)window.ambrosiaAnnotationEngine.renderBatchEncoded('\(base64)');
         """
-        webView.evaluateJavaScript(callJS) { result, _ in
+        webBridge.evaluate(callJS) { result, _ in
             guard let jsonStr = result as? String,
                   let data = jsonStr.data(using: .utf8),
                   let report = try? JSONDecoder().decode(BatchRenderReport.self, from: data) else {
@@ -120,17 +105,31 @@ enum HighlightBridge {
         }
     }
 
+    static func restoreHighlights(
+        _ annotations: [Annotation],
+        into webView: WKWebView,
+        workCalibreID: Int? = nil,
+        completion: ((BatchRenderReport?) -> Void)? = nil
+    ) {
+        restoreHighlights(
+            annotations,
+            into: ReaderWebBridge.ephemeral(for: webView),
+            workCalibreID: workCalibreID,
+            completion: completion
+        )
+    }
+
     /// Captures `quotePrefix` and `quoteSuffix` (200 UTF-16 chars each) at a point offset.
     static func capturePointContext(
         offset: Int,
-        in webView: WKWebView,
+        in webBridge: ReaderWebBridge,
         workCalibreID: Int? = nil,
         spineIndex: Int? = nil,
         completion: @escaping (_ quotePrefix: String, _ quoteSuffix: String, _ chapterTitle: String?) -> Void
     ) {
         let workIDLiteral = workCalibreID.map(String.init) ?? "null"
         let spineLiteral = spineIndex.map(String.init) ?? "null"
-        let preamble = hasAnnotationEngineUserScript(in: webView) ? "" : AnnotationEngineJS.script + "\n"
+        let preamble = webBridge.hasUserScript(containing: annotationEngineMarker) ? "" : AnnotationEngineJS.script + "\n"
         let js = """
         \(preamble)(function() {
             var workID = \(workIDLiteral);
@@ -157,7 +156,7 @@ enum HighlightBridge {
             });
         })();
         """
-        webView.evaluateJavaScript(js) { result, _ in
+        webBridge.evaluate(js) { result, _ in
             guard let jsonStr = result as? String,
                   let data = jsonStr.data(using: .utf8),
                   let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
@@ -172,11 +171,27 @@ enum HighlightBridge {
         }
     }
 
+    static func capturePointContext(
+        offset: Int,
+        in webView: WKWebView,
+        workCalibreID: Int? = nil,
+        spineIndex: Int? = nil,
+        completion: @escaping (_ quotePrefix: String, _ quoteSuffix: String, _ chapterTitle: String?) -> Void
+    ) {
+        capturePointContext(
+            offset: offset,
+            in: ReaderWebBridge.ephemeral(for: webView),
+            workCalibreID: workCalibreID,
+            spineIndex: spineIndex,
+            completion: completion
+        )
+    }
+
     // MARK: - Remove highlight (delete annotation)
     // Finds all spans with data-hl-base matching the id (handles multi-segment highlights),
     // unwraps each one preserving child nodes.
 
-    static func removeHighlight(id: UUID, from webView: WKWebView) {
+    static func removeHighlight(id: UUID, from webBridge: ReaderWebBridge) {
         let hexID = id.uuidString.replacingOccurrences(of: "-", with: "")
         let removeJS = """
         (function() {
@@ -198,10 +213,14 @@ enum HighlightBridge {
             parents.forEach(function(parent) { parent.normalize(); });
         })();
         """
-        webView.evaluateJavaScript(removeJS, completionHandler: nil)
+        webBridge.evaluate(removeJS)
     }
 
-    static func clearHighlights(from webView: WKWebView, completion: (() -> Void)? = nil) {
+    static func removeHighlight(id: UUID, from webView: WKWebView) {
+        removeHighlight(id: id, from: ReaderWebBridge.ephemeral(for: webView))
+    }
+
+    static func clearHighlights(from webBridge: ReaderWebBridge, completion: (() -> Void)? = nil) {
         let clearJS = """
         (function() {
             var spans = Array.from(document.querySelectorAll('[data-ambrosia-highlight="1"]'));
@@ -217,7 +236,11 @@ enum HighlightBridge {
             parents.forEach(function(parent) { parent.normalize(); });
         })();
         """
-        webView.evaluateJavaScript(clearJS) { _, _ in completion?() }
+        webBridge.evaluate(clearJS) { _, _ in completion?() }
+    }
+
+    static func clearHighlights(from webView: WKWebView, completion: (() -> Void)? = nil) {
+        clearHighlights(from: ReaderWebBridge.ephemeral(for: webView), completion: completion)
     }
 
     // MARK: - Decode messages

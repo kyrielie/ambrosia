@@ -159,7 +159,7 @@ extension ReaderViewController {
         onAnnotationsChanged?(annotations)
         flushPosition()
         refreshSidebarIfVisible()
-        HighlightBridge.removeHighlight(id: id, from: webView)
+        HighlightBridge.removeHighlight(id: id, from: webBridge)
 
         annotationPersistence.removeAnnotation(id: id, calibreID: calibreID) { [weak self] in
             guard let self else { return }
@@ -168,12 +168,12 @@ extension ReaderViewController {
             self.onAnnotationsChanged?(previousAnnotations)
             self.refreshSidebarIfVisible()
             if !deleted.isPointAnnotation {
-                HighlightBridge.clearHighlights(from: self.webView) { [weak self] in
+                HighlightBridge.clearHighlights(from: self.webBridge) { [weak self] in
                     guard let self else { return }
                     self.restoreVisibleHighlights(from: previousAnnotations)
                 }
             } else {
-                self.webView.evaluateJavaScript("if (window.ambrosiaHighlight) { window.ambrosiaHighlight(\(deleted.startChar)); }", completionHandler: nil)
+                self.webBridge.evaluate("if (window.ambrosiaHighlight) { window.ambrosiaHighlight(\(deleted.startChar)); }")
             }
         }
     }
@@ -385,7 +385,7 @@ extension ReaderViewController {
                     }
                 })();
                 """
-                self.webView.evaluateJavaScript(js, completionHandler: nil)
+                self.webBridge.evaluate(js)
             } else {
                 let js = """
                 (function() {
@@ -395,7 +395,7 @@ extension ReaderViewController {
                     }
                 })();
                 """
-                self.webView.evaluateJavaScript(js, completionHandler: nil)
+                self.webBridge.evaluate(js)
             }
         }
     }

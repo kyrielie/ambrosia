@@ -251,7 +251,8 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
     var pendingFlushTasks: [UUID: Task<Void, Never>] = [:]
     var loadTask: Task<Void, Never>?
     var renderTask: Task<Void, Never>?
-    var renderGeneration: UInt64 = 0
+    let webBridge = ReaderWebBridge()
+    var renderGeneration: UInt64 { webBridge.generation }
     var workSearchTask: Task<Void, Never>?
     var spinePlainTextCache: [String: String] = [:]
     var isTornDown: Bool = false
@@ -387,7 +388,8 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
             webView.underPageBackgroundColor = bg   // macOS 12+ — fills the scroll area
             webView.setValue(false, forKey: "drawsBackground")  // suppress white default draw
         }
-        let engine = PaginationEngine(webView: webView)
+        webBridge.attach(webView)
+        let engine = PaginationEngine(webBridge: webBridge)
         engine.spineNavigationHandler = { [weak self] forward in
             forward ? self?.loadNextSpineItem() : self?.loadPreviousSpineItem()
         }
@@ -414,7 +416,7 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
         self.lastInjectedHighlightSignature = Self.highlightSignature(for: ranged)
         self.hasInjectedHighlightsForCurrentLoad = !ranged.isEmpty
         if !ranged.isEmpty {
-            HighlightBridge.restoreHighlights(ranged, into: self.webView) { [weak self] report in
+            HighlightBridge.restoreHighlights(ranged, into: self.webBridge) { [weak self] report in
                 self?.handleBatchRenderReport(report, spineIndex: localIdx, spineHref: currentHref)
             }
         }
@@ -593,6 +595,7 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
     /// Releases WebKit script message handlers and loaded document memory when the reader is torn down.
     func teardownWebView() {
         isTornDown = true
+        webBridge.tearDown()
         loadTask?.cancel()
         loadTask = nil
         renderTask?.cancel()
@@ -649,7 +652,7 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
           };
         })();
         """
-        webView.evaluateJavaScript(consoleBridgeJS, completionHandler: nil)
+        webBridge.evaluate(consoleBridgeJS)
         #endif
 
         hasInjectedHighlightsForCurrentLoad = false
@@ -663,7 +666,7 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
             injectScrollTracker()
         }
 
-        HighlightBridge.injectSelectionListener(into: webView)
+        HighlightBridge.injectSelectionListener(into: webBridge)
         restoreAnnotations(injectHighlights: currentMode != .paginated)
 
         startAutoSave()
@@ -891,7 +894,7 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
                 })();
                 """
             }
-            webView.evaluateJavaScript(js, completionHandler: nil)
+            webBridge.evaluate(js)
         }
     }
 
@@ -1045,7 +1048,7 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
         if currentMode == .paginated {
             loadSpineItem(index: 0, restorePosition: .start)
         } else {
-            webView.evaluateJavaScript("window.scrollTo({top: 0, behavior: 'smooth'});", completionHandler: nil)
+            webBridge.evaluate("window.scrollTo({top: 0, behavior: 'smooth'});")
         }
     }
     @objc func goToEndOfWorkAction(_ sender: Any?) {
@@ -1054,7 +1057,7 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
                 loadSpineItem(index: spineMap.count - 1, restorePosition: .start)
             }
         } else {
-            webView.evaluateJavaScript("window.scrollTo({top: document.body.scrollHeight, behavior: 'smooth'});", completionHandler: nil)
+            webBridge.evaluate("window.scrollTo({top: document.body.scrollHeight, behavior: 'smooth'});")
         }
     }
     /// Toggles Like on whichever work is currently on screen — `activeCalibreID`,
@@ -1169,7 +1172,7 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
     // MARK: - Context menu actions
 
     @objc func searchInBrowser() {
-        webView.evaluateJavaScript("window.getSelection().toString()") { result, _ in
+        webBridge.evaluate("window.getSelection().toString()") { result, _ in
             guard let text = result as? String, !text.isEmpty else { return }
             guard var comps = URLComponents(string: "https://www.google.com/search") else { return }
             comps.queryItems = [URLQueryItem(name: "q", value: text)]
@@ -1178,7 +1181,7 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
     }
 
     @objc func shareSelection() {
-        webView.evaluateJavaScript("window.getSelection().toString()") { [weak self] result, _ in
+        webBridge.evaluate("window.getSelection().toString()") { [weak self] result, _ in
             guard let self, let text = result as? String, !text.isEmpty else { return }
             let formatted = "\u{201C}\(text)\u{201D}\n\n\u{2014} \(self.book.displayTitle), by \(self.book.displayAuthors)"
             Task { @MainActor in
@@ -1306,7 +1309,7 @@ class ReaderMenuWebView: WKWebView {
     func scrollPageVertically(multiplier: CGFloat) {
         let distance = max(80, bounds.height * abs(multiplier))
         let direction = multiplier < 0 ? -distance : distance
-        evaluateJavaScript("window.scrollBy({ top: \(Int(direction)), left: 0, behavior: 'auto' });", completionHandler: nil)
+        ReaderWebBridge.ephemeral(for: self).evaluate("window.scrollBy({ top: \(Int(direction)), left: 0, behavior: 'auto' });")
     }
 
     override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {

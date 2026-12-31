@@ -376,7 +376,7 @@ extension ReaderViewController {
         let hideAfterword = !prefs.showStandardAO3Afterword
         let showChapterCommentLinks = prefs.showChapterCommentLinks
 
-        renderGeneration &+= 1
+        webBridge.advanceGeneration()
         let generation = renderGeneration
         renderTask?.cancel()
         renderTask = Task.detached(priority: .userInitiated) { [weak self] in
@@ -515,7 +515,7 @@ extension ReaderViewController {
         paginationEngine?.setColsPerScreen(colsPerScreen)
         pendingRestorePosition = restorePosition
 
-        renderGeneration &+= 1
+        webBridge.advanceGeneration()
         let generation = renderGeneration
         let archivePool = self.archivePool
         renderTask?.cancel()
@@ -646,7 +646,7 @@ extension ReaderViewController {
             \(refreshJS)
         })();
         """
-        webView.evaluateJavaScript(js, completionHandler: nil)
+        webBridge.evaluate(js)
     }
 
     // MARK: - Mode switching
@@ -668,7 +668,7 @@ extension ReaderViewController {
     }
 
     func switchToScrollMode() {
-        renderGeneration &+= 1
+        webBridge.advanceGeneration()
         let expectedGeneration = renderGeneration
         saveCurrentPositionSync { [weak self] in
             guard let self, !self.isTornDown, self.renderGeneration == expectedGeneration else { return }
@@ -680,7 +680,7 @@ extension ReaderViewController {
     }
 
     func switchToPaginatedMode() {
-        renderGeneration &+= 1
+        webBridge.advanceGeneration()
         let expectedGeneration = renderGeneration
         saveCurrentPositionSync { [weak self] in
             guard let self, !self.isTornDown, self.renderGeneration == expectedGeneration else { return }

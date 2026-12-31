@@ -114,7 +114,7 @@ Known limitation (paginated mode): `paginatedColumnCSS` bakes `paddingH`, `paddi
 
 7. Full HTML reload (`reloadHTML`) is required for reading mode switches, DOM structural changes, and any change to `ReaderPreferences.cssRuleGate`. It is not required for other style-only preference changes; those go through `applyCosmeticCSSUpdate()`.
 
-8. `evaluateJavaScript` calls that do not need a return value should pass `completionHandler: nil` to avoid retain cycles when the `WKWebView` tears down before the callback fires. Calls that capture a return value must use `[weak self]` closures and guard on `self`. The distinction is about memory safety, not style.
+8. All Reader `evaluateJavaScript` calls route through `ReaderWebBridge` (`Ambrosia/Reader/ReaderWebBridge.swift`), which enforces `!isTornDown` and `generation` checks in one place and drops stale completions automatically after navigation or teardown. Callbacks that capture the controller should still use `[weak self]`.
 
 ## Floating TOC & Annotations Panels
 

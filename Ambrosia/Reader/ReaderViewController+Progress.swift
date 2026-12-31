@@ -28,7 +28,7 @@ extension ReaderViewController {
             window.scrollTo(0, targetY);
         })();
         """
-        webView.evaluateJavaScript(js, completionHandler: nil)
+        webBridge.evaluate(js)
     }
 
     func injectScrollTracker() {
@@ -84,7 +84,7 @@ extension ReaderViewController {
             sendPosition(true);
         })();
         """
-        webView.evaluateJavaScript(js, completionHandler: nil)
+        webBridge.evaluate(js)
     }
 
     // MARK: - Paginated mode: position restore
@@ -104,7 +104,7 @@ extension ReaderViewController {
         if (window.ambrosiaNavigateToOffset) { window.ambrosiaNavigateToOffset(\(offset)); }
         if (window.ambrosiaHighlight) { window.ambrosiaHighlight(\(offset)); }
         """
-        webView.evaluateJavaScript(js, completionHandler: nil)
+        webBridge.evaluate(js)
         savePaginatedProgress()
     }
 
@@ -232,7 +232,7 @@ extension ReaderViewController {
         let distance = max(80, view.bounds.height * abs(multiplier))
         let direction = multiplier < 0 ? -distance : distance
         let js = "window.scrollBy({ top: \(Int(direction)), left: 0, behavior: 'smooth' });"
-        webView.evaluateJavaScript(js, completionHandler: nil)
+        webBridge.evaluate(js)
     }
 
     func goToNextPage() {
@@ -263,7 +263,7 @@ extension ReaderViewController {
                     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
                 })();
                 """
-                webView.evaluateJavaScript(js, completionHandler: nil)
+                webBridge.evaluate(js)
             }
         }
     }
@@ -279,7 +279,7 @@ extension ReaderViewController {
                 if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
             })();
             """
-            webView.evaluateJavaScript(js, completionHandler: nil)
+            webBridge.evaluate(js)
         }
     }
 
@@ -468,7 +468,7 @@ extension ReaderViewController {
                 };
             })();
             """
-            webView.evaluateJavaScript(js) { [weak self] result, _ in
+            webBridge.evaluate(js) { [weak self] result, _ in
                 guard let self, let dict = result as? [String: Any] else {
                     completion(); return
                 }

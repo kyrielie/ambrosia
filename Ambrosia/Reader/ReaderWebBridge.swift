@@ -1,16 +1,31 @@
 import Foundation
+import ObjectiveC
 import WebKit
 
 /// Typed, lifecycle-aware bridge around `WKWebView.evaluateJavaScript` that
 /// enforces teardown and render-generation guards in a single place.
 @MainActor
 final class ReaderWebBridge {
+    private nonisolated(unsafe) static var ephemeralBridgeAssocKey: UInt8 = 0
+    private nonisolated(unsafe) static var userScriptCacheAssocKey: UInt8 = 0
+
     private weak var webView: WKWebView?
     private(set) var isTornDown: Bool = false
     private(set) var generation: UInt64 = 0
 
     init(webView: WKWebView? = nil) {
         self.webView = webView
+    }
+
+    /// Returns a bridge associated with `webView` for its lifetime, used by
+    /// compatibility wrappers and tests that pass a bare `WKWebView`.
+    static func ephemeral(for webView: WKWebView) -> ReaderWebBridge {
+        if let existing = objc_getAssociatedObject(webView, &ephemeralBridgeAssocKey) as? ReaderWebBridge {
+            return existing
+        }
+        let bridge = ReaderWebBridge(webView: webView)
+        objc_setAssociatedObject(webView, &ephemeralBridgeAssocKey, bridge, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        return bridge
     }
 
     func attach(_ webView: WKWebView) {
@@ -31,6 +46,28 @@ final class ReaderWebBridge {
 
     func isValid(generation expected: UInt64) -> Bool {
         !isTornDown && generation == expected
+    }
+
+    /// Checks whether the attached `WKWebView` already has a `WKUserScript`
+    /// containing `marker`, caching positive hits per `WKUserContentController`.
+    func hasUserScript(containing marker: String) -> Bool {
+        guard let controller = webView?.configuration.userContentController else { return false }
+        if let cache = objc_getAssociatedObject(controller, &Self.userScriptCacheAssocKey) as? NSMutableSet,
+           cache.contains(marker) {
+            return true
+        }
+        let found = controller.userScripts.contains { $0.source.contains(marker) }
+        if found {
+            let cache: NSMutableSet
+            if let existing = objc_getAssociatedObject(controller, &Self.userScriptCacheAssocKey) as? NSMutableSet {
+                cache = existing
+            } else {
+                cache = NSMutableSet()
+                objc_setAssociatedObject(controller, &Self.userScriptCacheAssocKey, cache, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+            }
+            cache.add(marker)
+        }
+        return found
     }
 
     /// Evaluates JavaScript and invokes `completion` only if the bridge has not
