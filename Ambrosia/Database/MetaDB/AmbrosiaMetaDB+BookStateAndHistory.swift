@@ -1,6 +1,6 @@
 import CryptoKit
 import Foundation
-import SQLite
+@preconcurrency import SQLite
 
 extension AmbrosiaMetaDB {
     // MARK: - Reading session write path
@@ -174,11 +174,6 @@ extension AmbrosiaMetaDB {
     public func readingStatsInsights(start: Date?, end: Date?) throws -> ReadingStatsInsights {
         let decoder = JSONDecoder()
 
-        func decodeStrings(_ string: String?) -> [String] {
-            guard let string, let data = string.data(using: .utf8) else { return [] }
-            return (try? decoder.decode([String].self, from: data)) ?? []
-        }
-
         var sql = """
         SELECT rh.calibre_id, rh.words_read, rh.session_start, rh.session_end,
                am.fandoms_json, am.relationships_json, am.additional_tags_json
@@ -230,9 +225,9 @@ extension AmbrosiaMetaDB {
 
             let cached = decodedByBook[calibreID] ?? {
                 let decoded = (
-                    fandoms: decodeStrings(row[metaSafe: 4] as? String),
-                    rels: decodeStrings(row[metaSafe: 5] as? String),
-                    tags: decodeStrings(row[metaSafe: 6] as? String)
+                    fandoms: Self.decodeStrings(from: row[metaSafe: 4] as? String, decoder: decoder),
+                    rels: Self.decodeStrings(from: row[metaSafe: 5] as? String, decoder: decoder),
+                    tags: Self.decodeStrings(from: row[metaSafe: 6] as? String, decoder: decoder)
                 )
                 decodedByBook[calibreID] = decoded
                 return decoded
@@ -300,11 +295,7 @@ extension AmbrosiaMetaDB {
             [limit]
         )
         let decoder = JSONDecoder()
-        func decodeStrings(_ value: Binding?) -> [String] {
-            guard let string = value as? String,
-                  let data = string.data(using: .utf8) else { return [] }
-            return (try? decoder.decode([String].self, from: data)) ?? []
-        }
+
         return rows.compactMap { row in
             guard let id = row.int64(at: 0),
                   let calibreID = row.int(at: 1),
@@ -320,8 +311,8 @@ extension AmbrosiaMetaDB {
                 wordsRead: row.int(at: 4),
                 percentStart: row.double(at: 5),
                 percentEnd: row.double(at: 6),
-                fandoms: decodeStrings(row.binding(at: 7)),
-                categories: decodeStrings(row.binding(at: 8))
+                fandoms: Self.decodeStrings(from: row.binding(at: 7), decoder: decoder),
+                categories: Self.decodeStrings(from: row.binding(at: 8), decoder: decoder)
             )
         }
     }
@@ -360,7 +351,7 @@ extension AmbrosiaMetaDB {
     }
 
     func fetchBookState(for calibreID: Int, on connection: Connection? = nil) -> BookState? {
-        let targetDB = connection ?? readDB
+        let targetDB = connection ?? db
         let sql = """
         SELECT calibre_id, last_opened_date, total_read_percent, total_reading_time_seconds,
                last_spine_index, last_character_offset, last_scroll_offset, elo_score, elo_match_count
@@ -385,7 +376,7 @@ extension AmbrosiaMetaDB {
             """
             let bindings: [Binding?] = slice.map { Int64($0) as Binding? }
             do {
-                let rows = try readDB.prepare(query, bindings).map { $0 }
+                let rows = try db.prepare(query, bindings).map { $0 }
                 for row in rows {
                     if let state = makeBookState(from: row) {
                         result[state.calibreID] = state
@@ -693,27 +684,29 @@ extension AmbrosiaMetaDB {
 
     // MARK: - Reading Goals
 
-    public func currentReadingGoal() -> ReadingGoal? {
-        let now = Date().timeIntervalSince1970
-        let query = """
-        SELECT id, target_books_count, period_start, period_end
-        FROM reading_goals WHERE ? BETWEEN period_start AND period_end
-        ORDER BY period_end DESC LIMIT 1
-        """
-        if let row = (try? readDB.prepare(query, [now as Binding?]).map({ $0 }))?.first {
-            return makeReadingGoal(from: row)
+    public nonisolated func currentReadingGoal() async -> ReadingGoal? {
+        await reader.withConnection { readDB in
+            let now = Date().timeIntervalSince1970
+            let query = """
+            SELECT id, target_books_count, period_start, period_end
+            FROM reading_goals WHERE ? BETWEEN period_start AND period_end
+            ORDER BY period_end DESC LIMIT 1
+            """
+            if let row = (try? readDB.prepare(query, [now as Binding?]).map({ $0 }))?.first {
+                return Self.makeReadingGoal(from: row)
+            }
+            let latestQuery = """
+            SELECT id, target_books_count, period_start, period_end
+            FROM reading_goals ORDER BY period_end DESC LIMIT 1
+            """
+            if let row = (try? readDB.prepare(latestQuery).map({ $0 }))?.first {
+                return Self.makeReadingGoal(from: row)
+            }
+            return nil
         }
-        let latestQuery = """
-        SELECT id, target_books_count, period_start, period_end
-        FROM reading_goals ORDER BY period_end DESC LIMIT 1
-        """
-        if let row = (try? readDB.prepare(latestQuery).map({ $0 }))?.first {
-            return makeReadingGoal(from: row)
-        }
-        return nil
     }
 
-    func makeReadingGoal(from row: Statement.Element) -> ReadingGoal? {
+    static func makeReadingGoal(from row: Statement.Element) -> ReadingGoal? {
         guard let id = row[0] as? Int64,
               let target = row[1] as? Int64 else { return nil }
         let start = row[2] as? Double ?? 0.0

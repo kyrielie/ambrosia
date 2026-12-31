@@ -1,3 +1,4 @@
+import AmbrosiaShared
 import Foundation
 
 enum OPMLFeedBuilder {
@@ -9,7 +10,7 @@ enum OPMLFeedBuilder {
         feedExtension: String = "xml",
         querySuffix: String = ""
     ) -> String {
-        let now = ISO8601DateFormatter().string(from: Date())
+        let now = DateFormatters.iso8601String(from: Date())
 
         var outlines = collections.map { col in
             """

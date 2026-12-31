@@ -391,75 +391,13 @@ enum AO3EPUB3Normalizer {
             }
 
             // OCF Rule: mimetype MUST be entry #1, stored uncompressed
-            let mimetypeData = Data("application/epub+zip".utf8)
-            try destArchive.addEntry(
-                with: "mimetype",
-                type: .file,
-                uncompressedSize: Int64(mimetypeData.count),
-                compressionMethod: .none
-            ) { position, size in
-                mimetypeData.subdata(in: Int(position)..<(Int(position) + size))
-            }
-
-            // Entry 2: META-INF/container.xml
-            try destArchive.addEntry(
-                with: "META-INF/container.xml",
-                type: .file,
-                uncompressedSize: Int64(containerXMLData.count),
-                compressionMethod: .deflate
-            ) { position, size in
-                containerXMLData.subdata(in: Int(position)..<(Int(position) + size))
-            }
-
-            // Entry 3: EPUB/content.opf
-            try destArchive.addEntry(
-                with: "EPUB/content.opf",
-                type: .file,
-                uncompressedSize: Int64(opfData.count),
-                compressionMethod: .deflate
-            ) { position, size in
-                opfData.subdata(in: Int(position)..<(Int(position) + size))
-            }
-
-            // Entry 4: EPUB/toc.xhtml
-            try destArchive.addEntry(
-                with: "EPUB/toc.xhtml",
-                type: .file,
-                uncompressedSize: Int64(tocData.count),
-                compressionMethod: .deflate
-            ) { position, size in
-                tocData.subdata(in: Int(position)..<(Int(position) + size))
-            }
-
-            // Entry 5: EPUB/toc.ncx
-            try destArchive.addEntry(
-                with: "EPUB/toc.ncx",
-                type: .file,
-                uncompressedSize: Int64(ncxData.count),
-                compressionMethod: .deflate
-            ) { position, size in
-                ncxData.subdata(in: Int(position)..<(Int(position) + size))
-            }
-
-            // Entry 6: EPUB/css/stylesheet.css
-            try destArchive.addEntry(
-                with: "EPUB/css/stylesheet.css",
-                type: .file,
-                uncompressedSize: Int64(stylesheetData.count),
-                compressionMethod: .deflate
-            ) { position, size in
-                stylesheetData.subdata(in: Int(position)..<(Int(position) + size))
-            }
-
-            // Entry 7: EPUB/css/page_styles.css
-            try destArchive.addEntry(
-                with: "EPUB/css/page_styles.css",
-                type: .file,
-                uncompressedSize: Int64(pageStylesData.count),
-                compressionMethod: .deflate
-            ) { position, size in
-                pageStylesData.subdata(in: Int(position)..<(Int(position) + size))
-            }
+            try destArchive.writeEPUBMimetype()
+            try destArchive.addDataEntry(path: "META-INF/container.xml", data: containerXMLData)
+            try destArchive.addDataEntry(path: "EPUB/content.opf", data: opfData)
+            try destArchive.addDataEntry(path: "EPUB/toc.xhtml", data: tocData)
+            try destArchive.addDataEntry(path: "EPUB/toc.ncx", data: ncxData)
+            try destArchive.addDataEntry(path: "EPUB/css/stylesheet.css", data: stylesheetData)
+            try destArchive.addDataEntry(path: "EPUB/css/page_styles.css", data: pageStylesData)
 
             // Entry 8: EPUB/text/preface.xhtml or EPUB/text/imprint.xhtml
             if let prefaceData {

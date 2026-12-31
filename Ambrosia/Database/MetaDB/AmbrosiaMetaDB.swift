@@ -49,12 +49,13 @@ actor AmbrosiaMetaDB {
     }
     let libraryHash: String
     let databaseURL: URL
-    /// Write connection — holds the WAL writer lock during transactions.
+    private static let logger = Logger(subsystem: "com.kyrielie.ambrosia", category: "AmbrosiaMetaDB")
+
+    /// Write connection -- holds the WAL writer lock during transactions.
     let db: Connection
-    /// Read-only connection — under WAL mode SQLite allows concurrent reads
-    /// even while a write transaction is in progress, so collection/filter
-    /// queries are never queued behind AO3 extraction inserts.
-    let readDB: Connection
+    /// Dedicated read-only WAL actor so read-only queries execute concurrently
+    /// with write transactions on `AmbrosiaMetaDB`.
+    nonisolated let reader: AmbrosiaMetaDBReader
     let isoFormatter = ISO8601DateFormatter()
 
     // MARK: - Per-ID / per-key caches
@@ -86,7 +87,11 @@ actor AmbrosiaMetaDB {
     }
 
     func persistVisibilityInputsRevision() {
-        try? setLibraryState(LibraryStateKey.visibilityInputsRevision, String(visibilityInputsRevision))
+        do {
+            try setLibraryState(LibraryStateKey.visibilityInputsRevision, String(visibilityInputsRevision))
+        } catch {
+            Self.logger.error("Failed to persist visibilityInputsRevision: \(error.localizedDescription, privacy: .public)")
+        }
     }
     var lastSyncedTagCanonicalRevision: Int = 0
     var ao3DiagnosticsCache = LRUCache<Int, AO3ExtractionDiagnostic>(limit: 250)
@@ -127,17 +132,18 @@ actor AmbrosiaMetaDB {
         }
         #endif
         try Self.runMigrations(db: db)
-        _ = try? db.run("INSERT OR REPLACE INTO library_state (key, value) VALUES (?, ?)", ["library_path", libraryURL.path])
+        do {
+            try db.run("INSERT OR REPLACE INTO library_state (key, value) VALUES (?, ?)", ["library_path", libraryURL.path])
+        } catch {
+            Self.logger.error("Failed to record library_path in library_state: \(error.localizedDescription, privacy: .public)")
+        }
         if let savedRevision = try? db.scalar(
             "SELECT value FROM library_state WHERE key = ?",
             [LibraryStateKey.visibilityInputsRevision]
         ) as? String, let parsedRevision = Int(savedRevision) {
             self.visibilityInputsRevision = parsedRevision
         }
-        self.readDB = try Connection(writePath, readonly: true)
-        readDB.busyTimeout = 5.0
-        SQLiteRegexRegistration.register(on: readDB)
-        try? readDB.execute("PRAGMA mmap_size = 268435456")
+        self.reader = try AmbrosiaMetaDBReader(databasePath: writePath)
     }
 
     private static let baseDirectoryOverrideLock = OSAllocatedUnfairLock<URL?>(initialState: nil)
@@ -293,7 +299,7 @@ actor AmbrosiaMetaDB {
 
         // Collect distinct library tags and query the external seed database strictly read-only.
         var tagsByLower: [String: [String]] = [:]
-        let libTagsStmt = try readDB.prepare("SELECT DISTINCT tag_name FROM book_tags")
+        let libTagsStmt = try db.prepare("SELECT DISTINCT tag_name FROM book_tags")
         defer { libTagsStmt.reset() }
         while let row = try libTagsStmt.failableNext() {
             if let tagName = row[0] as? String {
@@ -373,7 +379,7 @@ actor AmbrosiaMetaDB {
     }
 
     func prepare(_ sql: String, _ bindings: [Binding?] = []) throws -> [[Binding?]] {
-        let stmt = try readDB.prepare(sql, bindings)
+        let stmt = try db.prepare(sql, bindings)
         defer { stmt.reset() }
         var rows: [[Binding?]] = []
         while let row = try stmt.failableNext() {
@@ -383,7 +389,7 @@ actor AmbrosiaMetaDB {
     }
 
     func scalar(_ sql: String, _ bindings: [Binding?] = []) throws -> Binding? {
-        try readDB.scalar(sql, bindings)
+        try db.scalar(sql, bindings)
     }
 
     // MARK: - library_state
@@ -531,7 +537,8 @@ actor AmbrosiaMetaDB {
             bookStateCache.trim(toFraction: 0.5)
         }
         _ = try? db.execute("PRAGMA shrink_memory;")
-        _ = try? readDB.execute("PRAGMA shrink_memory;")
+        let readerActor = self.reader
+        Task { await readerActor.shrinkMemory() }
     }
 }
 
@@ -563,5 +570,34 @@ extension Array where Element == Binding? {
     func binding(at index: Int) -> Binding? {
         guard indices.contains(index) else { return nil }
         return self[index]
+    }
+}
+
+// MARK: - Shared JSON Column Decoding
+
+extension AmbrosiaMetaDB {
+    nonisolated static func decodeJSON<T: Decodable>(
+        _ type: T.Type,
+        from value: Binding?,
+        decoder: JSONDecoder = JSONDecoder()
+    ) -> T? {
+        guard let string = value as? String,
+              let data = string.data(using: .utf8) else { return nil }
+        return try? decoder.decode(T.self, from: data)
+    }
+
+    nonisolated static func decodeStrings(
+        from value: Binding?,
+        decoder: JSONDecoder = JSONDecoder()
+    ) -> [String] {
+        decodeJSON([String].self, from: value, decoder: decoder) ?? []
+    }
+
+    nonisolated static func decodeStrings(
+        from string: String?,
+        decoder: JSONDecoder = JSONDecoder()
+    ) -> [String] {
+        guard let string, let data = string.data(using: .utf8) else { return [] }
+        return (try? decoder.decode([String].self, from: data)) ?? []
     }
 }

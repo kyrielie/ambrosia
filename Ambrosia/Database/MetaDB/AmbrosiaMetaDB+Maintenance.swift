@@ -1,6 +1,6 @@
 import CryptoKit
 import Foundation
-import SQLite
+@preconcurrency import SQLite
 
 extension AmbrosiaMetaDB {
     // MARK: - Error log
@@ -88,51 +88,55 @@ extension AmbrosiaMetaDB {
         let extractedAt: String
     }
 
-    func allAO3HealthSnapshots() -> [AO3HealthSnapshot] {
-        let sql = """
-            SELECT calibre_id, ao3_work_id, word_count, chapter_current, chapter_total,
-                   is_complete, published_date, updated_date, series_json, extracted_at
-            FROM ao3_metadata
-        """
-        guard let rows = try? readDB.prepare(sql).map({ $0 }) else { return [] }
-        let decoder = JSONDecoder()
-        var snapshots: [AO3HealthSnapshot] = []
-        for row in rows {
-            guard let cid = row.int(at: 0) else { continue }
-            let seriesJSON = row[8] as? String
-            let series: [AO3MetadataRecord.SeriesEntry]
-            if let rawJSON = seriesJSON, !rawJSON.isEmpty, rawJSON != "[]", let data = rawJSON.data(using: .utf8) {
-                series = (try? decoder.decode([AO3MetadataRecord.SeriesEntry].self, from: data)) ?? []
-            } else {
-                series = []
+    nonisolated func allAO3HealthSnapshots() async -> [AO3HealthSnapshot] {
+        await reader.withConnection { readDB in
+            let sql = """
+                SELECT calibre_id, ao3_work_id, word_count, chapter_current, chapter_total,
+                       is_complete, published_date, updated_date, series_json, extracted_at
+                FROM ao3_metadata
+            """
+            guard let rows = try? readDB.prepare(sql).map({ $0 }) else { return [] }
+            let decoder = JSONDecoder()
+            var snapshots: [AO3HealthSnapshot] = []
+            for row in rows {
+                guard let cid = row.int(at: 0) else { continue }
+                let seriesJSON = row[8] as? String
+                let series: [AO3MetadataRecord.SeriesEntry]
+                if let rawJSON = seriesJSON, !rawJSON.isEmpty, rawJSON != "[]", let data = rawJSON.data(using: .utf8) {
+                    series = (try? decoder.decode([AO3MetadataRecord.SeriesEntry].self, from: data)) ?? []
+                } else {
+                    series = []
+                }
+                let isComp: Bool? = row.int(at: 5).map { $0 != 0 }
+                snapshots.append(AO3HealthSnapshot(
+                    calibreID: cid,
+                    workID: row[1] as? String,
+                    wordCount: row.int(at: 2),
+                    chapterCurrent: row.int(at: 3),
+                    chapterTotal: row.int(at: 4),
+                    isComplete: isComp,
+                    publishedDate: row[6] as? String,
+                    updatedDate: row[7] as? String,
+                    series: series,
+                    extractedAt: (row[9] as? String) ?? ""
+                ))
             }
-            let isComp: Bool? = row.int(at: 5).map { $0 != 0 }
-            snapshots.append(AO3HealthSnapshot(
-                calibreID: cid,
-                workID: row[1] as? String,
-                wordCount: row.int(at: 2),
-                chapterCurrent: row.int(at: 3),
-                chapterTotal: row.int(at: 4),
-                isComplete: isComp,
-                publishedDate: row[6] as? String,
-                updatedDate: row[7] as? String,
-                series: series,
-                extractedAt: (row[9] as? String) ?? ""
-            ))
+            return snapshots
         }
-        return snapshots
     }
 
-    func allAnthologyCacheIDs() -> Set<Int> {
-        let sql = "SELECT DISTINCT calibre_id FROM series_cache WHERE is_anthology = 1"
-        guard let rows = try? readDB.prepare(sql).map({ $0 }) else { return [] }
-        var ids = Set<Int>()
-        for row in rows {
-            if let cid = row.int(at: 0) {
-                ids.insert(cid)
+    nonisolated func allAnthologyCacheIDs() async -> Set<Int> {
+        await reader.withConnection { readDB in
+            let sql = "SELECT DISTINCT calibre_id FROM series_cache WHERE is_anthology = 1"
+            guard let rows = try? readDB.prepare(sql).map({ $0 }) else { return [] }
+            var ids = Set<Int>()
+            for row in rows {
+                if let cid = row.int(at: 0) {
+                    ids.insert(cid)
+                }
             }
+            return ids
         }
-        return ids
     }
 
     func allSeriesCacheEntries() -> [SeriesCacheEntry] {
@@ -160,16 +164,18 @@ extension AmbrosiaMetaDB {
         }
     }
 
-    func effectiveCollectionBookIDs(collectionID: String) -> Set<Int> {
-        let sql = "SELECT calibre_id FROM effective_collection_members WHERE collection_id = ?"
-        guard let rows = try? readDB.prepare(sql, collectionID).map({ $0 }) else { return [] }
-        var ids = Set<Int>()
-        for row in rows {
-            if let cid = row.int(at: 0) {
-                ids.insert(cid)
+    nonisolated func effectiveCollectionBookIDs(collectionID: String) async -> Set<Int> {
+        await reader.withConnection { readDB in
+            let sql = "SELECT calibre_id FROM effective_collection_members WHERE collection_id = ?"
+            guard let rows = try? readDB.prepare(sql, collectionID).map({ $0 }) else { return [] }
+            var ids = Set<Int>()
+            for row in rows {
+                if let cid = row.int(at: 0) {
+                    ids.insert(cid)
+                }
             }
+            return ids
         }
-        return ids
     }
 
     func dismissMaintenanceItem(kind: String, targetKey: String) throws {
@@ -190,16 +196,18 @@ extension AmbrosiaMetaDB {
         )
     }
 
-    func dismissedMaintenanceKeys(kind: String) -> Set<String> {
-        let sql = "SELECT target_key FROM maintenance_dismissals WHERE kind = ?"
-        guard let rows = try? readDB.prepare(sql, kind).map({ $0 }) else { return [] }
-        var keys = Set<String>()
-        for row in rows {
-            if let key = row[0] as? String {
-                keys.insert(key)
+    nonisolated func dismissedMaintenanceKeys(kind: String) async -> Set<String> {
+        await reader.withConnection { readDB in
+            let sql = "SELECT target_key FROM maintenance_dismissals WHERE kind = ?"
+            guard let rows = try? readDB.prepare(sql, kind).map({ $0 }) else { return [] }
+            var keys = Set<String>()
+            for row in rows {
+                if let key = row[0] as? String {
+                    keys.insert(key)
+                }
             }
+            return keys
         }
-        return keys
     }
 
     // MARK: - Persisted Library Health Summary

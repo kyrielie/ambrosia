@@ -9,6 +9,9 @@ highlight/annotation capture inside the webview, see `annotations.md`.
 
 ## Reader
 
+### Reader Host Boundary (`ReaderHostContext`)
+The reader subsystem is separated internally into a pure EPUB/rendering core (`EPUBParser`, `EPUBMergedDocumentBuilder`, `EPUBDocumentSanitizer`, `PaginationJS`, `HighlightBridge`) and a host layer (`ReaderWindowController`, `ReaderViewController`, `ReaderAnnotationCoordinator`, `AnnotationPersistence`, `BookInfoViewController`). Host-layer types receive an explicit `ReaderHostContext` rather than reaching into `AppDelegate.shared`, enabling unit tests to construct reader coordinators with mock closures and an in-memory `AmbrosiaMetaDB`.
+
 ### Reader Application Routing
 `AppDelegate.openReaderWindow(book:)` and `openReaderWindow(target:)` inspect `ReaderPreferences.shared.preferredReader` (`PreferredReaderOption`):
 - `.inbuilt` (default): Uses `ReaderWindowController.open(...)`. Deduplicates one reader window per Calibre book ID, updates `BookState.lastOpenedDate` on open, and tracks `totalReadingTimeSeconds` on close.

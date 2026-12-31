@@ -404,71 +404,12 @@ enum AO3OmnibusBuilder {
             throw OmnibusError.buildFailed("Failed to create destination archive.")
         }
 
-        // Mimetype first, uncompressed
-        let mimetypeData = Data("application/epub+zip".utf8)
-        try destArchive.addEntry(
-            with: "mimetype",
-            type: .file,
-            uncompressedSize: Int64(mimetypeData.count),
-            compressionMethod: .none
-        ) { pos, size in
-            mimetypeData.subdata(in: Int(pos)..<(Int(pos) + size))
-        }
-
-        // Container XML
-        let containerData = Data(AO3EPUB3Builder.containerXML().utf8)
-        try destArchive.addEntry(
-            with: "META-INF/container.xml",
-            type: .file,
-            uncompressedSize: Int64(containerData.count),
-            compressionMethod: .deflate
-        ) { pos, size in
-            containerData.subdata(in: Int(pos)..<(Int(pos) + size))
-        }
-
-        // OPF
-        let opfData = Data(opfContent.utf8)
-        try destArchive.addEntry(
-            with: "EPUB/content.opf",
-            type: .file,
-            uncompressedSize: Int64(opfData.count),
-            compressionMethod: .deflate
-        ) { pos, size in
-            opfData.subdata(in: Int(pos)..<(Int(pos) + size))
-        }
-
-        // TOC
-        let tocData = Data(tocContent.utf8)
-        try destArchive.addEntry(
-            with: "EPUB/toc.xhtml",
-            type: .file,
-            uncompressedSize: Int64(tocData.count),
-            compressionMethod: .deflate
-        ) { pos, size in
-            tocData.subdata(in: Int(pos)..<(Int(pos) + size))
-        }
-
-        // NCX
-        let ncxData = Data(ncxContent.utf8)
-        try destArchive.addEntry(
-            with: "EPUB/toc.ncx",
-            type: .file,
-            uncompressedSize: Int64(ncxData.count),
-            compressionMethod: .deflate
-        ) { pos, size in
-            ncxData.subdata(in: Int(pos)..<(Int(pos) + size))
-        }
-
-        // Stylesheet
-        let styleData = Data(AO3EPUB3Builder.ao3Stylesheet().utf8)
-        try destArchive.addEntry(
-            with: "EPUB/css/stylesheet.css",
-            type: .file,
-            uncompressedSize: Int64(styleData.count),
-            compressionMethod: .deflate
-        ) { pos, size in
-            styleData.subdata(in: Int(pos)..<(Int(pos) + size))
-        }
+        try destArchive.writeEPUBMimetype()
+        try destArchive.addDataEntry(path: "META-INF/container.xml", data: Data(AO3EPUB3Builder.containerXML().utf8))
+        try destArchive.addDataEntry(path: "EPUB/content.opf", data: Data(opfContent.utf8))
+        try destArchive.addDataEntry(path: "EPUB/toc.xhtml", data: Data(tocContent.utf8))
+        try destArchive.addDataEntry(path: "EPUB/toc.ncx", data: Data(ncxContent.utf8))
+        try destArchive.addDataEntry(path: "EPUB/css/stylesheet.css", data: Data(AO3EPUB3Builder.ao3Stylesheet().utf8))
 
         // Page Styles
         let pageStylesData = Data(AO3EPUB3Builder.pageStylesCSS().utf8)

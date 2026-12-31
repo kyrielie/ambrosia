@@ -95,7 +95,7 @@ assumptions against current code. Plans are references, not current contracts.
 
 ## Structural boundaries
 
-Do not add new feature state or orchestration directly into existing >1200-line types (`LibrarySession`, `CalibreLibrary`, `LibraryDisplayController`, `LibraryWindowController`, `ReaderViewController`, `DataSettingsTab`, `WidgetSnapshot`, `WidgetSnapshotWriter`). Extract a dedicated collaborator type with explicit inputs or a pure stateless helper instead of adding `+Extension.swift` files that share mutable state. `.swiftlint.yml` enforces `file_length` and `type_body_length` at `warning: 1200` / `error: 1800` with explicit top-of-file disables only on grandfathered monoliths pending decomposition.
+Do not add new feature state or orchestration directly into large coordinator types (`LibrarySession`, `CalibreLibrary`, `LibraryDisplayController`, `LibraryWindowController`, `ReaderViewController`, `DataSettingsTab`, `WidgetSnapshot`, `WidgetSnapshotWriter`). Extract a dedicated collaborator type with explicit inputs or a pure stateless helper instead of adding `+Extension.swift` files that share mutable state. `.swiftlint.yml` enforces `file_length` and `type_body_length` at `warning: 1200` / `error: 1500` with zero `file_length`/`type_body_length` disables across production code.
 
 ## Local-only files
 

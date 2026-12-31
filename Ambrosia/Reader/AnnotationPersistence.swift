@@ -13,22 +13,26 @@ final class AnnotationPersistence {
     private let updateHandler: UpdateHandler
     private let deleteHandler: DeleteHandler
     private weak var metaDB: AmbrosiaMetaDB?
+    private let libraryPath: String?
 
     init(
         metaDB: AmbrosiaMetaDB?,
+        libraryPath: String? = nil,
         insertHandler: @escaping InsertHandler,
         updateHandler: @escaping UpdateHandler = { _, _, _ in },
         deleteHandler: @escaping DeleteHandler
     ) {
         self.metaDB = metaDB
+        self.libraryPath = libraryPath
         self.insertHandler = insertHandler
         self.updateHandler = updateHandler
         self.deleteHandler = deleteHandler
     }
 
-    convenience init(metaDB: AmbrosiaMetaDB?) {
+    convenience init(metaDB: AmbrosiaMetaDB?, libraryPath: String? = nil) {
         self.init(
             metaDB: metaDB,
+            libraryPath: libraryPath,
             insertHandler: { annotation, calibreID in
                 try await metaDB?.insertAnnotation(annotation, calibreID: calibreID)
             },
@@ -53,7 +57,7 @@ final class AnnotationPersistence {
             do {
                 try await insertHandler(annotation, calibreID)
                 onCommitted?()
-                if let path = AppDelegate.shared?.session.activePath, let metaDB {
+                if let path = libraryPath, let metaDB {
                     await AnnotationBackupManager.shared.scheduleDirtyBackup(
                         calibreID: calibreID,
                         libraryURL: URL(fileURLWithPath: path),
@@ -86,7 +90,7 @@ final class AnnotationPersistence {
             do {
                 try await updateHandler(id, update, calibreID)
                 onCommitted?()
-                if let path = AppDelegate.shared?.session.activePath, let metaDB {
+                if let path = libraryPath, let metaDB {
                     await AnnotationBackupManager.shared.scheduleDirtyBackup(
                         calibreID: calibreID,
                         libraryURL: URL(fileURLWithPath: path),
@@ -115,7 +119,7 @@ final class AnnotationPersistence {
         Task {
             do {
                 try await deleteHandler(id, calibreID)
-                if let path = AppDelegate.shared?.session.activePath, let metaDB {
+                if let path = libraryPath, let metaDB {
                     await AnnotationBackupManager.shared.scheduleDirtyBackup(
                         calibreID: calibreID,
                         libraryURL: URL(fileURLWithPath: path),

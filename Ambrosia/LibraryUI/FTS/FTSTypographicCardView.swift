@@ -27,40 +27,24 @@ struct FTSTypographicCardView: View {
     }
 
     var body: some View {
-        ResultCardContainer {
-            VStack(alignment: .leading, spacing: 10) {
-                WorkCardHeader(book: book, onOpenBook: onOpen) {
-                    if let result {
-                        matchCountBadge(count: result.totalOccurrences)
-                    } else if isLoadingSnippets {
-                        ProgressView()
-                            .controlSize(.small)
-                    }
-                }
-                WorkMetadataBadgeStrip(book: book, ao3Metadata: ao3Metadata)
-                snippetsSection
+        TypographicResultCardShell(
+            book: book,
+            ao3Metadata: ao3Metadata,
+            isReadLater: isReadLater,
+            onToggleReadLater: onToggleReadLater,
+            onOpenBook: onOpen,
+            onSelectInLibrary: onSelectInLibrary,
+            copyActionTitle: "Copy Passages",
+            onCopy: copyExcerpts
+        ) {
+            if let result {
+                matchCountBadge(count: result.totalOccurrences)
+            } else if isLoadingSnippets {
+                ProgressView()
+                    .controlSize(.small)
             }
-        }
-        .contentShape(Rectangle())
-        .onTapGesture(count: 2) {
-            onOpen()
-        }
-        .contextMenu {
-            if let onToggleReadLater {
-                Button(isReadLater ? "Remove from Read Later" : "Add to Read Later") {
-                    onToggleReadLater()
-                }
-            }
-            Button("Open in Reader") {
-                onOpen()
-            }
-            Button("Show in Library") {
-                onSelectInLibrary()
-            }
-            Divider()
-            Button("Copy Passages") {
-                copyExcerpts()
-            }
+        } content: {
+            snippetsSection
         }
     }
 

@@ -1,3 +1,4 @@
+import AmbrosiaShared
 import Foundation
 
 /// Builds plain-text and interactive HTML download manifests for missing series works.
@@ -5,7 +6,7 @@ enum SeriesGapManifestBuilder {
 
     /// Generates a plain-text manifest file compatible with `ao3downloader -f` and FanFicFare.
     static func generateTextManifest(report: SeriesGapReport) -> String {
-        let dateString = ISO8601DateFormatter().string(from: Date())
+        let dateString = DateFormatters.iso8601String(from: Date())
         let authors = report.authors.isEmpty ? "Unknown" : report.authors.joined(separator: ", ")
 
         var lines: [String] = []

@@ -9,10 +9,14 @@ extension CalibreLibrary {
         let normalizedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !normalizedTitle.isEmpty else { return [] }
         let sql = "SELECT id FROM books WHERE LOWER(TRIM(title)) = ? ORDER BY id ASC LIMIT 25"
-        guard let rows = try? db.prepare(sql, [normalizedTitle as Binding?]).map({ $0 }) else { return [] }
-        let candidateIDs = rows.compactMap { row -> Int? in
-            if let val = row[0] as? Int64 { return Int(val) }
-            return row[0] as? Int
+        guard let stmt = try? db.prepare(sql, [normalizedTitle as Binding?]) else { return [] }
+        var candidateIDs: [Int] = []
+        while let row = try? stmt.failableNext() {
+            if let val = row[0] as? Int64 {
+                candidateIDs.append(Int(val))
+            } else if let val = row[0] as? Int {
+                candidateIDs.append(val)
+            }
         }
         guard !candidateIDs.isEmpty else { return [] }
         let normalizedAuthors = Set(

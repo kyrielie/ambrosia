@@ -216,29 +216,19 @@ struct LibraryItemTable<Row: View>: NSViewRepresentable {
         private var heightCacheOrder: [HeightCacheKey] = []
         private var measuringHost: NSHostingView<MeasuringRowWrapper<Row>>?
         private var isSyncingSelection = false
-        nonisolated(unsafe) private var resizeObserver: NSObjectProtocol?
+        private let resizeObserverBag = AppKitObserverBag()
         private let resizeDebouncer = DebounceTimer(delay: 0.08)
 
         init(_ parent: LibraryItemTable) {
             self.parent = parent
         }
 
-        deinit {
-            if let resizeObserver {
-                NotificationCenter.default.removeObserver(resizeObserver)
-            }
-        }
-
         func startObservingResize(scrollView: NSScrollView) {
-            if let resizeObserver {
-                NotificationCenter.default.removeObserver(resizeObserver)
-                self.resizeObserver = nil
-            }
+            resizeObserverBag.removeAll()
             scrollView.contentView.postsFrameChangedNotifications = true
-            resizeObserver = NotificationCenter.default.addObserver(
+            resizeObserverBag.addObserver(
                 forName: NSView.frameDidChangeNotification,
-                object: scrollView.contentView,
-                queue: .main
+                object: scrollView.contentView
             ) { [weak self] _ in
                 MainActor.assumeIsolated {
                     self?.handleContainerResize()

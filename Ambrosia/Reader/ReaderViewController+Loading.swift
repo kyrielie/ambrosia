@@ -17,7 +17,7 @@ extension ReaderViewController {
     }
 
     func loadEPUB() async {
-        let sessionPath = await MainActor.run { AppDelegate.shared?.session.activePath }
+        let sessionPath = await MainActor.run { self.hostContext.libraryPath }
         guard let pathStr = sessionPath ?? LibraryRegistry.shared.activePath else {
             await MainActor.run { self.showError("No library open.") }; return
         }
@@ -29,7 +29,7 @@ extension ReaderViewController {
             let loaded = try await loadWorks(for: target, libraryRoot: libraryRoot, primaryAO3Record: record)
             guard !Task.isCancelled else { return }
             var fetchedStates: [Int: BookState] = [:]
-            if let metaDB = await MainActor.run(body: { AppDelegate.shared?.session.metaDB }) {
+            if let metaDB = await MainActor.run(body: { self.hostContext.metaDB }) {
                 fetchedStates = await metaDB.bookStates(for: loaded.workIDs)
             }
             guard !Task.isCancelled else { return }
@@ -110,16 +110,16 @@ extension ReaderViewController {
     }
 
     func fetchAO3Record() async -> AO3MetadataRecord? {
-        guard let metaDB = await MainActor.run(body: { AppDelegate.shared?.session.metaDB }) else { return nil }
+        guard let metaDB = await MainActor.run(body: { self.hostContext.metaDB }) else { return nil }
         let id = book.id
         let map = (try? await metaDB.ao3Metadata(for: [id])) ?? [:]
         return map[id]
     }
 
-    private static func resolveSeriesNavigation(for calibreID: Int) async -> [AO3SeriesNavigationEntry] {
+    private func resolveSeriesNavigation(for calibreID: Int) async -> [AO3SeriesNavigationEntry] {
         let (metaDB, library, duplicateLosers) = await MainActor.run { () -> (AmbrosiaMetaDB?, CalibreLibrary?, Set<Int>) in
-            guard let session = AppDelegate.shared?.session else { return (nil, nil, []) }
-            return (session.metaDB, session.library, session.cachedDuplicateLoserIDs)
+            let losers = self.hostContext.session?.cachedDuplicateLoserIDs ?? []
+            return (self.hostContext.metaDB, self.hostContext.library, losers)
         }
         guard let metaDB, let library else { return [] }
         guard let ownEntries = try? await metaDB.seriesEntries(for: [calibreID]),
@@ -144,7 +144,7 @@ extension ReaderViewController {
         if let direct = book.epubURL(libraryRoot: libraryRoot) {
             return direct
         }
-        let library = await MainActor.run { AppDelegate.shared?.session.library }
+        let library = await MainActor.run { self.hostContext.library }
         return await library?.epubURL(calibreID: book.id)
     }
 
@@ -162,14 +162,14 @@ extension ReaderViewController {
             var parser = EPUBParser(epubURL: epubURL)
             try parser.parse()
             parser.ao3Record = primaryAO3Record
-            parser.seriesNavigation = await Self.resolveSeriesNavigation(for: book.id)
+            parser.seriesNavigation = await resolveSeriesNavigation(for: book.id)
             let imgBase = try EPUBParser.extractImages(from: epubURL, calibreID: book.id)
             return LoadedWorks(parsers: [parser], imageBaseURLs: [imgBase], ao3Records: [primaryAO3Record], workIDs: [book.id])
 
         case .series(let series):
             // Batch-fetch ao3 records for all works so each gets its own endmatter.
             let allIDs = series.works.map(\.id)
-            let metaDB = await MainActor.run { AppDelegate.shared?.session.metaDB }
+            let metaDB = await MainActor.run { self.hostContext.metaDB }
             let recordMap = (try? await metaDB?.ao3Metadata(for: allIDs)) ?? [:]
 
             struct LoadedSeriesWork: Sendable {

@@ -27,39 +27,25 @@ struct PassageTypographicCardView: View {
     }
 
     var body: some View {
-        ResultCardContainer {
-            VStack(alignment: .leading, spacing: 10) {
-                WorkCardHeader(book: book, onOpenBook: onOpenBook) {
-                    similarityBadge(percentage: passage.similarityPercentage)
-                }
-                WorkMetadataBadgeStrip(book: book, ao3Metadata: ao3Metadata)
+        TypographicResultCardShell(
+            book: book,
+            ao3Metadata: ao3Metadata,
+            isReadLater: isReadLater,
+            onToggleReadLater: onToggleReadLater,
+            onOpenBook: onOpenBook,
+            onDoubleTap: { onJumpToPassage(passage) },
+            onSelectInLibrary: onSelectInLibrary,
+            primaryActionTitle: "Jump to Scene",
+            onPrimaryAction: { onJumpToPassage(passage) },
+            copyActionTitle: "Copy Scene Excerpt",
+            onCopy: copySceneExcerpt,
+            badge: {
+                similarityBadge(percentage: passage.similarityPercentage)
+            },
+            content: {
                 passageSnippetSection
             }
-        }
-        .contentShape(Rectangle())
-        .onTapGesture(count: 2) {
-            onJumpToPassage(passage)
-        }
-        .contextMenu {
-            if let onToggleReadLater {
-                Button(isReadLater ? "Remove from Read Later" : "Add to Read Later") {
-                    onToggleReadLater()
-                }
-            }
-            Button("Jump to Scene") {
-                onJumpToPassage(passage)
-            }
-            Button("Open in Reader") {
-                onOpenBook()
-            }
-            Button("Show in Library") {
-                onSelectInLibrary()
-            }
-            Divider()
-            Button("Copy Scene Excerpt") {
-                copySceneExcerpt()
-            }
-        }
+        )
     }
 
     // MARK: - Similarity Badge

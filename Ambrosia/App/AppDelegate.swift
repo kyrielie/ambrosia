@@ -545,6 +545,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             // deduplication (keyed by book.id) and window lifecycle.
             ReaderWindowController.open(
                 book: book,
+                hostContext: ReaderHostContext.live(from: self),
                 jumpToSnippet: jumpToSnippet,
                 jumpToPassage: jumpToPassage,
                 jumpToAnnotation: jumpToAnnotation,
@@ -598,7 +599,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
             switch ReaderPreferences.shared.preferredReader {
             case .inbuilt:
-                ReaderWindowController.open(target: target)
+                ReaderWindowController.open(target: target, hostContext: ReaderHostContext.live(from: self))
             case .systemDefault:
                 if let first = epubURLs.first {
                     NSWorkspace.shared.open(first)
@@ -960,5 +961,34 @@ final class ReaderMenuController: NSObject {
             NotificationCenter.default.removeObserver(observer)
         }
         observers.removeAll()
+    }
+}
+
+extension ReaderHostContext {
+    @MainActor
+    static func live(from appDelegate: AppDelegate?, session overrideSession: LibrarySession? = nil) -> ReaderHostContext {
+        let session = overrideSession ?? appDelegate?.session
+        return ReaderHostContext(
+            session: session,
+            metaDB: session?.metaDB,
+            library: session?.library,
+            collectionStore: session?.collectionStore,
+            libraryRootURL: session?.activeURL,
+            updateReaderMenuState: { [weak appDelegate] in
+                appDelegate?.updateReaderMenuState()
+            },
+            routeAO3Link: { [weak appDelegate] url, currentCalibreID, onOpenLocalBook in
+                guard let appDelegate else { return }
+                await DeepLinkRouter.routeAO3Link(
+                    url,
+                    currentCalibreID: currentCalibreID,
+                    appDelegate: appDelegate,
+                    onOpenLocalBook: onOpenLocalBook
+                )
+            },
+            openBookWindow: { [weak appDelegate] book in
+                appDelegate?.openReaderWindow(book: book)
+            }
+        )
     }
 }

@@ -199,7 +199,7 @@ extension ReaderViewController {
         onAnnotationsChanged?(annotations)
         refreshSidebarIfVisible()
         Task {
-            guard let metaDB = AppDelegate.shared?.session.metaDB else { return }
+            guard let metaDB = hostContext.metaDB else { return }
             for entry in reanchoredUpdates {
                 do {
                     try await metaDB.reanchorAnnotation(
@@ -497,7 +497,7 @@ extension ReaderViewController {
     func ensureBookState() {
         let workIDs = target.workIDs
         Task {
-            if let metaDB = await MainActor.run(body: { AppDelegate.shared?.session.metaDB }) {
+            if let metaDB = await MainActor.run(body: { self.hostContext.metaDB }) {
                 let fetched = await metaDB.bookStates(for: workIDs)
                 await MainActor.run {
                     for (cid, st) in fetched where self.bookStates[cid] == nil {
@@ -568,7 +568,7 @@ extension ReaderViewController {
         guard !statesToSave.isEmpty else { return }
         let flushTaskID = UUID()
         let flushTask = Task { [weak self] in
-            if let metaDB = await MainActor.run(body: { AppDelegate.shared?.session.metaDB }) {
+            if let metaDB = await MainActor.run(body: { self?.hostContext.metaDB }) {
                 for state in statesToSave {
                     do {
                         try await metaDB.updateReadingPosition(
@@ -610,7 +610,7 @@ extension ReaderViewController {
         let idsToSave = dirtyWorkIDs
         dirtyWorkIDs.removeAll()
         let statesToSave = idsToSave.compactMap { bookStates[$0] }
-        let metaDB = AppDelegate.shared?.session.metaDB
+        let metaDB = hostContext.metaDB
         if let metaDB {
             for state in statesToSave {
                 do {
@@ -658,7 +658,7 @@ extension ReaderViewController {
         let percentStart = bookState.map { min(max($0.totalReadPercent, 0), 1) }
         Task {
             do {
-                guard let metaDB = await MainActor.run(body: { AppDelegate.shared?.session.metaDB }) else { return }
+                guard let metaDB = await MainActor.run(body: { self.hostContext.metaDB }) else { return }
                 try await metaDB.closeZombieReadingSessions(calibreID: calibreID)
                 let id = try await metaDB.startReadingSession(calibreID: calibreID, percentStart: percentStart)
                 let adopted = await MainActor.run { [weak self] () -> Bool in
@@ -692,7 +692,7 @@ extension ReaderViewController {
         readingHistorySessionID = nil
         readingHistoryCalibreID = newCalibreID
         Task {
-            guard let metaDB = await MainActor.run(body: { AppDelegate.shared?.session.metaDB }) else { return }
+            guard let metaDB = await MainActor.run(body: { self.hostContext.metaDB }) else { return }
             if let oldSessionID, let oldCalibreID {
                 try? await metaDB.updateReadingSession(
                     id: oldSessionID,
@@ -724,8 +724,8 @@ extension ReaderViewController {
             do {
                 let dependencies = await MainActor.run {
                     (
-                        metaDB: AppDelegate.shared?.session.metaDB,
-                        collectionStore: AppDelegate.shared?.session.collectionStore
+                        metaDB: self.hostContext.metaDB,
+                        collectionStore: self.hostContext.collectionStore
                     )
                 }
                 guard let metaDB = dependencies.metaDB else { return }
@@ -756,7 +756,7 @@ extension ReaderViewController {
                 }
                 if collectionChanged {
                     await MainActor.run {
-                        AppDelegate.shared?.session.bumpCollectionVersion()
+                        self.hostContext.session?.bumpCollectionVersion()
                     }
                 }
             } catch {

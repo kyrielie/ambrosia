@@ -1,28 +1,32 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import Foundation
-import SQLite
+@preconcurrency import SQLite
 
 extension AmbrosiaMetaDB {
 
-    func allVisibilityRules() -> [VisibilityRule] {
-        let sql = """
-            SELECT id, rule_type, field, value, match_mode, created_at, enabled
-            FROM visibility_rules
-            ORDER BY rule_type ASC, created_at DESC, id DESC
-            """
-        guard let rows = try? readDB.prepare(sql) else { return [] }
-        return rows.compactMap(Self.decodeVisibilityRule(from:))
+    nonisolated func allVisibilityRules() async -> [VisibilityRule] {
+        await reader.withConnection { readDB in
+            let sql = """
+                SELECT id, rule_type, field, value, match_mode, created_at, enabled
+                FROM visibility_rules
+                ORDER BY rule_type ASC, created_at DESC, id DESC
+                """
+            guard let rows = try? readDB.prepare(sql) else { return [] }
+            return rows.compactMap(Self.decodeVisibilityRule(from:))
+        }
     }
 
-    func allEnabledVisibilityRules() -> [VisibilityRule] {
-        let sql = """
-            SELECT id, rule_type, field, value, match_mode, created_at, enabled
-            FROM visibility_rules
-            WHERE enabled = 1
-            ORDER BY rule_type ASC, created_at DESC, id DESC
-            """
-        guard let rows = try? readDB.prepare(sql) else { return [] }
-        return rows.compactMap(Self.decodeVisibilityRule(from:))
+    nonisolated func allEnabledVisibilityRules() async -> [VisibilityRule] {
+        await reader.withConnection { readDB in
+            let sql = """
+                SELECT id, rule_type, field, value, match_mode, created_at, enabled
+                FROM visibility_rules
+                WHERE enabled = 1
+                ORDER BY rule_type ASC, created_at DESC, id DESC
+                """
+            guard let rows = try? readDB.prepare(sql) else { return [] }
+            return rows.compactMap(Self.decodeVisibilityRule(from:))
+        }
     }
 
     @discardableResult

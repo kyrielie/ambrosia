@@ -1,6 +1,6 @@
 import CryptoKit
 import Foundation
-import SQLite
+@preconcurrency import SQLite
 
 extension AmbrosiaMetaDB {
 
@@ -272,7 +272,7 @@ extension AmbrosiaMetaDB {
     // MARK: - Activity feed queries
 
     /// Returns up to `limit` annotations across all books, newest first.
-    /// Uses readDB (read-only connection) — no contention with write actor.
+    /// Runs on AmbrosiaMetaDB via prepared read statement.
     func recentAnnotations(limit: Int = 250) throws -> [(annotation: Annotation, calibreID: Int)] {
         let iso = isoFormatter
         let rows = try prepare(
@@ -291,7 +291,7 @@ extension AmbrosiaMetaDB {
     /// `recentAnnotations(limit:)` (used for the bounded Activity Feed
     /// stream), this has no LIMIT — it exists for exhaustive export
     /// (`AnnotationExportManager`), where a partial list would silently
-    /// drop rows. Uses readDB (read-only connection) — no contention with
+    /// drop rows. Runs on AmbrosiaMetaDB via prepared read statement.
     /// the write actor. Same decode logic as `recentAnnotations`.
     func allAnnotations() throws -> [(annotation: Annotation, calibreID: Int)] {
         let iso = isoFormatter
@@ -438,12 +438,14 @@ extension AmbrosiaMetaDB {
         }
     }
 
-    func annotationCount(for calibreID: Int) -> Int {
-        let count = try? readDB.scalar(
-            "SELECT COUNT(*) FROM annotations WHERE calibre_id = ?",
-            calibreID
-        ) as? Int64
-        return Int(count ?? 0)
+    nonisolated func annotationCount(for calibreID: Int) async -> Int {
+        await reader.withConnection { readDB in
+            let count = try? readDB.scalar(
+                "SELECT COUNT(*) FROM annotations WHERE calibre_id = ?",
+                calibreID
+            ) as? Int64
+            return Int(count ?? 0)
+        }
     }
 
     /// Removes cached AO3 extraction rows for a work whose EPUB was updated in place

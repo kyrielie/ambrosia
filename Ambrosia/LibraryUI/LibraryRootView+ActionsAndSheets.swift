@@ -8,35 +8,23 @@ extension LibraryRootView {
     // MARK: - Row Actions & Mutations
 
     func removeFromCollection(named collectionName: String, calibreIDs: [Int]) {
-        CollectionAssignment.removeFromCollection(
-            named: collectionName, calibreIDs: calibreIDs, session: session
-        ) {
-            await displayController.refreshVisibilitySnapshots(resetPage: false)
-        }
+        displayController.removeFromCollection(named: collectionName, calibreIDs: calibreIDs)
     }
 
     func toggleLike(for book: CalibreBook) {
-        CollectionAssignment.toggleLiked(calibreIDs: [book.id], session: session) {
-            await displayController.refreshVisibilitySnapshots(resetPage: false)
-        }
+        displayController.toggleLiked(calibreIDs: [book.id])
     }
 
     func toggleLike(for series: SeriesGroup) {
-        CollectionAssignment.toggleLiked(series: series, session: session) {
-            await displayController.refreshVisibilitySnapshots(resetPage: false)
-        }
+        displayController.toggleLiked(series: series)
     }
 
     func toggleReadLater(for book: CalibreBook) {
-        CollectionAssignment.toggleReadLater(calibreIDs: [book.id], session: session) {
-            await displayController.refreshVisibilitySnapshots(resetPage: false)
-        }
+        displayController.toggleReadLater(calibreIDs: [book.id])
     }
 
     func toggleReadLater(for series: SeriesGroup) {
-        CollectionAssignment.toggleReadLater(series: series, session: session) {
-            await displayController.refreshVisibilitySnapshots(resetPage: false)
-        }
+        displayController.toggleReadLater(series: series)
     }
 
     func open(_ books: [CalibreBook]) {
@@ -46,15 +34,7 @@ extension LibraryRootView {
     }
 
     func addToReadLater(_ books: [CalibreBook]) {
-        let ids = books.map(\.id)
-        guard !ids.isEmpty else { return }
-        CollectionAssignment.toggleReadLater(
-            calibreIDs: ids,
-            session: session,
-            desiredState: true
-        ) {
-            await displayController.refreshVisibilitySnapshots(resetPage: false)
-        }
+        displayController.toggleReadLater(calibreIDs: books.map(\.id), desiredState: true)
     }
 
     func skip(_ books: [CalibreBook]) {
@@ -95,15 +75,11 @@ extension LibraryRootView {
     }
 
     func markRead(_ books: [CalibreBook]) {
-        CollectionAssignment.markRead(calibreIDs: books.map(\.id), session: session) {
-            displayController.refreshBookStates()
-        }
+        displayController.markRead(calibreIDs: books.map(\.id))
     }
 
     func resetProgress(_ books: [CalibreBook]) {
-        CollectionAssignment.resetProgress(calibreIDs: books.map(\.id), session: session) {
-            displayController.refreshBookStates()
-        }
+        displayController.resetProgress(calibreIDs: books.map(\.id))
     }
 
     // MARK: - Footer & Pagination

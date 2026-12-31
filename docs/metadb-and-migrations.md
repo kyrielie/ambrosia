@@ -26,7 +26,7 @@ see `swiftdata-store.md`.
 
 ### Lock Contention & Busy Timeout
 
-`AmbrosiaMetaDB` configures `db.busyTimeout = 5.0` and `readDB.busyTimeout = 5.0` (as well as WAL journal mode). This gives writers and concurrent readers up to 5 seconds to wait for transient SQLite locks to clear, preventing immediate `SQLITE_BUSY` (code 5) runtime exceptions under concurrent reader progress updates and background extraction passes. Calibre library connections also configure `connection.busyTimeout = 5.0` and execute `PRAGMA busy_timeout = 5000`.
+`AmbrosiaMetaDB` owns the writable SQLite connection (`db.busyTimeout = 5.0`, WAL mode) and delegates pure read-only queries to a separate `AmbrosiaMetaDBReader` actor (`readDB.busyTimeout = 5.0`, `readonly: true`, 256 MB `mmap_size`). Because `AmbrosiaMetaDB.reader` is `nonisolated`, pure WAL reads execute off the writer actor without serializing behind active write transactions. Calibre library connections also configure `connection.busyTimeout = 5.0` and execute `PRAGMA busy_timeout = 5000`.
 
 ### Legacy SwiftData Migration (Retired)
 

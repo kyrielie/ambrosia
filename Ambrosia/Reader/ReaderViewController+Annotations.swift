@@ -411,7 +411,7 @@ extension ReaderViewController {
         let workIDs = spineMap.workIDs.isEmpty ? [book.id] : spineMap.workIDs
         annotationCoordinator.restoreAll(
             workIDs: workIDs,
-            metaDB: AppDelegate.shared?.session.metaDB
+            metaDB: hostContext.metaDB
         ) { [weak self] merged, _ in
             guard let self else { return }
             self.onAnnotationsChanged?(merged)

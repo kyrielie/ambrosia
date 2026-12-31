@@ -18,6 +18,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
 
     private let target: ReadingTarget
     private let book: CalibreBook
+    private let hostContext: ReaderHostContext
     /// Recorded when the window loads; diffed on close to accumulate reading time.
     private var sessionStartDate: Date = Date()
     private var didApplyInitialWindowSize = false
@@ -53,7 +54,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
             await wc.readerViewController?.flushPositionAndWait()
             let elapsed = Date().timeIntervalSince(wc.sessionStartDate)
             wc.sessionStartDate = Date()
-            if elapsed > 1, let metaDB = AppDelegate.shared?.session.metaDB {
+            if elapsed > 1, let metaDB = wc.hostContext.metaDB {
                 let calibreID = wc.readerViewController?.activeCalibreID ?? wc.book.id
                 try? await metaDB.addReadingTime(calibreID: calibreID, seconds: elapsed)
             }
@@ -91,6 +92,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
     @MainActor
     static func open(
         book: CalibreBook,
+        hostContext: ReaderHostContext = .detached,
         jumpToSnippet: FTSOccurrenceSnippet? = nil,
         jumpToPassage: SemanticPassageMatch? = nil,
         jumpToAnnotation: Annotation? = nil,
@@ -99,6 +101,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
     ) {
         open(
             target: .singleBook(book),
+            hostContext: hostContext,
             jumpToSnippet: jumpToSnippet,
             jumpToPassage: jumpToPassage,
             jumpToAnnotation: jumpToAnnotation,
@@ -110,6 +113,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
     @MainActor
     static func open(
         target: ReadingTarget,
+        hostContext: ReaderHostContext = .detached,
         jumpToSnippet: FTSOccurrenceSnippet? = nil,
         jumpToPassage: SemanticPassageMatch? = nil,
         jumpToAnnotation: Annotation? = nil,
@@ -135,6 +139,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
         }
         let wc = ReaderWindowController(
             target: target,
+            hostContext: hostContext,
             initialJumpSnippet: jumpToSnippet,
             initialJumpPassage: jumpToPassage,
             initialJumpAnnotation: jumpToAnnotation,
@@ -147,6 +152,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
 
     private init(
         target: ReadingTarget,
+        hostContext: ReaderHostContext = .detached,
         initialJumpSnippet: FTSOccurrenceSnippet? = nil,
         initialJumpPassage: SemanticPassageMatch? = nil,
         initialJumpAnnotation: Annotation? = nil,
@@ -155,6 +161,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
     ) {
         self.target = target
         self.book   = target.primaryBook
+        self.hostContext = hostContext
 
         // Create window with a placeholder size; actual size is set once the
         // window is actually shown (see the showWindow(_:) override below),
@@ -174,6 +181,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
 
         let vc = ReaderViewController(
             target: target,
+            hostContext: hostContext,
             initialJumpSnippet: initialJumpSnippet,
             initialJumpPassage: initialJumpPassage,
             initialJumpAnnotation: initialJumpAnnotation,
@@ -187,7 +195,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
 
         vc.onReadingProgressChanged = { [weak self] in
             self?.updateNavigationToolbarState()
-            AppDelegate.shared?.updateReaderMenuState()
+            self?.hostContext.updateReaderMenuState()
         }
 
         scheduleSessionObservation()
@@ -225,8 +233,9 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
 
         // Update lastOpenedDate in BookState
         let calibreID = book.id
+        let capturedMetaDB = hostContext.metaDB
         Task {
-            if let metaDB = AppDelegate.shared?.session.metaDB {
+            if let metaDB = capturedMetaDB {
                 try? await metaDB.markBookOpened(calibreID: calibreID)
                 let states = await metaDB.bookStates(for: [calibreID])
                 let pct = states[calibreID]?.totalReadPercent ?? 0.0
@@ -366,8 +375,9 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
         Self.openWindows.removeValue(forKey: target.windowKey)
         appearancePopover?.performClose(nil)
         appearancePopover = nil
+        let updateMenu = hostContext.updateReaderMenuState
         Task { @MainActor in
-            AppDelegate.shared?.updateReaderMenuState()
+            updateMenu()
         }
 
         let currentPct = readerViewController?.bookState?.totalReadPercent ?? 0.0
@@ -382,8 +392,9 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
 
         // Accumulate reading session time into BookState.totalReadingTimeSeconds
         let elapsed   = Date().timeIntervalSince(sessionStartDate)
+        let capturedMetaDB = hostContext.metaDB
         Task {
-            if let metaDB = AppDelegate.shared?.session.metaDB {
+            if let metaDB = capturedMetaDB {
                 try? await metaDB.addReadingTime(calibreID: activeID, seconds: elapsed)
             }
         }
@@ -614,11 +625,11 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
 
     @objc private func likeClicked() {
         if case .series(let series) = target,
-           let session = AppDelegate.shared?.session {
+           let session = hostContext.session {
             CollectionAssignment.toggleLiked(series: series, session: session) {
                 await session.refreshCollectionSnapshots()
             }
-            AppDelegate.shared?.updateReaderMenuState()
+            hostContext.updateReaderMenuState()
         } else {
             readerViewController?.toggleLikeCurrentWork(nil)
         }
@@ -627,11 +638,11 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
 
     @objc private func readLaterClicked() {
         if case .series(let series) = target,
-           let session = AppDelegate.shared?.session {
+           let session = hostContext.session {
             CollectionAssignment.toggleReadLater(series: series, session: session) {
                 await session.refreshCollectionSnapshots()
             }
-            AppDelegate.shared?.updateReaderMenuState()
+            hostContext.updateReaderMenuState()
         } else {
             readerViewController?.toggleReadLaterCurrentWork(nil)
         }
@@ -652,7 +663,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
         BookInfoPresenter.present(
             book: currentBook,
             ao3Record: readerViewController?.activeAO3Metadata,
-            session: AppDelegate.shared?.session,
+            session: hostContext.session,
             in: window
         )
     }
@@ -722,7 +733,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
         updateNavigationToolbarState()
         guard let readerVC = readerViewController else { return }
 
-        guard let session = AppDelegate.shared?.session else { return }
+        guard let session = hostContext.session else { return }
         let calibreID = readerVC.activeCalibreID
         let likedColor = ThemePaletteStore.shared.nsLikedColor
         let readLaterColor = ThemePaletteStore.shared.nsReadLaterColor
@@ -807,11 +818,12 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
     }
 
     private func scheduleSessionObservation() {
+        guard let session = hostContext.session else { return }
         withObservationTracking {
-            _ = AppDelegate.shared?.session.effectiveLikedIDs
-            _ = AppDelegate.shared?.session.effectiveReadLaterIDs
-            _ = AppDelegate.shared?.session.likedSeriesFlags
-            _ = AppDelegate.shared?.session.readLaterSeriesFlags
+            _ = session.effectiveLikedIDs
+            _ = session.effectiveReadLaterIDs
+            _ = session.likedSeriesFlags
+            _ = session.readLaterSeriesFlags
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 self?.updateToolbarState()

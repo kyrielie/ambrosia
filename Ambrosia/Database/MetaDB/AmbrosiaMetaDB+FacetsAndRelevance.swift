@@ -1,6 +1,6 @@
 import CryptoKit
 import Foundation
-import SQLite
+@preconcurrency import SQLite
 
 extension AmbrosiaMetaDB {
     // MARK: - AO3-style filter popup facet querying
@@ -25,7 +25,7 @@ extension AmbrosiaMetaDB {
             LIMIT ?
             """
         let bindings: [Binding?] = [SQLIDList.binding(ids), limit as Binding?]
-        guard let rows = try? readDB.prepare(sql, bindings).map({ $0 }) else { return [] }
+        guard let rows = try? db.prepare(sql, bindings).map({ $0 }) else { return [] }
         return rows.compactMap { row in
             guard let name = row[0] as? String else { return nil }
             let count = (row[1] as? Int64).map(Int.init) ?? (row[1] as? Int) ?? 0
@@ -52,7 +52,7 @@ extension AmbrosiaMetaDB {
             ORDER BY cnt DESC, je.value COLLATE NOCASE ASC
             LIMIT ?
             """
-        guard let rows = try? readDB.prepare(sql, [limit as Binding?]).map({ $0 }) else { return [] }
+        guard let rows = try? db.prepare(sql, [limit as Binding?]).map({ $0 }) else { return [] }
         return rows.compactMap { row in
             guard let name = row[0] as? String else { return nil }
             let count = (row[1] as? Int64).map(Int.init) ?? (row[1] as? Int) ?? 0
@@ -72,7 +72,7 @@ extension AmbrosiaMetaDB {
             ORDER BY cnt DESC, rating COLLATE NOCASE ASC
             """
         let bindings: [Binding?] = [SQLIDList.binding(ids)]
-        guard let rows = try? readDB.prepare(sql, bindings).map({ $0 }) else { return [] }
+        guard let rows = try? db.prepare(sql, bindings).map({ $0 }) else { return [] }
         return rows.compactMap { row in
             guard let name = row[0] as? String else { return nil }
             let count = (row[1] as? Int64).map(Int.init) ?? (row[1] as? Int) ?? 0
@@ -91,7 +91,7 @@ extension AmbrosiaMetaDB {
             GROUP BY rating
             ORDER BY cnt DESC, rating COLLATE NOCASE ASC
             """
-        guard let rows = try? readDB.prepare(sql).map({ $0 }) else { return [] }
+        guard let rows = try? db.prepare(sql).map({ $0 }) else { return [] }
         return rows.compactMap { row in
             guard let name = row[0] as? String else { return nil }
             let count = (row[1] as? Int64).map(Int.init) ?? (row[1] as? Int) ?? 0
@@ -126,7 +126,7 @@ extension AmbrosiaMetaDB {
             LIMIT ?
             """
         let bindings: [Binding?] = [SQLIDList.binding(ids), tagType as Binding?, limit as Binding?]
-        guard let rows = try? readDB.prepare(sql, bindings).map({ $0 }) else {
+        guard let rows = try? db.prepare(sql, bindings).map({ $0 }) else {
             return topFacets(for: field, scopedTo: ids, limit: limit)
         }
         return rows.compactMap { row in
@@ -157,7 +157,7 @@ extension AmbrosiaMetaDB {
             LIMIT ?
             """
         let bindings: [Binding?] = [tagType as Binding?, limit as Binding?]
-        guard let rows = try? readDB.prepare(sql, bindings).map({ $0 }) else {
+        guard let rows = try? db.prepare(sql, bindings).map({ $0 }) else {
             return topFacetsUnconstrained(for: field, limit: limit)
         }
         return rows.compactMap { row in
@@ -243,7 +243,7 @@ extension AmbrosiaMetaDB {
         do {
             var result: [Int: TagPosition] = [:]
             result.reserveCapacity(bookIDs.count)
-            for row in try readDB.prepare(fullSQL, allBindings).map({ $0 }) {
+            for row in try db.prepare(fullSQL, allBindings).map({ $0 }) {
                 guard let bookID = (row[0] as? Int64).map(Int.init),
                       let encoded = (row[1] as? Int64).map(Int.init) else { continue }
                 let roleRank = encoded / 1_000_000
@@ -277,7 +277,7 @@ extension AmbrosiaMetaDB {
         let sql = "SELECT tag_name FROM book_tags WHERE tag_type = ? GROUP BY tag_name"
         var l0: [String: Set<String>] = [:]
         var l1: [String: Set<String>] = [:]
-        if let rows = try? readDB.prepare(sql, [role.dbTagType as Binding?]).map({ $0 }) {
+        if let rows = try? db.prepare(sql, [role.dbTagType as Binding?]).map({ $0 }) {
             for row in rows {
                 guard let name = row[0] as? String, !name.isEmpty else { continue }
                 let k0 = name.lowercased()
@@ -321,7 +321,7 @@ extension AmbrosiaMetaDB {
             SELECT DISTINCT calibre_id FROM book_tags
             WHERE tag_type = ? AND tag_name IN (SELECT value FROM json_each(?))
             """
-        guard let candidateRows = try? readDB.prepare(candidateSQL, [role.dbTagType as Binding?, namesJSON as Binding?]).map({ $0 }) else {
+        guard let candidateRows = try? db.prepare(candidateSQL, [role.dbTagType as Binding?, namesJSON as Binding?]).map({ $0 }) else {
             return []
         }
         var candidateIDs: [Int] = []
@@ -340,7 +340,7 @@ extension AmbrosiaMetaDB {
               AND je.key < ?
             """
         let bindings: [Binding?] = [SQLIDList.binding(candidateIDs), limit as Binding?]
-        guard let posRows = try? readDB.prepare(positionSQL, bindings).map({ $0 }) else {
+        guard let posRows = try? db.prepare(positionSQL, bindings).map({ $0 }) else {
             return []
         }
 
@@ -367,7 +367,7 @@ extension AmbrosiaMetaDB {
             SELECT calibre_id FROM ao3_metadata
             WHERE (CASE WHEN json_valid(\(role.jsonColumn)) THEN json_array_length(\(role.jsonColumn)) ELSE 0 END) > 0
             """
-        guard let rows = try? readDB.prepare(sql).map({ $0 }) else { return [] }
+        guard let rows = try? db.prepare(sql).map({ $0 }) else { return [] }
         var ids = Set<Int>()
         for row in rows {
             if let id = (row[0] as? Int64).map(Int.init) {
@@ -402,7 +402,7 @@ extension AmbrosiaMetaDB {
                    CASE WHEN json_valid(relationships_json) THEN json_array_length(relationships_json) ELSE 0 END
             FROM ao3_metadata
             """
-        guard let rows = try? readDB.prepare(sql).map({ $0 }) else { return [:] }
+        guard let rows = try? db.prepare(sql).map({ $0 }) else { return [:] }
         var counts: [Int: Int] = [:]
         for row in rows {
             guard let id = (row[0] as? Int64).map(Int.init),
@@ -436,7 +436,7 @@ extension AmbrosiaMetaDB {
             WHERE json_valid(relationships_json)
               AND json_array_length(relationships_json) BETWEEN 1 AND ?
             """
-        if let rows = try? readDB.prepare(sql, [Self.relationshipCountDedupeCap as Binding?]).map({ $0 }) {
+        if let rows = try? db.prepare(sql, [Self.relationshipCountDedupeCap as Binding?]).map({ $0 }) {
             var bookTagsList: [(id: Int, tags: [String])] = []
             var allUniqueTags = Set<String>()
             for row in rows {
@@ -474,7 +474,7 @@ extension AmbrosiaMetaDB {
             WHERE tag_name IN (SELECT value FROM json_each(?))
             GROUP BY tag_name, tag_type
             """
-        guard let rows = try? readDB.prepare(sql, [namesJSON as Binding?]).map({ $0 }) else { return [:] }
+        guard let rows = try? db.prepare(sql, [namesJSON as Binding?]).map({ $0 }) else { return [:] }
         var result: [String: Set<AO3TagRole>] = [:]
         for row in rows {
             guard let name = row[0] as? String,
@@ -497,7 +497,8 @@ extension AmbrosiaMetaDB {
     /// Returns a mapping of tag_name -> (primaryRole, roleMask) for all tags in book_tags,
     /// ordered by frequency descending so the most common role is primary while `roleMask`
     /// preserves all roles a tag holds.
-    func allTagTypes() -> [String: (primaryRole: AO3TagRole, roleMask: UInt8)] {
+    nonisolated func allTagTypes() async -> [String: (primaryRole: AO3TagRole, roleMask: UInt8)] {
+        await reader.withConnection { readDB in
         let sql = """
             SELECT tag_name, tag_type, COUNT(*) AS cnt
             FROM book_tags
@@ -522,6 +523,7 @@ extension AmbrosiaMetaDB {
             return [:]
         }
         return result
+        }
     }
 
     /// Contextual tag search for autocomplete and tag selection popovers.
@@ -667,11 +669,12 @@ extension AmbrosiaMetaDB {
     }
 
     /// Paginated library-wide series facet query over `series_cache` + `series`.
-    func browseSeriesFacets(
+    nonisolated func browseSeriesFacets(
         query: String = "",
         sortOrder: FacetSortOrder = .mostCommon,
         limit: Int = 50
-    ) -> FacetPage {
+    ) async -> FacetPage {
+        await reader.withConnection { readDB in
         let clampedLimit = max(1, limit)
         let fetchLimit = clampedLimit + 1
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -702,6 +705,7 @@ extension AmbrosiaMetaDB {
             return FacetItem(name: name, count: count)
         }
         return FacetPage(items: Array(mapped.prefix(clampedLimit)), hasMore: mapped.count > clampedLimit)
+        }
     }
 
     /// Library-wide rating facets merged with standard AO3 ratings so zero-count ratings remain selectable.
@@ -746,7 +750,7 @@ extension AmbrosiaMetaDB {
         orderClause: String,
         fetchLimit: Int
     ) -> [(name: String, count: Int)] {
-        let hasBookAuthors = (try? readDB.scalar("SELECT 1 FROM book_authors LIMIT 1") as? Int64) != nil
+        let hasBookAuthors = (try? db.scalar("SELECT 1 FROM book_authors LIMIT 1") as? Int64) != nil
         if hasBookAuthors {
             var conditions: [String] = []
             var bindings: [Binding?] = []
@@ -774,7 +778,7 @@ extension AmbrosiaMetaDB {
                 LIMIT ?
                 """
             bindings.append(fetchLimit as Binding?)
-            guard let rows = try? readDB.prepare(sql, bindings).map({ $0 }) else { return [] }
+            guard let rows = try? db.prepare(sql, bindings).map({ $0 }) else { return [] }
             return rows.compactMap { row in
                 guard let name = row[0] as? String else { return nil }
                 let count = (row[1] as? Int64).map(Int.init) ?? (row[1] as? Int) ?? 0
@@ -798,7 +802,7 @@ extension AmbrosiaMetaDB {
             LIMIT ?
             """
         bindings.append(fetchLimit as Binding?)
-        guard let rows = try? readDB.prepare(sql, bindings).map({ $0 }) else { return [] }
+        guard let rows = try? db.prepare(sql, bindings).map({ $0 }) else { return [] }
         return rows.compactMap { row in
             guard let name = row[0] as? String else { return nil }
             let count = (row[1] as? Int64).map(Int.init) ?? (row[1] as? Int) ?? 0
@@ -823,7 +827,7 @@ extension AmbrosiaMetaDB {
         let orderClause = options.orderClause
         let fetchLimit = options.fetchLimit
         let canonicalizeNames = options.canonicalizeNames
-        let hasBookTags = (try? readDB.scalar("SELECT 1 FROM book_tags LIMIT 1") as? Int64) != nil
+        let hasBookTags = (try? db.scalar("SELECT 1 FROM book_tags LIMIT 1") as? Int64) != nil
         if hasBookTags {
             if canonicalizeNames {
                 _ = try? syncTagCanonicalMapIfNeeded()
@@ -862,7 +866,7 @@ extension AmbrosiaMetaDB {
                 LIMIT ?
                 """
             bindings.append(fetchLimit as Binding?)
-            if let rows = try? readDB.prepare(sql, bindings).map({ $0 }) {
+            if let rows = try? db.prepare(sql, bindings).map({ $0 }) {
                 return rows.compactMap { row in
                     guard let name = row[0] as? String else { return nil }
                     let count = (row[1] as? Int64).map(Int.init) ?? (row[1] as? Int) ?? 0
@@ -888,7 +892,7 @@ extension AmbrosiaMetaDB {
             LIMIT ?
             """
         bindings.append(fetchLimit as Binding?)
-        guard let rows = try? readDB.prepare(sql, bindings).map({ $0 }) else { return [] }
+        guard let rows = try? db.prepare(sql, bindings).map({ $0 }) else { return [] }
         return rows.compactMap { row in
             guard let name = row[0] as? String else { return nil }
             let count = (row[1] as? Int64).map(Int.init) ?? (row[1] as? Int) ?? 0

@@ -21,7 +21,7 @@ Ambrosia is a native macOS EPUB reader for AO3-heavy Calibre libraries.
 - App-owned state is stored outside the Calibre library.
 - Publisher CSS/scripts are stripped; reader styling is app/user controlled.
 - Reader is custom `WKWebView` plus injected JavaScript. No Readium.
-- No sandboxing, cloud sync, or OPDS server.
+- No sandboxing or cloud sync. Optional LAN OPDS/Atom feed serving is provided by `LocalFeedServer` / `OPDSCatalogHandler` when explicitly enabled by the user.
 
 
 ---
@@ -49,7 +49,7 @@ Ambrosia is a native macOS EPUB reader for AO3-heavy Calibre libraries.
 
 14. Do not hand-edit `Package.resolved`; manage package requirements in `project.yml`, then run `xcodegen generate`.
 
-15. `.swiftlint.yml` caps `file_length` and `type_body_length` at `warning: 1200` / `error: 1800` (ratcheted down from `2000/3000` and `1600/2500`). Existing monoliths carry temporary top-of-file `swiftlint:disable file_length type_body_length` comments to be removed as each file is decomposed; new files must stay under 1200 lines.
+15. `.swiftlint.yml` caps `file_length` and `type_body_length` at `warning: 1200` / `error: 1500` (ratcheted down from `2000/3000` and `1600/2500`) with zero `file_length`/`type_body_length` disables across production code; all Swift files stay under 1200 lines.
 
 ---
 

@@ -24,14 +24,9 @@ enum MainThreadEventMonitorCleanup {
 /// and guarantees cleanup in `deinit`.
 @MainActor
 final class ReaderInputMonitor {
-    private nonisolated(unsafe) var scrollWheelMonitor: Any?
-    private nonisolated(unsafe) var keyDownMonitor: Any?
+    private let monitorBag = AppKitObserverBag()
+    private var isInstalled = false
     private var swipeAccumulatedDeltaX: CGFloat = 0
-
-    deinit {
-        MainThreadEventMonitorCleanup.remove(scrollWheelMonitor)
-        MainThreadEventMonitorCleanup.remove(keyDownMonitor)
-    }
 
     func install(
         in view: NSView,
@@ -39,19 +34,15 @@ final class ReaderInputMonitor {
         onNextPage: @escaping @MainActor () -> Void,
         onPreviousPage: @escaping @MainActor () -> Void
     ) {
+        guard !isInstalled else { return }
+        isInstalled = true
         installScrollWheelMonitor(in: view, isPaginated: isPaginated, onNextPage: onNextPage, onPreviousPage: onPreviousPage)
         installKeyDownMonitor(in: view, isPaginated: isPaginated, onNextPage: onNextPage, onPreviousPage: onPreviousPage)
     }
 
     func removeAll() {
-        if let monitor = scrollWheelMonitor {
-            NSEvent.removeMonitor(monitor)
-            scrollWheelMonitor = nil
-        }
-        if let monitor = keyDownMonitor {
-            NSEvent.removeMonitor(monitor)
-            keyDownMonitor = nil
-        }
+        monitorBag.removeAll()
+        isInstalled = false
     }
 
     private func installScrollWheelMonitor(
@@ -60,8 +51,7 @@ final class ReaderInputMonitor {
         onNextPage: @escaping @MainActor () -> Void,
         onPreviousPage: @escaping @MainActor () -> Void
     ) {
-        guard scrollWheelMonitor == nil else { return }
-        scrollWheelMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self, weak view] event in
+        if let token = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel, handler: { [weak self, weak view] event in
             guard let self, let view,
                   isPaginated(),
                   event.window === view.window else { return event }
@@ -98,6 +88,8 @@ final class ReaderInputMonitor {
                 }
                 return event
             }
+        }) {
+            monitorBag.addEventMonitor(token)
         }
     }
 
@@ -107,8 +99,7 @@ final class ReaderInputMonitor {
         onNextPage: @escaping @MainActor () -> Void,
         onPreviousPage: @escaping @MainActor () -> Void
     ) {
-        guard keyDownMonitor == nil else { return }
-        keyDownMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak view] event in
+        if let token = NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: { [weak view] event in
             guard let view,
                   isPaginated(),
                   event.window === view.window else { return event }
@@ -140,6 +131,8 @@ final class ReaderInputMonitor {
             default:
                 return event
             }
+        }) {
+            monitorBag.addEventMonitor(token)
         }
     }
 }

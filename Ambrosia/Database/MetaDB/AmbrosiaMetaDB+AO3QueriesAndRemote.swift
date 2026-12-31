@@ -1,6 +1,6 @@
 import CryptoKit
 import Foundation
-import SQLite
+@preconcurrency import SQLite
 
 extension AmbrosiaMetaDB {
 
@@ -23,121 +23,131 @@ extension AmbrosiaMetaDB {
 
     /// Loads all five AO3 bulk caches in a single streaming pass over `book_index`
     /// and `ao3_metadata` instead of five separate full-table scans.
-    func allAO3MetaCacheSnapshot() -> AO3MetaCacheSnapshot {
-        var wordCounts: [Int: Int] = [:]
-        var kudos: [Int: Int] = [:]
-        var dates: [Int: (published: String?, updated: String?)] = [:]
-        var crossoverIDs: Set<Int> = []
-        var workIDs: [Int: String] = [:]
+    nonisolated func allAO3MetaCacheSnapshot() async -> AO3MetaCacheSnapshot {
+        await reader.withConnection { readDB in
+            var wordCounts: [Int: Int] = [:]
+            var kudos: [Int: Int] = [:]
+            var dates: [Int: (published: String?, updated: String?)] = [:]
+            var crossoverIDs: Set<Int> = []
+            var workIDs: [Int: String] = [:]
 
-        let indexSQL = "SELECT calibre_id, word_count FROM book_index WHERE word_count IS NOT NULL AND word_count > 0"
-        if let stmt = try? readDB.prepare(indexSQL) {
-            defer { stmt.reset() }
-            while let row = try? stmt.failableNext() {
-                if let id64 = row[0] as? Int64, let wc64 = row[1] as? Int64 {
-                    wordCounts[Int(id64)] = Int(wc64)
+            let indexSQL = "SELECT calibre_id, word_count FROM book_index WHERE word_count IS NOT NULL AND word_count > 0"
+            if let stmt = try? readDB.prepare(indexSQL) {
+                defer { stmt.reset() }
+                while let row = try? stmt.failableNext() {
+                    if let id64 = row[0] as? Int64, let wc64 = row[1] as? Int64 {
+                        wordCounts[Int(id64)] = Int(wc64)
+                    }
                 }
             }
-        }
 
-        let ao3SQL = """
-            SELECT calibre_id, word_count, kudos_count, published_date, updated_date, ao3_work_id,
-                   CASE WHEN json_valid(fandoms_json) AND json_array_length(fandoms_json) > 1 THEN 1 ELSE 0 END
-            FROM ao3_metadata
-            """
-        if let stmt = try? readDB.prepare(ao3SQL) {
-            defer { stmt.reset() }
-            while let row = try? stmt.failableNext() {
-                guard let id64 = row[0] as? Int64 else { continue }
-                let cid = Int(id64)
-                if let wc64 = row[1] as? Int64 {
-                    wordCounts[cid] = Int(wc64)
-                }
-                if let kc64 = row[2] as? Int64 {
-                    kudos[cid] = Int(kc64)
-                }
-                dates[cid] = (row[3] as? String, row[4] as? String)
-                if let workID = row[5] as? String, !workID.isEmpty {
-                    workIDs[cid] = workID
-                }
-                if let isCrossover = row[6] as? Int64, isCrossover != 0 {
-                    crossoverIDs.insert(cid)
+            let ao3SQL = """
+                SELECT calibre_id, word_count, kudos_count, published_date, updated_date, ao3_work_id,
+                       CASE WHEN json_valid(fandoms_json) AND json_array_length(fandoms_json) > 1 THEN 1 ELSE 0 END
+                FROM ao3_metadata
+                """
+            if let stmt = try? readDB.prepare(ao3SQL) {
+                defer { stmt.reset() }
+                while let row = try? stmt.failableNext() {
+                    guard let id64 = row[0] as? Int64 else { continue }
+                    let cid = Int(id64)
+                    if let wc64 = row[1] as? Int64 {
+                        wordCounts[cid] = Int(wc64)
+                    }
+                    if let kc64 = row[2] as? Int64 {
+                        kudos[cid] = Int(kc64)
+                    }
+                    dates[cid] = (row[3] as? String, row[4] as? String)
+                    if let workID = row[5] as? String, !workID.isEmpty {
+                        workIDs[cid] = workID
+                    }
+                    if let isCrossover = row[6] as? Int64, isCrossover != 0 {
+                        crossoverIDs.insert(cid)
+                    }
                 }
             }
-        }
 
-        return AO3MetaCacheSnapshot(
-            wordCounts: wordCounts,
-            kudos: kudos,
-            dates: dates,
-            crossoverIDs: crossoverIDs,
-            workIDs: workIDs
-        )
+            return AO3MetaCacheSnapshot(
+                wordCounts: wordCounts,
+                kudos: kudos,
+                dates: dates,
+                crossoverIDs: crossoverIDs,
+                workIDs: workIDs
+            )
+        }
     }
 
-    func allAO3WordCounts() -> [Int: Int] {
-        var result: [Int: Int] = [:]
-        // Base: non-AO3 EPUB word counts from book_index
-        let indexSQL = "SELECT calibre_id, word_count FROM book_index WHERE word_count IS NOT NULL AND word_count > 0"
-        if let indexRows = try? readDB.prepare(indexSQL) {
-            for row in indexRows {
-                if let idBind = row[0] as? Int64, let wc = row[1] as? Int64 {
-                    result[Int(idBind)] = Int(wc)
+    nonisolated func allAO3WordCounts() async -> [Int: Int] {
+        await reader.withConnection { readDB in
+            var result: [Int: Int] = [:]
+            // Base: non-AO3 EPUB word counts from book_index
+            let indexSQL = "SELECT calibre_id, word_count FROM book_index WHERE word_count IS NOT NULL AND word_count > 0"
+            if let indexRows = try? readDB.prepare(indexSQL) {
+                for row in indexRows {
+                    if let idBind = row[0] as? Int64, let wc = row[1] as? Int64 {
+                        result[Int(idBind)] = Int(wc)
+                    }
                 }
             }
-        }
-        // Overlay: AO3 stated word counts take precedence
-        let ao3SQL = "SELECT calibre_id, word_count FROM ao3_metadata WHERE word_count IS NOT NULL"
-        if let ao3Rows = try? readDB.prepare(ao3SQL) {
-            for row in ao3Rows {
-                if let idBind = row[0] as? Int64, let wc = row[1] as? Int64 {
-                    result[Int(idBind)] = Int(wc)
+            // Overlay: AO3 stated word counts take precedence
+            let ao3SQL = "SELECT calibre_id, word_count FROM ao3_metadata WHERE word_count IS NOT NULL"
+            if let ao3Rows = try? readDB.prepare(ao3SQL) {
+                for row in ao3Rows {
+                    if let idBind = row[0] as? Int64, let wc = row[1] as? Int64 {
+                        result[Int(idBind)] = Int(wc)
+                    }
                 }
             }
+            return result
         }
-        return result
     }
 
     /// §2.2a: mirrors allAO3WordCounts() exactly, for the kudos fallback cache.
-    func allAO3Kudos() -> [Int: Int] {
-        let sql = "SELECT calibre_id, kudos_count FROM ao3_metadata WHERE kudos_count IS NOT NULL"
-        guard let rows = try? readDB.prepare(sql).map({ $0 }) else { return [:] }
-        var result: [Int: Int] = [:]
-        for row in rows {
-            if let idBind = row[0] as? Int64, let kc = row[1] as? Int64 {
-                result[Int(idBind)] = Int(kc)
+    nonisolated func allAO3Kudos() async -> [Int: Int] {
+        await reader.withConnection { readDB in
+            let sql = "SELECT calibre_id, kudos_count FROM ao3_metadata WHERE kudos_count IS NOT NULL"
+            guard let rows = try? readDB.prepare(sql).map({ $0 }) else { return [:] }
+            var result: [Int: Int] = [:]
+            for row in rows {
+                if let idBind = row[0] as? Int64, let kc = row[1] as? Int64 {
+                    result[Int(idBind)] = Int(kc)
+                }
             }
+            return result
         }
-        return result
     }
 
-    func allAO3Dates() -> [Int: (published: String?, updated: String?)] {
-        let sql = "SELECT calibre_id, published_date, updated_date FROM ao3_metadata"
-        guard let rows = try? readDB.prepare(sql).map({ $0 }) else { return [:] }
-        var result: [Int: (published: String?, updated: String?)] = [:]
-        for row in rows {
-            guard let id = (row[0] as? Int64).map(Int.init) else { continue }
-            result[id] = (row[1] as? String, row[2] as? String)
+    nonisolated func allAO3Dates() async -> [Int: (published: String?, updated: String?)] {
+        await reader.withConnection { readDB in
+            let sql = "SELECT calibre_id, published_date, updated_date FROM ao3_metadata"
+            guard let rows = try? readDB.prepare(sql).map({ $0 }) else { return [:] }
+            var result: [Int: (published: String?, updated: String?)] = [:]
+            for row in rows {
+                guard let id = (row[0] as? Int64).map(Int.init) else { continue }
+                result[id] = (row[1] as? String, row[2] as? String)
+            }
+            return result
         }
-        return result
     }
 
     /// Bulk-fetches every calibre_id -> ao3_work_id mapping with a non-null,
     /// non-empty work id. Used by `DuplicateBookDetector` to find calibre
     /// rows that share the same AO3 work (see `LibrarySession.refreshAO3MetaCaches()`).
-    func allAO3WorkIDs() -> [Int: String] {
-        let sql = """
-        SELECT calibre_id, ao3_work_id
-        FROM ao3_metadata
-        WHERE ao3_work_id IS NOT NULL AND ao3_work_id != ''
-        """
-        guard let rows = try? readDB.prepare(sql).map({ $0 }) else { return [:] }
-        var result: [Int: String] = [:]
-        for row in rows {
-            guard let id = (row[0] as? Int64).map(Int.init), let workID = row[1] as? String else { continue }
-            result[id] = workID
+    nonisolated func allAO3WorkIDs() async -> [Int: String] {
+        await reader.withConnection { readDB in
+            let sql = """
+            SELECT calibre_id, ao3_work_id
+            FROM ao3_metadata
+            WHERE ao3_work_id IS NOT NULL AND ao3_work_id != ''
+            """
+            guard let rows = try? readDB.prepare(sql).map({ $0 }) else { return [:] }
+            var result: [Int: String] = [:]
+            for row in rows {
+                guard let id = (row[0] as? Int64).map(Int.init), let workID = row[1] as? String else { continue }
+                result[id] = workID
+            }
+            return result
         }
-        return result
     }
 
     struct VisibilityAO3MetadataRow: Sendable {
@@ -156,7 +166,8 @@ extension AmbrosiaMetaDB {
     /// Cache-free bulk projection of visibility-relevant AO3 metadata and series names.
     /// Bypasses LRU caches and `SQLIDList` chunking so whole-library visibility scans
     /// never thrash active-page caches.
-    func allVisibilityMetadata() -> (ao3ByID: [Int: VisibilityAO3MetadataRow], seriesByID: [Int: [String]]) {
+    nonisolated func allVisibilityMetadata() async -> (ao3ByID: [Int: VisibilityAO3MetadataRow], seriesByID: [Int: [String]]) {
+        await reader.withConnection { readDB in
         var ao3ByID: [Int: VisibilityAO3MetadataRow] = [:]
         let ao3SQL = """
             SELECT calibre_id, ao3_work_id, authors_json, fandoms_json, relationships_json,
@@ -164,10 +175,6 @@ extension AmbrosiaMetaDB {
             FROM ao3_metadata
             """
         let decoder = JSONDecoder()
-        func decodeStrings(_ raw: Binding?) -> [String] {
-            guard let text = raw as? String, text.count > 2 else { return [] }
-            return (try? decoder.decode([String].self, from: Data(text.utf8))) ?? []
-        }
         func decodeAuthors(_ raw: Binding?) -> [AO3AuthorEntry] {
             guard let text = raw as? String, text.count > 2 else { return [] }
             return (try? decoder.decode([AO3AuthorEntry].self, from: Data(text.utf8))) ?? []
@@ -182,13 +189,13 @@ extension AmbrosiaMetaDB {
                     calibreID: cid,
                     workID: workID,
                     authors: decodeAuthors(row[2]),
-                    fandoms: decodeStrings(row[3]),
-                    relationships: decodeStrings(row[4]),
-                    characters: decodeStrings(row[5]),
-                    additionalTags: decodeStrings(row[6]),
-                    categories: decodeStrings(row[7]),
+                    fandoms: Self.decodeStrings(from: row[3], decoder: decoder),
+                    relationships: Self.decodeStrings(from: row[4], decoder: decoder),
+                    characters: Self.decodeStrings(from: row[5], decoder: decoder),
+                    additionalTags: Self.decodeStrings(from: row[6], decoder: decoder),
+                    categories: Self.decodeStrings(from: row[7], decoder: decoder),
                     rating: row[8] as? String,
-                    warnings: decodeStrings(row[9])
+                    warnings: Self.decodeStrings(from: row[9], decoder: decoder)
                 )
             }
         }
@@ -203,6 +210,7 @@ extension AmbrosiaMetaDB {
             }
         }
         return (ao3ByID, seriesByID)
+        }
     }
 
     /// Returns freeform tags with distinct work counts restricted to `allowedBookIDs`.

@@ -41,15 +41,15 @@ final class LibraryHealthWindowController: ToolWindowController {
 struct LibraryHealthView: View {
     let session: LibrarySession
     @Bindable var viewModel: LibraryHealthViewModel
-    @Bindable private var prefs = ReaderPreferences.shared
+    @Bindable var prefs = ReaderPreferences.shared
 
-    @State private var showRemoveExactSheet = false
-    @State private var showRemoveSupersededSheet = false
-    @State private var includeContentMatchesInRemoval = false
-    @State private var entryPendingTrash: (entry: AO3DuplicateEntry, cluster: AO3DuplicateCluster)?
-    @State private var showMissingCalibreTagSection = false
+    @State var showRemoveExactSheet = false
+    @State var showRemoveSupersededSheet = false
+    @State var includeContentMatchesInRemoval = false
+    @State var entryPendingTrash: (entry: AO3DuplicateEntry, cluster: AO3DuplicateCluster)?
+    @State var showMissingCalibreTagSection = false
 
-    private static let dateFormatter: DateFormatter = {
+    static let dateFormatter: DateFormatter = {
         let fmt = DateFormatter()
         fmt.dateStyle = .medium
         fmt.timeStyle = .none
@@ -291,794 +291,9 @@ struct LibraryHealthView: View {
         .padding(.vertical, 6)
     }
 
-    // MARK: - Tab 1: Duplicates
-
-    private var duplicatesTab: some View {
-        VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 10) {
-                    Picker("Filter", selection: $viewModel.duplicateFilter) {
-                        ForEach(DuplicateFilter.allCases) { filter in
-                            Text(filter.rawValue).tag(filter)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .fixedSize()
-
-                    Spacer()
-
-                    if viewModel.isVerifyingExactDuplicates {
-                        HStack(spacing: 6) {
-                            ProgressView().controlSize(.small)
-                            Text("Verifying hashes…")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        .fixedSize()
-                    }
-
-                    Text("\(viewModel.filteredClusters.count) cluster(s)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize()
-                }
-
-                if !viewModel.clusters.isEmpty {
-                    storageSavingsAdvisorBanner
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-            Divider()
-
-            if viewModel.filteredClusters.isEmpty {
-                emptyState(
-                    icon: "checkmark.circle.fill",
-                    color: .green,
-                    title: "No Matching Duplicate Clusters",
-                    subtitle: "Merged anthologies are excluded automatically from single-work duplicates."
-                )
-            } else {
-                List(viewModel.filteredClusters) { cluster in
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack(alignment: .firstTextBaseline) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(cluster.title)
-                                    .font(.subheadline.weight(.semibold))
-                                    .lineLimit(1)
-                                let clusterAuthors = (cluster.winnerEntry?.authors ?? cluster.entries.first?.authors ?? [])
-                                if !clusterAuthors.isEmpty {
-                                    Text("by \(clusterAuthors.joined(separator: ", "))")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
-                                }
-                            }
-                            Spacer()
-                            if let url = URL(string: "https://archiveofourown.org/works/\(cluster.workID)") {
-                                Link("Open Work Link", destination: url)
-                                    .font(.caption)
-                            }
-                        }
-
-                        ForEach(cluster.entries) { entry in
-                            duplicateEntryRow(entry, cluster: cluster)
-                        }
-                    }
-                    .padding(.vertical, 6)
-                }
-                .scrollContentBackground(.hidden)
-                .listStyle(.inset(alternatesRowBackgrounds: true))
-            }
-        }
-    }
-
-    private var storageSavingsAdvisorBanner: some View {
-        let totalLosers = viewModel.clusters.flatMap(\.loserEntries).count
-        let totalMB = String(format: "%.1f", Double(viewModel.totalReclaimableBytes) / (1024 * 1024))
-        let isMinimal = viewModel.isMinimalDiskSavings
-        let identicalCount = viewModel.exactMatchLoserCount + viewModel.contentMatchLoserCount
-        let supersededCount = viewModel.strictlySupersededLosers.count
-
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(
-                    isMinimal
-                        ? "Minimal Disk Savings: \(totalMB) MB across \(totalLosers) duplicate copy(s)"
-                        : "Reclaimable Space: \(totalMB) MB across \(totalLosers) duplicate copy(s)"
-                )
-                .font(.callout.weight(.semibold))
-
-                Text(isMinimal ? "Low Impact" : "Worth Cleaning")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(isMinimal ? Color.orange : Color.green)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2)
-                    .background((isMinimal ? Color.orange : Color.green).opacity(0.14), in: Capsule())
-
-                Spacer()
-            }
-
-            Text(
-                isMinimal
-                    ? "Keeping these files costs very little disk space. You can leave them untouched "
-                        + "and let \"Deduplicate books\" hide them safely, or run a backed-up cleanup below. "
-                        + "Every removal archives EPUBs and metadata before trashing."
-                    : "Removing redundant copies frees meaningful space. Every removal automatically archives "
-                        + "the EPUB, metadata.opf, and reading state into a timestamped backup folder "
-                        + "before moving files to Trash."
-            )
-            .font(.caption)
-            .foregroundStyle(.secondary)
-
-            HStack(spacing: 8) {
-                if identicalCount > 0 {
-                    Button("Back Up & Merge Identical (\(identicalCount))…") {
-                        includeContentMatchesInRemoval = true
-                        showRemoveExactSheet = true
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                    .disabled(viewModel.isTrashing)
-                }
-
-                if supersededCount > 0 {
-                    Button("Keep Newer / Larger (\(supersededCount))…") {
-                        showRemoveSupersededSheet = true
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .disabled(viewModel.isTrashing)
-                }
-
-                Button("Merge Reading Data Only") {
-                    Task { await viewModel.migrateAllClusters(session: session) }
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .disabled(viewModel.isTrashing)
-                .help("Copies reading progress, notes, highlights, and collections to kept copies without removing any files.")
-            }
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .ambrosiaCard(radius: DesignTokens.Radius.md)
-    }
-
-    private func duplicateEntryRow(_ entry: AO3DuplicateEntry, cluster: AO3DuplicateCluster) -> some View {
-        let wordDelta = entry.isWinner
-            ? nil
-            : LibraryHealthViewModel.wordCountDelta(for: entry, relativeTo: cluster.winnerEntry)
-        let sizeText: String? = entry.fileSizeBytes.map { bytes in
-            if bytes >= 1024 * 1024 {
-                return String(format: "%.1f MB", Double(bytes) / (1024 * 1024))
-            }
-            return "\(max(1, bytes / 1024)) KB"
-        }
-
-        return HStack(spacing: 10) {
-            Text(entry.isWinner ? "Keep" : "Duplicate")
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(entry.isWinner ? Color.green : Color.secondary)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .background(entry.isWinner ? Color.green.opacity(0.15) : Color.secondary.opacity(0.12))
-                .clipShape(Capsule())
-                .frame(width: 76, alignment: .leading)
-
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text("#\(entry.calibreID)").font(.caption.monospacedDigit().weight(.medium))
-                    if let words = entry.wordCount {
-                        Text("\(words.formatted()) words").font(.caption.weight(.medium))
-                    }
-                    if let delta = wordDelta {
-                        let deltaLabel = delta == 0
-                            ? "0 words diff"
-                            : (delta > 0 ? "+\(delta.formatted()) words vs Keep" : "\(delta.formatted()) words vs Keep")
-                        let deltaColor: Color = delta == 0 ? .green : (delta > 0 ? .blue : .orange)
-                        Text(deltaLabel)
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(deltaColor)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 1)
-                            .background(deltaColor.opacity(0.14), in: Capsule())
-                    }
-                    if let curr = entry.chapterCurrent {
-                        let tot = entry.chapterTotal.map(String.init) ?? "?"
-                        Text("· Ch. \(curr)/\(tot)").font(.caption).foregroundStyle(.secondary)
-                    }
-                    if let sizeText {
-                        Text("· \(sizeText)").font(.caption).foregroundStyle(.secondary)
-                    }
-                    if let tier = entry.matchTier {
-                        Text(tier.rawValue)
-                            .font(.caption2.weight(.medium))
-                            .foregroundStyle(tier == .exactFileMatch ? Color.green : (tier == .contentMatch ? Color.blue : Color.orange))
-                    }
-                }
-                HStack(spacing: 8) {
-                    if let upd = entry.updatedDate, !upd.isEmpty {
-                        Text("Updated: \(upd)").font(.caption2).foregroundStyle(.secondary)
-                    } else if let pub = entry.publishedDate, !pub.isEmpty {
-                        Text("Published: \(pub)").font(.caption2).foregroundStyle(.secondary)
-                    }
-                    if let added = entry.dateAdded {
-                        Text("· Added: \(Self.dateFormatter.string(from: added))")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                    if entry.readPercent > 0 {
-                        Text("· \(Int(entry.readPercent * 100))% read").font(.caption2)
-                    }
-                    if entry.annotationCount > 0 {
-                        Text("· \(entry.annotationCount) notes").font(.caption2).foregroundStyle(.secondary)
-                    }
-                }
-            }
-
-            Spacer()
-
-            if !entry.isWinner {
-                Button("Back Up & Remove…") {
-                    entryPendingTrash = (entry: entry, cluster: cluster)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.mini)
-                .disabled(viewModel.isTrashing)
-            }
-
-            Menu {
-                if !entry.isWinner {
-                    Button("Set as Keep Winner") {
-                        viewModel.setWinner(clusterID: cluster.workID, newWinnerID: entry.calibreID, session: session)
-                    }
-                }
-                Button("Merge Cluster Reading Data Only") {
-                    viewModel.migrateCluster(cluster, session: session)
-                }
-                Divider()
-                Button("Open in Reader") {
-                    openInReader(calibreID: entry.calibreID)
-                }
-                Button("Reveal in Finder") {
-                    revealInFinder(calibreID: entry.calibreID)
-                }
-                Divider()
-                Button("Copy Calibre Remove Command") {
-                    let cmd = CalibreDuplicateManager.calibrePruneCLICommand(
-                        loserIDs: cluster.loserIDs,
-                        libraryPath: session.activePath
-                    )
-                    copyToClipboard(cmd)
-                    viewModel.statusMessage = "Copied the calibredb remove command."
-                }
-            } label: {
-                Image(systemName: "ellipsis.circle")
-                    .font(.body)
-                    .foregroundStyle(.secondary)
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-        }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 5)
-        .background(entry.isWinner ? Color.green.opacity(0.06) : Color.clear)
-        .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Radius.sm, style: .continuous))
-    }
-
-    // MARK: - Tab 2: Stale WIPs
-
-    private var wipExportMenuTitle: String {
-        let sel = viewModel.selectedWIPCountInFilter
-        return sel > 0 ? "Export Selected (\(sel))…" : "Export All (\(viewModel.filteredWIPs.count))…"
-    }
-
-    private var staleWIPsTab: some View {
-        VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 10) {
-                    Picker("Age", selection: $viewModel.wipAgeFilter) {
-                        ForEach(WIPAgeFilter.allCases) { age in
-                            Text(age.rawValue).tag(age)
-                        }
-                    }
-                    .frame(width: 145)
-
-                    Picker("By", selection: $viewModel.wipDateBasis) {
-                        ForEach(WIPDateBasis.allCases) { basis in
-                            Text(basis.rawValue).tag(basis)
-                        }
-                    }
-                    .frame(width: 135)
-
-                    Spacer()
-
-                    AmbrosiaSearchField(
-                        placeholder: "Filter WIPs…",
-                        text: $viewModel.wipSearchText,
-                        style: .compact
-                    )
-                    .frame(minWidth: 150, maxWidth: 220)
-
-                    Menu(wipExportMenuTitle) {
-                        Button("Export Detailed CSV…") {
-                            exportWIPCSV()
-                        }
-                        Divider()
-                        Button("Export Series Links (.txt)…") {
-                            exportWIPSeriesLinks()
-                        }
-                        Button("Export Work Links (.txt)…") {
-                            exportWIPUpdateManifest()
-                        }
-                    }
-                    .menuStyle(.borderedButton)
-                    .controlSize(.small)
-                    .fixedSize()
-                    .disabled(viewModel.filteredWIPs.isEmpty)
-                }
-
-                HStack(spacing: 14) {
-                    Toggle("Started / Read Later", isOn: $viewModel.wipOnlyStartedOrReadLater)
-                        .toggleStyle(.checkbox)
-                        .fixedSize()
-
-                    Toggle("Hide Skipped", isOn: $viewModel.wipHideSkipped)
-                        .toggleStyle(.checkbox)
-                        .fixedSize()
-
-                    Toggle("Show Dismissed", isOn: $viewModel.wipShowDismissed)
-                        .toggleStyle(.checkbox)
-                        .fixedSize()
-
-                    Spacer()
-
-                    if !viewModel.filteredWIPs.isEmpty {
-                        selectionControls(
-                            selectedCount: viewModel.selectedWIPCountInFilter,
-                            totalCount: viewModel.filteredWIPs.count,
-                            onSelectAll: { viewModel.selectAllFilteredWIPs() },
-                            onClear: { viewModel.clearWIPSelection() }
-                        )
-                    }
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-            Divider()
-
-            if viewModel.filteredWIPs.isEmpty {
-                emptyState(
-                    icon: "clock",
-                    color: .secondary,
-                    title: "No Matching WIPs",
-                    subtitle: "Try adjusting the age threshold or date basis."
-                )
-            } else {
-                List(viewModel.filteredWIPs) { item in
-                    HStack(spacing: 10) {
-                        rowCheckbox(isSelected: viewModel.selectedWIPIDs.contains(item.calibreID)) {
-                            viewModel.toggleWIPSelection(item.calibreID)
-                        }
-
-                        VStack(alignment: .leading, spacing: 3) {
-                            HStack(spacing: 6) {
-                                Text(item.title)
-                                    .font(.subheadline.weight(.medium))
-                                    .lineLimit(1)
-                                if let firstSeries = item.seriesEntries.first {
-                                    Text(firstSeries.name)
-                                        .font(.caption2.weight(.medium))
-                                        .foregroundStyle(Color.blue)
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 1)
-                                        .background(Color.blue.opacity(0.12), in: Capsule())
-                                        .lineLimit(1)
-                                }
-                            }
-                            HStack(spacing: 8) {
-                                if !item.authors.isEmpty {
-                                    Text(item.authors.joined(separator: ", "))
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                                if let cc = item.chapterCurrent {
-                                    let ct = item.chapterTotal.map(String.init) ?? "?"
-                                    Text("· Ch. \(cc)/\(ct)")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                                if let wc = item.wordCount {
-                                    Text("· \(wc.formatted()) words")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                            HStack(spacing: 8) {
-                                if let upd = item.updatedDate ?? item.publishedDate {
-                                    Text("AO3 Updated: \(Self.dateFormatter.string(from: upd))")
-                                        .font(.caption2)
-                                        .foregroundStyle(.orange)
-                                }
-                                if let added = item.dateAdded {
-                                    Text("· Added: \(Self.dateFormatter.string(from: added))")
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                        }
-
-                        Spacer()
-
-                        if let wid = item.workID, let url = URL(string: "https://archiveofourown.org/works/\(wid)") {
-                            Link("Open Work Link", destination: url)
-                                .font(.caption)
-                                .fixedSize()
-                        }
-
-                        Button { openInReader(calibreID: item.calibreID) } label: { Image(systemName: "book") }
-                            .buttonStyle(.borderless)
-                            .help("Open in Reader")
-
-                        Button(item.isDismissed ? "Restore" : "Dismiss") {
-                            viewModel.toggleDismissWIP(item, session: session)
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.mini)
-                    }
-                    .padding(.vertical, 3)
-                }
-                .scrollContentBackground(.hidden)
-                .listStyle(.inset(alternatesRowBackgrounds: true))
-            }
-        }
-    }
-
-    // MARK: - Tab 3: Series Gaps
-
-    private var gapExportMenuTitle: String {
-        let sel = viewModel.selectedGapCountInFilter
-        return sel > 0 ? "Export Selected (\(sel))…" : "Export All (\(viewModel.filteredGapReports.count))…"
-    }
-
-    private var seriesGapsTab: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                AmbrosiaSearchField(
-                    placeholder: "Filter series…",
-                    text: $viewModel.gapSearchText,
-                    style: .compact
-                )
-                .frame(minWidth: 160, maxWidth: 240)
-
-                Spacer()
-
-                if !viewModel.filteredGapReports.isEmpty {
-                    selectionControls(
-                        selectedCount: viewModel.selectedGapCountInFilter,
-                        totalCount: viewModel.filteredGapReports.count,
-                        onSelectAll: { viewModel.selectAllFilteredGaps() },
-                        onClear: { viewModel.clearGapSelection() }
-                    )
-                }
-
-                Menu(gapExportMenuTitle) {
-                    Button("Export Detailed CSV…") {
-                        exportGapCSV()
-                    }
-                    Divider()
-                    Button("Export Series Links (.txt)…") {
-                        exportGapSeriesLinks()
-                    }
-                    Button("Export Existing Works (Skip List)…") {
-                        exportGapExistingWorksSkipList()
-                    }
-                }
-                .menuStyle(.borderedButton)
-                .controlSize(.small)
-                .fixedSize()
-                .disabled(viewModel.filteredGapReports.isEmpty)
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-            Divider()
-
-            if viewModel.filteredGapReports.isEmpty {
-                emptyState(
-                    icon: "list.number",
-                    color: .secondary,
-                    title: "No Missing Series Parts",
-                    subtitle: "All tracked series have contiguous part numbers from Part 1."
-                )
-            } else {
-                List(viewModel.filteredGapReports, id: \.seriesKey) { report in
-                    DisclosureGroup {
-                        VStack(alignment: .leading, spacing: 4) {
-                            ForEach(report.items, id: \.partIndex) { (item: SeriesGapItem) in
-                                HStack(spacing: 8) {
-                                    Text("Part \(item.partIndex)")
-                                        .font(.caption.monospacedDigit().weight(.medium))
-                                        .frame(width: 54, alignment: .leading)
-                                    Text(item.title)
-                                        .font(.caption)
-                                        .foregroundStyle(item.isPresent ? Color.primary : Color.orange)
-                                        .lineLimit(1)
-                                    if let words = item.wordCount {
-                                        Text("· \(words.formatted()) words")
-                                            .font(.caption2)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    Spacer()
-                                    if let cid = item.calibreID {
-                                        Button { openInReader(calibreID: cid) } label: { Image(systemName: "book") }
-                                            .buttonStyle(.borderless)
-                                            .help("Open in Reader")
-                                    }
-                                    if let url = item.url {
-                                        Link(item.isPresent ? "Open Work Link" : "Find on AO3", destination: url)
-                                            .font(.caption2)
-                                            .fixedSize()
-                                    }
-                                }
-                            }
-                        }
-                        .padding(.vertical, 4)
-                    } label: {
-                        HStack(spacing: 10) {
-                            rowCheckbox(isSelected: viewModel.selectedGapKeys.contains(report.seriesKey)) {
-                                viewModel.toggleGapSelection(report.seriesKey)
-                            }
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(report.seriesName).font(.subheadline.weight(.semibold))
-                                if !report.authors.isEmpty {
-                                    Text("by \(report.authors.joined(separator: ", "))")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
-                                }
-                                let missingStr = report.missingIndices.map(String.init).joined(separator: ", ")
-                                let updatedSuffix: String = {
-                                    if let updated = viewModel.gapExportMetaByKey[report.seriesKey]?.latestUpdatedDate {
-                                        return " · Updated \(Self.dateFormatter.string(from: updated))"
-                                    }
-                                    return ""
-                                }()
-                                Text("\(report.presentIndices.count) of \(report.totalKnownParts) parts · Missing: \(missingStr)\(updatedSuffix)")
-                                    .font(.caption)
-                                    .foregroundStyle(.orange)
-                            }
-                            Spacer()
-                            if let ao3SID = report.ao3SeriesID,
-                               !ao3SID.isEmpty,
-                               let url = URL(string: "https://archiveofourown.org/series/\(ao3SID)") {
-                                Link("Open Series Link", destination: url)
-                                    .font(.caption)
-                                    .fixedSize()
-                            }
-                        }
-                    }
-                }
-                .scrollContentBackground(.hidden)
-                .listStyle(.inset(alternatesRowBackgrounds: true))
-            }
-        }
-    }
-
-    // MARK: - Tab 4: Series Sequels
-
-    private var sequelExportMenuTitle: String {
-        let sel = viewModel.selectedSequelCountInFilter
-        return sel > 0 ? "Export Selected (\(sel))…" : "Export All (\(viewModel.filteredSequelChecks.count))…"
-    }
-
-    private var seriesSequelsTab: some View {
-        VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 10) {
-                    Text("Missing Calibre Series Tag (\(viewModel.filteredUnlinkedSeries.count)) · Sequel Queue (\(viewModel.filteredSequelChecks.count))")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    AmbrosiaSearchField(
-                        placeholder: "Filter series or works…",
-                        text: $viewModel.sequelSearchText,
-                        style: .compact
-                    )
-                    .frame(minWidth: 150, maxWidth: 220)
-                    Menu(sequelExportMenuTitle) {
-                        Button("Export Detailed CSV…") {
-                            exportSequelCSV()
-                        }
-                        Divider()
-                        Button("Export Series Links (.txt)…") {
-                            exportSequelSeriesLinks()
-                        }
-                        Button("Export Existing Works (Skip List)…") {
-                            exportSequelExistingWorksSkipList()
-                        }
-                    }
-                    .menuStyle(.borderedButton)
-                    .controlSize(.small)
-                    .fixedSize()
-                    .disabled(viewModel.filteredSequelChecks.isEmpty)
-                }
-
-                HStack(spacing: 14) {
-                    Toggle("Finished Reading Only", isOn: $viewModel.sequelOnlyFinishedReading)
-                        .toggleStyle(.checkbox)
-                        .fixedSize()
-                    Toggle("Show Dismissed", isOn: $viewModel.sequelShowDismissed)
-                        .toggleStyle(.checkbox)
-                        .fixedSize()
-                    Spacer()
-                    if !viewModel.filteredSequelChecks.isEmpty {
-                        selectionControls(
-                            selectedCount: viewModel.selectedSequelCountInFilter,
-                            totalCount: viewModel.filteredSequelChecks.count,
-                            onSelectAll: { viewModel.selectAllFilteredSequels() },
-                            onClear: { viewModel.clearSequelSelection() }
-                        )
-                    }
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-            Divider()
-
-            if viewModel.filteredUnlinkedSeries.isEmpty && viewModel.filteredSequelChecks.isEmpty {
-                ContentUnavailableView(
-                    "No Series Metadata Issues or Sequels",
-                    systemImage: "books.vertical",
-                    description: Text("All detected AO3 series entries are linked and up to date.")
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                List {
-                    if !viewModel.filteredUnlinkedSeries.isEmpty {
-                        let expandUnlinked = Binding<Bool>(
-                            get: { showMissingCalibreTagSection || viewModel.filteredSequelChecks.isEmpty },
-                            set: { showMissingCalibreTagSection = $0 }
-                        )
-                        DisclosureGroup(isExpanded: expandUnlinked) {
-                            ForEach(viewModel.filteredUnlinkedSeries) { item in
-                                HStack(spacing: 10) {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(item.title).font(.subheadline.weight(.medium))
-                                        if !item.authors.isEmpty {
-                                            Text("by \(item.authors.joined(separator: ", "))")
-                                                .font(.caption)
-                                                .foregroundStyle(.secondary)
-                                                .lineLimit(1)
-                                        }
-                                        HStack(spacing: 6) {
-                                            Text("AO3 Series:")
-                                                .font(.caption)
-                                                .foregroundStyle(.secondary)
-                                            ForEach(Array(item.seriesEntries.enumerated()), id: \.offset) { idx, entry in
-                                                if idx > 0 {
-                                                    Text("·").font(.caption).foregroundStyle(.tertiary)
-                                                }
-                                                if let ao3ID = entry.ao3ID,
-                                                   !ao3ID.isEmpty,
-                                                   let url = URL(string: "https://archiveofourown.org/series/\(ao3ID)") {
-                                                    Link("\(entry.name) #\(entry.index)", destination: url)
-                                                        .font(.caption)
-                                                        .lineLimit(1)
-                                                } else {
-                                                    Text("\(entry.name) #\(entry.index)")
-                                                        .font(.caption)
-                                                        .foregroundStyle(.secondary)
-                                                        .lineLimit(1)
-                                                }
-                                            }
-                                        }
-                                    }
-                                    Spacer()
-                                    if let wid = item.workID,
-                                       !wid.isEmpty,
-                                       let url = URL(string: "https://archiveofourown.org/works/\(wid)") {
-                                        Link("Open Work Link", destination: url)
-                                            .font(.caption)
-                                            .fixedSize()
-                                    }
-                                    Button { openInReader(calibreID: item.calibreID) } label: { Image(systemName: "book") }
-                                        .buttonStyle(.borderless)
-                                        .help("Open in Reader")
-                                    Button { revealInFinder(calibreID: item.calibreID) } label: { Image(systemName: "folder") }
-                                        .buttonStyle(.borderless)
-                                        .help("Reveal in Finder")
-                                }
-                            }
-                        } label: {
-                            HStack(spacing: 6) {
-                                Text("Works Missing Calibre Series Tag (\(viewModel.filteredUnlinkedSeries.count))")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.secondary)
-                                Text("AO3 metadata lists a series, but Calibre's series field is blank")
-                                    .font(.caption2)
-                                    .foregroundStyle(.tertiary)
-                                    .lineLimit(1)
-                            }
-                        }
-                    }
-
-                    if !viewModel.filteredSequelChecks.isEmpty {
-                        Section("Completed / Finished Series (Check AO3 for Sequels)") {
-                            ForEach(viewModel.filteredSequelChecks, id: \.seriesKey) { (item: SequelCheckSeriesItem) in
-                                HStack(spacing: 10) {
-                                    rowCheckbox(isSelected: viewModel.selectedSequelKeys.contains(item.seriesKey)) {
-                                        viewModel.toggleSequelSelection(item.seriesKey)
-                                    }
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        HStack(spacing: 6) {
-                                            Text(item.seriesName).font(.subheadline.weight(.medium))
-                                            if item.isFinishedReading {
-                                                Text("Finished")
-                                                    .font(.caption2.weight(.semibold))
-                                                    .foregroundStyle(Color.green)
-                                                    .padding(.horizontal, 6)
-                                                    .padding(.vertical, 2)
-                                                    .background(Color.green.opacity(0.14))
-                                                    .clipShape(Capsule())
-                                                    .fixedSize()
-                                            }
-                                            if item.isLatestComplete {
-                                                Text("Latest Complete")
-                                                    .font(.caption2.weight(.medium))
-                                                    .foregroundStyle(Color.blue)
-                                                    .padding(.horizontal, 6)
-                                                    .padding(.vertical, 2)
-                                                    .background(Color.blue.opacity(0.12))
-                                                    .clipShape(Capsule())
-                                                    .fixedSize()
-                                            }
-                                        }
-                                        if !item.authors.isEmpty {
-                                            Text("by \(item.authors.joined(separator: ", "))")
-                                                .font(.caption)
-                                                .foregroundStyle(.secondary)
-                                                .lineLimit(1)
-                                        }
-                                        let updSuffix = item.latestUpdatedDate.map { " · Updated \(Self.dateFormatter.string(from: $0))" } ?? ""
-                                        Text("\(item.presentCount) local part(s) · Latest: \(item.latestTitle)\(updSuffix)")
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    Spacer()
-                                    if let url = URL(string: "https://archiveofourown.org/series/\(item.ao3SeriesID)") {
-                                        Link("Open Series Link", destination: url)
-                                            .font(.caption)
-                                            .fixedSize()
-                                    }
-                                    Button { openInReader(calibreID: item.latestCalibreID) } label: { Image(systemName: "book") }
-                                        .buttonStyle(.borderless)
-                                        .help("Open Latest Part in Reader")
-                                    Button { revealInFinder(calibreID: item.latestCalibreID) } label: { Image(systemName: "folder") }
-                                        .buttonStyle(.borderless)
-                                        .help("Reveal Latest Part in Finder")
-                                    Button(item.isDismissed ? "Restore" : "Dismiss") {
-                                        viewModel.toggleDismissSequel(item, session: session)
-                                    }
-                                    .buttonStyle(.bordered)
-                                    .controlSize(.mini)
-                                    .fixedSize()
-                                }
-                            }
-                        }
-                    }
-                }
-                .scrollContentBackground(.hidden)
-                .listStyle(.inset(alternatesRowBackgrounds: true))
-            }
-        }
-    }
-
     // MARK: - Helpers
 
-    private func emptyState(icon: String, color: Color, title: String, subtitle: String) -> some View {
+    func emptyState(icon: String, color: Color, title: String, subtitle: String) -> some View {
         VStack(spacing: 10) {
             Image(systemName: icon)
                 .font(.system(size: 36))
@@ -1089,7 +304,7 @@ struct LibraryHealthView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func openInReader(calibreID: Int) {
+    func openInReader(calibreID: Int) {
         guard let library = session.library else { return }
         Task { @MainActor in
             let books = await library.booksForIDs([calibreID])
@@ -1099,7 +314,7 @@ struct LibraryHealthView: View {
         }
     }
 
-    private func revealInFinder(calibreID: Int) {
+    func revealInFinder(calibreID: Int) {
         guard let library = session.library else { return }
         Task { @MainActor in
             let books = await library.booksForIDs([calibreID])
@@ -1109,13 +324,13 @@ struct LibraryHealthView: View {
         }
     }
 
-    private func copyToClipboard(_ text: String) {
+    func copyToClipboard(_ text: String) {
         let pb = NSPasteboard.general
         pb.clearContents()
         pb.setString(text, forType: .string)
     }
 
-    private func rowCheckbox(isSelected: Bool, action: @escaping () -> Void) -> some View {
+    func rowCheckbox(isSelected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: isSelected ? "checkmark.square.fill" : "square")
                 .font(.system(size: 13))
@@ -1125,7 +340,7 @@ struct LibraryHealthView: View {
         .accessibilityLabel(isSelected ? "Deselect row" : "Select row")
     }
 
-    private func selectionControls(
+    func selectionControls(
         selectedCount: Int,
         totalCount: Int,
         onSelectAll: @escaping () -> Void,
@@ -1149,14 +364,14 @@ struct LibraryHealthView: View {
         .fixedSize()
     }
 
-    private func exportWIPCSV() {
+    func exportWIPCSV() {
         let targets = viewModel.exportTargetWIPs
         guard !targets.isEmpty else { return }
         let csv = viewModel.buildStaleWIPsCSV(items: targets)
         saveCSVExport(defaultFilename: "stale_wips_report.csv", content: csv)
     }
 
-    private func exportWIPSeriesLinks() {
+    func exportWIPSeriesLinks() {
         let targets = viewModel.exportTargetWIPs
         let result = viewModel.buildStaleWIPsSeriesLinks(items: targets)
         guard result.uniqueCount > 0 else {
@@ -1170,7 +385,7 @@ struct LibraryHealthView: View {
         )
     }
 
-    private func exportWIPUpdateManifest() {
+    func exportWIPUpdateManifest() {
         let targets = viewModel.exportTargetWIPs
         let urls = targets.compactMap { item -> String? in
             item.workID.map { "https://archiveofourown.org/works/\($0)" }
@@ -1186,14 +401,14 @@ struct LibraryHealthView: View {
         }
     }
 
-    private func exportGapCSV() {
+    func exportGapCSV() {
         let targets = viewModel.exportTargetGapReports
         guard !targets.isEmpty else { return }
         let csv = viewModel.buildSeriesGapsCSV(reports: targets)
         saveCSVExport(defaultFilename: "series_gaps_report.csv", content: csv)
     }
 
-    private func exportGapSeriesLinks() {
+    func exportGapSeriesLinks() {
         let links: [(comment: String, url: String)] = viewModel.exportTargetGapReports.compactMap { report in
             guard let sid = report.ao3SeriesID, !sid.isEmpty else { return nil }
             return ("# \(report.seriesName) (\(report.presentIndices.count)/\(report.totalKnownParts))",
@@ -1206,7 +421,7 @@ struct LibraryHealthView: View {
         )
     }
 
-    private func exportGapExistingWorksSkipList() {
+    func exportGapExistingWorksSkipList() {
         var lines: [String] = []
         var workCount = 0
         for report in viewModel.exportTargetGapReports {
@@ -1226,14 +441,14 @@ struct LibraryHealthView: View {
         )
     }
 
-    private func exportSequelCSV() {
+    func exportSequelCSV() {
         let targets = viewModel.exportTargetSequelChecks
         guard !targets.isEmpty else { return }
         let csv = viewModel.buildSequelChecksCSV(items: targets)
         saveCSVExport(defaultFilename: "sequel_check_report.csv", content: csv)
     }
 
-    private func exportSequelSeriesLinks() {
+    func exportSequelSeriesLinks() {
         let links: [(comment: String, url: String)] = viewModel.exportTargetSequelChecks.compactMap { item in
             guard !item.ao3SeriesID.isEmpty else { return nil }
             return ("# \(item.seriesName) (\(item.presentCount) local parts)",
@@ -1246,7 +461,7 @@ struct LibraryHealthView: View {
         )
     }
 
-    private func exportSequelExistingWorksSkipList() {
+    func exportSequelExistingWorksSkipList() {
         var lines: [String] = []
         var workCount = 0
         for item in viewModel.exportTargetSequelChecks {
@@ -1263,7 +478,7 @@ struct LibraryHealthView: View {
         )
     }
 
-    private func saveCSVExport(defaultFilename: String, content: String) {
+    func saveCSVExport(defaultFilename: String, content: String) {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.commaSeparatedText]
         panel.nameFieldStringValue = defaultFilename
@@ -1273,7 +488,7 @@ struct LibraryHealthView: View {
         }
     }
 
-    private func saveTextExport(defaultFilename: String, header: String, lines: [String]) {
+    func saveTextExport(defaultFilename: String, header: String, lines: [String]) {
         guard !lines.isEmpty else { return }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.plainText]
@@ -1285,7 +500,7 @@ struct LibraryHealthView: View {
         }
     }
 
-    private func writeExportContent(_ content: String, to url: URL) {
+    func writeExportContent(_ content: String, to url: URL) {
         do {
             try content.write(to: url, atomically: true, encoding: .utf8)
             viewModel.statusMessage = "Exported \(url.lastPathComponent)"

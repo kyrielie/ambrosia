@@ -13,8 +13,8 @@ final class ReaderAnnotationCoordinator {
     var pendingMenuAnchorPoint: CGPoint?
     var pendingAnnotationJump: Annotation?
 
-    init(metaDB: AmbrosiaMetaDB?) {
-        self.persistence = AnnotationPersistence(metaDB: metaDB)
+    init(metaDB: AmbrosiaMetaDB?, libraryPath: String? = nil) {
+        self.persistence = AnnotationPersistence(metaDB: metaDB, libraryPath: libraryPath)
     }
 
     func restoreAll(

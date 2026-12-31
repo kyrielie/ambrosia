@@ -450,31 +450,21 @@ final class EmailLibraryViewController: NSViewController {
     }
 
     private func removeFromCollection(named collectionName: String, calibreIDs: [Int]) {
-        CollectionAssignment.removeFromCollection(
-            named: collectionName, calibreIDs: calibreIDs, session: session
-        ) { [weak self] in
-            await self?.displayController.refreshVisibilitySnapshots(resetPage: false)
-        }
+        displayController.removeFromCollection(named: collectionName, calibreIDs: calibreIDs)
     }
 
     // MARK: - Row Actions
 
     private func toggleReadLater(for books: [CalibreBook]) {
-        CollectionAssignment.toggleReadLater(calibreIDs: books.map(\.id), session: session) {
-            await self.displayController.refreshVisibilitySnapshots(resetPage: false)
-        }
+        displayController.toggleReadLater(calibreIDs: books.map(\.id))
     }
 
     private func markRead(_ books: [CalibreBook]) {
-        CollectionAssignment.markRead(calibreIDs: books.map(\.id), session: session) { [weak self] in
-            self?.displayController.refreshBookStates()
-        }
+        displayController.markRead(calibreIDs: books.map(\.id))
     }
 
     private func resetProgress(_ books: [CalibreBook]) {
-        CollectionAssignment.resetProgress(calibreIDs: books.map(\.id), session: session) { [weak self] in
-            self?.displayController.refreshBookStates()
-        }
+        displayController.resetProgress(calibreIDs: books.map(\.id))
     }
 
     // MARK: - Inline Reader Pane
@@ -533,7 +523,7 @@ final class EmailLibraryViewController: NSViewController {
 
     private func makeRightVC() -> NSViewController {
         guard let target = selectedTarget else { return makePlaceholderVC() }
-        let rvc = ReaderViewController(target: target)
+        let rvc = ReaderViewController(target: target, hostContext: ReaderHostContext.live(from: AppDelegate.shared, session: session))
         currentReaderVC = rvc
         rvc.onReadingProgressChanged = { [weak self, weak rvc] in
             Task { @MainActor in

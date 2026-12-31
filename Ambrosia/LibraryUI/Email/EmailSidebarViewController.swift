@@ -141,7 +141,7 @@ final class EmailSidebarViewController: NSViewController,
     private var scrollView: NSScrollView!
     private var hasTriggeredLoadMore = false
     private var isRestoringSelection = false
-    nonisolated(unsafe) private var themeObservers: [NSObjectProtocol] = []
+    private let themeObserverBag = AppKitObserverBag()
 
     // MARK: - Degraded-data banner (Finding 12 follow-up)
     //
@@ -255,17 +255,13 @@ final class EmailSidebarViewController: NSViewController,
         tableView.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
         tableView.tableColumns.first?.width = tableView.bounds.width
 
-        themeObservers = [
+        for name in [
             Notification.Name.badgePaletteDidChange,
             .appAccentDidChange,
             .surfacePaletteDidChange,
             NSColor.systemColorsDidChangeNotification
-        ].map { name in
-            NotificationCenter.default.addObserver(
-                forName: name,
-                object: nil,
-                queue: .main
-            ) { [weak self] _ in
+        ] {
+            themeObserverBag.addObserver(forName: name) { [weak self] _ in
                 MainActor.assumeIsolated {
                     self?.reloadAppearance()
                 }
@@ -770,7 +766,6 @@ final class EmailSidebarViewController: NSViewController,
 
     deinit {
         NotificationCenter.default.removeObserver(self)
-        themeObservers.forEach { NotificationCenter.default.removeObserver($0) }
     }
 }
 

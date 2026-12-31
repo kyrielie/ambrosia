@@ -185,9 +185,7 @@ private struct BookInfoSheetView: View {
     @State private var cachedSummary: String?
 
     private var coverFileURL: URL? {
-        let libraryRoot = session?.activePath.map(URL.init(fileURLWithPath:))
-            ?? AppDelegate.shared?.session.activePath.map(URL.init(fileURLWithPath:))
-        guard let libraryRoot else { return nil }
+        guard let libraryRoot = session?.activePath.map(URL.init(fileURLWithPath:)) else { return nil }
         return book.coverURL(libraryRoot: libraryRoot)
     }
 

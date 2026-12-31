@@ -326,18 +326,6 @@ extension AmbrosiaMetaDB {
         WHERE \(SQLIDList.clause(column: "calibre_id"))
         """
         let decoder = JSONDecoder()
-        func decodeStrings(_ value: Binding?) -> [String] {
-            guard let string = value as? String, let data = string.data(using: .utf8) else { return [] }
-            return (try? decoder.decode([String].self, from: data)) ?? []
-        }
-        func decodeSeries(_ value: Binding?) -> [AO3MetadataRecord.SeriesEntry] {
-            guard let string = value as? String, let data = string.data(using: .utf8) else { return [] }
-            return (try? decoder.decode([AO3MetadataRecord.SeriesEntry].self, from: data)) ?? []
-        }
-        func decodeAuthors(_ value: Binding?) -> [AO3AuthorEntry] {
-            guard let string = value as? String, let data = string.data(using: .utf8) else { return [] }
-            return (try? decoder.decode([AO3AuthorEntry].self, from: data)) ?? []
-        }
 
         var result: [Int: AO3MetadataRecord] = [:]
         for row in try prepare(sql, [SQLIDList.binding(calibreIDs)]) {
@@ -346,7 +334,7 @@ extension AmbrosiaMetaDB {
             result[id] = AO3MetadataRecord(
                 storyURL: row[metaSafe: 1] as? String,
                 workID: row[metaSafe: 2] as? String,
-                authors: decodeAuthors(row.binding(at: 3)),
+                authors: Self.decodeJSON([AO3AuthorEntry].self, from: row.binding(at: 3), decoder: decoder) ?? [],
                 kudosCount: row.int(at: 4),
                 wordCount: row.int(at: 5),
                 chapterCurrent: row.int(at: 6),
@@ -355,15 +343,15 @@ extension AmbrosiaMetaDB {
                 language: row[metaSafe: 9] as? String,
                 publishedDate: row[metaSafe: 10] as? String,
                 updatedDate: row[metaSafe: 11] as? String,
-                fandoms: decodeStrings(row.binding(at: 12)),
-                relationships: decodeStrings(row.binding(at: 13)),
-                characters: decodeStrings(row.binding(at: 14)),
-                additionalTags: decodeStrings(row.binding(at: 15)),
-                categories: decodeStrings(row.binding(at: 16)),
-                ao3Collections: decodeStrings(row.binding(at: 17)),
-                series: decodeSeries(row.binding(at: 18)),
+                fandoms: Self.decodeStrings(from: row.binding(at: 12), decoder: decoder),
+                relationships: Self.decodeStrings(from: row.binding(at: 13), decoder: decoder),
+                characters: Self.decodeStrings(from: row.binding(at: 14), decoder: decoder),
+                additionalTags: Self.decodeStrings(from: row.binding(at: 15), decoder: decoder),
+                categories: Self.decodeStrings(from: row.binding(at: 16), decoder: decoder),
+                ao3Collections: Self.decodeStrings(from: row.binding(at: 17), decoder: decoder),
+                series: Self.decodeJSON([AO3MetadataRecord.SeriesEntry].self, from: row.binding(at: 18), decoder: decoder) ?? [],
                 rating: row[metaSafe: 19] as? String,
-                warnings: decodeStrings(row.binding(at: 20)),
+                warnings: Self.decodeStrings(from: row.binding(at: 20), decoder: decoder),
                 extractedAt: extractedAt,
                 isRestricted: row.int(at: 22).map { $0 != 0 }
             )

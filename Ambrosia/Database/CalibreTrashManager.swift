@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import AmbrosiaShared
 import Foundation
 import OSLog
 import SQLite
@@ -190,7 +191,7 @@ enum DuplicateBackupManager {
             }
 
             let manifest = BackupManifest(
-                createdAtISO8601: ISO8601DateFormatter().string(from: Date()),
+                createdAtISO8601: DateFormatters.iso8601String(from: Date()),
                 libraryPath: libraryPath,
                 entries: manifestEntries
             )
