@@ -52,6 +52,7 @@ struct MetaDomainStoresBehavioralTests {
         let ratingFacets = await facetStore.topRatingFacetsUnconstrained()
         #expect(ratingFacets.isEmpty)
         let browsePage = await facetStore.browseRatingFacets()
-        #expect(browsePage.entries.isEmpty)
+        #expect(browsePage.items.count == 5)
+        #expect(browsePage.items.allSatisfy { $0.count == 0 })
     }
 }
