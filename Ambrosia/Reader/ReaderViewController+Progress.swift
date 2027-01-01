@@ -6,92 +6,24 @@ import Combine
 extension ReaderViewController {
     // MARK: - Scroll mode: position save/restore
 
-    /// Given a target Y coordinate (document/page coordinates, not viewport-
-    /// relative), finds the `section[data-spine-index]` it falls in and
-    /// returns `{spineIndex, fraction}`, where fraction is progress within
-    /// that section only, clamped to [0, 1]. This is the same unit paginated
-    /// mode already uses for `lastScrollOffset` (progress within the current
-    /// spine item); scroll mode's save/restore paths below use it too so both
-    /// modes agree on what a saved fraction means when switching between them
-    /// (ambrosia_reader_fix_plan.md Task 2 Phase A).
     static var spineFractionJS: String { ReaderScriptBundle.scrollTracker }
 
     func restoreScrollPosition() {
         let (globalIndex, fraction) = resumeSpinePosition()
         guard globalIndex >= 0 else { return }
-        let clampedFraction = max(0.0, min(1.0, fraction))
-        let js = """
-        (function() {
-            var el = document.querySelector('section[data-spine-index="\(globalIndex)"]');
-            if (!el) return;
-            var targetY = el.offsetTop + \(clampedFraction) * (el.offsetHeight || 1);
-            window.scrollTo(0, targetY);
-        })();
-        """
-        webBridge.evaluate(js)
+        webBridge.evaluate(ReaderProgressTracker.restoreScrollPositionScript(
+            globalIndex: globalIndex,
+            fraction: fraction
+        ))
     }
 
     func injectScrollTracker() {
-        let js = """
-        (function() {
-            \(Self.spineFractionJS)
-            var lastSentAt = 0;
-            var lastSpine = -1;
-            var lastPercentInt = -1;
-            var trailingTimer = null;
-            function sendPosition(force) {
-                var doc = document.documentElement;
-                var maxScroll = Math.max(1, doc.scrollHeight - window.innerHeight);
-                var globalPercent = Math.max(0, Math.min(1, window.scrollY / maxScroll));
-                var spine = ambrosiaSpineFraction(window.scrollY);
-                var bestSection = spine.element || document.querySelector('section[data-spine-index="' + spine.spineIndex + '"]');
-                var workEl = bestSection ? bestSection.closest('.ambrosia-work') : null;
-                var reportedPercent = globalPercent;
-                if (workEl) {
-                    var workTop = workEl.offsetTop;
-                    var workMax = Math.max(1, workEl.offsetHeight - window.innerHeight);
-                    reportedPercent = Math.max(0, Math.min(1, (window.scrollY - workTop) / workMax));
-                }
-                var percentInt = Math.round(reportedPercent * 100);
-                var now = Date.now();
-                if (!force && spine.spineIndex === lastSpine && percentInt === lastPercentInt && (now - lastSentAt) < 200) {
-                    return;
-                }
-                lastSentAt = now;
-                lastSpine = spine.spineIndex;
-                lastPercentInt = percentInt;
-                window.webkit.messageHandlers.positionUpdate.postMessage(
-                    JSON.stringify({
-                        scrollY: window.scrollY,
-                        percent: reportedPercent,
-                        spineIndex: spine.spineIndex,
-                        fraction: spine.fraction
-                    })
-                );
-            }
-            var ticking = false;
-            window.addEventListener('scroll', function() {
-                if (!ticking) {
-                    window.requestAnimationFrame(function() {
-                        sendPosition(false);
-                        ticking = false;
-                    });
-                    ticking = true;
-                }
-                clearTimeout(trailingTimer);
-                trailingTimer = setTimeout(function() { sendPosition(true); }, 200);
-            }, { passive: true });
-            sendPosition(true);
-        })();
-        """
-        webBridge.evaluate(js)
+        webBridge.evaluate(ReaderProgressTracker.scrollTrackerInjectionScript(
+            spineFractionJS: Self.spineFractionJS
+        ))
     }
 
     // MARK: - Paginated mode: position restore
-    //
-    // Position restore is now handled by PaginationEngine.applyLayout(restorePosition:),
-    // called from webView(_:didFinish:) with pendingRestorePosition — there is no
-    // separate restore step here.
 
     func performPendingAnnotationJumpIfNeeded() {
         guard let annotation = pendingAnnotationJump,
@@ -99,37 +31,19 @@ extension ReaderViewController {
               annotationBelongsToCurrentSpineItem(annotation) else { return }
 
         pendingAnnotationJump = nil
-        let offset = annotation.startChar
-        let js = """
-        if (window.ambrosiaNavigateToOffset) { window.ambrosiaNavigateToOffset(\(offset)); }
-        if (window.ambrosiaHighlight) { window.ambrosiaHighlight(\(offset)); }
-        """
-        webBridge.evaluate(js)
+        webBridge.evaluate(ReaderSearchCoordinator.paginatedAnnotationJumpScript(
+            offset: annotation.startChar
+        ))
         savePaginatedProgress()
     }
 
-    /// True if `annotation` belongs to whichever work/local-spine-item
-    /// `currentSpineIndex` currently resolves to — i.e. it's visible on the
-    /// single spine item paginated mode has loaded right now. Resolves via
-    /// annotationCalibreID + spineMap rather than comparing
-    /// annotation.spineIndex (work-local) directly against currentSpineIndex
-    /// (global). See ambrosia_series_fix_plan.md Task 2c.
     func annotationBelongsToCurrentSpineItem(_ annotation: Annotation) -> Bool {
-        guard let ref = spineMap.ref(atGlobalIndex: currentSpineIndex),
-              workParsers.indices.contains(ref.workIndex) else { return false }
-        let calibreID = spineMap.workIDs[ref.workIndex]
-        guard annotationCalibreID[annotation.id] == calibreID else { return false }
-
-        let spine = workParsers[ref.workIndex].spine
-        if !annotation.spineHref.isEmpty, spine.indices.contains(ref.localIndex) {
-            let currentHref = spine[ref.localIndex].href
-            let normalizedCurrent = Self.normalizedSpineHref(currentHref)
-            let normalizedAnn = Self.normalizedSpineHref(annotation.spineHref)
-            if !normalizedCurrent.isEmpty && normalizedCurrent == normalizedAnn {
-                return true
-            }
-        }
-        return annotation.spineIndex == ref.localIndex
+        annotationCoordinator.annotationBelongsToSpineItem(
+            annotation,
+            currentSpineIndex: currentSpineIndex,
+            spineMap: spineMap,
+            workParsers: workParsers
+        )
     }
 
     static func normalizedSpineHref(_ href: String) -> String {
@@ -145,76 +59,13 @@ extension ReaderViewController {
         guard !isTornDown else { return }
         if let expectedGeneration, expectedGeneration != renderGeneration { return }
         guard let report, !report.reanchored.isEmpty || !report.orphanedIDs.isEmpty else { return }
-        let now = Date()
-        var reanchoredUpdates: [(id: UUID, update: AmbrosiaMetaDB.ReanchorUpdate)] = []
-        for item in report.reanchored {
-            if let idx = annotations.firstIndex(where: { $0.id == item.id }) {
-                let resolvedSpineIndex = annotations[idx].spineIndex
-                let resolvedSpineHref = annotations[idx].spineHref.isEmpty ? spineHref : annotations[idx].spineHref
-                annotations[idx].spineIndex = resolvedSpineIndex
-                annotations[idx].spineHref = resolvedSpineHref
-                annotations[idx].startChar = item.startChar
-                annotations[idx].endChar = item.endChar
-                annotations[idx].quotePrefix = item.quotePrefix
-                annotations[idx].quoteSuffix = item.quoteSuffix
-                if let resolvedChapterTitle = item.chapterTitle, !resolvedChapterTitle.isEmpty {
-                    annotations[idx].chapterTitle = resolvedChapterTitle
-                }
-                annotations[idx].needsReanchor = false
-                annotations[idx].lastReanchoredAt = now
-                annotations[idx].orphanedAt = nil
-                reanchoredUpdates.append((
-                    id: item.id,
-                    update: .init(
-                        spineIndex: resolvedSpineIndex,
-                        spineHref: resolvedSpineHref,
-                        startChar: item.startChar,
-                        endChar: item.endChar,
-                        quotePrefix: item.quotePrefix,
-                        quoteSuffix: item.quoteSuffix,
-                        chapterTitle: item.chapterTitle
-                    )
-                ))
-            }
-        }
-        for orphanID in report.orphanedIDs {
-            if let idx = annotations.firstIndex(where: { $0.id == orphanID }) {
-                annotations[idx].needsReanchor = false
-                if annotations[idx].orphanedAt == nil {
-                    annotations[idx].orphanedAt = now
-                }
-            }
-        }
+        annotationCoordinator.applyBatchRenderReport(
+            report,
+            spineHref: spineHref,
+            metaDB: hostContext.metaDB
+        )
         onAnnotationsChanged?(annotations)
         refreshSidebarIfVisible()
-        Task {
-            guard let metaDB = hostContext.metaDB else { return }
-            for entry in reanchoredUpdates {
-                do {
-                    try await metaDB.reanchorAnnotation(
-                        id: entry.id,
-                        update: entry.update
-                    )
-                } catch {
-                    try? await metaDB.logError(
-                        subsystem: "Reader",
-                        operation: "reanchorAnnotation",
-                        message: error.localizedDescription
-                    )
-                }
-            }
-            for orphanID in report.orphanedIDs {
-                do {
-                    try await metaDB.markAnnotationOrphaned(id: orphanID)
-                } catch {
-                    try? await metaDB.logError(
-                        subsystem: "Reader",
-                        operation: "markAnnotationOrphaned",
-                        message: error.localizedDescription
-                    )
-                }
-            }
-        }
     }
 
     func scrollPageVertically(multiplier: CGFloat) {
@@ -246,13 +97,7 @@ extension ReaderViewController {
         } else {
             let nextIndex = currentSpineIndex + 1
             if nextIndex < spineMap.count {
-                let js = """
-                (function() {
-                    var el = document.querySelector('section[data-spine-index="\(nextIndex)"]');
-                    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                })();
-                """
-                webBridge.evaluate(js)
+                webBridge.evaluate(ReaderProgressTracker.scrollToChapterScript(spineIndex: nextIndex))
             }
         }
     }
@@ -262,13 +107,7 @@ extension ReaderViewController {
             loadPreviousSpineItem()
         } else {
             let prevIndex = max(0, currentSpineIndex - 1)
-            let js = """
-            (function() {
-                var el = document.querySelector('section[data-spine-index="\(prevIndex)"]');
-                if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-            })();
-            """
-            webBridge.evaluate(js)
+            webBridge.evaluate(ReaderProgressTracker.scrollToChapterScript(spineIndex: prevIndex))
         }
     }
 
@@ -341,23 +180,6 @@ extension ReaderViewController {
             var state = self.bookState(for: calibreID)
             state.lastSpineIndex = ref.localIndex
             state.lastScrollOffset = fraction
-
-            // Paginated mode loads one spine item at a time, so unlike scroll
-            // mode (which measures scrollY against the whole merged
-            // document's scrollHeight — see injectScrollTracker's
-            // globalPercent) there is no single scrollable container spanning
-            // the whole book to read a true percentage from. `fraction` here
-            // is only ever progress within the current spine item, so it
-            // cannot be written into totalReadPercent directly (that was the
-            // bug — every spine reported 0-100% independently). Approximate
-            // whole-book position by treating every spine item as equal
-            // weight: (spines fully before this one, plus how far through
-            // this one) / (total spines in this work). This ignores relative
-            // spine length (a one-paragraph spine counts the same as a
-            // twenty-page one), so it's an estimate, not exact — acceptable
-            // per product decision, since exact weighting would require
-            // caching a length metric (e.g. character count) per spine item,
-            // which nothing currently computes or stores.
             state.totalReadPercent = self.estimatedWholeBookPercent(globalIndex: self.currentSpineIndex, fraction: fraction)
             self.bookStates[calibreID] = state
             self.markWorkDirty(calibreID)
@@ -371,91 +193,7 @@ extension ReaderViewController {
         if currentMode == .paginated {
             savePaginatedProgress(completion: completion)
         } else {
-            let js = """
-            (function() {
-                \(Self.spineFractionJS)
-                var targetY = window.scrollY + 20;
-                var spine = ambrosiaSpineFraction(targetY);
-                var bestSection = spine.element || document.querySelector('section[data-spine-index="' + spine.spineIndex + '"]');
-                var workRoot = ambrosiaWorkRootFor(bestSection || document.body);
-                var indexObj = (window.ambrosiaAnnotationEngine && window.ambrosiaAnnotationEngine.buildTextIndex)
-                    ? window.ambrosiaAnnotationEngine.buildTextIndex(workRoot)
-                    : null;
-                var allNodes = indexObj ? indexObj.nodes : null;
-                var allOffsets = indexObj ? indexObj.offsets : null;
-                var cumulative = indexObj ? indexObj.length : 0;
-                if (!allNodes) {
-                    allNodes = [];
-                    allOffsets = [];
-                    var walker = document.createTreeWalker(workRoot, NodeFilter.SHOW_TEXT, null);
-                    var node;
-                    while ((node = walker.nextNode()) !== null) {
-                        if (node.length === 0) continue;
-                        allNodes.push(node);
-                        allOffsets.push(cumulative);
-                        cumulative += node.length;
-                    }
-                }
-                var nodes = [];
-                var cumStarts = [];
-                if (bestSection && workRoot !== bestSection) {
-                    for (var si = 0; si < allNodes.length; si++) {
-                        if (bestSection.contains(allNodes[si])) {
-                            nodes.push(allNodes[si]);
-                            cumStarts.push(allOffsets[si]);
-                        }
-                    }
-                }
-                if (nodes.length === 0) {
-                    nodes = allNodes;
-                    cumStarts = allOffsets;
-                }
-                if (nodes.length === 0) {
-                    return { spineIndex: spine.spineIndex, fraction: spine.fraction, charOffset: 0 };
-                }
-                function nodeBottom(n) {
-                    var r = document.createRange();
-                    r.selectNodeContents(n);
-                    var rect = r.getBoundingClientRect();
-                    return rect.bottom + window.scrollY;
-                }
-                function offsetBottom(n, lo) {
-                    var r = document.createRange();
-                    var clamped = Math.max(0, Math.min(lo, n.length));
-                    r.setStart(n, clamped);
-                    r.setEnd(n, clamped);
-                    var rect = r.getBoundingClientRect();
-                    return rect.bottom + window.scrollY;
-                }
-                var nLo = 0, nHi = nodes.length - 1;
-                while (nLo < nHi) {
-                    var nMid = Math.floor((nLo + nHi) / 2);
-                    if (nodeBottom(nodes[nMid]) < targetY) nLo = nMid + 1; else nHi = nMid;
-                }
-                var sectionOrigin = cumStarts.length > 0 ? cumStarts[0] : 0;
-                var targetNode = nodes[nLo];
-                var baseCum = cumStarts[nLo];
-                if (nodeBottom(targetNode) < targetY) {
-                    return {
-                        spineIndex: spine.spineIndex,
-                        fraction: spine.fraction,
-                        charOffset: cumulative,
-                        sectionCharOffset: Math.max(0, cumulative - sectionOrigin)
-                    };
-                }
-                var lo = 0, hi = targetNode.length;
-                while (lo < hi) {
-                    var mid = Math.floor((lo + hi) / 2);
-                    if (offsetBottom(targetNode, mid) < targetY) lo = mid + 1; else hi = mid;
-                }
-                return {
-                    spineIndex: spine.spineIndex,
-                    fraction: spine.fraction,
-                    charOffset: baseCum + lo,
-                    sectionCharOffset: Math.max(0, (baseCum - sectionOrigin) + lo)
-                };
-            })();
-            """
+            let js = ReaderProgressTracker.saveScrollPositionScript(spineFractionJS: Self.spineFractionJS)
             webBridge.evaluate(js) { [weak self] result, _ in
                 guard let self, let dict = result as? [String: Any] else {
                     completion(); return
@@ -496,21 +234,12 @@ extension ReaderViewController {
         }
     }
 
-    /// Writes spine/scroll progress into the correct work's own BookState,
-    /// resolving `globalIndex` (series-wide) to that work's calibreID +
-    /// local spine index via spineMap, and updates `currentSpineIndex` so
-    /// `bookState` (and anything else keyed off "the active work") stays in
-    /// sync with the position just reported. See Task 2c.
-    /// Estimates whole-book read percent from a spine-local fraction using equal-weight spine indexing.
     func estimatedWholeBookPercent(globalIndex: Int, fraction: Double) -> Double {
-        let clampedFraction = min(max(fraction, 0), 1)
-        guard let ref = spineMap.ref(atGlobalIndex: globalIndex),
-              let spineCount = spineMap.spineCount(forWorkIndex: ref.workIndex),
-              spineCount > 0 else {
-            return clampedFraction
-        }
-        let overallPercent = (Double(ref.localIndex) + clampedFraction) / Double(spineCount)
-        return min(max(overallPercent, 0), 1)
+        ReaderProgressTracker.estimatedWholeBookPercent(
+            globalIndex: globalIndex,
+            fraction: fraction,
+            spineMap: spineMap
+        )
     }
 
     func applySpineProgress(globalIndex: Int, fraction: Double, totalPercent: Double?) {
@@ -557,24 +286,7 @@ extension ReaderViewController {
         let flushTaskID = UUID()
         let flushTask = Task { [weak self] in
             if let metaDB = await MainActor.run(body: { self?.hostContext.metaDB }) {
-                for state in statesToSave {
-                    do {
-                        try await metaDB.updateReadingPosition(
-                            calibreID: state.calibreID,
-                            spineIndex: state.lastSpineIndex,
-                            characterOffset: state.lastCharacterOffset,
-                            scrollOffset: state.lastScrollOffset,
-                            readPercent: state.totalReadPercent
-                        )
-                    } catch {
-                        try? await metaDB.logError(
-                            subsystem: "Reader",
-                            operation: "updateReadingPosition",
-                            message: error.localizedDescription,
-                            calibreID: state.calibreID
-                        )
-                    }
-                }
+                await ReaderProgressTracker.persistReadingPositions(statesToSave, metaDB: metaDB)
             }
             _ = await MainActor.run {
                 self?.pendingFlushTasks.removeValue(forKey: flushTaskID)
@@ -592,32 +304,13 @@ extension ReaderViewController {
         onReadingProgressChanged?()
     }
 
-    /// Awaits persistence of any dirty reading positions and closes out the
-    /// active reading history session (used during clean app termination).
     func flushPositionAndWait() async {
         let idsToSave = dirtyWorkIDs
         dirtyWorkIDs.removeAll()
         let statesToSave = idsToSave.compactMap { bookStates[$0] }
         let metaDB = hostContext.metaDB
         if let metaDB {
-            for state in statesToSave {
-                do {
-                    try await metaDB.updateReadingPosition(
-                        calibreID: state.calibreID,
-                        spineIndex: state.lastSpineIndex,
-                        characterOffset: state.lastCharacterOffset,
-                        scrollOffset: state.lastScrollOffset,
-                        readPercent: state.totalReadPercent
-                    )
-                } catch {
-                    try? await metaDB.logError(
-                        subsystem: "Reader",
-                        operation: "updateReadingPosition",
-                        message: error.localizedDescription,
-                        calibreID: state.calibreID
-                    )
-                }
-            }
+            await ReaderProgressTracker.persistReadingPositions(statesToSave, metaDB: metaDB)
         }
         if let sessionID = readingHistorySessionID, let metaDB {
             let cid = readingHistoryCalibreID ?? activeCalibreID
@@ -631,8 +324,6 @@ extension ReaderViewController {
                 options: .init(maxSingleJumpFraction: 0.35, finalize: true)
             )
         }
-        // Await any in-flight flush tasks dispatched earlier (for example by viewWillDisappear
-        // right before app termination) so their DB writes complete before quitting.
         let inFlightTasks = Array(pendingFlushTasks.values)
         for task in inFlightTasks {
             await task.value
@@ -723,25 +414,11 @@ extension ReaderViewController {
                     percentEnd: percent,
                     options: .init(maxSingleJumpFraction: 0.35, finalize: final)
                 )
-                var collectionChanged = false
-                if percent >= 1.0 {
-                    if try await dependencies.collectionStore?.syncAutomatedCollection(
-                        collectionID: SystemCollectionID.finished,
-                        calibreID: calibreID,
-                        shouldBeMember: true
-                    ) == true { collectionChanged = true }
-                    if try await dependencies.collectionStore?.syncAutomatedCollection(
-                        collectionID: SystemCollectionID.inProgress,
-                        calibreID: calibreID,
-                        shouldBeMember: false
-                    ) == true { collectionChanged = true }
-                } else if percent > 0 {
-                    if try await dependencies.collectionStore?.syncAutomatedCollection(
-                        collectionID: SystemCollectionID.inProgress,
-                        calibreID: calibreID,
-                        shouldBeMember: true
-                    ) == true { collectionChanged = true }
-                }
+                let collectionChanged = try await ReaderProgressTracker.syncReadingCollections(
+                    percent: percent,
+                    calibreID: calibreID,
+                    collectionStore: dependencies.collectionStore
+                )
                 if collectionChanged {
                     await MainActor.run {
                         self.hostContext.session?.bumpCollectionVersion()

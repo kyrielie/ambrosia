@@ -1,113 +1,22 @@
+import AmbrosiaQuery
 import Foundation
 import SQLite
 
 // MARK: - Shared tag/author/series EXISTS-subquery builders (§3, Phase 2)
 
-/// Free, non-actor-isolated helper shared by `FilterBuilder` (drawer/popup path)
-/// and `CalibreLibrarySearch` (search-bar path, an extension on the `CalibreLibrary`
-/// actor). Both surfaces need the identical correlated EXISTS/NOT EXISTS subquery
-/// shape for tag/author/series matching; living here as static functions on a
-/// value-less enum means neither call site pays for or requires actor isolation,
-/// and there is exactly one function body instead of one copy-pasted into two files.
-/// See Invariant 24 in `docs/search-and-filter.md` for why the subquery shape itself
-/// (correlated on `book = b.id`, no outer join) matters.
+/// Thin `SQLite.Binding?` adapter over `CalibreFilterSQLBuilder` in `AmbrosiaQuery`.
 enum MatchingSubqueryBuilder {
 
-    /// authorName is multi-valued per book (books_authors_link is a many-to-many
-    /// join). A correlated EXISTS/NOT EXISTS subquery, evaluated independently per
-    /// rule, is required so that two ANDed authorName rules (e.g. "contains Smith"
-    /// AND "contains Jones") can each match a different author row on the same
-    /// book. A single outer LEFT JOIN alias cannot do this — every rule would be
-    /// forced to test the exact same joined row.
     static func authorFragment(op: FilterOperator, value: String) -> (String, [Binding?])? {
-        let matcher: String
-        let args: [Binding?]
-        let negated: Bool
-        switch op {
-        case .contains:
-            let escaped = LibraryQueryHelpers.escapeLikePattern(value.lowercased())
-            matcher = "LOWER(a2.name) LIKE ? ESCAPE '\\'"; args = ["%\(escaped)%"]; negated = false
-        case .notContains:
-            let escaped = LibraryQueryHelpers.escapeLikePattern(value.lowercased())
-            matcher = "LOWER(a2.name) LIKE ? ESCAPE '\\'"; args = ["%\(escaped)%"]; negated = true
-        case .equals:
-            matcher = "LOWER(a2.name) = ?"; args = [value.lowercased()]; negated = false
-        case .notEquals:
-            matcher = "LOWER(a2.name) = ?"; args = [value.lowercased()]; negated = true
-        case .startsWith:
-            let escaped = LibraryQueryHelpers.escapeLikePattern(value.lowercased())
-            matcher = "LOWER(a2.name) LIKE ? ESCAPE '\\'"; args = ["\(escaped)%"]; negated = false
-        case .matchesWord:
-            let escaped = NSRegularExpression.escapedPattern(for: value)
-            matcher = "a2.name REGEXP ?"; args = ["(?i)\\b\(escaped)\\b"]; negated = false
-        case .notMatchesWord:
-            let escaped = NSRegularExpression.escapedPattern(for: value)
-            matcher = "a2.name REGEXP ?"; args = ["(?i)\\b\(escaped)\\b"]; negated = true
-        case .matchesRegex:
-            matcher = "a2.name REGEXP ?"; args = [value]; negated = false
-        case .notMatchesRegex:
-            matcher = "a2.name REGEXP ?"; args = [value]; negated = true
-        case .ratingAtMost, .ratingAtLeast:
-            // Not offered for authorName (see FilterRule.availableOperators); no valid SQL shape.
-            return nil
-        }
-        let sub = """
-            SELECT 1 FROM books_authors_link bal2
-            JOIN authors a2 ON a2.id = bal2.author
-            WHERE bal2.book = b.id AND \(matcher)
-            """
-        return (negated ? "NOT EXISTS (\(sub))" : "EXISTS (\(sub))", args)
+        guard let frag = CalibreFilterSQLBuilder.authorFragment(op: op, value: value) else { return nil }
+        return (frag.sql, frag.args.sqliteBindings)
     }
 
-    /// Same shape as authorFragment — series is also many-to-many via
-    /// books_series_link, so it needs the same correlated-subquery fix. Calibre
-    /// books are usually single-series in practice, but the schema treats it as
-    /// multi-valued, so this stays consistent with that.
     static func seriesFragment(op: FilterOperator, value: String) -> (String, [Binding?])? {
-        let matcher: String
-        let args: [Binding?]
-        let negated: Bool
-        switch op {
-        case .contains:
-            let escaped = LibraryQueryHelpers.escapeLikePattern(value.lowercased())
-            matcher = "LOWER(s2.name) LIKE ? ESCAPE '\\'"; args = ["%\(escaped)%"]; negated = false
-        case .notContains:
-            let escaped = LibraryQueryHelpers.escapeLikePattern(value.lowercased())
-            matcher = "LOWER(s2.name) LIKE ? ESCAPE '\\'"; args = ["%\(escaped)%"]; negated = true
-        case .equals:
-            matcher = "LOWER(s2.name) = ?"; args = [value.lowercased()]; negated = false
-        case .notEquals:
-            matcher = "LOWER(s2.name) = ?"; args = [value.lowercased()]; negated = true
-        case .startsWith:
-            let escaped = LibraryQueryHelpers.escapeLikePattern(value.lowercased())
-            matcher = "LOWER(s2.name) LIKE ? ESCAPE '\\'"; args = ["\(escaped)%"]; negated = false
-        case .matchesWord:
-            let escaped = NSRegularExpression.escapedPattern(for: value)
-            matcher = "s2.name REGEXP ?"; args = ["(?i)\\b\(escaped)\\b"]; negated = false
-        case .notMatchesWord:
-            let escaped = NSRegularExpression.escapedPattern(for: value)
-            matcher = "s2.name REGEXP ?"; args = ["(?i)\\b\(escaped)\\b"]; negated = true
-        case .matchesRegex:
-            matcher = "s2.name REGEXP ?"; args = [value]; negated = false
-        case .notMatchesRegex:
-            matcher = "s2.name REGEXP ?"; args = [value]; negated = true
-        case .ratingAtMost, .ratingAtLeast:
-            // Not offered for series (see FilterRule.availableOperators); no valid SQL shape.
-            return nil
-        }
-        let sub = """
-            SELECT 1 FROM books_series_link bsl2
-            JOIN series s2 ON s2.id = bsl2.series
-            WHERE bsl2.book = b.id AND \(matcher)
-            """
-        return (negated ? "NOT EXISTS (\(sub))" : "EXISTS (\(sub))", args)
+        guard let frag = CalibreFilterSQLBuilder.seriesFragment(op: op, value: value) else { return nil }
+        return (frag.sql, frag.args.sqliteBindings)
     }
 
-    /// Shared tag-membership EXISTS/NOT EXISTS shape. Callers supply their own
-    /// already-formatted `matcher` (e.g. with or without `LOWER()`, single or
-    /// OR-joined multi-term for synonym/multi-token expansion) and matching
-    /// `args`; this function only owns the correlated-subquery wrapper, not the
-    /// per-caller matching semantics.
     static func tagFragment(matcher: String, args: [Binding?], negated: Bool) -> (String, [Binding?])? {
         guard !matcher.isEmpty else { return nil }
         if negated {

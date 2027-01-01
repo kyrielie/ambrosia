@@ -44,4 +44,10 @@ if grep -rnE "^import (AppKit|SwiftUI|WebKit)" "$ROOT_DIR/Modules/AmbrosiaQuery/
 fi
 echo "OK: No AppKit/SwiftUI/WebKit imports in Modules/AmbrosiaQuery or Modules/AO3EPUBKit"
 
+if grep -rnE "^import SQLite\b" "$ROOT_DIR/Modules/AmbrosiaQuery/Sources" 2>/dev/null; then
+  echo "ERROR: SQLite imports are forbidden in Modules/AmbrosiaQuery/Sources." >&2
+  exit 1
+fi
+echo "OK: No SQLite imports in Modules/AmbrosiaQuery/Sources"
+
 echo "All architecture guardrails passed."

@@ -24,18 +24,20 @@ extension ReaderViewController {
                 return
             }
 
-            let js = """
-            if (window.ambrosiaNavigateToOffset) { window.ambrosiaNavigateToOffset(\(offset)); }
-            if (window.ambrosiaGlowPassage) { window.ambrosiaGlowPassage(\(offset), \(length), \(anchorLiteral)); }
-            """
-            webBridge.evaluate(js)
+            webBridge.evaluate(ReaderSearchCoordinator.paginatedPassageJumpScript(
+                offset: offset,
+                length: length,
+                anchorLiteral: anchorLiteral
+            ))
             savePaginatedProgress()
         } else {
             scrollToCharOffset(offset, spineIndex: targetSpine)
-            let js = """
-            if (window.ambrosiaGlowPassage) { window.ambrosiaGlowPassage(\(offset), \(length), \(anchorLiteral), \(targetSpine)); }
-            """
-            webBridge.evaluate(js)
+            webBridge.evaluate(ReaderSearchCoordinator.scrollPassageGlowScript(
+                offset: offset,
+                length: length,
+                anchorLiteral: anchorLiteral,
+                spineIndex: targetSpine
+            ))
         }
     }
 
@@ -47,22 +49,24 @@ extension ReaderViewController {
             return
         }
 
-        let cleanSnippet = snippet.text.replacingOccurrences(of: "\u{1D}", with: "")
-        let components = snippet.text.components(separatedBy: "\u{1D}")
-        let matchedTerm = components.count >= 3 ? components[1] : ""
-        let term = !matchedTerm.isEmpty ? matchedTerm : (query ?? cleanSnippet)
+        let term = ReaderSearchCoordinator.extractSnippetTerm(
+            snippetText: snippet.text,
+            fallbackQuery: query
+        )
 
         if ReaderPreferences.shared.autoOpenFindBarForFullTextSearch && !term.isEmpty {
             showLocalFind()
             setLocalFindText(term)
         }
 
-        let rawPct = snippet.approximatePercent
-        let normalizedPct = rawPct > 1.0 ? rawPct / 100.0 : rawPct
-        let fraction = min(max(normalizedPct, 0.0), 1.0)
+        let fraction = ReaderSearchCoordinator.normalizedSnippetFraction(
+            approximatePercent: snippet.approximatePercent
+        )
         if currentMode == .paginated {
-            let totalSpines = max(1, spineMap.count)
-            let targetSpine = min(totalSpines - 1, max(0, Int((Double(totalSpines) * fraction).rounded(.down))))
+            let targetSpine = ReaderSearchCoordinator.targetSpineIndex(
+                forFraction: fraction,
+                totalSpines: spineMap.count
+            )
             if targetSpine != currentSpineIndex {
                 if !term.isEmpty {
                     pendingSearchTerm = term
@@ -100,11 +104,6 @@ extension ReaderViewController {
         Task { @MainActor [weak self] in
             guard let self else { return }
             let offset = annotation.startChar
-            // annotation.spineIndex is work-local; resolve which work owns
-            // it (via annotationCalibreID) to find the corresponding global
-            // spine index for paginated navigation. Falls back to treating
-            // it as already-global if ownership isn't known (shouldn't
-            // normally happen once restoreAnnotations has run).
             let calibreID = self.annotationCalibreID[annotation.id]
             let workIndex = calibreID.flatMap { self.spineMap.workIDs.firstIndex(of: $0) }
             let globalIndex = workIndex.flatMap { self.spineMap.globalIndex(workIndex: $0, localIndex: annotation.spineIndex) }
@@ -117,11 +116,7 @@ extension ReaderViewController {
                     return
                 }
 
-                let js = """
-                if (window.ambrosiaNavigateToOffset) { window.ambrosiaNavigateToOffset(\(offset)); }
-                if (window.ambrosiaHighlight) { window.ambrosiaHighlight(\(offset)); }
-                """
-                self.webBridge.evaluate(js)
+                self.webBridge.evaluate(ReaderSearchCoordinator.paginatedAnnotationJumpScript(offset: offset))
                 self.savePaginatedProgress()
                 return
             }
@@ -134,57 +129,16 @@ extension ReaderViewController {
         }
     }
 
-    /// - Parameter workCalibreID: scopes the treewalker to that work's
-    ///   `.ambrosia-work` container (present only in a series merge), since
-    ///   `offset` is local to the owning work, not the whole merged
-    ///   document. Falls back to document.body when nil or not found
-    ///   (single-book read), reproducing the offset exactly as before this
-    ///   fix. See ambrosia_series_fix_plan.md Task 2c.
     func scrollToCharOffset(_ offset: Int, workCalibreID: Int? = nil, spineIndex: Int? = nil) {
-        let workRootJS: String
-        if let spineIndex {
-            workRootJS = "document.querySelector('section[data-spine-index=\"\(spineIndex)\"]') || document.body"
-        } else if let workCalibreID {
-            workRootJS = "document.querySelector('[data-work-calibre-id=\"\(workCalibreID)\"]') || document.body"
-        } else {
-            workRootJS = "document.body"
-        }
-        let js = """
-        (function() {
-            var target = \(offset);
-            var workRoot = \(workRootJS);
-            var nodes;
-            if (window.ambrosiaAnnotationEngine && window.ambrosiaAnnotationEngine.buildTextIndex) {
-                nodes = window.ambrosiaAnnotationEngine.buildTextIndex(workRoot).nodes;
-            } else {
-                nodes = [];
-                var walker = document.createTreeWalker(workRoot, NodeFilter.SHOW_TEXT, null);
-                var wNode;
-                while ((wNode = walker.nextNode()) !== null) nodes.push(wNode);
-            }
-            var remaining = target;
-            for (var i = 0; i < nodes.length; i++) {
-                var node = nodes[i];
-                if (remaining <= node.length) {
-                    var range = document.createRange();
-                    range.setStart(node, remaining);
-                    range.collapse(true);
-                    var marker = document.createElement('span');
-                    marker.style.cssText = 'display:inline;font-size:0;line-height:0;';
-                    range.insertNode(marker);
-                    var rect = marker.getBoundingClientRect();
-                    var y = rect.top + window.scrollY - 80;
-                    marker.parentNode.removeChild(marker);
-                    window.scrollTo({ top: Math.max(0, y), behavior: 'smooth' });
-                    return;
-                }
-                remaining -= node.length;
-            }
-        })();
-        """
-        webBridge.evaluate(js)
-        let spineLiteral = spineIndex.map(String.init) ?? "null"
-        webBridge.evaluate("if (window.ambrosiaHighlight) window.ambrosiaHighlight(\(offset), \(spineLiteral));")
+        webBridge.evaluate(ReaderSearchCoordinator.scrollToCharOffsetScript(
+            offset: offset,
+            workCalibreID: workCalibreID,
+            spineIndex: spineIndex
+        ))
+        webBridge.evaluate(ReaderSearchCoordinator.highlightCharOffsetScript(
+            offset: offset,
+            spineIndex: spineIndex
+        ))
     }
 
     // MARK: - Search in Work (Honeycrisp Search Bar)
@@ -248,21 +202,9 @@ extension ReaderViewController {
         )
     }
 
-    /// WKWebView.find(_:configuration:) highlights the match but does not
-    /// scroll to it in paged mode — the highlight can land in a column that's
-    /// currently off-screen. After a successful find, query the selection's X
-    /// position and snap to its column.
     func snapFoundSelectionToColumn() {
         guard currentMode == .paginated else { return }
-        webBridge.evaluate("""
-        (function() {
-            var sel = window.getSelection();
-            if (!sel || sel.rangeCount === 0) return -1;
-            var rect = sel.getRangeAt(0).getBoundingClientRect();
-            var docX = rect.left + window.scrollX;
-            return window._colAndGap > 0 ? Math.max(0, Math.floor(docX / window._colAndGap)) : -1;
-        })()
-        """) { [weak self] result, _ in
+        webBridge.evaluate(ReaderSearchCoordinator.snapFoundSelectionToColumnScript) { [weak self] result, _ in
             if let col = result as? Int, col >= 0 {
                 self?.paginationEngine?.scrollToColumn(col)
             }
@@ -336,39 +278,14 @@ extension ReaderViewController {
            spineMap.workIDs.indices.contains(ref.workIndex) {
             let cacheKey = "\(spineMap.workIDs[ref.workIndex]):\(ref.localIndex)"
             if let cachedText = spinePlainTextCache[cacheKey] {
-                let nsText = cachedText as NSString
-                var count = 0
-                var searchRange = NSRange(location: 0, length: nsText.length)
-                while searchRange.length > 0 {
-                    let match = nsText.range(of: query, options: [.caseInsensitive, .diacriticInsensitive], range: searchRange)
-                    guard match.location != NSNotFound, match.length > 0 else { break }
-                    count += 1
-                    let next = NSMaxRange(match)
-                    searchRange = NSRange(location: next, length: nsText.length - next)
-                }
-                completion(count)
+                completion(ReaderSearchCoordinator.countLiteralMatches(of: query, in: cachedText))
                 return
             }
         }
-        guard let data = try? JSONSerialization.data(withJSONObject: [query]),
-              let json = String(data: data, encoding: .utf8) else {
+        guard let js = ReaderSearchCoordinator.literalMatchCountScript(query: query) else {
             completion(0)
             return
         }
-        let js = """
-        (() => {
-            const query = \(json)[0].toLocaleLowerCase();
-            if (!query) return 0;
-            const text = (document.body ? document.body.textContent : document.documentElement.textContent || '').toLocaleLowerCase();
-            let count = 0;
-            let index = 0;
-            while ((index = text.indexOf(query, index)) !== -1) {
-                count += 1;
-                index += Math.max(query.length, 1);
-            }
-            return count;
-        })();
-        """
         webBridge.evaluate(js) { [weak self] value, _ in
             guard let self, self.findCountToken == token else { return }
             if let number = value as? NSNumber {
@@ -438,7 +355,7 @@ extension ReaderViewController: SearchBarDelegate {
 
         workSearchTask?.cancel()
         workSearchTask = Task.detached(priority: .userInitiated) { [weak self, weak bar] in
-            let (results, updatedTexts) = Self.collectWorkSearchResults(
+            let (results, updatedTexts) = ReaderSearchCoordinator.collectWorkSearchResults(
                 for: query,
                 limit: 250,
                 parsers: parsersSnapshot,
@@ -470,32 +387,6 @@ extension ReaderViewController: SearchBarDelegate {
                 }
             }
         }
-    }
-
-    nonisolated private static func collectWorkSearchResults(
-        for query: String,
-        limit: Int,
-        parsers: [EPUBParser],
-        spineMap: SeriesSpineMap,
-        cachedPlainText: [String: String],
-        removeParagraphIndents: Bool = false,
-        collapseSpacerParagraphs: Bool = false,
-        ao3Order: AO3WorkLayoutOrder = .ao3Web,
-        hideStandardAO3Afterword: Bool = false,
-        showChapterCommentLinks: Bool = true
-    ) -> ([BookSearchResult], [String: String]) {
-        ReaderSearchCoordinator.collectWorkSearchResults(
-            for: query,
-            limit: limit,
-            parsers: parsers,
-            spineMap: spineMap,
-            cachedPlainText: cachedPlainText,
-            removeParagraphIndents: removeParagraphIndents,
-            collapseSpacerParagraphs: collapseSpacerParagraphs,
-            ao3Order: ao3Order,
-            hideStandardAO3Afterword: hideStandardAO3Afterword,
-            showChapterCommentLinks: showChapterCommentLinks
-        )
     }
 
     func searchBar(_ bar: SearchBarViewController, didSelect result: BookSearchResult) {
@@ -539,74 +430,5 @@ extension ReaderViewController: SearchBarDelegate {
 
     func searchBarDidDismiss(_ bar: SearchBarViewController) {
         hideSearchBar()
-    }
-}
-
-enum ReaderSearchExcerpt {
-    static func make(text: String, matchRange: NSRange) -> (excerpt: String, matchRangeInExcerpt: NSRange) {
-        let nsText = text as NSString
-        guard matchRange.location != NSNotFound, NSMaxRange(matchRange) <= nsText.length else {
-            return ("", NSRange(location: NSNotFound, length: 0))
-        }
-
-        var before = max(0, matchRange.location - 26)
-        if before > 0 {
-            let searchLimit = min(matchRange.location, before + 10)
-            var snapped = before
-            while snapped < searchLimit {
-                let scalar = nsText.character(at: snapped)
-                if let uni = UnicodeScalar(scalar), CharacterSet.whitespacesAndNewlines.contains(uni) {
-                    snapped += 1
-                    break
-                }
-                snapped += 1
-            }
-            if snapped < matchRange.location {
-                before = snapped
-            }
-        }
-
-        var after = min(nsText.length, NSMaxRange(matchRange) + 60)
-        if after < nsText.length {
-            let searchLimit = max(NSMaxRange(matchRange), after - 10)
-            var snapped = after
-            while snapped > searchLimit {
-                let scalar = nsText.character(at: snapped - 1)
-                if let uni = UnicodeScalar(scalar), CharacterSet.whitespacesAndNewlines.contains(uni) {
-                    snapped -= 1
-                    break
-                }
-                snapped -= 1
-            }
-            if snapped > NSMaxRange(matchRange) {
-                after = snapped
-            }
-        }
-
-        let prefixRaw = nsText.substring(with: NSRange(location: before, length: matchRange.location - before))
-        let matchRaw = nsText.substring(with: matchRange)
-        let suffixRaw = nsText.substring(with: NSRange(location: NSMaxRange(matchRange), length: after - NSMaxRange(matchRange)))
-
-        func collapseSpaces(_ text: String) -> String {
-            text.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
-        }
-
-        var normalizedPrefix = collapseSpaces(prefixRaw)
-        normalizedPrefix = normalizedPrefix.replacingOccurrences(of: "^\\s+", with: "", options: .regularExpression)
-        if before > 0 {
-            normalizedPrefix = "…" + normalizedPrefix
-        }
-
-        let normalizedMatch = collapseSpaces(matchRaw)
-        var normalizedSuffix = collapseSpaces(suffixRaw)
-        normalizedSuffix = normalizedSuffix.replacingOccurrences(of: "\\s+$", with: "", options: .regularExpression)
-        if after < nsText.length {
-            normalizedSuffix += "…"
-        }
-
-        let finalExcerpt = normalizedPrefix + normalizedMatch + normalizedSuffix
-        let matchLoc = (normalizedPrefix as NSString).length
-        let matchLen = (normalizedMatch as NSString).length
-        return (finalExcerpt, NSRange(location: matchLoc, length: matchLen))
     }
 }

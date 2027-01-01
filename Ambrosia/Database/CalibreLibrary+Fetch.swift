@@ -42,22 +42,15 @@ extension CalibreLibrary {
                 conditions.append("0 = 1")
             }
         }
-        let whereSQL = conditions.isEmpty ? "" : "WHERE " + conditions.joined(separator: " AND ")
-        // §perf: Only join `comments` when a filter rule references the comment field.
         let needsCommentJoin = filter?.groups.flatMap(\.completeRules)
             .contains { $0.field == .comment } == true
-        let commentJoin = needsCommentJoin ? "LEFT JOIN comments c ON c.book = b.id" : ""
-        let groupBy = needsCommentJoin ? "GROUP BY b.id" : ""
-        let orderBy = ordered ? "ORDER BY b.title ASC, b.id ASC" : ""
-        let sql = """
-            SELECT b.id FROM books b
-            \(commentJoin)
-            \(whereSQL)
-            \(groupBy)
-            \(orderBy)
-            """
-        guard let rows = try? db.prepare(sql, args).map({ $0 }) else { return [] }
-        return rows.compactMap { ($0[0] as? Int64).map(Int.init) }
+        return CalibreCatalogStore.fetchAllMatchingIDs(
+            conditions: conditions,
+            args: args,
+            needsCommentJoin: needsCommentJoin,
+            ordered: ordered,
+            db: db
+        )
     }
 
     // MARK: - §1: fetchAllMatchingBooks

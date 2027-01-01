@@ -1,6 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import AmbrosiaQuery
 import Foundation
 @preconcurrency import SQLite
+
+extension SQLParameter {
+    var sqliteBinding: Binding? {
+        switch self {
+        case .text(let value): return value
+        case .int(let value): return value
+        case .double(let value): return value
+        case .null: return nil
+        }
+    }
+}
+
+extension Array where Element == SQLParameter {
+    var sqliteBindings: [Binding?] {
+        map(\.sqliteBinding)
+    }
+}
 
 extension Connection {
 

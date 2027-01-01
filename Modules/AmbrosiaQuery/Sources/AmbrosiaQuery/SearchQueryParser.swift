@@ -24,7 +24,7 @@ public struct SearchQuery: Sendable {
     public let seriesTerms: [String]
     public let statusTerms: [String]
     public let fulltextPhrase: String?
-    public let plainTerms: [String]
+    public var plainTerms: [String]
 
     public var scopedTagTerms: [SearchTerm] = []
     public var scopedAuthorTerms: [SearchTerm] = []

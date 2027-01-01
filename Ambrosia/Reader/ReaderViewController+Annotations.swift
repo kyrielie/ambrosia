@@ -10,65 +10,13 @@ extension ReaderViewController {
         guard let state = bookState else { return }
 
         let offset = state.lastCharacterOffset
-        let spineIndex = state.lastSpineIndex   // work-local (Task 2c)
+        let spineIndex = state.lastSpineIndex
         let calibreID = activeCalibreID
 
-        let sentenceJS = """
-        (function() {
-            var target = Math.max(0, \(offset));
-            // Scope to the active work's own container, since `offset` is
-            // local to that work, not to the whole (possibly multi-work)
-            // merged document. Falls back to document.body when no such
-            // container exists (single-book read, or paginated mode, where
-            // document.body already contains only the active work's own
-            // spine item). See ambrosia_series_fix_plan.md Task 2c.
-            var workRoot = document.querySelector('[data-work-calibre-id="\(calibreID)"]') || document.body;
-            var nodes;
-            if (window.ambrosiaAnnotationEngine && window.ambrosiaAnnotationEngine.buildTextIndex) {
-                nodes = window.ambrosiaAnnotationEngine.buildTextIndex(workRoot).nodes;
-            } else {
-                nodes = [];
-                var walker = document.createTreeWalker(workRoot, NodeFilter.SHOW_TEXT, null);
-                var n;
-                while ((n = walker.nextNode()) !== null) nodes.push(n);
-            }
-            var remaining = target;
-            for (var nodeIdx = 0; nodeIdx < nodes.length; nodeIdx++) {
-                var node = nodes[nodeIdx];
-                if (remaining <= node.length) {
-                    var charIdx = remaining;
-                    var collected = '', charPos = charIdx - 1, ni = nodeIdx;
-                    while (ni >= 0 && collected.length < 150) {
-                        var txt = nodes[ni].data;
-                        var from = (ni === nodeIdx) ? charPos : txt.length - 1;
-                        for (var i = from; i >= 0 && collected.length < 150; i--) {
-                            var ch = txt[i];
-                            if (ch === '.' || ch === '!' || ch === '?' || ch === '\\n') break;
-                            collected = ch + collected;
-                        }
-                        if (collected.length < 150) ni--;
-                    }
-                    var before = collected.trimStart();
-                    collected = ''; charPos = charIdx; ni = nodeIdx;
-                    while (ni < nodes.length && collected.length < 150) {
-                        var txt2 = nodes[ni].data;
-                        var from2 = (ni === nodeIdx) ? charPos : 0;
-                        for (var j = from2; j < txt2.length && collected.length < 150; j++) {
-                            var ch2 = txt2[j];
-                            collected += ch2;
-                            if (ch2 === '.' || ch2 === '!' || ch2 === '?') break;
-                        }
-                        if (collected.length < 150 && !collected.match(/[.!?]$/)) ni++;
-                        else break;
-                    }
-                    var after = collected.trimEnd();
-                    return (before + after).trim().replace(/\\s+/g, ' ');
-                }
-                remaining -= node.length;
-            }
-            return '';
-        })();
-        """
+        let sentenceJS = ReaderAnnotationCoordinator.pointSentenceExtractionScript(
+            offset: offset,
+            calibreID: calibreID
+        )
 
         webBridge.evaluate(sentenceJS) { [weak self] result, _ in
             guard let self else { return }
@@ -101,26 +49,13 @@ extension ReaderViewController {
                     ).yellow
                 )
 
-                var existing = self.annotations
-                if !existing.contains(where: {
-                    $0.startChar == offset && $0.spineIndex == spineIndex && $0.isPointAnnotation
-                        && self.annotationCalibreID[$0.id] == calibreID
-                }) {
-                    let previousAnnotations = self.annotations
-                    let previousCalibreIDs = self.annotationCalibreID
-                    existing.append(annotation)
-                    self.annotations = existing
-                    self.annotationCalibreID[annotation.id] = calibreID
-                    self.onAnnotationsChanged?(existing)
-                    self.annotationPersistence.saveAnnotation(annotation, calibreID: calibreID) { [weak self] in
-                        guard let self else { return }
-                        self.annotations = previousAnnotations
-                        self.annotationCalibreID = previousCalibreIDs
-                        self.onAnnotationsChanged?(previousAnnotations)
-                        HighlightBridge.removeHighlight(id: annotation.id, from: self.webBridge)
-                        self.refreshSidebarIfVisible()
-                    }
-                }
+                self.annotationCoordinator.savePointAnnotationIfNew(
+                    annotation,
+                    calibreID: calibreID,
+                    webBridge: self.webBridge,
+                    onChanged: { [weak self] updated in self?.onAnnotationsChanged?(updated) },
+                    onRollbackUI: { [weak self] in self?.refreshSidebarIfVisible() }
+                )
 
                 self.webBridge.evaluate("if (window.ambrosiaHighlight) { window.ambrosiaHighlight(\(offset)); }")
                 self.flushPosition()
@@ -130,7 +65,7 @@ extension ReaderViewController {
         }
     }
 
-    // MARK: - Ranged annotations (context menu → popover)
+    // MARK: - Ranged annotations (context menu -> popover)
 
     @objc func addAnnotationFromSelection() {
         guard let pending = pendingAnnotation, !pending.selectedText.isEmpty else {
@@ -144,16 +79,14 @@ extension ReaderViewController {
     func presentAnnotationPopover(for pending: Annotation) {
         annotationPopover?.close()
 
-        // pending.spineIndex arrives from JS (selectionListenerJS's
-        // ambrosiaResolveSpineIndex / window.currentSpineIndex) as a GLOBAL
-        // series-wide index; resolve it to the owning work's calibreID and
-        // that work's own LOCAL spine index before storing, per Task 2c's
-        // per-work keying (startChar/endChar are already work-local, since
-        // HighlightBridge's getCharOffset scopes to the enclosing
-        // .ambrosia-work container).
         let resolvedRef = spineMap.ref(atGlobalIndex: pending.spineIndex)
         let calibreID = resolvedRef.flatMap { spineMap.workIDs.indices.contains($0.workIndex) ? spineMap.workIDs[$0.workIndex] : nil } ?? book.id
         let localSpineIndex = resolvedRef?.localIndex ?? pending.spineIndex
+        let resolvedSpineHref: String? = resolvedRef.flatMap { ref in
+            guard workParsers.indices.contains(ref.workIndex) else { return nil }
+            let spine = workParsers[ref.workIndex].spine
+            return spine.indices.contains(localSpineIndex) ? spine[localSpineIndex].href : nil
+        }
 
         let popoverView = AnnotationPopover(
             selectedText: pending.selectedText,
@@ -162,84 +95,33 @@ extension ReaderViewController {
                 self.annotationPopover?.close()
                 self.annotationPopover = nil
 
-                var final = pending
-                final.spineIndex = localSpineIndex
-                if let ref = resolvedRef, self.workParsers.indices.contains(ref.workIndex) {
-                    let spine = self.workParsers[ref.workIndex].spine
-                    if spine.indices.contains(localSpineIndex) {
-                        final.spineHref = spine[localSpineIndex].href
-                    }
-                }
-                final.note     = payload.note
-                final.colorKey = payload.colorKey
-                final.colorHex = payload.colorHex
-                final.hasHighlight = payload.hasHighlight
-                if let repl = payload.replacementText {
-                    let workAnnotations = self.annotations.filter {
-                        (self.annotationCalibreID[$0.id] ?? self.book.id) == calibreID
-                    }
-                    if TextReplacementOffsetShift.hasOverlap(
-                        startChar: pending.startChar,
-                        endChar: pending.endChar,
-                        spineIndex: localSpineIndex,
-                        annotations: workAnnotations,
-                        excludingID: final.id
-                    ) {
-                        self.showHUD("Remove overlapping annotation before editing text")
-                        return
-                    }
-                    final.originalText = final.selectedText
-                    final.replacementText = repl
-                }
-
-                let previousAnnotations = self.annotations
-                let previousCalibreIDs = self.annotationCalibreID
-                var existing = self.annotations
-                existing.append(final)
-                self.annotations = existing
-                self.annotationCalibreID[final.id] = calibreID
-                // Persist canonical unmodified-DOM UTF-16 offsets; annotation-engine.js
-                // applies render-time shifts deterministically without mutating DB offsets.
-                let shouldReloadForTextEdit = !final.isPointAnnotation && final.replacementText != nil
-                if !final.isPointAnnotation {
-                    let workAnns = self.annotations.filter {
-                        (self.annotationCalibreID[$0.id] ?? self.book.id) == calibreID && $0.id != final.id
-                    }
-                    let canonical = TextReplacementOffsetShift.toUnmodifiedRange(
-                        liveStart: final.startChar,
-                        liveEnd: final.endChar,
-                        spineIndex: final.spineIndex,
-                        annotations: workAnns
-                    )
-                    final.startChar = canonical.startChar
-                    final.endChar = canonical.endChar
-                    if let idx = self.annotations.firstIndex(where: { $0.id == final.id }) {
-                        self.annotations[idx].startChar = canonical.startChar
-                        self.annotations[idx].endChar = canonical.endChar
-                    }
-                }
-                self.onAnnotationsChanged?(self.annotations)
-                self.annotationPersistence.saveAnnotation(
-                    final,
+                guard let outcome = self.annotationCoordinator.saveRangedAnnotation(
+                    pending: pending,
+                    localSpineIndex: localSpineIndex,
+                    spineHref: resolvedSpineHref,
                     calibreID: calibreID,
-                    onCommitted: shouldReloadForTextEdit ? { [weak self] in
+                    defaultBookID: self.book.id,
+                    payload: payload,
+                    webBridge: self.webBridge,
+                    onChanged: { [weak self] updated in self?.onAnnotationsChanged?(updated) },
+                    onOverlap: { [weak self] in
+                        self?.showHUD("Remove overlapping annotation before editing text")
+                    },
+                    onCommittedTextEdit: { [weak self] in
                         self?.reloadAfterTextEditMutation()
-                    } : nil
-                ) { [weak self] in
-                    guard let self else { return }
-                    self.annotations = previousAnnotations
-                    self.annotationCalibreID = previousCalibreIDs
-                    self.onAnnotationsChanged?(previousAnnotations)
-                    HighlightBridge.removeHighlight(id: final.id, from: self.webBridge)
-                    self.refreshSidebarIfVisible()
-                }
+                    },
+                    onRollbackUI: { [weak self] in
+                        self?.refreshSidebarIfVisible()
+                    }
+                ) else { return }
+
                 self.flushPosition()
                 self.refreshSidebarIfVisible()
 
-                if !final.isPointAnnotation && !shouldReloadForTextEdit {
+                if !outcome.saved.isPointAnnotation && !outcome.shouldReloadForTextEdit {
+                    let snapshot = self.annotations
                     HighlightBridge.clearHighlights(from: self.webBridge) { [weak self] in
-                        guard let self else { return }
-                        self.restoreVisibleHighlights(from: existing)
+                        self?.restoreVisibleHighlights(from: snapshot)
                     }
                 }
                 self.showHUD("Annotation saved")
@@ -283,67 +165,28 @@ extension ReaderViewController {
                 self.annotationPopover?.close()
                 self.annotationPopover = nil
 
-                guard let idx = self.annotations.firstIndex(where: { $0.id == annotation.id }) else { return }
-                let activeWorkID = self.annotationCalibreID[annotation.id] ?? self.book.id
-                let workAnnotations = self.annotations.filter {
-                    (self.annotationCalibreID[$0.id] ?? self.book.id) == activeWorkID
-                }
-                if payload.replacementText != nil, TextReplacementOffsetShift.hasOverlap(
-                    startChar: annotation.startChar,
-                    endChar: annotation.endChar,
-                    spineIndex: annotation.spineIndex,
-                    annotations: workAnnotations,
-                    excludingID: annotation.id
-                ) {
-                    self.showHUD("Remove overlapping annotation before editing text")
-                    return
-                }
-
-                let previousAnnotations = self.annotations
-                let didChangeText = (annotation.replacementText != payload.replacementText)
-                self.annotations[idx].note = payload.note
-                self.annotations[idx].colorKey = payload.colorKey
-                self.annotations[idx].colorHex = payload.colorHex
-                self.annotations[idx].hasHighlight = payload.hasHighlight
-                self.annotations[idx].originalText = payload.replacementText != nil ? annotation.selectedText : nil
-                self.annotations[idx].replacementText = payload.replacementText
-                self.annotations[idx].updatedAt = Date()
-
-                self.onAnnotationsChanged?(self.annotations)
-                self.refreshSidebarIfVisible()
-                if !didChangeText {
-                    HighlightBridge.clearHighlights(from: self.webBridge) { [weak self] in
-                        guard let self else { return }
-                        self.restoreVisibleHighlights(from: self.annotations)
-                    }
-                }
-
-                let detailsUpdate = AmbrosiaMetaDB.AnnotationDetailsUpdate(
-                    note: payload.note,
-                    colorKey: payload.colorKey,
-                    colorHex: payload.colorHex,
-                    hasHighlight: payload.hasHighlight,
-                    originalText: payload.replacementText != nil ? annotation.selectedText : nil,
-                    replacementText: payload.replacementText
-                )
-                self.annotationPersistence.updateAnnotation(
-                    id: annotation.id,
-                    update: detailsUpdate,
-                    calibreID: activeWorkID,
-                    onCommitted: didChangeText ? { [weak self] in
+                let updated = self.annotationCoordinator.updateAnnotation(
+                    annotation,
+                    payload: payload,
+                    defaultBookID: self.book.id,
+                    webBridge: self.webBridge,
+                    onChanged: { [weak self] list in self?.onAnnotationsChanged?(list) },
+                    onOverlap: { [weak self] in
+                        self?.showHUD("Remove overlapping annotation before editing text")
+                    },
+                    onCommittedTextEdit: { [weak self] in
                         self?.reloadAfterTextEditMutation()
-                    } : nil
-                ) { [weak self] in
-                    guard let self else { return }
-                    self.annotations = previousAnnotations
-                    self.onAnnotationsChanged?(previousAnnotations)
-                    self.refreshSidebarIfVisible()
-                    HighlightBridge.clearHighlights(from: self.webBridge) { [weak self] in
-                        guard let self else { return }
-                        self.restoreVisibleHighlights(from: previousAnnotations)
+                    },
+                    onRestoreHighlights: { [weak self] list in
+                        self?.restoreVisibleHighlights(from: list)
+                    },
+                    onRefreshSidebar: { [weak self] in
+                        self?.refreshSidebarIfVisible()
                     }
+                )
+                if updated {
+                    self.showHUD("Annotation updated")
                 }
-                self.showHUD("Annotation updated")
             },
             onCancel: { [weak self] in
                 self?.annotationPopover?.close()
@@ -401,12 +244,6 @@ extension ReaderViewController {
 
     // MARK: - Restore annotations
 
-    /// Loads and merges annotations from every work in the (possibly
-    /// multi-work) reading target, keeping ownership in `annotationCalibreID`.
-    /// The merged flat list feeds the sidebar exactly as a single-book read
-    /// would — AnnotationSidebarView needs no changes, since it's agnostic
-    /// to which work each entry came from. See ambrosia_series_fix_plan.md
-    /// Task 2c step 8.
     func restoreAnnotations(injectHighlights: Bool = true) {
         let workIDs = spineMap.workIDs.isEmpty ? [book.id] : spineMap.workIDs
         annotationCoordinator.restoreAll(
@@ -445,9 +282,7 @@ extension ReaderViewController {
     }
 
     static func highlightSignature(for annotations: [Annotation]) -> [String] {
-        annotations.map { item in
-            "\(item.id.uuidString)|\(item.startChar)|\(item.endChar)|\(item.colorKey)|\(item.hasHighlight)|\(item.replacementText ?? "")"
-        }
+        ReaderAnnotationCoordinator.highlightSignature(for: annotations)
     }
 
     func restoreVisibleHighlights(from source: [Annotation]) {
@@ -485,5 +320,4 @@ extension ReaderViewController {
             }
         }
     }
-
 }

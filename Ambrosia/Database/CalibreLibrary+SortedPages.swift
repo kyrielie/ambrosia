@@ -4,218 +4,76 @@ import os
 
 extension CalibreLibrary {
 
-    // MARK: - §2.2a: Bulk AO3 kudos fallback
-    //
-    // When no Calibre custom column for kudos is configured, this bulk-fetches
-    // ao3_metadata.kudos_count values via the cached ao3KudosCache, which
-    // is bulk-fetched by AmbrosiaMetaDB and pushed in by LibrarySession.
-    // Mirrors ao3WordCounts(ids:) exactly.
     func ao3Kudos(ids: [Int]) -> [Int: Int] {
-        guard !ids.isEmpty else { return [:] }
-        var result: [Int: Int] = [:]
-        result.reserveCapacity(ids.count)
-        for id in ids {
-            if let val = ao3KudosCache[id] { result[id] = val }
-        }
-        return result
+        CalibreSortedPageStore.ao3Kudos(ids: ids, cache: ao3KudosCache)
     }
 
-    /// Bulk-fetch AO3 published/updated dates for a set of IDs from
-    /// `ao3CompactDateCache` (with fallback to `ao3DateOverflowCache`).
-    /// Returns ISO-8601 date strings keyed by calibre ID. Missing entries = no AO3 metadata.
     func ao3Dates(ids: [Int]) -> [Int: (published: String?, updated: String?)] {
-        guard !ids.isEmpty else { return [:] }
-        var result: [Int: (published: String?, updated: String?)] = [:]
-        result.reserveCapacity(ids.count)
-        for id in ids {
-            if let compact = ao3CompactDateCache[id] {
-                result[id] = (
-                    published: CompactAO3DatePair.unpack(compact.publishedYMD),
-                    updated: CompactAO3DatePair.unpack(compact.updatedYMD)
-                )
-            } else if let overflow = ao3DateOverflowCache[id] {
-                result[id] = overflow
-            }
-        }
-        return result
+        CalibreSortedPageStore.ao3Dates(
+            ids: ids,
+            compactCache: ao3CompactDateCache,
+            overflowCache: ao3DateOverflowCache
+        )
     }
 
-    /// Sort books by unified date (archive metadata dates with fallback to Calibre pubdate).
-    /// Books with no date in either system sort last in both directions.
     func sortedByDate(
         books: [CalibreBook],
         field: SortField,
         ascending: Bool
     ) -> [CalibreBook] {
-        let dates = ao3Dates(ids: books.map(\.id))
-        let isoStyle = Date.ISO8601FormatStyle()
-        let keysByID: [Int: (date: String?, title: String)] = Dictionary(
-            uniqueKeysWithValues: books.map { book in
-                let fallback = book.publishedDate.map { isoStyle.format($0) }
-                let dateStr: String?
-                if field == .updated {
-                    dateStr = dates[book.id]?.updated ?? dates[book.id]?.published ?? fallback
-                } else {
-                    dateStr = dates[book.id]?.published ?? fallback
-                }
-                return (book.id, (dateStr, book.title.lowercased()))
-            }
+        CalibreSortedPageStore.sortedByDate(
+            books: books,
+            field: field,
+            ascending: ascending,
+            ao3Dates: ao3Dates(ids: books.map(\.id))
         )
-        return books.sorted { bookA, bookB in
-            let keyA = keysByID[bookA.id]
-            let keyB = keysByID[bookB.id]
-            switch (keyA?.date, keyB?.date) {
-            case let (x?, y?) where x != y:
-                return ascending ? x < y : x > y
-            case (.some, nil):
-                return true
-            case (nil, .some):
-                return false
-            default:
-                let titleA = keyA?.title ?? ""
-                let titleB = keyB?.title ?? ""
-                if titleA != titleB { return titleA < titleB }
-                return bookA.id < bookB.id
-            }
-        }
     }
 
-    /// Sort books by an AO3 date field (ISO-8601 string, lexicographic order).
-    /// Books with no AO3 metadata sort last in both directions.
     func sortedByAO3Date(
         books: [CalibreBook],
         keyPath: KeyPath<(published: String?, updated: String?), String?>,
         ascending: Bool
     ) -> [CalibreBook] {
-        let dates = ao3Dates(ids: books.map(\.id))
-        let keysByID: [Int: (date: String?, title: String)] = Dictionary(
-            uniqueKeysWithValues: books.map { book in
-                (book.id, (dates[book.id].flatMap { $0[keyPath: keyPath] }, book.title.lowercased()))
-            }
+        CalibreSortedPageStore.sortedByAO3Date(
+            books: books,
+            keyPath: keyPath,
+            ascending: ascending,
+            ao3Dates: ao3Dates(ids: books.map(\.id))
         )
-        return books.sorted { bookA, bookB in
-            let keyA = keysByID[bookA.id]
-            let keyB = keysByID[bookB.id]
-            switch (keyA?.date, keyB?.date) {
-            case let (x?, y?) where x != y:
-                return ascending ? x < y : x > y
-            case (.some, nil):
-                return true
-            case (nil, .some):
-                return false
-            default:
-                let titleA = keyA?.title ?? ""
-                let titleB = keyB?.title ?? ""
-                if titleA != titleB { return titleA < titleB }
-                return bookA.id < bookB.id
-            }
-        }
     }
 
-    /// §2a fix (2): word-count sort, resolved entirely in Swift with D4 tie-breaking.
-    func sortedByWordCount(books: [CalibreBook], ascending: Bool,
-                           ao3WordCounts: [Int: Int]) -> [CalibreBook] {
-        let valuesByID = ao3WordCounts
-        return books.sorted { bookA, bookB in
-            let valA = valuesByID[bookA.id]
-            let valB = valuesByID[bookB.id]
-            switch (valA, valB) {
-            case let (vA?, vB?):
-                if vA != vB {
-                    return ascending ? vA < vB : vA > vB
-                }
-            case (.some, nil):
-                return true
-            case (nil, .some):
-                return false
-            case (nil, nil):
-                break
-            }
-            let cmp = bookA.title.caseInsensitiveCompare(bookB.title)
-            if cmp != .orderedSame {
-                return cmp == .orderedAscending
-            }
-            return bookA.id < bookB.id
-        }
+    func sortedByWordCount(
+        books: [CalibreBook],
+        ascending: Bool,
+        ao3WordCounts: [Int: Int]
+    ) -> [CalibreBook] {
+        CalibreSortedPageStore.sortedByWordCount(
+            books: books,
+            ascending: ascending,
+            ao3WordCounts: ao3WordCounts
+        )
     }
 
-    /// Total-order comparator for numeric values with nil-last semantics and D4 tie-breaking (title ASC, then calibre_id ASC).
     func compareNumericD4(
         first: (id: Int, val: Int?),
         second: (id: Int, val: Int?),
         titles: [Int: String],
         ascending: Bool
     ) -> Bool {
-        switch (first.val, second.val) {
-        case let (vA?, vB?):
-            if vA != vB {
-                return ascending ? vA < vB : vA > vB
-            }
-        case (.some, nil):
-            return true
-        case (nil, .some):
-            return false
-        case (nil, nil):
-            break
-        }
-        let titleA = titles[first.id] ?? ""
-        let titleB = titles[second.id] ?? ""
-        let cmp = titleA.caseInsensitiveCompare(titleB)
-        if cmp != .orderedSame {
-            return cmp == .orderedAscending
-        }
-        return first.id < second.id
+        CalibreSortedPageStore.compareNumericD4(
+            first: first,
+            second: second,
+            titles: titles,
+            ascending: ascending
+        )
     }
 
-    /// Bulk-fetch just `title` for a set of IDs — analogous to `ao3WordCounts`/
-    /// `bulkCustomColumnInts`, used where sorting needs every matched book's
-    /// title but hydrating full `CalibreBook`s (authors/tags/comments) for
-    /// the whole matched set, not just the final page, would be wasteful.
     func bulkTitles(ids: [Int]) -> [Int: String] {
-        guard !ids.isEmpty else { return [:] }
-        let sql = "SELECT id, title FROM books WHERE \(SQLIDList.clause(column: "id"))"
-        guard let rows = try? db.prepare(sql, [SQLIDList.binding(ids)]).map({ $0 }) else { return [:] }
-        var result: [Int: String] = [:]
-        for row in rows {
-            guard let id = (row[0] as? Int64).map(Int.init), let title = row[1] as? String else { continue }
-            result[id] = title
-        }
-        return result
+        CalibreCatalogStore.bulkTitles(ids: ids, db: db)
     }
 
-    /// Bulk-fetch just the AO3 rating tag(s) attached to each of `ids`, keyed
-    /// by calibre id — analogous to `bulkTitles`, used by
-    /// `SeriesMatchExpansion.expand` so series-aware rating checks don't pay
-    /// for a full `booksForIDs` hydration (authors/tags/comments) just to
-    /// read one tag. A book normally has zero or one rating tag; the array
-    /// shape is defensive, not an expectation of multiples. Chunked at the
-    /// same 900-id boundary as `tagsInternal(for:)`, since this is the same
-    /// `books_tags_link`/`tags` join with an additional bound rating-name
-    /// list on top, and unchunked would risk exceeding SQLite's bound
-    /// parameter limit for large expanded-series ID sets.
     func bulkRatingTags(ids: [Int]) -> [Int: [String]] {
-        guard !ids.isEmpty else { return [:] }
-        let ratingValues = AO3Rating.allCases.map(\.rawValue)
-        let ratingPlaceholders = ratingValues.map { _ in "?" }.joined(separator: ",")
-        var result: [Int: [String]] = [:]
-        let chunkSize = 900
-        for chunkStart in stride(from: 0, to: ids.count, by: chunkSize) {
-            let chunk = Array(ids[chunkStart..<min(chunkStart + chunkSize, ids.count)])
-            let placeholders = chunk.map { _ in "?" }.joined(separator: ",")
-            let sql = """
-                SELECT btl.book, t.name FROM books_tags_link btl
-                JOIN tags t ON t.id = btl.tag
-                WHERE btl.book IN (\(placeholders))
-                  AND t.name IN (\(ratingPlaceholders))
-                """
-            let args = chunk.map { $0 as Binding? } + ratingValues.map { $0 as Binding? }
-            guard let rows = try? db.prepare(sql, args).map({ $0 }) else { continue }
-            for row in rows {
-                guard let id = (row[0] as? Int64).map(Int.init), let tag = row[1] as? String else { continue }
-                result[id, default: []].append(tag)
-            }
-        }
-        return result
+        CalibreCatalogStore.bulkRatingTags(ids: ids, db: db)
     }
 
     /// The filter/visibility inputs shared by every `*SortedPage` function
