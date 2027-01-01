@@ -44,41 +44,40 @@ final class LibraryDisplayController {
 
     // MARK: - Selection State (Used prominently in Email / Split mode)
 
+    let selection = LibrarySelectionState()
+
     var selectedItemID: String? {
-        didSet {
-            updateSelectedBook()
-        }
+        get { selection.selectedItemID }
+        set { selection.setSelectedItemID(newValue, items: items) }
     }
-    var selectedItemIDs: Set<String> = [] {
-        didSet {
-            let singleID = selectedItemIDs.count == 1 ? selectedItemIDs.first : nil
-            if selectedItemID != singleID {
-                selectedItemID = singleID
-            } else {
-                updateSelectedBook()
-            }
-        }
+    var selectedItemIDs: Set<String> {
+        get { selection.selectedItemIDs }
+        set { selection.setSelectedItemIDs(newValue, items: items) }
     }
     var selectedBook: CalibreBook? {
-        didSet {
-            Task { @MainActor in
-                LibraryRouter.shared.updateReaderMenuState()
-            }
-        }
+        get { selection.selectedBook }
+        set { selection.selectedBook = newValue }
     }
 
     var selectedItems: [LibraryItem] {
-        guard !selectedItemIDs.isEmpty else { return [] }
-        return items.filter { selectedItemIDs.contains($0.id) }
+        selection.selectedItems(in: items)
     }
 
     // MARK: - Pagination & Offset State
 
-    var offsetState = PagingOffsetState()
-    var hasNextPage = false
-    var hasPreviousPage: Bool { offsetState.currentPage > 0 }
-    let pageSize = 25
-    var pageFetchLimit: Int { (pageSize * 3) + 1 }
+    let pagination = LibraryPaginationState()
+
+    var offsetState: PagingOffsetState {
+        get { pagination.offsetState }
+        set { pagination.offsetState = newValue }
+    }
+    var hasNextPage: Bool {
+        get { pagination.hasNextPage }
+        set { pagination.hasNextPage = newValue }
+    }
+    var hasPreviousPage: Bool { pagination.hasPreviousPage }
+    var pageSize: Int { pagination.pageSize }
+    var pageFetchLimit: Int { pagination.pageFetchLimit }
 
     // MARK: - Aggregation & Status Metrics
 
@@ -176,6 +175,11 @@ final class LibraryDisplayController {
         self.lastObservedReloadToken = toolbarState.activeFilterResult?.reloadToken
         self.lastObservedLibraryHash = session.isOpen ? session.activeLibraryHash : nil
 
+        selection.onSelectedBookChanged = {
+            Task { @MainActor in
+                LibraryRouter.shared.updateReaderMenuState()
+            }
+        }
         cacheRegistryToken = CacheRegistry.shared.register(name: "LibraryDisplayController") { [weak self] _ in
             self?.trimTransientCaches()
         }
@@ -654,45 +658,23 @@ final class LibraryDisplayController {
     // MARK: - Selection Resolution
 
     func updateSelectedBook() {
-        guard let id = selectedItemID ?? selectedItemIDs.first(where: { _ in selectedItemIDs.count == 1 }) else {
-            selectedBook = nil
-            return
-        }
-        for item in items {
-            switch item {
-            case .book(let book) where item.id == id:
-                selectedBook = book
-                return
-            case .series(let series) where item.id == id:
-                selectedBook = series.works.first
-                return
-            case .orphanedSeriesEntry(let book, _) where item.id == id:
-                selectedBook = book
-                return
-            default:
-                continue
-            }
-        }
-        selectedBook = nil
+        selection.resolveSelectedBook(in: items)
     }
 
     // MARK: - Pagination Actions
 
     func nextPage() {
-        guard hasNextPage else { return }
-        offsetState.currentPage += 1
+        guard pagination.advancePageIfPossible() else { return }
         scheduleLoadPage()
     }
 
     func previousPage() {
-        guard offsetState.currentPage > 0 else { return }
-        offsetState.currentPage -= 1
+        guard pagination.retreatPageIfPossible() else { return }
         scheduleLoadPage()
     }
 
     func loadNextBatchIfAvailable() {
-        guard hasNextPage, !isLoading else { return }
-        offsetState.currentPage += 1
+        guard !isLoading, pagination.advancePageIfPossible() else { return }
         scheduleLoadPage(accumulate: true)
     }
 
