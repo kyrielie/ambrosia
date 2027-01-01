@@ -28,14 +28,56 @@ actor CalibreLibrary {
     // fetched by `AmbrosiaMetaDB` and pushed in by `LibrarySession` (on open
     // and after AO3 extraction completes) via `updateAO3MetaCaches`. The
     // methods below read from these caches instead of querying a database.
+    /// Compact 8-byte representation of `(published, updated)` YYYY-MM-DD strings.
+    /// Zero indicates nil. Non-YMD timestamps fall back to `ao3DateOverflowCache`.
+    struct CompactAO3DatePair: Sendable, Equatable {
+        let publishedYMD: Int32
+        let updatedYMD: Int32
+
+        static func pack(_ raw: String?) -> Int32? {
+            guard let raw else { return 0 }
+            let utf8 = Array(raw.utf8)
+            guard utf8.count == 10, utf8[4] == 45, utf8[7] == 45 else { return nil }
+            func digit(_ byte: UInt8) -> Int32? {
+                guard byte >= 48 && byte <= 57 else { return nil }
+                return Int32(byte - 48)
+            }
+            guard let y1 = digit(utf8[0]), let y2 = digit(utf8[1]),
+                  let y3 = digit(utf8[2]), let y4 = digit(utf8[3]),
+                  let m1 = digit(utf8[5]), let m2 = digit(utf8[6]),
+                  let d1 = digit(utf8[8]), let d2 = digit(utf8[9]) else {
+                return nil
+            }
+            let year = y1 * 1000 + y2 * 100 + y3 * 10 + y4
+            let month = m1 * 10 + m2
+            let day = d1 * 10 + d2
+            guard year > 0, (1...12).contains(month), (1...31).contains(day) else { return nil }
+            return year * 10_000 + month * 100 + day
+        }
+
+        static func unpack(_ packed: Int32) -> String? {
+            guard packed > 0 else { return nil }
+            let year = packed / 10_000
+            let month = (packed / 100) % 100
+            let day = packed % 100
+            return String(format: "%04d-%02d-%02d", year, month, day)
+        }
+    }
+
     var ao3WordCountCache: [Int: Int] = [:]
     var ao3KudosCache: [Int: Int] = [:]
-    var ao3DateCache: [Int: (published: String?, updated: String?)] = [:]
+    var ao3CompactDateCache: [Int: CompactAO3DatePair] = [:]
+    var ao3DateOverflowCache: [Int: (published: String?, updated: String?)] = [:]
     var crossoverIDCache: Set<Int> = []
-    var ao3WorkIDCache: [Int: String] = [:]
+    var ao3NumericWorkIDCache: [Int: Int64] = [:]
+    var ao3WorkIDOverflowCache: [Int: String] = [:]
+
+    /// True after `.backgroundIdle`/`.critical` evicts the bulk AO3 lookup caches
+    /// so `LibrarySession.rehydrateEvictedCachesIfNeeded()` can reload them on activation.
+    private(set) var ao3MetaCachesEvicted: Bool = false
 
     /// Non-winning calibre IDs of any AO3-work duplicate group, computed via
-    /// `DuplicateBookDetector` whenever `ao3WorkIDCache`/`ao3DateCache` are
+    /// `DuplicateBookDetector` whenever `ao3NumericWorkIDCache`/`ao3CompactDateCache` are
     /// refreshed (see `updateAO3MetaCaches`). Consumed as
     /// `LibraryVisibilityPolicy.duplicateLoserIDs` when the "Deduplicate
     /// books" preference is on.
@@ -136,7 +178,7 @@ actor CalibreLibrary {
         db = fresh
         dbIdentity = current
         clearQueryCaches()
-        suggestionStore.invalidate()
+        suggestionStore.clearSnapshots()
         return true
     }
 
@@ -161,11 +203,35 @@ actor CalibreLibrary {
         crossoverIDs: Set<Int>,
         workIDs: [Int: String]
     ) {
+        ao3MetaCachesEvicted = false
         ao3WordCountCache = wordCounts
         ao3KudosCache = kudos
-        ao3DateCache = dates
+        var compactDates: [Int: CompactAO3DatePair] = [:]
+        compactDates.reserveCapacity(dates.count)
+        var overflowDates: [Int: (published: String?, updated: String?)] = [:]
+        for (id, pair) in dates {
+            if let pub = CompactAO3DatePair.pack(pair.published),
+               let upd = CompactAO3DatePair.pack(pair.updated) {
+                compactDates[id] = CompactAO3DatePair(publishedYMD: pub, updatedYMD: upd)
+            } else {
+                overflowDates[id] = pair
+            }
+        }
+        ao3CompactDateCache = compactDates
+        ao3DateOverflowCache = overflowDates
         crossoverIDCache = crossoverIDs
-        ao3WorkIDCache = workIDs
+        var numericWorkIDs: [Int: Int64] = [:]
+        numericWorkIDs.reserveCapacity(workIDs.count)
+        var overflowWorkIDs: [Int: String] = [:]
+        for (id, workID) in workIDs {
+            if let num = Int64(workID), String(num) == workID {
+                numericWorkIDs[id] = num
+            } else {
+                overflowWorkIDs[id] = workID
+            }
+        }
+        ao3NumericWorkIDCache = numericWorkIDs
+        ao3WorkIDOverflowCache = overflowWorkIDs
         duplicateLoserIDCache = DuplicateBookDetector.loserIDs(
             workIDs: workIDs,
             dates: dates,
@@ -235,13 +301,22 @@ actor CalibreLibrary {
         case .warning:
             pageCache.removeAll()
             sortedIDsCache.removeAll()
-            suggestionStore.invalidate()
-        case .critical:
+            suggestionStore.clearSnapshots()
+        case .backgroundIdle, .critical:
             pageCache.removeAll()
             countCache.removeAll()
             groupAwareCountCache.removeAll()
             sortedIDsCache.removeAll()
-            suggestionStore.invalidate()
+            suggestionStore.clearSnapshots()
+            ao3WordCountCache.removeAll(keepingCapacity: false)
+            ao3KudosCache.removeAll(keepingCapacity: false)
+            ao3CompactDateCache.removeAll(keepingCapacity: false)
+            ao3DateOverflowCache.removeAll(keepingCapacity: false)
+            crossoverIDCache.removeAll(keepingCapacity: false)
+            ao3NumericWorkIDCache.removeAll(keepingCapacity: false)
+            ao3WorkIDOverflowCache.removeAll(keepingCapacity: false)
+            duplicateLoserIDCache.removeAll(keepingCapacity: false)
+            ao3MetaCachesEvicted = true
         }
         _ = try? db.execute("PRAGMA shrink_memory;")
     }
@@ -513,6 +588,21 @@ actor CalibreLibrary {
     /// Returns whether this library has any cached kudos counts.
     var hasKudosData: Bool {
         !ao3KudosCache.isEmpty
+    }
+
+    /// Returns calibre IDs mapped to the requested AO3 work ID, checking the
+    /// compact `Int64` cache first and the string overflow cache for non-numeric IDs.
+    func ao3WorkIDEntries(matching workID: String) -> [Int: String] {
+        var result: [Int: String] = [:]
+        if let num = Int64(workID), String(num) == workID {
+            for (calibreID, cachedNum) in ao3NumericWorkIDCache where cachedNum == num {
+                result[calibreID] = workID
+            }
+        }
+        for (calibreID, cachedWorkID) in ao3WorkIDOverflowCache where cachedWorkID == workID {
+            result[calibreID] = cachedWorkID
+        }
+        return result
     }
 
     // MARK: - §6: Bulk AO3 word-count fallback

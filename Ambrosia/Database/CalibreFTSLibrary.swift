@@ -66,6 +66,11 @@ actor CalibreFTSLibrary {
         control.swap(handle: nil)
     }
 
+    /// Releases SQLite page-cache memory without closing the handle.
+    func shrinkMemory() {
+        _ = try? db.execute("PRAGMA shrink_memory;")
+    }
+
     /// Releases SQLite connection handle before deleting or vacuuming `full-text-search.db`.
     func close() {
         control.swap(handle: nil)

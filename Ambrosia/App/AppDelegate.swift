@@ -14,6 +14,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var keyBindingsSubscription: AnyCancellable?
     private var appearanceObservation: NSKeyValueObservation?
     private var menuTrackingObserver: NSObjectProtocol?
+    private var idleMemoryObservers: [NSObjectProtocol] = []
     private var reopenTask: Task<Void, Never>?
 
     /// True when the process is an XCTest host, i.e. `xcodebuild test` (or
@@ -95,6 +96,32 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
+        startIdleMemoryMonitoring()
+    }
+
+    private func startIdleMemoryMonitoring() {
+        guard idleMemoryObservers.isEmpty else { return }
+        let nc = NotificationCenter.default
+        for name in [NSApplication.didResignActiveNotification, NSApplication.didHideNotification] {
+            idleMemoryObservers.append(
+                nc.addObserver(forName: name, object: nil, queue: .main) { _ in
+                    MainActor.assumeIsolated {
+                        CacheRegistry.shared.scheduleBackgroundIdleTrim()
+                    }
+                }
+            )
+        }
+        idleMemoryObservers.append(
+            nc.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    CacheRegistry.shared.cancelBackgroundIdleTrim()
+                    guard let session = self?.session else { return }
+                    Task {
+                        await session.rehydrateEvictedCachesIfNeeded()
+                    }
+                }
+            }
+        )
     }
 
     /// Removes orphaned `<tmp>/ambrosia/<calibreID>` image extraction directories
@@ -492,6 +519,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        CacheRegistry.shared.cancelBackgroundIdleTrim()
+        for observer in idleMemoryObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        idleMemoryObservers.removeAll()
         if let observer = menuTrackingObserver {
             NotificationCenter.default.removeObserver(observer)
             menuTrackingObserver = nil

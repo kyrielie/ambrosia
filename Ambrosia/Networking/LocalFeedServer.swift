@@ -503,7 +503,7 @@ actor LocalFeedServer {
                     htmlCacheTotalBytes = max(0, htmlCacheTotalBytes - evicted.utf8.count)
                 }
             }
-        case .critical:
+        case .backgroundIdle, .critical:
             htmlCache.removeAll()
             htmlCacheOrder.removeAll()
             htmlCacheTotalBytes = 0

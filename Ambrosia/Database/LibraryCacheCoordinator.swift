@@ -416,20 +416,46 @@ extension LibrarySession {
 
     func trimCaches(level: CacheRegistry.MemoryPressureLevel) async {
         HTMLStripper.clearCache()
+        BadgeColorTable.clearCache()
+        String.clearRegexCache()
+        AO3TagSeedDatabaseConfig.shared.closeCachedConnection()
         await feedServer?.trimCaches(level: level)
         await library?.trimCaches(level: level)
-        await metaDB?.trimCaches(aggressive: level == .critical)
-        await passageDB?.shrinkMemory()
-        if level == .critical {
+        let aggressive = (level == .critical || level == .backgroundIdle)
+        await metaDB?.trimCaches(aggressive: aggressive)
+        if aggressive {
             filterResultCache.removeAll()
             ruleMatchCache.removeAll()
             wholeLibraryFacetCache.removeAll()
             wholeLibraryRatingCache = nil
             resolvedFulltextCache.removeAll()
             await semanticEngine?.unloadInMemoryState()
+            semanticEngine = nil
+            await detachPassageDB()
+            await detachFTSLibrary(preserveAvailabilityFlag: true)
         } else {
+            await passageDB?.shrinkMemory()
+            await ftsLibrary?.shrinkMemory()
             ruleMatchCache.trim(toFraction: 0.5)
         }
+    }
+
+    /// Reloads bulk AO3 metadata caches into `CalibreLibrary` if they were evicted
+    /// during a prior `.backgroundIdle` or `.critical` trim. Concurrent callers coalesce.
+    func rehydrateEvictedCachesIfNeeded() async {
+        if let existing = ao3RehydrateTask {
+            await existing.value
+            return
+        }
+        guard let library, let metaDB else { return }
+        guard await library.ao3MetaCachesEvicted else { return }
+        let task = Task { [weak self] in
+            guard let self else { return }
+            await self.loadAO3MetaCaches(library: library, metaDB: metaDB)
+        }
+        ao3RehydrateTask = task
+        await task.value
+        ao3RehydrateTask = nil
     }
 
     // MARK: - §7: Filter result cache

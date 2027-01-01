@@ -295,6 +295,17 @@ final class AO3TagSeedDatabaseConfig: @unchecked Sendable {
 
     // MARK: - Direct Read-Only Queries (Zero Data Duplication)
 
+    /// Closes the cached read-only handle to `ao3_tag_seeds.db` during idle or memory-pressure
+    /// trimming. The next lookup reopens it lazily via `readConnection()`.
+    func closeCachedConnection() {
+        readLock.lock()
+        defer { readLock.unlock() }
+        if let conn = cachedReadDB?.conn {
+            _ = try? conn.execute("PRAGMA shrink_memory;")
+        }
+        cachedReadDB = nil
+    }
+
     private func readConnection() -> Connection? {
         readLock.lock()
         defer { readLock.unlock() }

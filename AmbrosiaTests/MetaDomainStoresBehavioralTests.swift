@@ -53,6 +53,7 @@ struct MetaDomainStoresBehavioralTests {
         #expect(ratingFacets.isEmpty)
         let browsePage = await facetStore.browseRatingFacets()
         #expect(browsePage.items.count == 5)
+        // swiftlint:disable:next empty_count
         #expect(browsePage.items.allSatisfy { $0.count == 0 })
     }
 }

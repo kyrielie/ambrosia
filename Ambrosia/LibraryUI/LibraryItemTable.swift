@@ -218,9 +218,30 @@ struct LibraryItemTable<Row: View>: NSViewRepresentable {
         private var isSyncingSelection = false
         private let resizeObserverBag = AppKitObserverBag()
         private let resizeDebouncer = DebounceTimer(delay: 0.08)
+        nonisolated(unsafe) private var cacheRegistryToken: UUID?
 
         init(_ parent: LibraryItemTable) {
             self.parent = parent
+            super.init()
+            cacheRegistryToken = CacheRegistry.shared.register(name: "LibraryItemTable") { [weak self] level in
+                self?.trimHeightCache(level: level)
+            }
+        }
+
+        deinit {
+            if let token = cacheRegistryToken {
+                Task { @MainActor in
+                    CacheRegistry.shared.unregister(token)
+                }
+            }
+        }
+
+        func trimHeightCache(level: CacheRegistry.MemoryPressureLevel) {
+            heightCache.removeAll(keepingCapacity: false)
+            heightCacheOrder.removeAll(keepingCapacity: false)
+            if level == .backgroundIdle || level == .critical {
+                measuringHost = nil
+            }
         }
 
         func startObservingResize(scrollView: NSScrollView) {

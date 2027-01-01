@@ -337,6 +337,13 @@ final class AnnotationsBrowserWindowController: ToolWindowController {
         setRootView(AnnotationsBrowserView(session: session, viewModel: viewModel))
     }
 
+    override func windowWillClose(_ notification: Notification) {
+        super.windowWillClose(notification)
+        clearRootView()
+        viewModel.rows = []
+        viewModel.errorMessage = nil
+    }
+
     static func show(
         session: LibrarySession,
         contextCalibreID: Int? = nil,

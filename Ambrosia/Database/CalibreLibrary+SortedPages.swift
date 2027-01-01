@@ -20,15 +20,22 @@ extension CalibreLibrary {
         return result
     }
 
-    /// Bulk-fetch AO3 published/updated dates for a set of IDs from the
-    /// cached `ao3DateCache` (see the AO3 metadata caches note above).
+    /// Bulk-fetch AO3 published/updated dates for a set of IDs from
+    /// `ao3CompactDateCache` (with fallback to `ao3DateOverflowCache`).
     /// Returns ISO-8601 date strings keyed by calibre ID. Missing entries = no AO3 metadata.
     func ao3Dates(ids: [Int]) -> [Int: (published: String?, updated: String?)] {
         guard !ids.isEmpty else { return [:] }
         var result: [Int: (published: String?, updated: String?)] = [:]
         result.reserveCapacity(ids.count)
         for id in ids {
-            if let val = ao3DateCache[id] { result[id] = val }
+            if let compact = ao3CompactDateCache[id] {
+                result[id] = (
+                    published: CompactAO3DatePair.unpack(compact.publishedYMD),
+                    updated: CompactAO3DatePair.unpack(compact.updatedYMD)
+                )
+            } else if let overflow = ao3DateOverflowCache[id] {
+                result[id] = overflow
+            }
         }
         return result
     }

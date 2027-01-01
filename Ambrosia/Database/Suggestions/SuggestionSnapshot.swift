@@ -23,8 +23,15 @@ public final class SuggestionSnapshot: Sendable {
     /// Bitmask of all `AO3TagRole`s held by each tag.
     private let roleMasks: [UInt8]
 
-    /// FNV-1a hash of folded tag name -> candidate indices for O(1) `tagRoles(for:)`.
-    private let foldedHashToIndices: [UInt64: [Int32]]
+    /// Flat sorted FNV-1a hashes of folded tag names with known `AO3TagRole`s
+    /// and their parallel candidate indices, avoiding per-tag `[Int32]` heap arrays.
+    private let sortedFoldedHashes: [UInt64]
+    private let sortedFoldedHashIndices: [Int32]
+
+    /// Number of indexed folded-hash entries (0 for snapshots without known tag roles).
+    var foldedHashEntryCount: Int {
+        sortedFoldedHashes.count
+    }
 
     /// Original-case display strings packed as flat UTF-8 bytes + offsets.
     private let originalUTF8: ContiguousArray<UInt8>
@@ -46,15 +53,29 @@ public final class SuggestionSnapshot: Sendable {
         return hash
     }
 
-    /// Returns the known `AO3TagRole` roles for `tagName` (case-insensitive) in O(1).
+    /// Returns the known `AO3TagRole` roles for `tagName` (case-insensitive) via binary search.
     public func tagRoles(for tagName: String) -> Set<AO3TagRole> {
-        guard !primaryRoles.isEmpty, !tagName.isEmpty else { return [] }
+        guard !sortedFoldedHashes.isEmpty, !tagName.isEmpty else { return [] }
         let folded = SuggestionNormalizer.fold(tagName)
         let hash = Self.fnv1a64(folded.utf8)
-        guard let indices = foldedHashToIndices[hash] else { return [] }
+
+        // Lower-bound binary search for the first matching hash.
+        var lo = 0
+        var hi = sortedFoldedHashes.count
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2
+            if sortedFoldedHashes[mid] < hash {
+                lo = mid + 1
+            } else {
+                hi = mid
+            }
+        }
+        guard lo < sortedFoldedHashes.count, sortedFoldedHashes[lo] == hash else { return [] }
+
         var roles: Set<AO3TagRole> = []
-        for idx32 in indices {
-            let index = Int(idx32)
+        var pos = lo
+        while pos < sortedFoldedHashes.count, sortedFoldedHashes[pos] == hash {
+            let index = Int(sortedFoldedHashIndices[pos])
             let start = Int(offsets[index])
             let len = Int(lengths[index])
             if blob[start..<(start + len)].elementsEqual(folded.utf8) {
@@ -67,6 +88,7 @@ public final class SuggestionSnapshot: Sendable {
                     roles.insert(role)
                 }
             }
+            pos += 1
         }
         return roles
     }
@@ -108,7 +130,7 @@ public final class SuggestionSnapshot: Sendable {
         var freqArr: [UInt32] = []
         var primaryArr: [UInt8] = []
         var maskArr: [UInt8] = []
-        var hashMap: [UInt64: [Int32]] = [:]
+        var foldedHashPairs: [(hash: UInt64, index: Int32)] = []
         var initialsArr: [UInt32] = []
         var origBytes: ContiguousArray<UInt8> = []
         var origOffs: [Int32] = []
@@ -121,7 +143,10 @@ public final class SuggestionSnapshot: Sendable {
         freqArr.reserveCapacity(originals.count)
         primaryArr.reserveCapacity(originals.count)
         maskArr.reserveCapacity(originals.count)
-        hashMap.reserveCapacity(originals.count)
+        let hasAnyKnownRole = primaryRoles.contains { $0 != .unknown } || roleMasks.contains { $0 != 0 }
+        if hasAnyKnownRole {
+            foldedHashPairs.reserveCapacity(originals.count)
+        }
         initialsArr.reserveCapacity(originals.count)
         origBytes.reserveCapacity(originals.count * 16)
         origOffs.reserveCapacity(originals.count + 1)
@@ -132,7 +157,6 @@ public final class SuggestionSnapshot: Sendable {
 
             let folded = SuggestionNormalizer.fold(original)
             let foldedBytes = Array(folded.utf8)
-            hashMap[Self.fnv1a64(foldedBytes), default: []].append(Int32(index))
 
             let startOffset = UInt32(blobBytes.count)
             offsetArr.append(startOffset)
@@ -147,6 +171,9 @@ public final class SuggestionSnapshot: Sendable {
             let mask: UInt8 = index < roleMasks.count ? roleMasks[index] : tagType.bitMask
             primaryArr.append(tagType.rawValue)
             maskArr.append(mask)
+            if hasAnyKnownRole && (tagType != .unknown || mask != 0) {
+                foldedHashPairs.append((hash: Self.fnv1a64(foldedBytes), index: Int32(index)))
+            }
 
             // Acronym initials
             let tokens = SuggestionNormalizer.tokens(of: folded)
@@ -205,7 +232,25 @@ public final class SuggestionSnapshot: Sendable {
         origOffs.append(Int32(origBytes.count))
 
         let tokenCSR = Self.packCSR(from: postings)
+        postings.removeAll(keepingCapacity: false)
         let initialsCSR = Self.packCSR(from: initPostings)
+        initPostings.removeAll(keepingCapacity: false)
+
+        if foldedHashPairs.count > 1 {
+            foldedHashPairs.sort { lhs, rhs in
+                if lhs.hash != rhs.hash { return lhs.hash < rhs.hash }
+                return lhs.index < rhs.index
+            }
+        }
+        var hashesArr: [UInt64] = []
+        var hashIndicesArr: [Int32] = []
+        hashesArr.reserveCapacity(foldedHashPairs.count)
+        hashIndicesArr.reserveCapacity(foldedHashPairs.count)
+        for pair in foldedHashPairs {
+            hashesArr.append(pair.hash)
+            hashIndicesArr.append(pair.index)
+        }
+        foldedHashPairs.removeAll(keepingCapacity: false)
 
         self.blob = blobBytes
         self.offsets = offsetArr
@@ -213,7 +258,8 @@ public final class SuggestionSnapshot: Sendable {
         self.frequencies = freqArr
         self.primaryRoles = primaryArr
         self.roleMasks = maskArr
-        self.foldedHashToIndices = hashMap
+        self.sortedFoldedHashes = hashesArr
+        self.sortedFoldedHashIndices = hashIndicesArr
         self.originalUTF8 = origBytes
         self.originalOffsets = origOffs
         self.packedInitials = initialsArr

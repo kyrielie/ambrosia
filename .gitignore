@@ -151,3 +151,4 @@ scratch/
 *.json.dump
 docs/mockups/scratch/
 testresults.txt
+/tmp

@@ -162,3 +162,14 @@ In `AmbrosiaMetaDB`, name indices (Level 0 and Level 1 tag mappings) and role co
 - `LibrarySession` (`resolvedFulltextCache`, `filterResultCache`), `RuleMatchCache`, and `RegexCache` promote entries on cache hits (`get(_:)` / key promotion) so eviction is true LRU rather than FIFO.
 - `RuleMatchCache.trim(toFraction: 0.5)` runs on `.warning` memory pressure.
 - `handleActiveVolumeDisconnected` and `checkForLibraryChanges` clear in-memory caches consistently.
+
+## Background-idle and memory-pressure eviction
+
+`CacheRegistry` (`Ambrosia/Utilities/CacheRegistry.swift`) coordinates trimming across three levels: `.backgroundIdle`, `.warning`, and `.critical`.
+
+- `AppDelegate` schedules a debounced `.backgroundIdle` trim (45 seconds) on `NSApplication.didResignActiveNotification` and `NSApplication.didHideNotification`, and cancels it on `NSApplication.didBecomeActiveNotification`.
+- On `.backgroundIdle` and `.critical`, `LibrarySession.trimCaches(level:)` clears `filterResultCache`, `ruleMatchCache`, `wholeLibraryFacetCache`, `wholeLibraryRatingCache`, and `resolvedFulltextCache`, unloads and nils `semanticEngine`, detaches `passageDB`, closes `AO3TagSeedDatabaseConfig.shared`'s cached SQLite handle, shrinks `CalibreLibrary` and `AmbrosiaMetaDB` (including `AmbrosiaMetaDBReader`), clears `SuggestionStore` snapshots via `clearSnapshots()`, and drains `LocalFeedServer.htmlCache`.
+- `LibraryDisplayController` registers with `CacheRegistry` to release `cachedAO3FacetController`, `cachedAO3FilterPopupState`, and `cachedFilterTagExpansions`.
+- On `.backgroundIdle` and `.critical`, `CalibreLibrary.trimCaches(level:)` also clears its bulk AO3 metadata caches (`ao3WordCountCache`, `ao3KudosCache`, `ao3CompactDateCache`, `ao3DateOverflowCache`, `crossoverIDCache`, `ao3NumericWorkIDCache`, `ao3WorkIDOverflowCache`, and `duplicateLoserIDCache`) with `keepingCapacity: false` and marks `ao3MetaCachesEvicted = true`; `AppDelegate` triggers `LibrarySession.rehydrateEvictedCachesIfNeeded()` on `NSApplication.didBecomeActiveNotification`.
+- `LibraryItemTable.Coordinator` registers with `CacheRegistry` to clear its `heightCache` and release `measuringHost` on `.backgroundIdle`/`.critical`, and `LibrarySession.trimCaches(level:)` also clears `BadgeColorTable` and `String.regexCache`.
+- After all handlers finish, `CacheRegistry` calls `malloc_zone_pressure_relief(nil, 0)` so freed slabs (such as empty `MALLOC_LARGE` regions) are returned to the OS.

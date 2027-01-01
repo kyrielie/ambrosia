@@ -181,7 +181,7 @@ final class FTSSearchViewModel {
             return
         }
 
-        guard let ftsLibrary = session.ftsLibrary else {
+        guard let ftsLibrary = session.ensureFTSLibraryLoaded() else {
             errorMessage = "Full-text search index not found for this library. You can build it in Settings ▸ Data."
             return
         }

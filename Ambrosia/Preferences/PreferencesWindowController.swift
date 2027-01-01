@@ -2,6 +2,59 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
+// MARK: - LazyPreferenceTabHostController
+
+/// Lightweight placeholder `NSViewController` that defers instantiating a tab's
+/// `NSHostingController` and SwiftUI view tree until that tab is actually shown.
+@MainActor
+private final class LazyPreferenceTabHostController: NSViewController {
+    private let makeRootView: () -> AnyView
+    private var hostedController: NSHostingController<AnyView>?
+
+    init(title: String, preferredSize: NSSize, makeRootView: @escaping () -> AnyView) {
+        self.makeRootView = makeRootView
+        super.init(nibName: nil, bundle: nil)
+        self.title = title
+        self.preferredContentSize = preferredSize
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override func loadView() {
+        view = NSView(frame: NSRect(origin: .zero, size: preferredContentSize))
+    }
+
+    override func viewWillAppear() {
+        super.viewWillAppear()
+        mountIfNeeded()
+    }
+
+    func mountIfNeeded() {
+        guard hostedController == nil else { return }
+        let hosting = NSHostingController(rootView: makeRootView())
+        hosting.sizingOptions = []
+        hosting.preferredContentSize = preferredContentSize
+        addChild(hosting)
+        hosting.view.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(hosting.view)
+        NSLayoutConstraint.activate([
+            hosting.view.topAnchor.constraint(equalTo: view.topAnchor),
+            hosting.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            hosting.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            hosting.view.trailingAnchor.constraint(equalTo: view.trailingAnchor)
+        ])
+        hostedController = hosting
+    }
+
+    func unmount() {
+        guard let hosting = hostedController else { return }
+        hosting.view.removeFromSuperview()
+        hosting.removeFromParent()
+        hostedController = nil
+    }
+}
+
 // MARK: - PreferencesTabViewController
 
 final class PreferencesTabViewController: NSTabViewController {
@@ -20,15 +73,24 @@ final class PreferencesTabViewController: NSTabViewController {
 
     override func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) {
         super.tabView(tabView, didSelect: tabViewItem)
+        if let host = tabViewItem?.viewController as? LazyPreferenceTabHostController {
+            host.mountIfNeeded()
+        }
         if let identifier = tabViewItem?.identifier as? String {
             Self.preferencesDefaults.set(identifier, forKey: "lastPreferencesTab")
+        }
+    }
+
+    func unmountAllTabs() {
+        for item in tabViewItems {
+            (item.viewController as? LazyPreferenceTabHostController)?.unmount()
         }
     }
 }
 
 // MARK: - PreferencesWindowController
 
-final class PreferencesWindowController: NSWindowController {
+final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
 
     private static var _shared: PreferencesWindowController?
 
@@ -51,35 +113,42 @@ final class PreferencesWindowController: NSWindowController {
     }
 
     private init(session: LibrarySession) {
-
         let tabVC = PreferencesTabViewController()
         tabVC.tabStyle = .toolbar
 
-        let tabs: [(id: PrefTab, label: String, icon: String, view: AnyView)] = [
-            (.reader, "Reader", "text.book.closed",
-             AnyView(ReaderTab().environment(session).frame(minWidth: 720, maxWidth: .infinity).preventInitialButtonFocus())),
-            (.appearance, "Appearance", "paintpalette",
-             AnyView(AppearanceSettingsTab().environment(session).frame(minWidth: 720, maxWidth: .infinity).preventInitialButtonFocus())),
-            (.widgets, "Widgets", "square.grid.2x2",
-             AnyView(WidgetSettingsTab().environment(session).frame(minWidth: 720, maxWidth: .infinity).preventInitialButtonFocus())),
-            (.library, "Library", "books.vertical",
-             AnyView(LibraryTab().environment(session).frame(minWidth: 720, maxWidth: .infinity).preventInitialButtonFocus())),
-            (.data, "Data", "externaldrive",
-             AnyView(DataTab().environment(session).frame(minWidth: 720, maxWidth: .infinity).preventInitialButtonFocus())),
-            (.rss, "RSS", "dot.radiowaves.left.and.right",
-             AnyView(RSSTab().environment(session).frame(minWidth: 720, maxWidth: .infinity).preventInitialButtonFocus())),
-            (.shortcuts, "Shortcuts", "keyboard",
-             AnyView(ShortcutsTab().environment(session).frame(minWidth: 720, maxWidth: .infinity).preventInitialButtonFocus()))
+        let tabs: [(id: PrefTab, label: String, icon: String, builder: () -> AnyView)] = [
+            (.reader, "Reader", "text.book.closed", {
+                AnyView(ReaderTab().environment(session).frame(minWidth: 720, maxWidth: .infinity).preventInitialButtonFocus().appAccentTint())
+            }),
+            (.appearance, "Appearance", "paintpalette", {
+                AnyView(AppearanceSettingsTab().environment(session).frame(minWidth: 720, maxWidth: .infinity).preventInitialButtonFocus().appAccentTint())
+            }),
+            (.widgets, "Widgets", "square.grid.2x2", {
+                AnyView(WidgetSettingsTab().environment(session).frame(minWidth: 720, maxWidth: .infinity).preventInitialButtonFocus().appAccentTint())
+            }),
+            (.library, "Library", "books.vertical", {
+                AnyView(LibraryTab().environment(session).frame(minWidth: 720, maxWidth: .infinity).preventInitialButtonFocus().appAccentTint())
+            }),
+            (.data, "Data", "externaldrive", {
+                AnyView(DataTab().environment(session).frame(minWidth: 720, maxWidth: .infinity).preventInitialButtonFocus().appAccentTint())
+            }),
+            (.rss, "RSS", "dot.radiowaves.left.and.right", {
+                AnyView(RSSTab().environment(session).frame(minWidth: 720, maxWidth: .infinity).preventInitialButtonFocus().appAccentTint())
+            }),
+            (.shortcuts, "Shortcuts", "keyboard", {
+                AnyView(ShortcutsTab().environment(session).frame(minWidth: 720, maxWidth: .infinity).preventInitialButtonFocus().appAccentTint())
+            })
         ]
 
         let defaultContentSize = NSSize(width: 720, height: 640)
 
-        for (id, label, icon, view) in tabs {
-            let hosting = NSHostingController(rootView: view.appAccentTint())
-            hosting.title = label
-            hosting.sizingOptions = []
-            hosting.preferredContentSize = defaultContentSize
-            let item = NSTabViewItem(viewController: hosting)
+        for (id, label, icon, builder) in tabs {
+            let hostVC = LazyPreferenceTabHostController(
+                title: label,
+                preferredSize: defaultContentSize,
+                makeRootView: builder
+            )
+            let item = NSTabViewItem(viewController: hostVC)
             item.identifier = id.rawValue
             item.label = label
             item.image = NSImage(systemSymbolName: icon, accessibilityDescription: label)
@@ -93,7 +162,7 @@ final class PreferencesWindowController: NSWindowController {
         tabVC.preferredContentSize = defaultContentSize
 
         let window = NSWindow(contentViewController: tabVC)
-        window.title   = tabs[tabVC.selectedTabViewItemIndex].label
+        window.title = tabs[tabVC.selectedTabViewItemIndex].label
         window.styleMask.insert(.resizable)
         window.minSize = NSSize(width: 720, height: 520)
         window.setContentSize(defaultContentSize)
@@ -107,11 +176,25 @@ final class PreferencesWindowController: NSWindowController {
         window.animationBehavior = .documentWindow
         window.appearance = ReaderPreferences.shared.resolvedLibraryNSAppearance
         super.init(window: window)
+        window.delegate = self
         observeLibraryAppearance()
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    @MainActor
+    func windowWillClose(_ notification: Notification) {
+        if let tabVC = contentViewController as? PreferencesTabViewController {
+            tabVC.unmountAllTabs()
+        }
+        window?.delegate = nil
+        window?.contentViewController = nil
+        contentViewController = nil
+        if Self._shared === self {
+            Self._shared = nil
+        }
+    }
 
     @MainActor
     static func show() {
@@ -148,10 +231,25 @@ final class PreferencesWindowController: NSWindowController {
 
 enum PrefTab: String { case reader, appearance, widgets, library, data, rss, shortcuts }
 
-// MARK: - DocumentationWindowController (Help ▸ Search & Keyboard Reference)
+// MARK: - DocumentationWindowController (Help > Search & Keyboard Reference)
 
-final class DocumentationWindowController: NSWindowController {
+final class DocumentationWindowController: NSWindowController, NSWindowDelegate {
     private static var sharedController: DocumentationWindowController?
+
+    @MainActor
+    static var existingShared: DocumentationWindowController? {
+        sharedController
+    }
+
+    @MainActor
+    func windowWillClose(_ notification: Notification) {
+        window?.delegate = nil
+        window?.contentViewController = nil
+        contentViewController = nil
+        if Self.sharedController === self {
+            Self.sharedController = nil
+        }
+    }
 
     @MainActor
     static func show(session: LibrarySession) {
@@ -183,11 +281,10 @@ final class DocumentationWindowController: NSWindowController {
         window.appearance = ReaderPreferences.shared.resolvedLibraryNSAppearance
 
         let controller = DocumentationWindowController(window: window)
+        window.delegate = controller
         sharedController = controller
         controller.showWindow(nil)
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
 }
-
-// ─────────────────────────────────────────────────────────────────────────────

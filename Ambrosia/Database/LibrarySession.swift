@@ -285,8 +285,11 @@ final class LibrarySession {
 
     /// Test seam: when set, replaces `ftsLibrary` as the full-text backend.
     var fulltextSearcherOverride: (any FulltextSearching)?
+    /// Tracks whether `full-text-search.db` exists on disk so UI surfaces can show
+    /// FTS controls without eagerly opening the multi-GB SQLite file at launch.
+    var hasFulltextIndexOnDisk: Bool = false
     var fulltextSearcher: (any FulltextSearching)? { fulltextSearcherOverride ?? ftsLibrary }
-    var hasFulltextIndex: Bool { fulltextSearcher != nil }
+    var hasFulltextIndex: Bool { fulltextSearcher != nil || hasFulltextIndexOnDisk }
 
     /// Whether this library has an active local semantic vector database.
     var hasSemanticIndex: Bool {
@@ -453,7 +456,10 @@ final class LibrarySession {
             await detachFTSLibrary()
             await detachPassageDB()
             guard openGeneration == myOpenGeneration else { return }
-            ftsLibrary = CalibreFTSLibrary(libraryURL: url)
+            ftsLibrary = nil
+            hasFulltextIndexOnDisk = FileManager.default.fileExists(
+                atPath: url.appendingPathComponent("full-text-search.db").path
+            )
             passageDB = nil
             semanticEngine = nil
             registerCachePressureHandlerIfNeeded()
@@ -672,6 +678,7 @@ final class LibrarySession {
         oldFTS?.control.swap(handle: nil)
         library    = nil
         ftsLibrary = nil
+        hasFulltextIndexOnDisk = false
         passageDB  = nil
         if oldFTS != nil || oldPassage != nil {
             Task {
@@ -704,6 +711,7 @@ final class LibrarySession {
     }
 
     @ObservationIgnored nonisolated(unsafe) var cacheRegistryToken: UUID?
+    @ObservationIgnored var ao3RehydrateTask: Task<Void, Never>?
 
     // MARK: - Feed server lifecycle (delegated to FeedServerLifecycleController)
 

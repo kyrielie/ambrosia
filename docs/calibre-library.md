@@ -104,3 +104,8 @@ When opening a directory that does not contain a pre-existing Calibre library (`
 
 - `CalibreTrashManager.trashViaDirectSQLite` prunes deleted book IDs from `full-text-search.db` (`books_text`) when present and surfaces restore failures.
 - `CalibreLibraryWriter.importEPUBs` propagates child-table insert errors inside transactions and does not alter `PRAGMA journal_mode` on existing libraries.
+
+## Compact AO3 Metadata Caches
+
+- `CalibreLibrary` stores standard `YYYY-MM-DD` AO3 published and updated dates as packed 8-byte `CompactAO3DatePair` (`Int32` values) in `ao3CompactDateCache`, falling back to `ao3DateOverflowCache` only for non-YMD timestamps. `ao3Dates(ids:)` unpacks dates on demand for the requested page IDs.
+- Numeric AO3 work IDs are stored as `Int64` in `ao3NumericWorkIDCache` (with `ao3WorkIDOverflowCache` for non-numeric strings). `DeepLinkRouter` queries `ao3WorkIDEntries(matching:)` instead of copying the full work-ID dictionary across actor boundaries.

@@ -214,7 +214,7 @@ enum DeepLinkRouter {
                 NSWorkspace.shared.open(url)
                 return
             }
-            let workIDMap = await calibre.ao3WorkIDCache
+            let workIDMap = await calibre.ao3WorkIDEntries(matching: workID)
             let duplicateLosers = await calibre.duplicateLoserIDCache
             guard let targetID = AO3LinkParser.preferredLocalCalibreID(
                 forWorkID: workID,

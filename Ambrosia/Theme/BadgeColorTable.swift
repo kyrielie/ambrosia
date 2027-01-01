@@ -177,6 +177,11 @@ enum BadgeColorTable {
 
     private static let cache = ColorCache()
 
+    /// Clears resolved badge color entries and releases backing storage.
+    static func clearCache() {
+        cache.clear()
+    }
+
     private static let defaultLightSurface = OKLCHColorEngine.deriveSurface(
         hue: 245,
         tintStrength: 0,

@@ -29,6 +29,18 @@ public final class SuggestionStore: Sendable {
         }
     }
 
+    /// Increments generation and releases all retained suggestion snapshots to reclaim memory.
+    @discardableResult
+    public func clearSnapshots() -> Int {
+        lock.withLock { state in
+            state.generation += 1
+            state.tags = nil
+            state.authors = nil
+            state.series = nil
+            return state.generation
+        }
+    }
+
     /// Publishes newly built snapshots if and only if the generation is still current.
     /// Returns true if published, false if dropped due to a newer generation.
     @discardableResult

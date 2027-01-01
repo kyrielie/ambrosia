@@ -12,20 +12,42 @@ extension LibrarySession {
         failedFulltextKeys[key] = message
     }
 
-    /// Detaches and closes `ftsLibrary` before deleting or vacuuming `full-text-search.db`.
-    func detachFTSLibrary() async {
+    /// Detaches and closes `ftsLibrary`. Pass `preserveAvailabilityFlag: true` for
+    /// background-idle trimming so toolbar FTS controls stay visible while the handle is closed.
+    func detachFTSLibrary(preserveAvailabilityFlag: Bool = false) async {
         let fts = ftsLibrary
         ftsLibrary = nil
         await fts?.close()
+        if !preserveAvailabilityFlag {
+            if let url = activeURL {
+                hasFulltextIndexOnDisk = FileManager.default.fileExists(
+                    atPath: url.appendingPathComponent("full-text-search.db").path
+                )
+            } else {
+                hasFulltextIndexOnDisk = false
+            }
+        }
     }
 
     /// Reconnects `ftsLibrary` for the active library.
     func reloadFTSLibrary() {
         guard let url = activeURL else {
             ftsLibrary = nil
+            hasFulltextIndexOnDisk = false
             return
         }
-        ftsLibrary = CalibreFTSLibrary(libraryURL: url)
+        let exists = FileManager.default.fileExists(
+            atPath: url.appendingPathComponent("full-text-search.db").path
+        )
+        hasFulltextIndexOnDisk = exists
+        ftsLibrary = exists ? CalibreFTSLibrary(libraryURL: url) : nil
+    }
+
+    /// Lazily opens `ftsLibrary` on first full-text search or filter evaluation.
+    func ensureFTSLibraryLoaded() -> CalibreFTSLibrary? {
+        if let ftsLibrary { return ftsLibrary }
+        reloadFTSLibrary()
+        return ftsLibrary
     }
 
     /// Detaches and closes `passageDB` before deleting or vacuuming `ambrosia_semantic_passages.db`.
@@ -104,7 +126,7 @@ extension LibrarySession {
             lastFulltextError = disabledMessage
             return []
         }
-        guard let fts = fulltextSearcher else {
+        guard let fts = (fulltextSearcherOverride ?? ensureFTSLibraryLoaded()) else {
             #if DEBUG
             print("[LibrarySession] fulltext search unavailable for phrase=\"\(query.normalized)\"")
             #endif

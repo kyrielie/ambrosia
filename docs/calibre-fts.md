@@ -268,3 +268,7 @@ For full-text semantic/passage vector search over body text, see:
 - Architectural Plan: [`docs/plans/fulltext-semantic-search-and-external-ingestion-plan.md`](plans/fulltext-semantic-search-and-external-ingestion-plan.md)
 - External Headless Ingestion Walkthrough: [`docs/guides/external-semantic-indexing-walkthrough.md`](guides/external-semantic-indexing-walkthrough.md)
 - Ingestion CLI Script: [`scripts/ambrosia_embed_cli.py`](../scripts/ambrosia_embed_cli.py)
+
+## Lazy opening and idle detachment
+
+`LibrarySession.open(url:)` records `hasFulltextIndexOnDisk` via a file-existence check on `full-text-search.db` instead of eagerly opening `CalibreFTSLibrary` at launch. `LibrarySession.ensureFTSLibraryLoaded()` opens the handle on first `fulltext:` search or filter evaluation. During `.backgroundIdle` and `.critical` trimming, `LibrarySession.trimCaches(level:)` calls `detachFTSLibrary(preserveAvailabilityFlag: true)` to close the SQLite handle while keeping toolbar FTS controls visible; `.warning` runs `CalibreFTSLibrary.shrinkMemory()`.

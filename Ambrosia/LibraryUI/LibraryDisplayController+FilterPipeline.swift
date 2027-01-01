@@ -112,7 +112,7 @@ extension LibraryDisplayController {
         let bookTagsRevisionAtStart = session.bookTagsRevision
         let evaluator = FilterEvaluator(
             library: library,
-            ftsLibrary: session.ftsLibrary,
+            ftsLibrary: fulltextRules.isEmpty ? session.ftsLibrary : session.ensureFTSLibraryLoaded(),
             metaDB: session.metaDB,
             collectionStore: session.collectionStore,
             ruleMatchCache: session.ruleMatchCache,

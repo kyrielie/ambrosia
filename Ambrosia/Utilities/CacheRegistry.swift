@@ -1,10 +1,13 @@
+import Darwin
 import Foundation
 
-/// Central coordinator for memory-pressure cache trimming across `LibrarySession`,
-/// `CalibreLibrary`, `AmbrosiaMetaDB`, `LocalFeedServer`, and semantic search pools.
+/// Central coordinator for memory-pressure and background-idle cache trimming across
+/// `LibrarySession`, `CalibreLibrary`, `AmbrosiaMetaDB`, `LocalFeedServer`,
+/// `LibraryDisplayController`, and semantic search pools.
 @MainActor
 final class CacheRegistry {
-    enum MemoryPressureLevel: Sendable {
+    enum MemoryPressureLevel: Sendable, Equatable {
+        case backgroundIdle
         case warning
         case critical
     }
@@ -13,6 +16,11 @@ final class CacheRegistry {
 
     private var handlers: [UUID: (name: String, handler: (MemoryPressureLevel) async -> Void)] = [:]
     private var pressureSource: DispatchSourceMemoryPressure?
+    private var idleTrimTask: Task<Void, Never>?
+
+    var hasScheduledIdleTrim: Bool {
+        idleTrimTask != nil
+    }
 
     private init() {
         let source = DispatchSource.makeMemoryPressureSource(
@@ -42,10 +50,30 @@ final class CacheRegistry {
         handlers.removeValue(forKey: id)
     }
 
+    /// Schedules a debounced `.backgroundIdle` trim after the app resigns active or hides.
+    /// Cancelled automatically if the app becomes active again before `delay` elapses.
+    func scheduleBackgroundIdleTrim(after delay: Duration = .seconds(45)) {
+        idleTrimTask?.cancel()
+        idleTrimTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled, let self else { return }
+            self.idleTrimTask = nil
+            await self.handleMemoryPressure(.backgroundIdle)
+        }
+    }
+
+    func cancelBackgroundIdleTrim() {
+        idleTrimTask?.cancel()
+        idleTrimTask = nil
+    }
+
     func handleMemoryPressure(_ level: MemoryPressureLevel) async {
         let snapshot = Array(handlers.values)
         for entry in snapshot {
             await entry.handler(level)
         }
+        // Prompt libmalloc to return empty large slabs (e.g. MALLOC_LARGE empty regions)
+        // and unused magazine pages back to the OS after caches are dropped.
+        _ = malloc_zone_pressure_relief(nil, 0)
     }
 }
