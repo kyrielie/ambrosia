@@ -8,13 +8,8 @@ extension ReaderViewController {
 
     func toggleAnnotationSidebar() {
         if let panel = sidebarPanel, panel.isVisible {
-            panel.parent?.removeChildWindow(panel)
-            panel.orderOut(nil)
-            removeReaderWindowObservers()
-            sidebarAppearanceSync?.stop()
-            sidebarAppearanceSync = nil
-            sidebarPanel = nil
-            sidebarHostingView = nil
+            ReaderPanelCoordinator.detachPanel(panel)
+            tearDownAnnotationSidebarState()
             return
         }
         openAnnotationSidebar()
@@ -27,14 +22,13 @@ extension ReaderViewController {
         contentHeight: CGFloat,
         styleMask: NSWindow.StyleMask
     ) -> NSRect {
-        let visibleFrame = (view.window?.screen ?? NSScreen.main ?? NSScreen.screens.first)?.visibleFrame
-        return ReaderPanelCoordinator.clampedPanelFrame(
+        ReaderPanelCoordinator.clampedPanelFrame(
             preferredX: preferredX,
             preferredY: preferredY,
             width: width,
             contentHeight: contentHeight,
             styleMask: styleMask,
-            visibleFrame: visibleFrame
+            visibleFrame: currentScreenVisibleFrame()
         )
     }
 
@@ -42,61 +36,23 @@ extension ReaderViewController {
         guard let screenRect = readerScreenRect(),
               let readerWindow = view.window else { return }
 
-        let sidebar = makeAnnotationSidebarView()
-        let hosting = NSHostingView(rootView: sidebar)
-        // Invariant 9: sizingOptions = [] lets Auto Layout (the panel's content
-        // layout pass) own the hosting view's size. Without this NSHostingView
-        // reports its SwiftUI intrinsic size, fights the window layout, and
-        // collapses the panel — repositioning it to the left.
-        hosting.sizingOptions = []
-        sidebarHostingView = hosting
-
-        let panelWidth: CGFloat = 280
-        let styleMask: NSWindow.StyleMask = [.titled, .closable, .resizable]
-        let frame = clampedPanelFrame(
-            preferredX: screenRect.maxX,
-            preferredY: screenRect.minY,
-            width: panelWidth,
-            contentHeight: screenRect.height,
-            styleMask: styleMask
-        )
-        let contentRect = NSPanel.contentRect(forFrameRect: frame, styleMask: styleMask)
-
-        let panel = NSPanel(
-            contentRect: contentRect,
-            styleMask: styleMask,
-            backing: .buffered,
-            defer: false
-        )
-        panel.title = "Annotations"
-        panel.isFloatingPanel = true
-        panel.contentView = hosting  // frame is managed by window layout; sizingOptions=[] keeps hosting stable
-        sidebarAppearanceSync?.stop()
-        sidebarAppearanceSync = AmbrosiaWindowAppearanceSync(window: panel, scope: .reader)
-        readerWindow.addChildWindow(panel, ordered: .above)
-        panel.orderFront(nil)
-        sidebarPanel = panel
-
-        // Observe window-level move/resize (handles whole-window drags and resizes).
-        // Split-view-internal resizes are handled in viewDidLayout via syncSidebarPanel.
         removeReaderWindowObservers()
-        let nc = NotificationCenter.default
-        let move = nc.addObserver(forName: NSWindow.didMoveNotification, object: readerWindow, queue: .main) { [weak self, weak panel] _ in
-            MainActor.assumeIsolated { self?.syncSidebarPanel(panel) }
-        }
-        let resize = nc.addObserver(forName: NSWindow.didResizeNotification, object: readerWindow, queue: .main) { [weak self, weak panel] _ in
-            MainActor.assumeIsolated { self?.syncSidebarPanel(panel) }
-        }
-        let close = nc.addObserver(forName: NSWindow.willCloseNotification, object: panel, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.removeReaderWindowObservers()
-                self?.sidebarAppearanceSync?.stop()
-                self?.sidebarAppearanceSync = nil
-                self?.sidebarPanel = nil
-                self?.sidebarHostingView = nil
-            }
-        }
-        sidebarPanelObservers = [move, resize, close]
+        sidebarAppearanceSync?.stop()
+
+        let handles = ReaderPanelCoordinator.openFloatingPanel(
+            title: "Annotations",
+            rootView: makeAnnotationSidebarView(),
+            edge: .trailing,
+            screenRect: screenRect,
+            parentWindow: readerWindow,
+            visibleFrame: currentScreenVisibleFrame(),
+            onSync: { [weak self] panel in self?.syncSidebarPanel(panel) },
+            onWillClose: { [weak self] in self?.tearDownAnnotationSidebarState() }
+        )
+        sidebarPanel = handles.panel
+        sidebarHostingView = handles.hostingView
+        sidebarAppearanceSync = handles.appearanceSync
+        sidebarPanelObservers = handles.observers
     }
 
     /// Returns the reader view's frame in screen coordinates.
@@ -113,29 +69,34 @@ extension ReaderViewController {
         return window.convertToScreen(viewRectInWindow)
     }
 
+    private func currentScreenVisibleFrame() -> NSRect? {
+        (view.window?.screen ?? NSScreen.main ?? NSScreen.screens.first)?.visibleFrame
+    }
+
     /// Repositions and resizes the annotation panel to stay flush with the right
     /// edge of the reader view in screen space. Called from both the window
     /// move/resize observers and from `viewDidLayout` (which fires on split-view
     /// divider drags that don't produce a window resize notification).
     func syncSidebarPanel(_ panel: NSPanel? = nil) {
-        let target = panel ?? sidebarPanel
-        guard let target, target.isVisible,
-              let screenRect = readerScreenRect() else { return }
-        let newFrame = clampedPanelFrame(
-            preferredX: screenRect.maxX,
-            preferredY: screenRect.minY,
-            width: target.frame.width,
-            contentHeight: screenRect.height,
-            styleMask: target.styleMask
+        ReaderPanelCoordinator.syncFloatingPanel(
+            panel ?? sidebarPanel,
+            edge: .trailing,
+            screenRect: readerScreenRect(),
+            visibleFrame: currentScreenVisibleFrame()
         )
-        if target.frame != newFrame {
-            target.setFrame(newFrame, display: target.frame.size != newFrame.size)
-        }
     }
 
     func removeReaderWindowObservers() {
-        sidebarPanelObservers.forEach { NotificationCenter.default.removeObserver($0) }
+        ReaderPanelCoordinator.removeObservers(sidebarPanelObservers)
         sidebarPanelObservers = []
+    }
+
+    private func tearDownAnnotationSidebarState() {
+        removeReaderWindowObservers()
+        sidebarAppearanceSync?.stop()
+        sidebarAppearanceSync = nil
+        sidebarPanel = nil
+        sidebarHostingView = nil
     }
 
     func makeAnnotationSidebarView() -> AnnotationSidebarView {
@@ -197,13 +158,8 @@ extension ReaderViewController {
 
     func closeTOCPopup() {
         if let panel = tocPanel, panel.isVisible {
-            panel.parent?.removeChildWindow(panel)
-            panel.orderOut(nil)
-            removeTOCWindowObservers()
-            tocAppearanceSync?.stop()
-            tocAppearanceSync = nil
-            tocPanel = nil
-            tocHostingView = nil
+            ReaderPanelCoordinator.detachPanel(panel)
+            tearDownTOCSidebarState()
         }
     }
 
@@ -211,13 +167,8 @@ extension ReaderViewController {
 
     func toggleTOCSidebar() {
         if let panel = tocPanel, panel.isVisible {
-            panel.parent?.removeChildWindow(panel)
-            panel.orderOut(nil)
-            removeTOCWindowObservers()
-            tocAppearanceSync?.stop()
-            tocAppearanceSync = nil
-            tocPanel = nil
-            tocHostingView = nil
+            ReaderPanelCoordinator.detachPanel(panel)
+            tearDownTOCSidebarState()
         } else {
             openTOCSidebar()
         }
@@ -226,75 +177,45 @@ extension ReaderViewController {
     func openTOCSidebar() {
         guard let screenRect = readerScreenRect(), let readerWindow = view.window else { return }
 
-        let sidebar = makeTOCSidebarView()
-        let hosting = NSHostingView(rootView: sidebar)
-        hosting.sizingOptions = []   // Invariant 9 — matches AnnotationSidebarView's own hosting.
-        tocHostingView = hosting
-
-        let panelWidth: CGFloat = 280
-        let styleMask: NSWindow.StyleMask = [.titled, .closable, .resizable]
-        let frame = clampedPanelFrame(
-            preferredX: screenRect.minX - panelWidth,
-            preferredY: screenRect.minY,
-            width: panelWidth,
-            contentHeight: screenRect.height,
-            styleMask: styleMask
-        )
-        let contentRect = NSPanel.contentRect(forFrameRect: frame, styleMask: styleMask)
-
-        let panel = NSPanel(
-            contentRect: contentRect,
-            styleMask: styleMask,
-            backing: .buffered,
-            defer: false
-        )
-        panel.title = "Contents"
-        panel.isFloatingPanel = true
-        panel.contentView = hosting
-        tocAppearanceSync?.stop()
-        tocAppearanceSync = AmbrosiaWindowAppearanceSync(window: panel, scope: .reader)
-        readerWindow.addChildWindow(panel, ordered: .above)
-        panel.orderFront(nil)
-        tocPanel = panel
-
         removeTOCWindowObservers()
-        let nc = NotificationCenter.default
-        let move = nc.addObserver(forName: NSWindow.didMoveNotification, object: readerWindow, queue: .main) { [weak self, weak panel] _ in
-            MainActor.assumeIsolated { self?.syncTOCPanel(panel) }
-        }
-        let resize = nc.addObserver(forName: NSWindow.didResizeNotification, object: readerWindow, queue: .main) { [weak self, weak panel] _ in
-            MainActor.assumeIsolated { self?.syncTOCPanel(panel) }
-        }
-        let close = nc.addObserver(forName: NSWindow.willCloseNotification, object: panel, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.removeTOCWindowObservers()
-                self?.tocAppearanceSync?.stop()
-                self?.tocAppearanceSync = nil
-                self?.tocPanel = nil
-                self?.tocHostingView = nil
-            }
-        }
-        tocPanelObservers = [move, resize, close]
+        tocAppearanceSync?.stop()
+
+        let handles = ReaderPanelCoordinator.openFloatingPanel(
+            title: "Contents",
+            rootView: makeTOCSidebarView(),
+            edge: .leading,
+            screenRect: screenRect,
+            parentWindow: readerWindow,
+            visibleFrame: currentScreenVisibleFrame(),
+            onSync: { [weak self] panel in self?.syncTOCPanel(panel) },
+            onWillClose: { [weak self] in self?.tearDownTOCSidebarState() }
+        )
+        tocPanel = handles.panel
+        tocHostingView = handles.hostingView
+        tocAppearanceSync = handles.appearanceSync
+        tocPanelObservers = handles.observers
     }
 
     func syncTOCPanel(_ panel: NSPanel? = nil) {
-        let target = panel ?? tocPanel
-        guard let target, target.isVisible, let screenRect = readerScreenRect() else { return }
-        let newFrame = clampedPanelFrame(
-            preferredX: screenRect.minX - target.frame.width,
-            preferredY: screenRect.minY,
-            width: target.frame.width,
-            contentHeight: screenRect.height,
-            styleMask: target.styleMask
+        ReaderPanelCoordinator.syncFloatingPanel(
+            panel ?? tocPanel,
+            edge: .leading,
+            screenRect: readerScreenRect(),
+            visibleFrame: currentScreenVisibleFrame()
         )
-        if target.frame != newFrame {
-            target.setFrame(newFrame, display: target.frame.size != newFrame.size)
-        }
     }
 
     func removeTOCWindowObservers() {
-        tocPanelObservers.forEach { NotificationCenter.default.removeObserver($0) }
+        ReaderPanelCoordinator.removeObservers(tocPanelObservers)
         tocPanelObservers = []
+    }
+
+    private func tearDownTOCSidebarState() {
+        removeTOCWindowObservers()
+        tocAppearanceSync?.stop()
+        tocAppearanceSync = nil
+        tocPanel = nil
+        tocHostingView = nil
     }
 
     func makeTOCSidebarView() -> TOCSidebarView {
@@ -312,13 +233,7 @@ extension ReaderViewController {
     }
 
     /// Flattens every work's own `EPUBParser.toc` (spine-local) into one
-    /// series-wide list of `TOCPanelEntry` (spine-global), via `spineMap` —
-    /// the same GlobalSpineRef mapping used for navigation and BookState/
-    /// annotation resolution (Task 2a/2c). `workTitle` is set to that work's
-    /// display title only on entries belonging to a `.series` target, so
-    /// TOCSidebarView's section-header grouping activates automatically;
-    /// for `.singleBook` every entry's `workTitle` is nil and the sidebar
-    /// renders a flat list, identical to a standalone read.
+    /// series-wide list of `TOCPanelEntry` (spine-global), via `spineMap`.
     var globalTOC: [TOCPanelEntry] {
         if let cached = cachedGlobalTOC { return cached }
         let result = ReaderPanelCoordinator.buildGlobalTOC(
@@ -336,9 +251,7 @@ extension ReaderViewController {
     var currentSpineIndexValue: Int { currentSpineIndex }
 
     /// `entry.spineIndex` is already global (see `globalTOC`), so this needs
-    /// no further resolution — unlike `jumpToAnnotation`, which has to map a
-    /// work-local `Annotation.spineIndex` back to a global index via
-    /// `annotationCalibreID` first.
+    /// no further resolution.
     func jumpToTOCEntry(_ entry: TOCPanelEntry) {
         Task { @MainActor [weak self] in
             guard let self else { return }
@@ -354,33 +267,12 @@ extension ReaderViewController {
                 return
             }
 
-            // Scroll mode
             self.currentSpineIndex = entry.spineIndex
-            if let fragment = entry.fragment {
-                let fragmentLiteral = Self.jsStringLiteral(fragment)
-                let js = """
-                (function() {
-                    var frag = \(fragmentLiteral);
-                    var el = document.getElementById(frag) ||
-                             document.getElementsByName(frag)[0] ||
-                             document.querySelector('[data-spine-index=\"\(entry.spineIndex)\"]');
-                    if (el) {
-                        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                    }
-                })();
-                """
-                self.webBridge.evaluate(js)
-            } else {
-                let js = """
-                (function() {
-                    var el = document.querySelector('[data-spine-index=\"\(entry.spineIndex)\"]');
-                    if (el) {
-                        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                    }
-                })();
-                """
-                self.webBridge.evaluate(js)
-            }
+            let js = ReaderPanelCoordinator.scrollModeTOCJumpScript(
+                spineIndex: entry.spineIndex,
+                fragmentLiteral: entry.fragment.map(Self.jsStringLiteral)
+            )
+            self.webBridge.evaluate(js)
         }
     }
 }

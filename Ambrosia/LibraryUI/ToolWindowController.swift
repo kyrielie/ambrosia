@@ -1,18 +1,15 @@
-// SPDX-License-Identifier: GPL-3.0-only
 import AppKit
 import SwiftUI
 
-/// Base `NSWindowController` for non-modal tool windows (Search Book Text,
-/// Annotations Browser, Library Health, Reading Goals, Collections, Activity, Visibility Rules).
+/// Shared base class for Ambrosia's standalone tool windows (Collections,
+/// Reading Goals, Activity, Library Health, Visibility Rules, Annotations
+/// Browser, FTS Search Results).
 ///
-/// Standardizes:
-/// - `isReleasedWhenClosed = false`, `isRestorable = false`
-/// - Frame autosave with `center()` fallback
-/// - Live `ReaderPreferences.shared.libraryAppearanceMode` tracking
-/// - `.preferredColorScheme`, `.appAccentTint()`, and `.preventInitialButtonFocus()`
-/// - No Esc-to-close (D1): Esc is handled by focused controls; `⌘W` closes.
-@MainActor
+/// Consolidates standard window chrome, frame autosave, appearance syncing,
+/// SwiftUI root-view hosting, and `ToolWindowManager` lifecycle registration.
 class ToolWindowController: NSWindowController, NSWindowDelegate {
+
+    private let registryKey: String
 
     init(
         title: String,
@@ -21,6 +18,7 @@ class ToolWindowController: NSWindowController, NSWindowDelegate {
         autosaveName: String,
         styleMask: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable]
     ) {
+        self.registryKey = autosaveName
         let window = NSWindow(
             contentRect: NSRect(origin: .zero, size: initialSize),
             styleMask: styleMask,
@@ -64,6 +62,7 @@ class ToolWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func presentWindow() {
+        ToolWindowManager.shared.register(key: registryKey, controller: self)
         appearanceSync?.apply()
         showWindow(nil)
         window?.makeKeyAndOrderFront(nil)
@@ -71,6 +70,6 @@ class ToolWindowController: NSWindowController, NSWindowDelegate {
     }
 
     open func windowWillClose(_ notification: Notification) {
-        // Subclasses may override to release transient state.
+        ToolWindowManager.shared.unregister(key: registryKey)
     }
 }

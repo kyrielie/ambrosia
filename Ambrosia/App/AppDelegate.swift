@@ -15,7 +15,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var appearanceObservation: NSKeyValueObservation?
     private var menuTrackingObserver: NSObjectProtocol?
     private var idleMemoryObservers: [NSObjectProtocol] = []
-    private var reopenTask: Task<Void, Never>?
+    private(set) var reopenTask: Task<Void, Never>?
 
     /// True when the process is an XCTest host, i.e. `xcodebuild test` (or
     /// Xcode's Test navigator) launched Ambrosia.app to inject AmbrosiaTests
@@ -320,6 +320,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func closeCurrentLibrary() {
+        ToolWindowManager.shared.closeAll()
         session?.close()
         LibraryRegistry.shared.activePath = nil
         showLibraryWindow()
@@ -538,9 +539,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: - Reader windows
 
-    /// Opens a reader window for the given book.
-    /// Deduplication (one window per book.id) is handled by ReaderWindowController.open.
-    /// EPUB path validation happens here so we can show a user-facing error early.
     func openReaderWindow(
         book: CalibreBook,
         jumpToSnippet: FTSOccurrenceSnippet? = nil,
@@ -549,60 +547,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         jumpToOffset: Int? = nil,
         searchQuery: String? = nil
     ) {
-        guard let pathStr = LibraryRegistry.shared.activePath else {
-            showOpenError("No library open.")
-            return
-        }
-        let libraryRoot = URL(fileURLWithPath: pathStr)
-
-        guard let epubURL = book.epubURL(libraryRoot: libraryRoot),
-              FileManager.default.fileExists(atPath: epubURL.path) else {
-            showOpenError("EPUB file not found: \(book.displayTitle)")
-            return
-        }
-
-        // Record last opened date in AmbrosiaMetaDB for external readers;
-        // ReaderWindowController records open events for the inbuilt reader.
-        if ReaderPreferences.shared.preferredReader != .inbuilt {
-            let bookID = book.id
-            Task { [weak self] in
-                if let metaDB = self?.session.metaDB {
-                    try? await metaDB.markBookOpened(calibreID: bookID)
-                }
-            }
-        }
-
-        switch ReaderPreferences.shared.preferredReader {
-        case .inbuilt:
-            // ReaderWindowController.open is the single source of truth for
-            // deduplication (keyed by book.id) and window lifecycle.
-            ReaderWindowController.open(
-                book: book,
-                hostContext: ReaderHostContext.live(from: self),
-                jumpToSnippet: jumpToSnippet,
-                jumpToPassage: jumpToPassage,
-                jumpToAnnotation: jumpToAnnotation,
-                jumpToOffset: jumpToOffset,
-                searchQuery: searchQuery
-            )
-        case .systemDefault:
-            NSWorkspace.shared.open(epubURL)
-        case .customApp:
-            let appPath = ReaderPreferences.shared.customReaderAppPath
-            let appURL = URL(fileURLWithPath: appPath)
-            if !appPath.isEmpty && FileManager.default.fileExists(atPath: appPath) {
-                NSWorkspace.shared.open([epubURL], withApplicationAt: appURL, configuration: NSWorkspace.OpenConfiguration()) { [weak self] _, error in
-                    if let error {
-                        Task { @MainActor [weak self] in
-                            self?.showOpenError("Failed to open with \(ReaderPreferences.shared.customReaderAppName): \(error.localizedDescription)")
-                        }
-                    }
-                }
-            } else {
-                // Fall back to system default if custom app path was moved or missing
-                NSWorkspace.shared.open(epubURL)
-            }
-        }
+        ReaderWindowCoordinator.openReaderWindow(
+            appDelegate: self,
+            book: book,
+            jumpToSnippet: jumpToSnippet,
+            jumpToPassage: jumpToPassage,
+            jumpToAnnotation: jumpToAnnotation,
+            jumpToOffset: jumpToOffset,
+            searchQuery: searchQuery
+        )
     }
 
     func openReaderWindow(
@@ -611,56 +564,17 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         jumpToPassage: SemanticPassageMatch? = nil,
         searchQuery: String? = nil
     ) {
-        switch target {
-        case .singleBook(let book):
-            openReaderWindow(book: book, jumpToSnippet: jumpToSnippet, jumpToPassage: jumpToPassage, searchQuery: searchQuery)
-        case .series(let series):
-            guard let pathStr = LibraryRegistry.shared.activePath else {
-                showOpenError("No library open.")
-                return
-            }
-            let libraryRoot = URL(fileURLWithPath: pathStr)
-            var epubURLs: [URL] = []
-            for book in series.works {
-                guard let epubURL = book.epubURL(libraryRoot: libraryRoot),
-                      FileManager.default.fileExists(atPath: epubURL.path) else {
-                    showOpenError("EPUB file not found: \(book.displayTitle)")
-                    return
-                }
-                epubURLs.append(epubURL)
-            }
-
-            switch ReaderPreferences.shared.preferredReader {
-            case .inbuilt:
-                ReaderWindowController.open(target: target, hostContext: ReaderHostContext.live(from: self))
-            case .systemDefault:
-                if let first = epubURLs.first {
-                    NSWorkspace.shared.open(first)
-                }
-            case .customApp:
-                let appPath = ReaderPreferences.shared.customReaderAppPath
-                let appURL = URL(fileURLWithPath: appPath)
-                if !appPath.isEmpty && FileManager.default.fileExists(atPath: appPath), let first = epubURLs.first {
-                    NSWorkspace.shared.open([first], withApplicationAt: appURL, configuration: NSWorkspace.OpenConfiguration()) { [weak self] _, error in
-                        if let error {
-                            Task { @MainActor [weak self] in
-                                self?.showOpenError("Failed to open with \(ReaderPreferences.shared.customReaderAppName): \(error.localizedDescription)")
-                            }
-                        }
-                    }
-                } else if let first = epubURLs.first {
-                    NSWorkspace.shared.open(first)
-                }
-            }
-        }
+        ReaderWindowCoordinator.openReaderWindow(
+            appDelegate: self,
+            target: target,
+            jumpToSnippet: jumpToSnippet,
+            jumpToPassage: jumpToPassage,
+            searchQuery: searchQuery
+        )
     }
 
     func showOpenError(_ message: String) {
-        let alert = NSAlert()
-        alert.messageText = "Could Not Open Book"
-        alert.informativeText = message
-        alert.alertStyle = .warning
-        WindowSheetPresenter.presentAlert(alert, for: libraryWindowController?.window)
+        ReaderWindowCoordinator.showOpenError(appDelegate: self, message: message)
     }
 
     // MARK: - Library selection
@@ -859,78 +773,18 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     @MainActor
     func importBooksFromPanel() {
-        guard session.activePath != nil else { return }
-        let panel = NSOpenPanel()
-        panel.title = "Import EPUB Books"
-        panel.message = "Select EPUB files or folders containing EPUBs to review and import."
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = true
-        panel.allowsMultipleSelection = true
-        panel.allowedContentTypes = [.epub]
-        WindowSheetPresenter.presentPanel(panel, for: libraryWindowController?.window) { [weak self] response in
-            guard response == .OK, !panel.urls.isEmpty else { return }
-            self?.presentImportTriage(urls: panel.urls)
-        }
+        FinderEPUBImportCoordinator.importBooksFromPanel(appDelegate: self)
     }
 
     @MainActor
     func presentImportTriage(urls: [URL]) {
-        guard session.activePath != nil else { return }
-        showLibraryWindow()
-        guard let hostController = libraryWindowController else { return }
-
-        hostController.presentSwiftUISheet(
-            EPUBImportConfirmationSheet(urls: urls, session: session) { [weak hostController] in
-                hostController?.dismissAttachedSheet()
-            },
-            sizing: .resizable(
-                min: NSSize(width: 760, height: 520),
-                initial: NSSize(width: 780, height: 540)
-            )
-        )
+        FinderEPUBImportCoordinator.presentImportTriage(appDelegate: self, urls: urls)
     }
 
     /// Consolidated URL/file open handler (on macOS, implementing
     /// `application(_:open urls:)` supersedes `openFile:` and `openFiles:`).
     func application(_ application: NSApplication, open urls: [URL]) {
-        var deepLinks: [URL] = []
-        var epubURLs: [URL] = []
-        var directoryURLs: [URL] = []
-
-        for url in urls {
-            if url.scheme?.lowercased() == "ambrosia" {
-                deepLinks.append(url)
-            } else if url.isFileURL {
-                if url.pathExtension.lowercased() == "epub" {
-                    epubURLs.append(url)
-                } else {
-                    var isDir: ObjCBool = false
-                    if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue {
-                        directoryURLs.append(url)
-                    }
-                }
-            }
-        }
-
-        if !epubURLs.isEmpty {
-            Task { @MainActor [weak self] in
-                await self?.reopenTask?.value
-                guard let self, self.session.activePath != nil else { return }
-                self.presentImportTriage(urls: epubURLs)
-            }
-        }
-
-        if let dirURL = directoryURLs.first {
-            openLibraryAtURL(dirURL)
-        }
-
-        for link in deepLinks {
-            Task { @MainActor [weak self] in
-                await self?.reopenTask?.value
-                guard let self else { return }
-                await DeepLinkRouter.handle(link, appDelegate: self)
-            }
-        }
+        FinderEPUBImportCoordinator.handleOpenURLs(urls, appDelegate: self)
     }
 }
 

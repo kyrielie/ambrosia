@@ -21,7 +21,15 @@ enum ToolWindowID: Hashable, CaseIterable, Sendable {
 final class ToolWindowManager {
     static let shared = ToolWindowManager()
 
+    private final class WeakControllerBox {
+        weak var controller: NSWindowController?
+        init(_ controller: NSWindowController) {
+            self.controller = controller
+        }
+    }
+
     private var controllers: [ToolWindowID: NSWindowController] = [:]
+    private var trackedByKey: [String: WeakControllerBox] = [:]
 
     func windowController(for id: ToolWindowID) -> NSWindowController? {
         controllers[id]
@@ -44,6 +52,14 @@ final class ToolWindowManager {
         return created
     }
 
+    func register(key: String, controller: NSWindowController) {
+        trackedByKey[key] = WeakControllerBox(controller)
+    }
+
+    func unregister(key: String) {
+        trackedByKey.removeValue(forKey: key)
+    }
+
     func close(_ id: ToolWindowID) {
         controllers[id]?.close()
         controllers.removeValue(forKey: id)
@@ -54,5 +70,9 @@ final class ToolWindowManager {
             controller.close()
         }
         controllers.removeAll()
+        for box in trackedByKey.values {
+            box.controller?.close()
+        }
+        trackedByKey.removeAll()
     }
 }
