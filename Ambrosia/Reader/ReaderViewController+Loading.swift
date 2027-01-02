@@ -228,7 +228,7 @@ extension ReaderViewController {
                 }
             } catch {
                 #if DEBUG
-                print("[ReaderVC] reloadHTML error: \(error)")
+                AmbrosiaLog.debug("[ReaderVC] reloadHTML error: \(error)")
                 #endif
             }
         }
@@ -293,7 +293,7 @@ extension ReaderViewController {
         )
         #if DEBUG
         let backingScale = view.window?.backingScaleFactor ?? -1
-        print("""
+        AmbrosiaLog.debug("""
         [Pagination] loadSpineItem globalIndex=\(index) work=\(ref.workIndex) \
         local=\(ref.localIndex) bounds=\(bounds) backingScale=\(backingScale) \
         restorePosition=\(restorePosition)

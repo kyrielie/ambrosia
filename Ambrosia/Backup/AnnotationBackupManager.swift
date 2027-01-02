@@ -133,7 +133,7 @@ actor AnnotationBackupManager {
                     restoredCount += 1
                 } catch {
                     #if DEBUG
-                    print("[AnnotationBackupManager] Skipping annotation \(annotation.id) in \(fileURL.lastPathComponent): \(error)")
+                    AmbrosiaLog.debug("[AnnotationBackupManager] Skipping annotation \(annotation.id) in \(fileURL.lastPathComponent): \(error)")
                     #endif
                 }
             }

@@ -115,7 +115,7 @@ public enum CalibreLibraryWriter {
                             bookID = conn.lastInsertRowid
                         } catch {
                             #if DEBUG
-                            print("[CalibreLibraryWriter] Failed to insert book '\(parsed.title)' (\(epub.relativePath)): \(error)")
+                            AmbrosiaLog.debug("[CalibreLibraryWriter] Failed to insert book '\(parsed.title)' (\(epub.relativePath)): \(error)")
                             #endif
                             return
                         }

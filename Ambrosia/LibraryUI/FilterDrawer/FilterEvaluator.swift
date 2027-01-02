@@ -9,9 +9,15 @@ import Foundation
 enum IncrementalFilterFlag {
     static let defaultsKey = "incrementalFilterEvaluation"
 
+    private static var defaults: UserDefaults {
+        AppEnvironment.isRunningTests
+            ? (UserDefaults(suiteName: "com.ambrosia.test-incremental-filter") ?? .standard)
+            : .standard
+    }
+
     static var isEnabled: Bool {
         if !AppEnvironment.isRunningTests,
-           let stored = UserDefaults.standard.object(forKey: defaultsKey) as? Bool {
+           let stored = defaults.object(forKey: defaultsKey) as? Bool {
             return stored
         }
         #if DEBUG

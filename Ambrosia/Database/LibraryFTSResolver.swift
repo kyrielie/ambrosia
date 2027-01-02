@@ -128,7 +128,7 @@ extension LibrarySession {
         }
         guard let fts = (fulltextSearcherOverride ?? ensureFTSLibraryLoaded()) else {
             #if DEBUG
-            print("[LibrarySession] fulltext search unavailable for phrase=\"\(query.normalized)\"")
+            AmbrosiaLog.debug("[LibrarySession] fulltext search unavailable for phrase=\"\(query.normalized)\"")
             #endif
             recordFailedFulltext(key: query.cacheKey, message: Self.noFulltextIndexMessage)
             lastFulltextError = Self.noFulltextIndexMessage
@@ -159,7 +159,7 @@ extension LibrarySession {
             lastFulltextError = String(describing: error)
             recordFailedFulltext(key: query.cacheKey, message: String(describing: error))
             #if DEBUG
-            print("[LibrarySession] fulltext search failed (not cached) for phrase=\"\(query.normalized)\": \(error)")
+            AmbrosiaLog.debug("[LibrarySession] fulltext search failed (not cached) for phrase=\"\(query.normalized)\": \(error)")
             #endif
             return []
         }

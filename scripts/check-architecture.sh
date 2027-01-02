@@ -36,6 +36,15 @@ report_check "No direct raw metaDB calls in LibraryUI/, Preferences/, or Reader/
 out7="$(grep -rnE '\b(ReaderPreferences|ThemePaletteStore|AnnotationBackupManager|LibraryRegistry)\.shared\b' Ambrosia/Reader/ | grep -v 'Ambrosia/Reader/ReaderHostContext\.swift:' | grep -vE ':[0-9]+:[[:space:]]*//' || true)"
 report_check "No app-singleton .shared calls in Ambrosia/Reader/ outside ReaderHostContext.swift" "$out7"
 
+out8="$(grep -rnE '(^|[^A-Za-z0-9_.])print[[:space:]]*\(' Ambrosia/ | grep -vE ':[0-9]+:[[:space:]]*//' || true)"
+report_check "No raw print( in production Swift under Ambrosia/ (use AmbrosiaLog or os.Logger)" "$out8"
+
+out9="$(grep -rnE '\b(try!|as!)\b' Ambrosia/ | grep -vE ':[0-9]+:[[:space:]]*//' || true)"
+report_check "No try! or as! in production Swift under Ambrosia/" "$out9"
+
+out10="$(grep -rn 'UserDefaults\.standard' Ambrosia/ | grep -vE ':[0-9]+:[[:space:]]*//' || true)"
+report_check "No raw UserDefaults.standard in Ambrosia/ (use AppEnvironment-isolated UserDefaults)" "$out10"
+
 if [[ "$failures" -ne 0 ]]; then
     echo "Architecture guardrail check failed ($failures violation(s))." >&2
     exit 1

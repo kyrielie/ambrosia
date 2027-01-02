@@ -54,6 +54,7 @@
 		138C0F75F05A6E718691768D /* ReaderToolbarControllerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C69B25C0DA9F15F59D1E346F /* ReaderToolbarControllerTests.swift */; };
 		13ABBFB2F8027084C4FF7265 /* AmbrosiaMetaDB+Maintenance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48D4403839A633D5DBE1AED0 /* AmbrosiaMetaDB+Maintenance.swift */; };
 		13C5EA9B820A83329BB0C9FE /* DesignTokens.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400F1F1363C76CC6F7CEEC41 /* DesignTokens.swift */; };
+		170B6DA3458013DDF8FEBD39 /* WidgetSettingsViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0AE3ED8F2596E3317A26534E /* WidgetSettingsViewModelTests.swift */; };
 		17A9C14594A645F8BDF621FB /* WidgetSnapshotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7B419E5388E0AF6B12C555E /* WidgetSnapshotTests.swift */; };
 		17AD4104A31B238D2511C961 /* GzipEncoderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69AB269251BF5E77491AE088 /* GzipEncoderTests.swift */; };
 		17CBD258B448DDA7EA94B5F0 /* FlyingFox in Frameworks */ = {isa = PBXBuildFile; productRef = 07F26E0BE90AFA894F99A2A0 /* FlyingFox */; };
@@ -132,6 +133,7 @@
 		3773919FF332331FD58BF42C /* EPUBParser+AmbrosiaAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2963A1D44BC75E4ED44F169C /* EPUBParser+AmbrosiaAdapter.swift */; };
 		37B6FEF2E37EC0A2A5C31F52 /* SeriesGroupBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC029CA5577F674D27ECB44D /* SeriesGroupBuilder.swift */; };
 		392BDD1B2CE10C6E96BC14A5 /* SortedIDsCacheKeyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2569E4152D110DC9C3C9347E /* SortedIDsCacheKeyTests.swift */; };
+		39477B28E48D1AEC4E15BE2F /* AmbrosiaLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = A51036D3A7145735DEF70CC7 /* AmbrosiaLog.swift */; };
 		39D6332E552CE3D8102B5728 /* LibraryHealthViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 652BEB83E00FEE30BE867135 /* LibraryHealthViewModel.swift */; };
 		3A1D0F591B347583D992432D /* LibraryFTSResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5126EA5BB3292D9067475796 /* LibraryFTSResolver.swift */; };
 		3A8CF333A8D10E2B9991C840 /* EPUBFolderScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 22DBEC6F1644F89DD65677A0 /* EPUBFolderScanner.swift */; };
@@ -182,6 +184,7 @@
 		4F3D89A168CBB82D2105DF4B /* ZIPFoundation in Frameworks */ = {isa = PBXBuildFile; productRef = B6D579EBCC9ADE0EDB269AF4 /* ZIPFoundation */; };
 		4F72535AD0AFA159FF208606 /* WidgetIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = E014B1A75CFA0AECA6279FE5 /* WidgetIntents.swift */; };
 		5003FA0A7BE9E324947ACEC6 /* Pass2FilteringTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57CBF6BB998E024C32373829 /* Pass2FilteringTests.swift */; };
+		5065EACF64C6AC5BDF62C807 /* WidgetSettingsViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8EF799CFF279E704C8A0836C /* WidgetSettingsViewModel.swift */; };
 		5078A8ADA9C366BAE9A92D79 /* TagRelevanceTargets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2749D7E4F5D232302703F228 /* TagRelevanceTargets.swift */; };
 		50D0FAF9A4144E6B66F60AEB /* DuplicateVerificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA9DB0679193F3AE31126DAB /* DuplicateVerificationService.swift */; };
 		50DAEBC6831D3E6DD61F1215 /* EmailBookCellView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A18A1581AF61F9343F525B /* EmailBookCellView.swift */; };
@@ -677,6 +680,7 @@
 		09D63EC19A167AC28080077C /* AmbrosiaMetaDB+AO3QueriesAndRemote.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AmbrosiaMetaDB+AO3QueriesAndRemote.swift"; sourceTree = "<group>"; };
 		09EC73ECCFDCD9DE6BA71FC5 /* CalibreLibraryCreator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalibreLibraryCreator.swift; sourceTree = "<group>"; };
 		0A4B7021F0DD62C3DBA58265 /* NativeStepperView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeStepperView.swift; sourceTree = "<group>"; };
+		0AE3ED8F2596E3317A26534E /* WidgetSettingsViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetSettingsViewModelTests.swift; sourceTree = "<group>"; };
 		0B11B8DB4784188C6F29B012 /* WidgetCanvasModifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetCanvasModifier.swift; sourceTree = "<group>"; };
 		0B85BAD51061C693EB58E030 /* AmbrosiaQuery */ = {isa = PBXFileReference; lastKnownFileType = folder; name = AmbrosiaQuery; path = Modules/AmbrosiaQuery; sourceTree = SOURCE_ROOT; };
 		0BCCF1E69D78F381B9E8CA2F /* SeriesPressPlannerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SeriesPressPlannerTests.swift; sourceTree = "<group>"; };
@@ -991,6 +995,7 @@
 		8E1E93F918BBFF9A4DD449B5 /* EPUBParserSanitizationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EPUBParserSanitizationTests.swift; sourceTree = "<group>"; };
 		8E1F3E9EA12E0BB6E2741131 /* AmbrosiaMetaDB.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AmbrosiaMetaDB.swift; sourceTree = "<group>"; };
 		8EE0042C8A388DE1E1F87B0B /* VolumeMonitorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VolumeMonitorTests.swift; sourceTree = "<group>"; };
+		8EF799CFF279E704C8A0836C /* WidgetSettingsViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetSettingsViewModel.swift; sourceTree = "<group>"; };
 		8F3DD90868BA2C1AAB6B0F89 /* RelevanceRankingPlanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelevanceRankingPlanner.swift; sourceTree = "<group>"; };
 		8FB2D604F63EE2A83B6D9CF1 /* ActionButtonPaletteTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActionButtonPaletteTests.swift; sourceTree = "<group>"; };
 		90817675C44E824496CD2049 /* FeedCatalogAndBookContentTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedCatalogAndBookContentTests.swift; sourceTree = "<group>"; };
@@ -1032,6 +1037,7 @@
 		A3D01630A9421AFE26A43514 /* FeedBuilderTypes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedBuilderTypes.swift; sourceTree = "<group>"; };
 		A3FE9D61FC99A15B6F78D687 /* FeedServerLifecycleControllerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedServerLifecycleControllerTests.swift; sourceTree = "<group>"; };
 		A4A88A80B030518855B8E290 /* RSSSettingsTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RSSSettingsTab.swift; sourceTree = "<group>"; };
+		A51036D3A7145735DEF70CC7 /* AmbrosiaLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AmbrosiaLog.swift; sourceTree = "<group>"; };
 		A517932ABE095951E1C9D7F1 /* LibraryContextMenuBuilderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryContextMenuBuilderTests.swift; sourceTree = "<group>"; };
 		A548D3B87254961811265601 /* AmbrosiaMetaDBMigrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AmbrosiaMetaDBMigrationTests.swift; sourceTree = "<group>"; };
 		A63DC6C25A6A143C10FD7A35 /* Phase4DatabaseSearchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Phase4DatabaseSearchTests.swift; sourceTree = "<group>"; };
@@ -1611,6 +1617,7 @@
 				D5C570168740A8F3282C4931 /* WidgetFreeformTagTests.swift */,
 				C474B0BC8D7FD9E8017DE1E7 /* WidgetHeatmapAndDeepLinkTests.swift */,
 				5C3222A8D3FB38B8A8A6E9A9 /* WidgetQuoteExtractionTests.swift */,
+				0AE3ED8F2596E3317A26534E /* WidgetSettingsViewModelTests.swift */,
 				9450C93D02D3F117D3769A3E /* WidgetTransportAndWriterTests.swift */,
 				FA67FC0594DA10B9397B66A0 /* WordCountFormattingTests.swift */,
 			);
@@ -2032,6 +2039,7 @@
 		90923D2A2F96C374CFE88191 /* Utilities */ = {
 			isa = PBXGroup;
 			children = (
+				A51036D3A7145735DEF70CC7 /* AmbrosiaLog.swift */,
 				67284D645BC048434AFE8FC8 /* AnnotationExportManager.swift */,
 				4D9041296A00480642332AE2 /* AppKitObserverBag.swift */,
 				FCD439A5DB24955407B2AAD1 /* CacheRegistry.swift */,
@@ -2212,6 +2220,7 @@
 				511972800F2CE68A4876A10E /* SettingsSnapshot.swift */,
 				75F122020B93222D85B0A9C0 /* ShortcutsSettingsTab.swift */,
 				2F761A45F7AA5D754E64C66E /* WidgetSettingsTab.swift */,
+				8EF799CFF279E704C8A0836C /* WidgetSettingsViewModel.swift */,
 				EA740069CC07F60DE6EDD741 /* Controls */,
 				69AD0D5D845E1BBAC7302788 /* DataSections */,
 			);
@@ -2644,6 +2653,7 @@
 				63509646CCE225FE31A27299 /* WidgetFreeformTagTests.swift in Sources */,
 				ACFB353F7BE93E18348F0C25 /* WidgetHeatmapAndDeepLinkTests.swift in Sources */,
 				2FEBE884DE9DF41234AA88BD /* WidgetQuoteExtractionTests.swift in Sources */,
+				170B6DA3458013DDF8FEBD39 /* WidgetSettingsViewModelTests.swift in Sources */,
 				6E616B18998FDAA7964417B7 /* WidgetTransportAndWriterTests.swift in Sources */,
 				6803D5796C2877100C42274D /* WordCountFormattingTests.swift in Sources */,
 			);
@@ -2719,6 +2729,7 @@
 				F15129C30028966A9990922E /* ActivityFeedView.swift in Sources */,
 				CA60DD514BC79B8D9BA3F6DF /* AmbrosiaApp.swift in Sources */,
 				3DA18A17B06F699173B41BAF /* AmbrosiaEPUBAdapters.swift in Sources */,
+				39477B28E48D1AEC4E15BE2F /* AmbrosiaLog.swift in Sources */,
 				E85D1EDD882648A8848CDE53 /* AmbrosiaMetaDB+AO3Metadata.swift in Sources */,
 				DF2B16B83C0DB03F0C887596 /* AmbrosiaMetaDB+AO3QueriesAndRemote.swift in Sources */,
 				6CB1DE4C7444D02DB04818ED /* AmbrosiaMetaDB+ActivityEvents.swift in Sources */,
@@ -3024,6 +3035,7 @@
 				23E799AB1B9C487A5B2FD2E6 /* WidgetLoopbackServer.swift in Sources */,
 				9140FDC6C390211FBC72B10D /* WidgetPreferences.swift in Sources */,
 				C2562ED0769E41A789E530AC /* WidgetSettingsTab.swift in Sources */,
+				5065EACF64C6AC5BDF62C807 /* WidgetSettingsViewModel.swift in Sources */,
 				98A61AEC9CF4431BBD62BE6E /* WidgetSnapshotContentBuilder.swift in Sources */,
 				887FA4CF6CD8378879A92741 /* WidgetSnapshotWriter+Helpers.swift in Sources */,
 				A126EDA196A74F128E9A64F0 /* WidgetSnapshotWriter.swift in Sources */,

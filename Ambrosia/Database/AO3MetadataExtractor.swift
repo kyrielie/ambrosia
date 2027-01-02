@@ -96,7 +96,7 @@ enum AO3MetadataExtractor {
             return extract(from: try SwiftSoup.parse(html))
         } catch {
             #if DEBUG
-            print("[AO3MetadataExtractor] Parse failed: \(error)")
+            AmbrosiaLog.debug("[AO3MetadataExtractor] Parse failed: \(error)")
             #endif
             return nil
         }
@@ -161,7 +161,7 @@ enum AO3MetadataExtractor {
             return .none
         } catch {
             #if DEBUG
-            print("[AO3MetadataExtractor] Parse failed: \(error)")
+            AmbrosiaLog.debug("[AO3MetadataExtractor] Parse failed: \(error)")
             #endif
             return .none
         }
@@ -425,7 +425,7 @@ enum AO3MetadataExtractor {
         let words = record.wordCount.map(String.init) ?? "nil"
         let chapterCurrent = record.chapterCurrent.map(String.init) ?? "nil"
         let chapterTotal = record.chapterTotal.map(String.init) ?? "nil"
-        print("""
+        AmbrosiaLog.debug("""
         [AO3MetadataExtractor] Parsed AO3 metadata with nil fields \
         missing=\(missing.joined(separator: ", ")) workID=\(record.workID ?? "nil") \
         storyURL=\(record.storyURL ?? "nil") words=\(words) chapterCurrent=\(chapterCurrent) \

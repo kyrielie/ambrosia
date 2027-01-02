@@ -111,7 +111,7 @@ enum OPMLFeedExporter {
             return true
         } catch {
             #if DEBUG
-            print("OPML export failed: \(error)")
+            AmbrosiaLog.debug("OPML export failed: \(error)")
             #endif
             let alert = NSAlert()
             alert.messageText = "Export Failed"

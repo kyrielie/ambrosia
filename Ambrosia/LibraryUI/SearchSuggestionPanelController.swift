@@ -397,23 +397,21 @@ extension LibraryWindowController {
 
     func installWindowMoveResizeObservers(for window: NSWindow) {
         removeWindowMoveResizeObservers()
-        let center = NotificationCenter.default
+        windowMoveResizeObserverBag.removeAll()
         let notifications: [Notification.Name] = [
             NSWindow.didMoveNotification,
             NSWindow.didResizeNotification,
             NSWindow.didEndLiveResizeNotification
         ]
-        windowMoveResizeObservers = notifications.map { name in
-            center.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+        for name in notifications {
+            windowMoveResizeObserverBag.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.repositionSuggestionPanelIfNeeded() }
             }
         }
     }
 
     nonisolated func removeWindowMoveResizeObservers() {
-        let center = NotificationCenter.default
-        windowMoveResizeObservers.forEach { center.removeObserver($0) }
-        windowMoveResizeObservers = []
+        windowMoveResizeObserverBag.removeAll()
     }
 
     func closeSuggestionPanel() {
@@ -429,27 +427,26 @@ extension LibraryWindowController {
     }
 
     func installSuggestionMouseMonitor() {
-        guard suggestionMouseMonitor == nil else { return }
-        suggestionMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+        guard suggestionMouseMonitorBag.isEmpty else { return }
+        if let monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
             guard let self, self.suggestionPanel != nil else { return event }
             if self.eventHitsSearchSuggestions(event) {
                 return event
             }
             self.closeSuggestionPanel()
             return event
+        } {
+            suggestionMouseMonitorBag.addEventMonitor(monitor)
         }
     }
 
     nonisolated func removeSuggestionMouseMonitor() {
-        if let monitor = suggestionMouseMonitor {
-            NSEvent.removeMonitor(monitor)
-            suggestionMouseMonitor = nil
-        }
+        suggestionMouseMonitorBag.removeAll()
     }
 
     func installSearchDismissMouseMonitor() {
-        guard searchDismissMouseMonitor == nil else { return }
-        searchDismissMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
+        guard searchDismissMouseMonitorBag.isEmpty else { return }
+        if let monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
             guard let self,
                   let window = self.window,
                   event.window === window,
@@ -465,14 +462,13 @@ extension LibraryWindowController {
             }
             window.makeFirstResponder(nil)
             return event
+        } {
+            searchDismissMouseMonitorBag.addEventMonitor(monitor)
         }
     }
 
     nonisolated func removeSearchDismissMouseMonitor() {
-        if let monitor = searchDismissMouseMonitor {
-            NSEvent.removeMonitor(monitor)
-            searchDismissMouseMonitor = nil
-        }
+        searchDismissMouseMonitorBag.removeAll()
     }
 
     func eventHitsSearchSuggestions(_ event: NSEvent) -> Bool {

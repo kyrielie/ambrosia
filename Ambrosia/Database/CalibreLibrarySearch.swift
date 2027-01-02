@@ -38,7 +38,7 @@ extension CalibreLibrary {
         } catch {
             let message = "bookCount(query:) error: \(error)"
             #if DEBUG
-            print("[CalibreLibrary] \(message)")
+            AmbrosiaLog.debug("[CalibreLibrary] \(message)")
             #endif
             recordSearchError(message)
             return 0

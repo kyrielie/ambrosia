@@ -94,8 +94,14 @@ enum DuplicateBackupManager {
             .appendingPathComponent("DuplicateBackups", isDirectory: true)
     }
 
+    private static var defaults: UserDefaults {
+        AppEnvironment.isRunningTests
+            ? (UserDefaults(suiteName: "com.ambrosia.test-calibre-trash") ?? .standard)
+            : .standard
+    }
+
     static func backupRootURL() -> URL {
-        if let custom = UserDefaults.standard.string(forKey: customFolderKey), !custom.isEmpty {
+        if let custom = defaults.string(forKey: customFolderKey), !custom.isEmpty {
             return URL(fileURLWithPath: custom, isDirectory: true)
         }
         return defaultBackupRootURL
@@ -103,9 +109,9 @@ enum DuplicateBackupManager {
 
     static func setCustomBackupFolder(_ url: URL?) {
         if let url {
-            UserDefaults.standard.set(url.path, forKey: customFolderKey)
+            defaults.set(url.path, forKey: customFolderKey)
         } else {
-            UserDefaults.standard.removeObject(forKey: customFolderKey)
+            defaults.removeObject(forKey: customFolderKey)
         }
     }
 

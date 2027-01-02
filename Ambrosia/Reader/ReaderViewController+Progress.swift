@@ -356,7 +356,7 @@ extension ReaderViewController {
                 }
             } catch {
                 #if DEBUG
-                print("[ReadingHistory] Start failed: \(error)")
+                AmbrosiaLog.debug("[ReadingHistory] Start failed: \(error)")
                 #endif
             }
         }
@@ -424,7 +424,7 @@ extension ReaderViewController {
                 }
             } catch {
                 #if DEBUG
-                print("[ReadingHistory] \(final ? "Final update" : "Update") failed: \(error)")
+                AmbrosiaLog.debug("[ReadingHistory] \(final ? "Final update" : "Update") failed: \(error)")
                 #endif
             }
         }

@@ -175,7 +175,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     func syncReaderMenuShortcuts() {
         guard let mainMenu = NSApp.mainMenu else {
             #if DEBUG
-            print("[AppDelegate] Could not locate NSApp.mainMenu for shortcut sync.")
+            AmbrosiaLog.debug("[AppDelegate] Could not locate NSApp.mainMenu for shortcut sync.")
             #endif
             return
         }

@@ -45,7 +45,7 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
     var ficCountProgress: AccentIndeterminateBarView?
     var readCountLabel: NSTextField?
     var appearanceCancellable: AnyCancellable?
-    nonisolated(unsafe) var windowMoveResizeObservers: [NSObjectProtocol] = []
+    let windowMoveResizeObserverBag = AppKitObserverBag()
 
     // The search toolbar item — kept strongly so we can anchor the popover.
     var searchToolbarItem: NSSearchToolbarItem?
@@ -69,8 +69,8 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
     var currentSuggestionSections: [SuggestionSection] = []
     var currentSuggestionHasTrailingWarning: Bool = false
     var selectedSuggestionIndex: Int?
-    nonisolated(unsafe) var suggestionMouseMonitor: Any?
-    nonisolated(unsafe) var searchDismissMouseMonitor: Any?
+    let suggestionMouseMonitorBag = AppKitObserverBag()
+    let searchDismissMouseMonitorBag = AppKitObserverBag()
     var filterToolbarItem: NSToolbarItem?
     let suggestionDebouncer = DebounceTimer(delay: 0.2)
     var suggestionTask: Task<Void, Never>?
@@ -127,20 +127,16 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-    nonisolated(unsafe) var surfacePaletteObserver: NSObjectProtocol?
-    nonisolated(unsafe) var effectiveAppearanceObservation: NSKeyValueObservation?
+    let appearanceObserverBag = AppKitObserverBag()
 
     deinit {
-        effectiveAppearanceObservation?.invalidate()
-        if let surfacePaletteObserver {
-            NotificationCenter.default.removeObserver(surfacePaletteObserver)
-        }
+        appearanceObserverBag.removeAll()
         suggestionTask?.cancel()
         searchCommitTask?.cancel()
         suggestionDebouncer.cancel()
-        removeSuggestionMouseMonitor()
-        removeSearchDismissMouseMonitor()
-        removeWindowMoveResizeObservers()
+        suggestionMouseMonitorBag.removeAll()
+        searchDismissMouseMonitorBag.removeAll()
+        windowMoveResizeObserverBag.removeAll()
     }
 
     // MARK: - Appearance
@@ -199,8 +195,8 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
                 self?.startObservingAppearance()
             }
         }
-        if surfacePaletteObserver == nil {
-            surfacePaletteObserver = NotificationCenter.default.addObserver(
+        if appearanceObserverBag.isEmpty {
+            appearanceObserverBag.addObserver(
                 forName: .surfacePaletteDidChange,
                 object: nil,
                 queue: .main
@@ -209,13 +205,12 @@ class LibraryWindowController: NSWindowController, NSToolbarDelegate, NSSearchFi
                     self?.applyLibraryTitlebarTint()
                 }
             }
-        }
-        if effectiveAppearanceObservation == nil {
-            effectiveAppearanceObservation = NSApp.observe(\.effectiveAppearance, options: [.new]) { [weak self] _, _ in
+            let observation = NSApp.observe(\.effectiveAppearance, options: [.new]) { [weak self] _, _ in
                 Task { @MainActor [weak self] in
                     self?.applyLibraryTitlebarTint()
                 }
             }
+            appearanceObserverBag.addKVO(observation)
         }
     }
 

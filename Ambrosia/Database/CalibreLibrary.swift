@@ -389,7 +389,7 @@ actor CalibreLibrary {
             }
             guard rawIndex.truncatingRemainder(dividingBy: 1) == 0 else {
                 #if DEBUG
-                print("[allCalibreSeriesEntries] DIAGNOSTIC fractional series_index: book=\(idBind) series=\(name) value=\(rawIndex)")
+                AmbrosiaLog.debug("[allCalibreSeriesEntries] DIAGNOSTIC fractional series_index: book=\(idBind) series=\(name) value=\(rawIndex)")
                 #endif
                 return nil
             }

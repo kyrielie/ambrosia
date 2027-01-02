@@ -415,7 +415,7 @@ actor LocalFeedServer {
                 }
                 if !Task.isCancelled {
                     #if DEBUG
-                    print("[LocalFeedServer] Server stopped with error: \(error)")
+                    AmbrosiaLog.debug("[LocalFeedServer] Server stopped with error: \(error)")
                     #endif
                 }
             }

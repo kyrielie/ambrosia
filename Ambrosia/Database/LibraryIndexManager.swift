@@ -90,7 +90,7 @@ final class LibraryIndexManager: @unchecked Sendable {
                 }
             } catch {
                 #if DEBUG
-                print("[LibraryIndexManager] Failed to remove metadata directory for \(hash): \(error)")
+                AmbrosiaLog.debug("[LibraryIndexManager] Failed to remove metadata directory for \(hash): \(error)")
                 #endif
             }
         }
@@ -183,7 +183,7 @@ final class LibraryIndexManager: @unchecked Sendable {
                 }
             } catch {
                 #if DEBUG
-                print("[LibraryIndexManager] Failed to remove metadata directory for \(hash): \(error)")
+                AmbrosiaLog.debug("[LibraryIndexManager] Failed to remove metadata directory for \(hash): \(error)")
                 #endif
             }
         }
@@ -298,7 +298,7 @@ final class LibraryIndexManager: @unchecked Sendable {
             try data.write(to: url, options: .atomic)
         } catch {
             #if DEBUG
-            print("[LibraryIndexManager] Write failed: \(error)")
+            AmbrosiaLog.debug("[LibraryIndexManager] Write failed: \(error)")
             #endif
         }
     }

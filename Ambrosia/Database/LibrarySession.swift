@@ -212,7 +212,7 @@ final class LibrarySession {
                                                      collectionNames: names) else { return nil }
         #if DEBUG
         if !restored.dropped.isEmpty {
-            print("[LibrarySession] Dropped from restored view: \(restored.dropped.joined(separator: ", "))")
+            AmbrosiaLog.debug("[LibrarySession] Dropped from restored view: \(restored.dropped.joined(separator: ", "))")
         }
         #endif
         return restored.state
@@ -525,7 +525,7 @@ final class LibrarySession {
             NotificationCenter.default.post(name: .librarySnapshotsDidBecomeReady, object: nil)
             startBackgroundWork()
             #if DEBUG
-            print("[LibrarySession] Opened \(url.lastPathComponent) — \(totalCount) books")
+            AmbrosiaLog.debug("[LibrarySession] Opened \(url.lastPathComponent) — \(totalCount) books")
             #endif
         } catch {
             // The previous library (if any) is still the live one; do not leave it
@@ -533,7 +533,7 @@ final class LibrarySession {
             snapshotsReady = library != nil
             lastError = "Could not open library: \(error.localizedDescription)"
             #if DEBUG
-            print("[LibrarySession] Open failed: \(error)")
+            AmbrosiaLog.debug("[LibrarySession] Open failed: \(error)")
             #endif
         }
     }
@@ -649,7 +649,7 @@ final class LibrarySession {
                 )
             } catch {
                 #if DEBUG
-                print("[LibrarySession] Failed to build suggestion snapshots: \(error)")
+                AmbrosiaLog.debug("[LibrarySession] Failed to build suggestion snapshots: \(error)")
                 #endif
             }
         }

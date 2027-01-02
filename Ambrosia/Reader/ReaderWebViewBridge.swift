@@ -260,7 +260,7 @@ enum ReaderWebViewBridge {
         switch event {
         case .consoleLog(let text):
             #if DEBUG
-            print("[JS] \(text)")
+            AmbrosiaLog.debug("[JS] \(text)")
             #else
             _ = text
             #endif

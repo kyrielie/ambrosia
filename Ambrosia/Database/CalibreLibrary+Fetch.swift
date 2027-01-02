@@ -97,7 +97,7 @@ extension CalibreLibrary {
             }
         } catch {
             #if DEBUG
-            print("[CalibreLibrary] fetchAllMatchingBooks error: \(error)")
+            AmbrosiaLog.debug("[CalibreLibrary] fetchAllMatchingBooks error: \(error)")
             #endif
             return []
         }
@@ -180,7 +180,7 @@ extension CalibreLibrary {
             return result
         } catch {
             #if DEBUG
-            print("[CalibreLibrary] books error: \(error)")
+            AmbrosiaLog.debug("[CalibreLibrary] books error: \(error)")
             #endif
             return []
         }
@@ -327,7 +327,7 @@ extension CalibreLibrary {
             return books
         } catch {
             #if DEBUG
-            print("[CalibreLibrary] books(ids:query:) error: \(error)")
+            AmbrosiaLog.debug("[CalibreLibrary] books(ids:query:) error: \(error)")
             #endif
             return []
         }
@@ -362,7 +362,7 @@ extension CalibreLibrary {
             }
         } catch {
             #if DEBUG
-            print("[CalibreLibrary] booksForIDs error: \(error)")
+            AmbrosiaLog.debug("[CalibreLibrary] booksForIDs error: \(error)")
             #endif
             return []
         }

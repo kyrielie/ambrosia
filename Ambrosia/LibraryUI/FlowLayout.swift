@@ -421,6 +421,6 @@ func logMissingVisibleWorkMetadata(
         "attemptedAt=\(diagnostic?.attemptedAt ?? "nil") " +
         "epubFilename=\"\(diagnostic?.epubFilename ?? "nil")\" " +
         "epubPath=\"\(diagnostic?.epubPath ?? "nil")\" spineItemsChecked=\(spineItemsChecked)"
-    print("[LibraryMetadata] visible work missing displayed metadata \(diagnosticSummary)")
+    AmbrosiaLog.debug("[LibraryMetadata] visible work missing displayed metadata \(diagnosticSummary)")
     #endif
 }

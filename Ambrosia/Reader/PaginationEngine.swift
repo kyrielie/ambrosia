@@ -132,7 +132,7 @@ final class PaginationEngine: NSObject {
             guard let self else { return }
             if let error {
                 #if DEBUG
-                print("[PaginationEngine] JS error: \(error)")
+                AmbrosiaLog.debug("[PaginationEngine] JS error: \(error)")
                 #endif
                 self.spineDidLoad?(1)
                 return

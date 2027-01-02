@@ -14,9 +14,9 @@ enum LibraryFilterDebug {
             }
             .joined(separator: " ")
         if detail.isEmpty {
-            print("[LibraryFilter] \(event)")
+            AmbrosiaLog.debug("[LibraryFilter] \(event)")
         } else {
-            print("[LibraryFilter] \(event) \(detail)")
+            AmbrosiaLog.debug("[LibraryFilter] \(event) \(detail)")
         }
         #endif
     }

@@ -427,7 +427,7 @@ class ReaderViewController: NSViewController {
             allowLinkClicks: { [weak self] in self?.preferences.allowReaderLinkClicks ?? true },
             onDidFail: { error in
                 #if DEBUG
-                print("[ReaderVC] Navigation failed: \(error.localizedDescription)")
+                AmbrosiaLog.debug("[ReaderVC] Navigation failed: \(error.localizedDescription)")
                 #endif
             }
         )
@@ -588,7 +588,7 @@ class ReaderViewController: NSViewController {
                     loadSpineItem(index: pending.index, restorePosition: pending.restorePosition)
                 } else {
                     #if DEBUG
-                    print("[ReaderVC] viewDidLayout: dropped stale pendingSpineLoad, currentMode=\(currentMode)")
+                    AmbrosiaLog.debug("[ReaderVC] viewDidLayout: dropped stale pendingSpineLoad, currentMode=\(currentMode)")
                     #endif
                 }
             }
@@ -615,7 +615,7 @@ class ReaderViewController: NSViewController {
         // firing in scroll mode — the explicit currentMode checks below do.
         guard currentMode == .paginated else {
             #if DEBUG
-            print("[ReaderVC] viewDidLayout: skipping resize reload, currentMode=\(currentMode)")
+            AmbrosiaLog.debug("[ReaderVC] viewDidLayout: skipping resize reload, currentMode=\(currentMode)")
             #endif
             return
         }
@@ -631,7 +631,7 @@ class ReaderViewController: NSViewController {
             self.paginationEngine?.currentFraction { fraction in
                 guard !self.isTornDown, self.currentMode == .paginated else { return }
                 #if DEBUG
-                print("[ReaderVC] viewDidLayout: resize reload -> loadSpineItem index=\(self.currentSpineIndex) fraction=\(fraction)")
+                AmbrosiaLog.debug("[ReaderVC] viewDidLayout: resize reload -> loadSpineItem index=\(self.currentSpineIndex) fraction=\(fraction)")
                 #endif
                 self.loadSpineItem(
                     index: self.currentSpineIndex,

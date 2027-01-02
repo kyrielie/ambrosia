@@ -162,7 +162,7 @@ private struct SuggestionAnchorView: NSViewRepresentable {
         // released.  Any call through panel.parent or anchorView.window
         // at this point risks a use-after-free trap.
         #if DEBUG
-        print("[FilterSuggestions] dismantleNSView — removing mouse monitor only")
+        AmbrosiaLog.debug("[FilterSuggestions] dismantleNSView — removing mouse monitor only")
         #endif
         coordinator.removeMouseMonitor()
     }
@@ -188,7 +188,7 @@ private struct SuggestionAnchorView: NSViewRepresentable {
                 field: field,
                 onSelect: { [weak self] match in
                     #if DEBUG
-                    print("[FilterSuggestions] suggestion selected: '\(match.value)' — hiding panel")
+                    AmbrosiaLog.debug("[FilterSuggestions] suggestion selected: '\(match.value)' — hiding panel")
                     #endif
                     self?.hide()
                     onSelect(match)
@@ -205,7 +205,7 @@ private struct SuggestionAnchorView: NSViewRepresentable {
 
             guard let parentWindow = anchorView.window else {
                 #if DEBUG
-                print("[FilterSuggestions] show: anchorView has no window — aborting")
+                AmbrosiaLog.debug("[FilterSuggestions] show: anchorView has no window — aborting")
                 #endif
                 return
             }
@@ -215,7 +215,7 @@ private struct SuggestionAnchorView: NSViewRepresentable {
             hc.view.layoutSubtreeIfNeeded()
             let fitting = hc.sizeThatFits(in: NSSize(width: Self.panelWidth, height: 500))
             #if DEBUG
-            print("[FilterSuggestions] show: fitting size \(fitting), \(suggestions.count) suggestions")
+            AmbrosiaLog.debug("[FilterSuggestions] show: fitting size \(fitting), \(suggestions.count) suggestions")
             #endif
 
             let newPanel = NSPanel(
@@ -278,7 +278,7 @@ private struct SuggestionAnchorView: NSViewRepresentable {
         private func reposition(panel: NSPanel, anchorView: NSView) {
             guard let anchorWindow = anchorView.window else {
                 #if DEBUG
-                print("[FilterSuggestions] reposition: no window")
+                AmbrosiaLog.debug("[FilterSuggestions] reposition: no window")
                 #endif
                 return
             }
@@ -305,7 +305,7 @@ private struct SuggestionAnchorView: NSViewRepresentable {
             let fieldOnScreen  = anchorWindow.convertToScreen(fieldInWindow)
 
             #if DEBUG
-            print("[FilterSuggestions] reposition: fieldOnScreen=\(fieldOnScreen)")
+            AmbrosiaLog.debug("[FilterSuggestions] reposition: fieldOnScreen=\(fieldOnScreen)")
             #endif
 
             let fitting: NSSize = hostingController.map {
@@ -326,7 +326,7 @@ private struct SuggestionAnchorView: NSViewRepresentable {
             let originY = fieldOnScreen.minY - panelHeight - 4
 
             #if DEBUG
-            print("[FilterSuggestions] reposition: panel frame x=\(clampedX) y=\(originY) w=\(panelWidth) h=\(panelHeight)")
+            AmbrosiaLog.debug("[FilterSuggestions] reposition: panel frame x=\(clampedX) y=\(originY) w=\(panelWidth) h=\(panelHeight)")
             #endif
 
             panel.setFrame(

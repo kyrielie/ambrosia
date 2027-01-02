@@ -148,7 +148,7 @@ enum CalibreCatalogStore {
             return try db.prepare(sql, bindings).map { $0 }
         } catch {
             #if DEBUG
-            print("[CalibreCatalogStore] suggestion fallback query failed: \(error)")
+            AmbrosiaLog.debug("[CalibreCatalogStore] suggestion fallback query failed: \(error)")
             #endif
             return []
         }

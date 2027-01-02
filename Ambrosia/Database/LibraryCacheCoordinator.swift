@@ -50,7 +50,7 @@ extension LibrarySession {
         } catch {
             // Preserve last known good snapshots on transient SQLite errors instead of blanking UI state.
             #if DEBUG
-            print("[LibrarySession] refreshCollectionSnapshots aborted due to DB error: \(error)")
+            AmbrosiaLog.debug("[LibrarySession] refreshCollectionSnapshots aborted due to DB error: \(error)")
             #endif
             return
         }
@@ -287,7 +287,7 @@ extension LibrarySession {
         lastVisibilityRecomputeSignature = signature
         #if DEBUG
         let elapsedMS = (CFAbsoluteTimeGetCurrent() - startTime) * 1000
-        print(String(format: "[Visibility] recomputeBlockedIDs: %.1f ms (blocked=%d)", elapsedMS, newResult.blockedIDs.count))
+        AmbrosiaLog.debug(String(format: "[Visibility] recomputeBlockedIDs: %.1f ms (blocked=%d)", elapsedMS, newResult.blockedIDs.count))
         #endif
         return changed
     }

@@ -473,7 +473,7 @@ struct ReadingHistoryStore: ReadingHistoryStoring, Sendable {
                 }
             } catch {
                 #if DEBUG
-                print("[ReadingHistoryStore] Failed to batch fetch book states: \(error)")
+                AmbrosiaLog.debug("[ReadingHistoryStore] Failed to batch fetch book states: \(error)")
                 #endif
             }
         }

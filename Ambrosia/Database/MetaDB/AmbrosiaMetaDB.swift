@@ -128,7 +128,7 @@ actor AmbrosiaMetaDB {
         try? db.execute("PRAGMA mmap_size = 268435456")
         #if DEBUG
         if let currentMmapSize = try? db.scalar("PRAGMA mmap_size") as? Int64 {
-            print("[AmbrosiaMetaDB] PRAGMA mmap_size = \(currentMmapSize)")
+            AmbrosiaLog.debug("[AmbrosiaMetaDB] PRAGMA mmap_size = \(currentMmapSize)")
         }
         #endif
         try Self.runMigrations(db: db)

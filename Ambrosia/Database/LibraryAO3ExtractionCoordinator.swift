@@ -24,7 +24,7 @@ extension LibrarySession {
                 }
             } catch {
                 #if DEBUG
-                print("[LibrarySession] AO3 metadata reset failed: \(error)")
+                AmbrosiaLog.debug("[LibrarySession] AO3 metadata reset failed: \(error)")
                 #endif
             }
         }
@@ -150,7 +150,7 @@ extension LibrarySession {
                     success.removeAll(); failure.removeAll(); indexed.removeAll()
                 } catch {
                     #if DEBUG
-                    print("[LibrarySession] AO3 batch flush failed, will retry next flush: \(error)")
+                    AmbrosiaLog.debug("[LibrarySession] AO3 batch flush failed, will retry next flush: \(error)")
                     #endif
                 }
                 return (wrote, revision)
@@ -310,7 +310,7 @@ extension LibrarySession {
                     // skipped (logged) instead of crashing the whole extraction batch.
                     guard bookParsed else {
                         #if DEBUG
-                        print("extractOneBook: bookParsed unexpectedly false for id \(id) despite non-nil metadata; skipping")
+                        AmbrosiaLog.debug("extractOneBook: bookParsed unexpectedly false for id \(id) despite non-nil metadata; skipping")
                         #endif
                         return .failure(AO3ExtractionDiagnostic(
                             calibreID: id,
@@ -370,7 +370,7 @@ extension LibrarySession {
                             )
                         }
                         #if DEBUG
-                        print("[LibrarySession] AO3 extraction skipped calibreID=\(diagnostic.calibreID): \(diagnostic.reason)")
+                        AmbrosiaLog.debug("[LibrarySession] AO3 extraction skipped calibreID=\(diagnostic.calibreID): \(diagnostic.reason)")
                         #endif
                     }
                     completedCount += 1
@@ -397,7 +397,7 @@ extension LibrarySession {
                         #if DEBUG
                         let elapsed = Date().timeIntervalSince(runStartedAt)
                         if elapsed > 0 {
-                            print(String(format: "[LibrarySession] extraction %d/%d books, %.1f books/s",
+                            AmbrosiaLog.debug(String(format: "[LibrarySession] extraction %d/%d books, %.1f books/s",
                                          completedCount, missing.count, Double(completedCount) / elapsed))
                         }
                         #endif
@@ -462,14 +462,14 @@ extension LibrarySession {
                 _ = try await metaDB.syncTagCanonicalMapIfNeeded()
                 let counts = try await metaDB.ao3TagSeedCounts()
                 #if DEBUG
-                print("""
+                AmbrosiaLog.debug("""
                 [LibrarySession] AO3 tag seeds ready: \(counts.canonicalTags) canonical tags, \
                 \(counts.synonyms) synonyms, \(counts.hierarchyEdges) hierarchy edges
                 """)
                 #endif
             } catch {
                 #if DEBUG
-                print("[LibrarySession] AO3 tag seed import failed: \(error)")
+                AmbrosiaLog.debug("[LibrarySession] AO3 tag seed import failed: \(error)")
                 #endif
             }
         }
@@ -517,7 +517,7 @@ extension LibrarySession {
                 } catch {
                     succeeded = false
                     #if DEBUG
-                    print("[LibrarySession] Calibre series cache seed failed: \(error)")
+                    AmbrosiaLog.debug("[LibrarySession] Calibre series cache seed failed: \(error)")
                     #endif
                 }
                 LaunchSignposts.end("seed.insertCalibreSeriesFallback", insertSignpost)
@@ -583,7 +583,7 @@ extension LibrarySession {
             }
         } catch {
             #if DEBUG
-            print("[LibrarySession] Series or Merged sync failed: \(error)")
+            AmbrosiaLog.debug("[LibrarySession] Series or Merged sync failed: \(error)")
             #endif
         }
     }

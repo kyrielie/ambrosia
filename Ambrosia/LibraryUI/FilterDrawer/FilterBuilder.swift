@@ -898,7 +898,7 @@ struct FilterBuilder {
         } catch {
             // Not cached: the result is used once and `fulltextCache` is per call.
             #if DEBUG
-            print("[FilterBuilder] fulltext search failed for phrase=\"\(query.normalized)\": \(error)")
+            AmbrosiaLog.debug("[FilterBuilder] fulltext search failed for phrase=\"\(query.normalized)\": \(error)")
             #endif
             return []
         }
