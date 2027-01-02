@@ -41,4 +41,16 @@ final class ReaderHostContextTests: XCTestCase {
         readerVC.hostContext.updateReaderMenuState()
         XCTAssertTrue(menuUpdated)
     }
+
+    func testDetachedAndIsolatedHostContextsProvideInjectedDependencies() {
+        let detached = ReaderHostContext.detached
+        XCTAssertNil(detached.activeLibraryPath())
+        XCTAssertTrue(detached.preferences === ReaderHostContext.defaultPreferences)
+        XCTAssertTrue(detached.themePaletteStore === ReaderHostContext.defaultThemePaletteStore)
+
+        let tempURL = URL(fileURLWithPath: "/tmp/ambrosia-isolated-test")
+        let isolated = ReaderHostContext.isolated(libraryRootURL: tempURL)
+        XCTAssertEqual(isolated.libraryRootURL, tempURL)
+        XCTAssertEqual(isolated.activeLibraryPath(), "/tmp/ambrosia-isolated-test")
+    }
 }

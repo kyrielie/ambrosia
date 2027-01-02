@@ -41,8 +41,8 @@ struct AnnotationPopover: View {
     @State private var userExplicitlyToggledHighlight = false
     private let isEditingExistingAnnotation: Bool
 
-    private var palette: HighlightPalette { ReaderPreferences.shared.highlightPalette }
-    private var isDark: Bool { ReaderPreferences.shared.effectiveIsDark }
+    private var palette: HighlightPalette { ReaderHostContext.defaultPreferences.highlightPalette }
+    private var isDark: Bool { ReaderHostContext.defaultPreferences.effectiveIsDark }
 
     init(
         selectedText: String,

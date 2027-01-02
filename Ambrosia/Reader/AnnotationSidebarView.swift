@@ -41,7 +41,7 @@ struct AnnotationSidebarView: View {
     }
 
     private var bookmarkShortcutHint: String {
-        ReaderPreferences.shared.keyBindings[.addAnnotation]?.displayString ?? "⌘D"
+        ReaderHostContext.defaultPreferences.keyBindings[.addAnnotation]?.displayString ?? "⌘D"
     }
 
     var body: some View {
@@ -122,9 +122,9 @@ private struct AnnotationRow: View {
     }
 
     private var accentColor: Color {
-        ReaderPreferences.shared.highlightPalette.swiftUIColor(
+        ReaderHostContext.defaultPreferences.highlightPalette.swiftUIColor(
             for: annotation.colorKey,
-            isDark: ReaderPreferences.shared.effectiveIsDark
+            isDark: ReaderHostContext.defaultPreferences.effectiveIsDark
         )
     }
 

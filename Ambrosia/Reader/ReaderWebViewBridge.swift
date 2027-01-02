@@ -290,3 +290,75 @@ enum ReaderWebViewBridge {
         return CGFloat(double)
     }
 }
+
+/// Concrete `WKNavigationDelegate` and `WKScriptMessageHandler` adapter owned by
+/// `ReaderViewController`. Built once in `loadView()` to eliminate per-event callback
+/// allocations and keep WebKit delegate conformances out of `ReaderViewController`.
+@MainActor
+final class ReaderWebViewDelegateProxy: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
+    private let callbacks: ReaderWebViewBridgeCallbacks
+    private let allowedBaseURLs: () -> [URL]
+    private let allowLinkClicks: () -> Bool
+    private let onDidFail: (Error) -> Void
+
+    init(
+        callbacks: ReaderWebViewBridgeCallbacks,
+        allowedBaseURLs: @escaping () -> [URL],
+        allowLinkClicks: @escaping () -> Bool,
+        onDidFail: @escaping (Error) -> Void = { _ in }
+    ) {
+        self.callbacks = callbacks
+        self.allowedBaseURLs = allowedBaseURLs
+        self.allowLinkClicks = allowLinkClicks
+        self.onDidFail = onDidFail
+        super.init()
+    }
+
+    static func shouldIgnoreNavigationFailure(_ error: Error) -> Bool {
+        let nsError = error as NSError
+        return nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled
+    }
+
+    func handleFailure(_ error: Error) {
+        guard !callbacks.isTornDown(), !Self.shouldIgnoreNavigationFailure(error) else { return }
+        onDidFail(error)
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard !callbacks.isTornDown() else { return }
+        callbacks.onDidFinish()
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        handleFailure(error)
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        didFailProvisionalNavigation navigation: WKNavigation!,
+        withError error: Error
+    ) {
+        handleFailure(error)
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        decidePolicyFor navigationAction: WKNavigationAction,
+        decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void
+    ) {
+        ReaderWebViewBridge.handlePolicy(
+            for: navigationAction,
+            allowedBaseURLs: allowedBaseURLs(),
+            allowLinkClicks: allowLinkClicks(),
+            callbacks: callbacks,
+            decisionHandler: decisionHandler
+        )
+    }
+
+    func userContentController(
+        _ userContentController: WKUserContentController,
+        didReceive message: WKScriptMessage
+    ) {
+        ReaderWebViewBridge.handleScriptMessage(message, callbacks: callbacks)
+    }
+}

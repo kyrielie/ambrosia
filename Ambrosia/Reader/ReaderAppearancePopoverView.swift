@@ -3,7 +3,7 @@ import AppKit
 import SwiftUI
 
 struct ReaderAppearancePopoverView: View {
-    @Bindable private var prefs = ReaderPreferences.shared
+    @Bindable private var prefs = ReaderHostContext.defaultPreferences
     weak var readerVC: ReaderViewController?
     var onClose: (() -> Void)?
 
@@ -81,7 +81,7 @@ struct ReaderAppearancePopoverView: View {
 
                                 if isSelected {
                                     Circle()
-                                        .stroke(ThemePaletteStore.shared.resolvedAccentColor(isDark: isDark), lineWidth: 2.5)
+                                        .stroke(ReaderHostContext.defaultThemePaletteStore.resolvedAccentColor(isDark: isDark), lineWidth: 2.5)
                                         .frame(width: 34, height: 34)
                                 } else {
                                     Circle()

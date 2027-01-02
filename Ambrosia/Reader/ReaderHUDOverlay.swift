@@ -38,7 +38,7 @@ extension ReaderViewController {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .preferredColorScheme(ReaderPreferences.shared.resolvedLibraryColorScheme)
+        .preferredColorScheme(preferences.resolvedLibraryColorScheme)
 
         let host = NSHostingView(rootView: errorView)
         host.sizingOptions = []

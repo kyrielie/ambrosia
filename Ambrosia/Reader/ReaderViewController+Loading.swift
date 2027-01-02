@@ -11,7 +11,7 @@ extension ReaderViewController {
 
     func loadEPUB() async {
         let sessionPath = await MainActor.run { self.hostContext.libraryPath }
-        guard let pathStr = sessionPath ?? LibraryRegistry.shared.activePath else {
+        guard let pathStr = sessionPath ?? hostContext.activeLibraryPath() else {
             await MainActor.run { self.showError("No library open.") }; return
         }
         let libraryRoot = URL(fileURLWithPath: pathStr)
@@ -39,7 +39,7 @@ extension ReaderViewController {
                 showChapterCommentLinks: Bool
             )? in
                 guard let self, !self.isTornDown else { return nil }
-                let prefs = ReaderPreferences.shared
+                let prefs = preferences
                 return (
                     isTornDown: self.isTornDown,
                     mode: self.currentMode,
@@ -126,7 +126,7 @@ extension ReaderViewController {
     }
 
     func buildScrollHTML() throws -> String {
-        let prefs = ReaderPreferences.shared
+        let prefs = preferences
         builtCSSRuleGate = prefs.cssRuleGate
         return try Self.buildScrollHTML(
             target: target,
@@ -191,7 +191,7 @@ extension ReaderViewController {
             }
             return
         }
-        let prefs = ReaderPreferences.shared
+        let prefs = preferences
         builtCSSRuleGate = prefs.cssRuleGate
         let targetSnapshot = target
         let parsersSnapshot = workParsers
@@ -206,8 +206,7 @@ extension ReaderViewController {
 
         webBridge.advanceGeneration()
         let generation = renderGeneration
-        renderTask?.cancel()
-        renderTask = Task.detached(priority: .userInitiated) { [weak self] in
+        taskSlots.replaceDetached(slot: "render", priority: .userInitiated) { [weak self] in
             do {
                 let html = try Self.buildScrollHTML(
                     target: targetSnapshot,
@@ -287,7 +286,7 @@ extension ReaderViewController {
             width: bounds.width.rounded(),
             height: bounds.height.rounded()
         )
-        let prefs = ReaderPreferences.shared
+        let prefs = preferences
         let colCSS = prefs.paginatedColumnCSS(
             viewportWidth: bounds.width,
             viewportHeight: bounds.height
@@ -318,8 +317,7 @@ extension ReaderViewController {
         webBridge.advanceGeneration()
         let generation = renderGeneration
         let archivePool = self.archivePool
-        renderTask?.cancel()
-        renderTask = Task.detached(priority: .userInitiated) { [weak self] in
+        taskSlots.replaceDetached(slot: "render", priority: .userInitiated) { [weak self] in
             do {
                 let html = try archivePool.withArchive(for: workParser.epubURL) { archive in
                     try workParser.html(
@@ -352,11 +350,11 @@ extension ReaderViewController {
     // MARK: - Preferences subscription
 
     func subscribeToPreferences() {
-        ReaderPreferences.shared.preferenceChangeKind
+        preferences.preferenceChangeKind
             .filter { $0 == .cosmetic }
             .sink { [weak self] _ in
                 guard let self else { return }
-                if let bg = NSColor(hex: ReaderPreferences.shared.readerBackgroundColor) {
+                if let bg = NSColor(hex: self.preferences.readerBackgroundColor) {
                     self.webView.underPageBackgroundColor = bg
                     self.view.layer?.backgroundColor = bg.cgColor
                 }
@@ -364,7 +362,7 @@ extension ReaderViewController {
                     guard let self, !self.isTornDown else { return }
                     self.applyCosmeticCSSUpdate()
                 }
-                if let built = self.builtCSSRuleGate, built != ReaderPreferences.shared.cssRuleGate {
+                if let built = self.builtCSSRuleGate, built != self.preferences.cssRuleGate {
                     self.preferencesReloadDebounce.schedule { [weak self] in
                         self?.reloadHTML()
                     }
@@ -372,7 +370,7 @@ extension ReaderViewController {
             }
             .store(in: &prefsCancellables)
 
-        ReaderPreferences.shared.preferenceChangeKind
+        preferences.preferenceChangeKind
             .filter { $0 == .structural }
             .sink { [weak self] _ in
                 self?.preferencesReloadDebounce.schedule { [weak self] in
@@ -381,7 +379,7 @@ extension ReaderViewController {
             }
             .store(in: &prefsCancellables)
 
-        ReaderPreferences.shared.readingModeDidChange
+        preferences.readingModeDidChange
             .receive(on: DispatchQueue.main)
             .sink { [weak self] newMode in
                 self?.applyReadingModeLocally(newMode)
@@ -390,7 +388,7 @@ extension ReaderViewController {
     }
 
     func applyCosmeticCSSUpdate() {
-        let prefs = ReaderPreferences.shared
+        let prefs = preferences
         let geometryKey = ReaderStyleInjector.geometryKey(for: prefs)
         let geometryChanged = lastCosmeticGeometryKey != nil && lastCosmeticGeometryKey != geometryKey
         lastCosmeticGeometryKey = geometryKey
@@ -404,8 +402,8 @@ extension ReaderViewController {
     // MARK: - Mode switching
 
     func setReadingMode(_ mode: ReadingMode) {
-        if ReaderPreferences.shared.defaultReadingMode != mode {
-            ReaderPreferences.shared.defaultReadingMode = mode
+        if preferences.defaultReadingMode != mode {
+            preferences.defaultReadingMode = mode
         } else {
             applyReadingModeLocally(mode)
         }

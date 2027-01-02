@@ -76,4 +76,37 @@ struct ReaderWebViewBridgeTests {
     func jsStringEscaping() {
         #expect(ReaderWebViewBridge.jsStringLiteral(#"a"b\c"#) == #""a\"b\\c""#)
     }
+
+    @Test("ReaderWebViewDelegateProxy filters NSURLErrorCancelled and forwards real failures")
+    func delegateProxyFailureFiltering() {
+        var receivedErrors: [NSError] = []
+        let callbacks = ReaderWebViewBridgeCallbacks(
+            isTornDown: { false },
+            onDidFinish: {},
+            onNavigateInternalLink: { _ in },
+            onRouteAO3Link: { _ in },
+            onOpenAmbrosiaBookID: { _ in },
+            onPositionUpdate: { _, _, _, _, _ in },
+            onNextSpineItem: {},
+            onPrevSpineItem: {},
+            onHighlightAdded: { _, _, _ in },
+            onHighlightTapped: { _, _, _ in }
+        )
+        let proxy = ReaderWebViewDelegateProxy(
+            callbacks: callbacks,
+            allowedBaseURLs: { [] },
+            allowLinkClicks: { true },
+            onDidFail: { error in receivedErrors.append(error as NSError) }
+        )
+
+        let cancelled = NSError(domain: NSURLErrorDomain, code: NSURLErrorCancelled)
+        let realFailure = NSError(domain: NSURLErrorDomain, code: NSURLErrorCannotOpenFile)
+        proxy.handleFailure(cancelled)
+        proxy.handleFailure(realFailure)
+
+        #expect(ReaderWebViewDelegateProxy.shouldIgnoreNavigationFailure(cancelled))
+        #expect(!ReaderWebViewDelegateProxy.shouldIgnoreNavigationFailure(realFailure))
+        #expect(receivedErrors.count == 1)
+        #expect(receivedErrors.first?.code == NSURLErrorCannotOpenFile)
+    }
 }

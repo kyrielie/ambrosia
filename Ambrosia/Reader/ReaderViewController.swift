@@ -65,35 +65,62 @@ struct ReaderPageProgress {
     }
 }
 
-class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMessageHandler {
+class ReaderViewController: NSViewController {
 
     // MARK: - Dependencies
 
     let target: ReadingTarget
     let book: CalibreBook
     let hostContext: ReaderHostContext
+    var preferences: ReaderPreferences { hostContext.preferences }
+    var themePaletteStore: ThemePaletteStore { hostContext.themePaletteStore }
     var onReaderContentReady: (() -> Void)?
-    var isReaderContentReady = false
-    var didPaginatedSpineLoadForCurrentLoad = false
+    var isReaderContentReady: Bool {
+        get { sessionState.document.isReaderContentReady }
+        set { sessionState.document.isReaderContentReady = newValue }
+    }
+    var didPaginatedSpineLoadForCurrentLoad: Bool {
+        get { sessionState.document.didPaginatedSpineLoadForCurrentLoad }
+        set { sessionState.document.didPaginatedSpineLoadForCurrentLoad = newValue }
+    }
 
     // MARK: - Private: reader state
 
     var webView: ReaderMenuWebView!
+    var webViewDelegateProxy: ReaderWebViewDelegateProxy?
     var errorHostingView: NSView?
     /// One EPUBParser per work in the reading target, in ReadingTarget order.
     /// A `.singleBook` target has exactly one entry. Populated once by
     /// loadEPUB(); never mutated after (EPUBParser is a struct, so "the
     /// active work" is selected by index via `spineMap`, not by swapping a
     /// class reference). See ambrosia_series_fix_plan.md Task 2a.
-    var workParsers: [EPUBParser] = []
-    var workImageBaseURLs: [URL] = []
-    var workAO3Records: [AO3MetadataRecord?] = []
+    var workParsers: [EPUBParser] {
+        get { sessionState.document.workParsers }
+        set { sessionState.document.workParsers = newValue }
+    }
+    var workImageBaseURLs: [URL] {
+        get { sessionState.document.workImageBaseURLs }
+        set { sessionState.document.workImageBaseURLs = newValue }
+    }
+    var workAO3Records: [AO3MetadataRecord?] {
+        get { sessionState.document.workAO3Records }
+        set { sessionState.document.workAO3Records = newValue }
+    }
     /// Flattens workParsers' spines into one global ordering. Rebuilt once,
     /// whenever workParsers changes (i.e. in loadEPUB()).
-    var spineMap = SeriesSpineMap(workIDs: [], spineCounts: [])
+    var spineMap: SeriesSpineMap {
+        get { sessionState.document.spineMap }
+        set { sessionState.document.spineMap = newValue }
+    }
     let archivePool = EPUBArchivePool()
-    var cachedGlobalTOC: [TOCPanelEntry]?
-    var lastCosmeticGeometryKey: String?
+    var cachedGlobalTOC: [TOCPanelEntry]? {
+        get { sessionState.document.cachedGlobalTOC }
+        set { sessionState.document.cachedGlobalTOC = newValue }
+    }
+    var lastCosmeticGeometryKey: String? {
+        get { sessionState.viewport.lastCosmeticGeometryKey }
+        set { sessionState.viewport.lastCosmeticGeometryKey = newValue }
+    }
     /// Optional host callback (used by Email Split View) to open another local work in place
     /// instead of spawning a detached reader window when clicking AO3 or inline series links.
     var onRequestOpenLocalBook: ((CalibreBook) -> Void)?
@@ -109,11 +136,27 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
     }
     /// AO3 metadata for the primary book, fetched asynchronously after the
     /// parser loads. Threaded into mergedHTML for endmatter emission.
-    var ao3Record: AO3MetadataRecord?
+    var ao3Record: AO3MetadataRecord? {
+        get { sessionState.document.ao3Record }
+        set { sessionState.document.ao3Record = newValue }
+    }
 
     let sessionState = ReaderSessionState()
+    let taskSlots = NamedTaskSlotRegistry()
+    lazy var coordinator = ReaderCoordinator(
+        target: target,
+        book: book,
+        state: sessionState,
+        hostContext: hostContext,
+        taskSlots: taskSlots
+    )
+    var surfaceCommandPort: WebViewSurfaceCommandPort?
     let inputMonitor = ReaderInputMonitor()
-    lazy var annotationCoordinator = ReaderAnnotationCoordinator(metaDB: hostContext.metaDB, libraryPath: hostContext.libraryPath)
+    lazy var annotationCoordinator = ReaderAnnotationCoordinator(
+        metaDB: hostContext.metaDB,
+        libraryPath: hostContext.libraryPath,
+        backupManager: hostContext.annotationBackupManager
+    )
 
     var currentMode: ReadingMode {
         get { sessionState.currentMode }
@@ -147,7 +190,10 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
     /// Set when an in-book link (TOC chapter, footnote) targets a fragment in
     /// a spine item other than the one currently loaded. Consumed once from
     /// PaginationEngine.spineDidLoad after the target spine finishes loading.
-    var pendingLinkFragment: String?
+    var pendingLinkFragment: String? {
+        get { sessionState.viewport.pendingLinkFragment }
+        set { sessionState.viewport.pendingLinkFragment = newValue }
+    }
     var paginationEngine: PaginationEngine?
 
     var isLayoutReady: Bool {
@@ -165,21 +211,30 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
 
     // Resize debounce
     let resizeDebounce = DebounceTimer(delay: 0.3)
-    var lastPaginatedViewportSize: CGSize?
-    var lastInjectedHighlightSignature: [String] = []
-    var hasInjectedHighlightsForCurrentLoad: Bool = false
+    var lastPaginatedViewportSize: CGSize? {
+        get { sessionState.viewport.lastPaginatedViewportSize }
+        set { sessionState.viewport.lastPaginatedViewportSize = newValue }
+    }
+    var lastInjectedHighlightSignature: [String] {
+        get { sessionState.highlights.lastInjectedSignature }
+        set { sessionState.highlights.lastInjectedSignature = newValue }
+    }
+    var hasInjectedHighlightsForCurrentLoad: Bool {
+        get { sessionState.highlights.hasInjectedForCurrentLoad }
+        set { sessionState.highlights.hasInjectedForCurrentLoad = newValue }
+    }
     var annotationPersistence: AnnotationPersistence { annotationCoordinator.persistence }
 
     // Annotation sidebar
     var sidebarPanel: NSPanel?
     var sidebarHostingView: NSHostingView<AnnotationSidebarView>?
-    var sidebarPanelObservers: [NSObjectProtocol] = []
+    let sidebarObserverBag = AppKitObserverBag()
     var sidebarAppearanceSync: AmbrosiaWindowAppearanceSync?
 
     // Table of contents sidebar
     var tocPanel: NSPanel?
     var tocHostingView: NSHostingView<TOCSidebarView>?
-    var tocPanelObservers: [NSObjectProtocol] = []
+    let tocObserverBag = AppKitObserverBag()
     var tocAppearanceSync: AmbrosiaWindowAppearanceSync?
 
     // Pending annotation captured at mouseup
@@ -205,9 +260,14 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
 
     // Search bar
     var searchBarVC: SearchBarViewController?
-    var searchDebounceTask: Task<Void, Never>?
-    var pendingSearchTerm: String?
-    var pendingSearchOffset: Int?
+    var pendingSearchTerm: String? {
+        get { sessionState.find.pendingSearchTerm }
+        set { sessionState.find.pendingSearchTerm = newValue }
+    }
+    var pendingSearchOffset: Int? {
+        get { sessionState.find.pendingSearchOffset }
+        set { sessionState.find.pendingSearchOffset = newValue }
+    }
 
     // Preferences subscription
     var prefsCancellables: Set<AnyCancellable> = []
@@ -216,44 +276,69 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
     /// Optional CSS rules present in the currently loaded document; compared
     /// against the live preferences on every cosmetic change. See
     /// `ReaderPreferences.CSSRuleGate`.
-    var builtCSSRuleGate: ReaderPreferences.CSSRuleGate?
+    var builtCSSRuleGate: ReaderPreferences.CSSRuleGate? {
+        get { sessionState.viewport.builtCSSRuleGate }
+        set { sessionState.viewport.builtCSSRuleGate = newValue }
+    }
 
     // Find state
-    var findSearchText: String = ""
-    var findMatchCurrent: Int = 0
-    var findMatchTotal: Int = 0
-    var findCountToken: Int = 0
+    var findSearchText: String {
+        get { sessionState.find.searchText }
+        set { sessionState.find.searchText = newValue }
+    }
+    var findMatchCurrent: Int {
+        get { sessionState.find.matchCurrent }
+        set { sessionState.find.matchCurrent = newValue }
+    }
+    var findMatchTotal: Int {
+        get { sessionState.find.matchTotal }
+        set { sessionState.find.matchTotal = newValue }
+    }
+    var findCountToken: Int {
+        get { sessionState.find.countToken }
+        set { sessionState.find.countToken = newValue }
+    }
 
     // MARK: - Private: persistence
 
     var saveTimer: Timer?
     let autoSaveDebouncer = DebounceTimer(delay: 2.0)
-    var dirtyWorkIDs: Set<Int> = []
+    var dirtyWorkIDs: Set<Int> {
+        get { sessionState.persistence.dirtyWorkIDs }
+        set { sessionState.persistence.dirtyWorkIDs = newValue }
+    }
     var pendingFlushTasks: [UUID: Task<Void, Never>] = [:]
-    var loadTask: Task<Void, Never>?
-    var renderTask: Task<Void, Never>?
     let webBridge = ReaderWebBridge()
     var renderGeneration: UInt64 { webBridge.generation }
-    var workSearchTask: Task<Void, Never>?
-    var spinePlainTextCache: [String: String] = [:]
-    var isTornDown: Bool = false
-    var readingHistorySessionID: Int64?
-    var readingHistoryCalibreID: Int?
-    var bookStates: [Int: BookState] = [:]
+    var spinePlainTextCache: [String: String] {
+        get { sessionState.find.spinePlainTextCache }
+        set { sessionState.find.spinePlainTextCache = newValue }
+    }
+    var isTornDown: Bool {
+        get { sessionState.document.isTornDown }
+        set { sessionState.document.isTornDown = newValue }
+    }
+    var readingHistorySessionID: Int64? {
+        get { sessionState.persistence.readingHistorySessionID }
+        set { sessionState.persistence.readingHistorySessionID = newValue }
+    }
+    var readingHistoryCalibreID: Int? {
+        get { sessionState.persistence.readingHistoryCalibreID }
+        set { sessionState.persistence.readingHistoryCalibreID = newValue }
+    }
+    var bookStates: [Int: BookState] {
+        get { sessionState.persistence.bookStates }
+        set { sessionState.persistence.bookStates = newValue }
+    }
     /// The calibreID of whichever work currently owns `currentSpineIndex`.
     /// Falls back to the reading target's primary book before spineMap is
     /// populated (i.e. before loadEPUB() completes).
     var activeCalibreID: Int {
-        spineMap.workID(atGlobalIndex: currentSpineIndex) ?? book.id
+        coordinator.activeCalibreID
     }
 
     var activeBook: CalibreBook {
-        if case .series(let series) = target {
-            if let work = series.works.first(where: { $0.id == activeCalibreID }) {
-                return work
-            }
-        }
-        return book
+        coordinator.activeBook
     }
 
     var activeAO3Metadata: AO3MetadataRecord? {
@@ -277,10 +362,7 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
     /// caching it in `bookStates`. Every work touched during a reading
     /// session — not just the target's primary book — gets its own row here.
     func bookState(for calibreID: Int) -> BookState {
-        if let cached = bookStates[calibreID] { return cached }
-        let state = BookState(calibreID: calibreID)
-        bookStates[calibreID] = state
-        return state
+        coordinator.bookState(for: calibreID)
     }
     var annotations: [Annotation] {
         get { annotationCoordinator.annotations }
@@ -339,7 +421,18 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
         config.preferences.setValue(true, forKey: "developerExtrasEnabled")
         #endif
 
-        let scriptMessageHandler = WeakScriptMessageHandler(target: self)
+        let proxy = ReaderWebViewDelegateProxy(
+            callbacks: makeWebViewBridgeCallbacks(),
+            allowedBaseURLs: { [weak self] in self?.workImageBaseURLs ?? [] },
+            allowLinkClicks: { [weak self] in self?.preferences.allowReaderLinkClicks ?? true },
+            onDidFail: { error in
+                #if DEBUG
+                print("[ReaderVC] Navigation failed: \(error.localizedDescription)")
+                #endif
+            }
+        )
+        webViewDelegateProxy = proxy
+        let scriptMessageHandler = WeakScriptMessageHandler(target: proxy)
         config.userContentController.add(scriptMessageHandler, name: "positionUpdate")
         config.userContentController.add(scriptMessageHandler, name: "pageAction")
         config.userContentController.add(scriptMessageHandler, name: "highlightAdded")
@@ -358,17 +451,17 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
 
         let container = NSView()
         container.wantsLayer = true
-        container.layer?.backgroundColor = NSColor(hex: ReaderPreferences.shared.readerBackgroundColor)?.cgColor
+        container.layer?.backgroundColor = NSColor(hex: preferences.readerBackgroundColor)?.cgColor
 
         webView = ReaderMenuWebView(frame: .zero, configuration: config)
         webView.viewController = self
-        webView.navigationDelegate = self
+        webView.navigationDelegate = proxy
         #if DEBUG
         if #available(macOS 13.3, *) {
             webView.isInspectable = true
         }
         #endif
-        if let bg = NSColor(hex: ReaderPreferences.shared.readerBackgroundColor) {
+        if let bg = NSColor(hex: preferences.readerBackgroundColor) {
             webView.underPageBackgroundColor = bg   // macOS 12+ — fills the scroll area
             webView.setValue(false, forKey: "drawsBackground")  // suppress white default draw
         }
@@ -427,6 +520,9 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
             self.onReadingProgressChanged?()
         }
         paginationEngine = engine
+        let port = WebViewSurfaceCommandPort(webBridge: webBridge, paginationEngine: engine)
+        surfaceCommandPort = port
+        coordinator.surfacePort = port
         webView.translatesAutoresizingMaskIntoConstraints = false
 
         container.addSubview(webView)
@@ -462,11 +558,10 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
     override func viewDidLoad() {
         super.viewDidLoad()
         ensureBookState()
-        currentMode = ReaderPreferences.shared.defaultReadingMode
+        currentMode = preferences.defaultReadingMode
         subscribeToPreferences()
 
-        loadTask?.cancel()
-        loadTask = Task(priority: .userInitiated) { [weak self] in
+        taskSlots.replace(slot: "load", priority: .userInitiated) { [weak self] in
             guard let self, !Task.isCancelled else { return }
             await self.loadEPUB()
         }
@@ -548,18 +643,11 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
 
     override func viewWillDisappear() {
         super.viewWillDisappear()
-        loadTask?.cancel()
-        loadTask = nil
-        renderTask?.cancel()
-        renderTask = nil
-        workSearchTask?.cancel()
-        workSearchTask = nil
+        taskSlots.cancelAll()
         autoSaveDebouncer.cancel()
         resizeDebounce.cancel()
         preferencesReloadDebounce.cancel()
         cosmeticCSSDebounce.cancel()
-        searchDebounceTask?.cancel()
-        searchDebounceTask = nil
         inputMonitor.removeAll()
         saveTimer?.invalidate()
         saveTimer = nil
@@ -580,19 +668,12 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
     func teardownWebView() {
         isTornDown = true
         webBridge.tearDown()
-        loadTask?.cancel()
-        loadTask = nil
-        renderTask?.cancel()
-        renderTask = nil
-        workSearchTask?.cancel()
-        workSearchTask = nil
+        taskSlots.cancelAll()
         spinePlainTextCache.removeAll()
         autoSaveDebouncer.cancel()
         resizeDebounce.cancel()
         preferencesReloadDebounce.cancel()
         cosmeticCSSDebounce.cancel()
-        searchDebounceTask?.cancel()
-        searchDebounceTask = nil
         prefsCancellables.removeAll()
         inputMonitor.removeAll()
         sidebarAppearanceSync?.stop()
@@ -612,17 +693,16 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
         webView.stopLoading()
         webView.navigationDelegate = nil
         webView.configuration.userContentController.removeAllScriptMessageHandlers()
+        webViewDelegateProxy = nil
+        coordinator.surfacePort = nil
+        surfaceCommandPort = nil
         webView.loadHTMLString("", baseURL: nil)
-        currentHTML = ""
-        workParsers.removeAll()
-        bookStates.removeAll()
-        lastInjectedHighlightSignature.removeAll()
-        hasInjectedHighlightsForCurrentLoad = false
+        sessionState.resetForTeardown()
     }
 
-    // MARK: - WKNavigationDelegate
+    // MARK: - WebView Bridge Callbacks
 
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+    func handleWebViewDidFinish() {
         guard !isTornDown else { return }
         #if DEBUG
         webBridge.evaluate(ReaderNavigationRouter.debugConsoleBridgeScript)
@@ -667,13 +747,6 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
         onReaderContentReady?()
     }
 
-    func webView(_ webView: WKWebView,
-                 didFail navigation: WKNavigation!, withError error: Error) {
-        #if DEBUG
-        print("[ReaderVC] Navigation failed: \(error.localizedDescription)")
-        #endif
-    }
-
     /// Returns true only for safe non-link initial document loads (`about:blank` or
     /// the active work's extracted image base URL), rejecting redirects/forms/external URLs.
     static func isAllowedNonLinkNavigation(
@@ -691,7 +764,7 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
     private func makeWebViewBridgeCallbacks() -> ReaderWebViewBridgeCallbacks {
         ReaderWebViewBridgeCallbacks(
             isTornDown: { [weak self] in self?.isTornDown ?? true },
-            onDidFinish: {},
+            onDidFinish: { [weak self] in self?.handleWebViewDidFinish() },
             onNavigateInternalLink: { [weak self] url in self?.navigateToInternalLink(url) },
             onRouteAO3Link: { [weak self] url in
                 guard let self else { return }
@@ -754,18 +827,6 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
         )
     }
 
-    func webView(_ webView: WKWebView,
-                 decidePolicyFor navigationAction: WKNavigationAction,
-                 decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
-        ReaderWebViewBridge.handlePolicy(
-            for: navigationAction,
-            allowedBaseURLs: workImageBaseURLs,
-            allowLinkClicks: ReaderPreferences.shared.allowReaderLinkClicks,
-            callbacks: makeWebViewBridgeCallbacks(),
-            decisionHandler: decisionHandler
-        )
-    }
-
     /// Resolves an in-book file:// link (from a TOC chapter, footnote, etc.)
     /// against the known EPUB spine by filename, then navigates to it through
     /// the normal spine-loading pipeline instead of letting WKWebView load
@@ -780,33 +841,16 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
             workImageBaseURLs: workImageBaseURLs
         ) else { return }
 
-        switch currentMode {
-        case .paginated:
-            if target.targetIndex == currentSpineIndex {
-                if let fragment = target.fragment { paginationEngine?.scrollToAnchor(fragment) }
-            } else {
-                pendingLinkFragment = target.fragment
-                loadSpineItem(index: target.targetIndex, restorePosition: .start)
-            }
-        case .scroll:
-            webBridge.evaluate(
-                ReaderNavigationRouter.scrollModeJumpScript(
-                    targetIndex: target.targetIndex,
-                    fragment: target.fragment
-                )
-            )
+        if case .loadSpine(let index, _) = coordinator.dispatchInternalLink(
+            targetIndex: target.targetIndex,
+            fragment: target.fragment
+        ) {
+            loadSpineItem(index: index, restorePosition: .start)
         }
     }
 
     static func jsStringLiteral(_ value: String) -> String {
         ReaderWebViewBridge.jsStringLiteral(value)
-    }
-
-    // MARK: - WKScriptMessageHandler
-
-    func userContentController(_ userContentController: WKUserContentController,
-                               didReceive message: WKScriptMessage) {
-        ReaderWebViewBridge.handleScriptMessage(message, callbacks: makeWebViewBridgeCallbacks())
     }
 
     // MARK: - Keyboard events
@@ -816,7 +860,7 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
         // (Toggle Find Bar), Cmd+G (Find Next), and Cmd+Shift+G (Find
         // Previous) are NOT handled here. They're routed once, from the
         // "Reader" CommandMenu in AmbrosiaApp.swift (with live-updating
-        // shortcuts driven by ReaderPreferences.shared.keyBindings), through
+        // shortcuts driven by preferences.keyBindings), through
         // the responder chain to the @objc methods below. Keeping a second,
         // independent case here for the same keys previously meant hardcoded
         // copies of the same binding that could silently diverge if only one

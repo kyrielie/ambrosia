@@ -1,5 +1,19 @@
-Ambrosia test run: 2027-01-01T19:08:28Z
+Ambrosia test run: 2027-01-02T05:59:53Z
 Command: ./test.sh 
+
+=== SwiftLint ===
+SwiftLint passed
+
+=== Architecture Guardrails ===
+OK: No AppDelegate.shared outside Ambrosia/App/
+OK: No import SwiftUI in Ambrosia/Database/
+OK: No import AppKit in Ambrosia/Database/MetaDB/ or Stores/
+OK: No swiftlint:disable file_length or type_body_length in production Swift
+OK: No direct raw metaDB calls in LibraryUI/, Preferences/, or Reader/ (use Database/Stores/)
+OK: No app-singleton .shared calls in Ambrosia/Reader/ outside ReaderHostContext.swift
+OK: No AppKit/SwiftUI/WebKit imports in Modules/AmbrosiaQuery or Modules/AO3EPUBKit
+OK: No SQLite imports in Modules/AmbrosiaQuery/Sources
+All architecture guardrails passed.
 
 === Xcode Tests (AmbrosiaLogicTests) ===
 {
@@ -27,11 +41,11 @@ Command: ./test.sh
   "environmentDescription" : "AmbrosiaLogicTests · Built with macOS 15.8.3",
   "expectedFailures" : 0,
   "failedTests" : 0,
-  "finishTime" : 1798830514.559,
+  "finishTime" : 1798869599.101,
   "passedTests" : 62,
   "result" : "Passed",
   "skippedTests" : 0,
-  "startTime" : 1798830511.471,
+  "startTime" : 1798869596.777,
   "statistics" : [
 
   ],
@@ -60,7 +74,7 @@ Command: ./test.sh
       },
       "expectedFailures" : 0,
       "failedTests" : 0,
-      "passedTests" : 1412,
+      "passedTests" : 1423,
       "skippedTests" : 5,
       "testPlanConfiguration" : {
         "configurationId" : "1",
@@ -71,11 +85,11 @@ Command: ./test.sh
   "environmentDescription" : "Ambrosia · Built with macOS 15.8.3",
   "expectedFailures" : 0,
   "failedTests" : 0,
-  "finishTime" : 1798830691.56,
-  "passedTests" : 1412,
+  "finishTime" : 1798869794.896,
+  "passedTests" : 1423,
   "result" : "Passed",
   "skippedTests" : 5,
-  "startTime" : 1798830515.891,
+  "startTime" : 1798869600.357,
   "statistics" : [
 
   ],
@@ -86,10 +100,10 @@ Command: ./test.sh
   "topInsights" : [
     {
       "category" : "Longest Test Runs",
-      "impact" : "84% of duration",
-      "text" : "53 longest test runs with outlier durations exceeding 1.42s (three standard deviations)"
+      "impact" : "86% of duration",
+      "text" : "54 longest test runs with outlier durations exceeding 1.48s (three standard deviations)"
     }
   ],
-  "totalTestCount" : 1417
+  "totalTestCount" : 1428
 }
 

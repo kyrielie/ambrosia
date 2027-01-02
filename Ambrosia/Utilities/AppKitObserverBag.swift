@@ -46,6 +46,13 @@ final class AppKitObserverBag: @unchecked Sendable {
         return token
     }
 
+    func store(notificationTokens: [NSObjectProtocol], center: NotificationCenter = .default) {
+        let entries = notificationTokens.map { NotificationEntry(center: center, token: $0) }
+        lock.withLock { state in
+            state.notifications.append(contentsOf: entries)
+        }
+    }
+
     func addEventMonitor(_ token: Any) {
         let box = EventMonitorBox(token: token)
         lock.withLock { state in

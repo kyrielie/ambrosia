@@ -15,8 +15,16 @@ final class ReaderAnnotationCoordinator {
     var pendingMenuAnchorPoint: CGPoint?
     var pendingAnnotationJump: Annotation?
 
-    init(metaDB: AmbrosiaMetaDB?, libraryPath: String? = nil) {
-        self.persistence = AnnotationPersistence(metaDB: metaDB, libraryPath: libraryPath)
+    init(
+        metaDB: AmbrosiaMetaDB?,
+        libraryPath: String? = nil,
+        backupManager: AnnotationBackupManager = ReaderHostContext.defaultAnnotationBackupManager
+    ) {
+        self.persistence = AnnotationPersistence(
+            metaDB: metaDB,
+            libraryPath: libraryPath,
+            backupManager: backupManager
+        )
     }
 
     static func pointSentenceExtractionScript(offset: Int, calibreID: Int) -> String {

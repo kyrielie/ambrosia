@@ -36,8 +36,8 @@ struct TOCSidebarView: View {
     let onJump: (TOCPanelEntry) -> Void
 
     @Environment(\.colorScheme) private var colorScheme
-    @Bindable private var themeStore = ThemePaletteStore.shared
-    @Bindable private var prefs = ReaderPreferences.shared
+    @Bindable private var themeStore = ReaderHostContext.defaultThemePaletteStore
+    @Bindable private var prefs = ReaderHostContext.defaultPreferences
 
     @State private var filterQuery = ""
     @State private var expandedWorkIDs: Set<String> = []

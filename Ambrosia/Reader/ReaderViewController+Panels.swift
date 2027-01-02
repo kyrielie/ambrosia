@@ -52,7 +52,8 @@ extension ReaderViewController {
         sidebarPanel = handles.panel
         sidebarHostingView = handles.hostingView
         sidebarAppearanceSync = handles.appearanceSync
-        sidebarPanelObservers = handles.observers
+        sidebarObserverBag.removeAll()
+        sidebarObserverBag.store(notificationTokens: handles.observers)
     }
 
     /// Returns the reader view's frame in screen coordinates.
@@ -87,8 +88,7 @@ extension ReaderViewController {
     }
 
     func removeReaderWindowObservers() {
-        ReaderPanelCoordinator.removeObservers(sidebarPanelObservers)
-        sidebarPanelObservers = []
+        sidebarObserverBag.removeAll()
     }
 
     private func tearDownAnnotationSidebarState() {
@@ -146,7 +146,7 @@ extension ReaderViewController {
     func refreshSidebarIfVisible() {
         guard let panel = sidebarPanel, panel.isVisible,
               let hosting = sidebarHostingView else { return }
-        panel.appearance = ReaderPreferences.shared.resolvedReaderNSAppearance
+        panel.appearance = preferences.resolvedReaderNSAppearance
         hosting.rootView = makeAnnotationSidebarView()
     }
 
@@ -193,7 +193,8 @@ extension ReaderViewController {
         tocPanel = handles.panel
         tocHostingView = handles.hostingView
         tocAppearanceSync = handles.appearanceSync
-        tocPanelObservers = handles.observers
+        tocObserverBag.removeAll()
+        tocObserverBag.store(notificationTokens: handles.observers)
     }
 
     func syncTOCPanel(_ panel: NSPanel? = nil) {
@@ -206,8 +207,7 @@ extension ReaderViewController {
     }
 
     func removeTOCWindowObservers() {
-        ReaderPanelCoordinator.removeObservers(tocPanelObservers)
-        tocPanelObservers = []
+        tocObserverBag.removeAll()
     }
 
     private func tearDownTOCSidebarState() {
@@ -228,7 +228,7 @@ extension ReaderViewController {
 
     func refreshTOCSidebarIfVisible() {
         guard let panel = tocPanel, panel.isVisible, let hosting = tocHostingView else { return }
-        panel.appearance = ReaderPreferences.shared.resolvedReaderNSAppearance
+        panel.appearance = preferences.resolvedReaderNSAppearance
         hosting.rootView = makeTOCSidebarView()
     }
 

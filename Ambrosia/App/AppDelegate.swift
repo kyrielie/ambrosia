@@ -798,6 +798,10 @@ extension ReaderHostContext {
             library: session?.library,
             collectionStore: session?.collectionStore,
             libraryRootURL: session?.activeURL,
+            preferences: ReaderPreferences.shared,
+            themePaletteStore: ThemePaletteStore.shared,
+            annotationBackupManager: AnnotationBackupManager.shared,
+            activeLibraryPath: { LibraryRegistry.shared.activePath },
             updateReaderMenuState: { [weak appDelegate] in
                 appDelegate?.updateReaderMenuState()
             },

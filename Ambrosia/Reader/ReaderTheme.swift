@@ -201,37 +201,37 @@ public enum ReaderTheme: String, CaseIterable, Identifiable, Sendable {
 
     @MainActor
     public var bg: String {
-        resolvedColorSet(isDark: ReaderPreferences.shared.effectiveIsDark).background
+        resolvedColorSet(isDark: ReaderHostContext.defaultPreferences.effectiveIsDark).background
     }
 
     @MainActor
     public var fg: String {
-        resolvedColorSet(isDark: ReaderPreferences.shared.effectiveIsDark).text
+        resolvedColorSet(isDark: ReaderHostContext.defaultPreferences.effectiveIsDark).text
     }
 
     @MainActor
     public var link: String {
-        resolvedColorSet(isDark: ReaderPreferences.shared.effectiveIsDark).link
+        resolvedColorSet(isDark: ReaderHostContext.defaultPreferences.effectiveIsDark).link
     }
 
     @MainActor
     public var isDark: Bool {
-        ReaderPreferences.shared.effectiveIsDark
+        ReaderHostContext.defaultPreferences.effectiveIsDark
     }
 
     @MainActor
     public var prefaceBorderColor: String {
-        resolvedColorSet(isDark: ReaderPreferences.shared.effectiveIsDark).prefaceBorder
+        resolvedColorSet(isDark: ReaderHostContext.defaultPreferences.effectiveIsDark).prefaceBorder
     }
 
     @MainActor
     public var prefaceBackgroundColor: String {
-        resolvedColorSet(isDark: ReaderPreferences.shared.effectiveIsDark).prefaceBackground
+        resolvedColorSet(isDark: ReaderHostContext.defaultPreferences.effectiveIsDark).prefaceBackground
     }
 
     @MainActor
     public var prefaceLabelColor: String {
-        resolvedColorSet(isDark: ReaderPreferences.shared.effectiveIsDark).prefaceLabel
+        resolvedColorSet(isDark: ReaderHostContext.defaultPreferences.effectiveIsDark).prefaceLabel
     }
 
     public static func current(bg: String, fg: String) -> ReaderTheme? {

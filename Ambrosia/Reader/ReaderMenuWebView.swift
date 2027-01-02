@@ -78,7 +78,7 @@ class ReaderMenuWebView: WKWebView {
         let menuPoint = convert(event.locationInWindow, from: nil)
         vc.setPendingMenuAnchorPoint(menuPoint)
 
-        let prefs = ReaderPreferences.shared.contextMenu
+        let prefs = vc.preferences.contextMenu
         var idx = 0
 
         if prefs.showSearchInBrowser {

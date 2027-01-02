@@ -168,8 +168,8 @@ private struct BookInfoSheetView: View {
     let onOpenInReader: (() -> Void)?
     let onDismiss: () -> Void
 
-    @Bindable private var themeStore = ThemePaletteStore.shared
-    @Bindable private var prefs = ReaderPreferences.shared
+    @Bindable private var themeStore = ReaderHostContext.defaultThemePaletteStore
+    @Bindable private var prefs = ReaderHostContext.defaultPreferences
     @Environment(\.colorScheme) private var systemColorScheme
 
     private var effectiveIsDark: Bool {

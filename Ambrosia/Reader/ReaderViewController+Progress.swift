@@ -243,20 +243,18 @@ extension ReaderViewController {
     }
 
     func applySpineProgress(globalIndex: Int, fraction: Double, totalPercent: Double?) {
-        guard let ref = spineMap.ref(atGlobalIndex: globalIndex) else { return }
-        let previousCalibreID = readingHistoryCalibreID
-        currentSpineIndex = globalIndex
-        let calibreID = spineMap.workIDs[ref.workIndex]
-        var state = bookState(for: calibreID)
-        state.lastSpineIndex = ref.localIndex
-        state.lastScrollOffset = min(max(fraction, 0), 1)
-        if let totalPercent {
-            state.totalReadPercent = min(max(totalPercent, 0), 1)
+        let previousSpineIndex = currentSpineIndex
+        guard let result = coordinator.applySpineProgress(
+            globalIndex: globalIndex,
+            fraction: fraction,
+            totalPercent: totalPercent
+        ) else { return }
+        if previousSpineIndex != globalIndex {
+            refreshTOCSidebarIfVisible()
         }
-        bookStates[calibreID] = state
-        markWorkDirty(calibreID)
-        if let previousCalibreID, previousCalibreID != calibreID {
-            rolloverReadingHistory(to: calibreID, percentStart: state.totalReadPercent)
+        markWorkDirty(result.calibreID)
+        if result.needsHistoryRollover {
+            rolloverReadingHistory(to: result.calibreID, percentStart: result.totalReadPercent)
         }
     }
 

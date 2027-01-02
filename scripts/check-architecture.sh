@@ -33,6 +33,9 @@ report_check "No swiftlint:disable file_length or type_body_length in production
 out6="$(grep -rnE '\bmetaDB\??\.[a-z][A-Za-z0-9_]*' Ambrosia/LibraryUI/ Ambrosia/Preferences/ Ambrosia/Reader/ | grep -vE ':[0-9]+:[[:space:]]*//' | grep -vE '\bmetaDB\??\.(ao3MetadataStore|annotationStore|readingHistoryStore|visibilityRuleStore|maintenanceStore|facetQueryStore|activityEventStore|relevanceQueryStore|seriesStore|ao3RemoteStatusStore)\b' || true)"
 report_check "No direct raw metaDB calls in LibraryUI/, Preferences/, or Reader/ (use Database/Stores/)" "$out6"
 
+out7="$(grep -rnE '\b(ReaderPreferences|ThemePaletteStore|AnnotationBackupManager|LibraryRegistry)\.shared\b' Ambrosia/Reader/ | grep -v 'Ambrosia/Reader/ReaderHostContext\.swift:' | grep -vE ':[0-9]+:[[:space:]]*//' || true)"
+report_check "No app-singleton .shared calls in Ambrosia/Reader/ outside ReaderHostContext.swift" "$out7"
+
 if [[ "$failures" -ne 0 ]]; then
     echo "Architecture guardrail check failed ($failures violation(s))." >&2
     exit 1

@@ -44,8 +44,8 @@ extension ReaderViewController {
                     quotePrefix: quotePrefix,
                     quoteSuffix: quoteSuffix,
                     chapterTitle: chapterTitle,
-                    colorHex: ReaderPreferences.shared.highlightPalette.hexSet(
-                        isDark: ReaderPreferences.shared.effectiveIsDark
+                    colorHex: self.preferences.highlightPalette.hexSet(
+                        isDark: self.preferences.effectiveIsDark
                     ).yellow
                 )
 
@@ -133,7 +133,7 @@ extension ReaderViewController {
         )
 
         let popover = NSPopover()
-        popover.appearance = ReaderPreferences.shared.resolvedReaderNSAppearance
+        popover.appearance = preferences.resolvedReaderNSAppearance
         popover.contentViewController = NSHostingController(
             rootView: popoverView.ambrosiaWindowStyling(role: .window, fallback: .clear, scope: .reader)
         )
@@ -200,7 +200,7 @@ extension ReaderViewController {
             }
         )
         let popover = NSPopover()
-        popover.appearance = ReaderPreferences.shared.resolvedReaderNSAppearance
+        popover.appearance = preferences.resolvedReaderNSAppearance
         popover.contentViewController = NSHostingController(
             rootView: popoverView.ambrosiaWindowStyling(role: .window, fallback: .clear, scope: .reader)
         )

@@ -54,7 +54,7 @@ extension ReaderViewController {
             fallbackQuery: query
         )
 
-        if ReaderPreferences.shared.autoOpenFindBarForFullTextSearch && !term.isEmpty {
+        if preferences.autoOpenFindBarForFullTextSearch && !term.isEmpty {
             showLocalFind()
             setLocalFindText(term)
         }
@@ -319,7 +319,7 @@ extension ReaderViewController {
 extension ReaderViewController: SearchBarDelegate {
 
     func searchBar(_ bar: SearchBarViewController, didSearch term: String) {
-        searchDebounceTask?.cancel()
+        taskSlots.cancel(slot: "searchDebounce")
         let query = term.trimmingCharacters(in: .whitespacesAndNewlines)
         pendingSearchTerm = query
         guard !query.isEmpty else {
@@ -334,7 +334,7 @@ extension ReaderViewController: SearchBarDelegate {
             return
         }
 
-        searchDebounceTask = Task { @MainActor [weak self, weak bar] in
+        taskSlots.replace(slot: "searchDebounce") { [weak self, weak bar] in
             try? await Task.sleep(for: .milliseconds(250))
             guard !Task.isCancelled, let self, let bar else { return }
             self.performAsyncWorkSearch(for: query, bar: bar)
@@ -346,15 +346,14 @@ extension ReaderViewController: SearchBarDelegate {
         let parsersSnapshot = workParsers
         let spineMapSnapshot = spineMap
         let cachedTexts = spinePlainTextCache
-        let prefs = ReaderPreferences.shared
+        let prefs = preferences
         let removeIndents = prefs.removeParagraphIndents
         let collapseSpacers = prefs.collapseSpacerParagraphs
         let ao3Order = prefs.ao3WorkLayoutOrder
         let hideAfterword = !prefs.showStandardAO3Afterword
         let showChapterCommentLinks = prefs.showChapterCommentLinks
 
-        workSearchTask?.cancel()
-        workSearchTask = Task.detached(priority: .userInitiated) { [weak self, weak bar] in
+        taskSlots.replaceDetached(slot: "workSearch", priority: .userInitiated) { [weak self, weak bar] in
             let (results, updatedTexts) = ReaderSearchCoordinator.collectWorkSearchResults(
                 for: query,
                 limit: 250,

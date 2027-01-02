@@ -376,7 +376,7 @@ extension SearchBarViewController: NSTableViewDataSource, NSTableViewDelegate {
         if range.location != NSNotFound, NSMaxRange(range) <= attributed.length {
             attributed.addAttributes([
                 .font: NSFont.boldSystemFont(ofSize: 11.5),
-                .foregroundColor: ThemePaletteStore.shared.appAccentPalette.nsPrimaryColor
+                .foregroundColor: ReaderHostContext.defaultThemePaletteStore.appAccentPalette.nsPrimaryColor
             ], range: range)
         }
         cell.textField?.attributedStringValue = attributed

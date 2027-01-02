@@ -9,8 +9,8 @@ highlight/annotation capture inside the webview, see `annotations.md`.
 
 ## Reader
 
-### Reader Host Boundary (`ReaderHostContext`)
-The reader subsystem is separated internally into a pure EPUB/rendering core (`EPUBParser`, `EPUBMergedDocumentBuilder`, `EPUBDocumentSanitizer`, `PaginationJS`, `HighlightBridge`) and a host layer (`ReaderWindowController`, `ReaderViewController`, `ReaderAnnotationCoordinator`, `AnnotationPersistence`, `BookInfoViewController`). Host-layer types receive an explicit `ReaderHostContext` rather than reaching into `AppDelegate.shared`, enabling unit tests to construct reader coordinators with mock closures and an in-memory `AmbrosiaMetaDB`.
+### Reader Host Boundary (`ReaderHostContext` & Pure-Swift Coordination)
+The reader subsystem is separated internally into a pure EPUB/rendering core (`EPUBParser`, `EPUBMergedDocumentBuilder`, `EPUBDocumentSanitizer`, `PaginationJS`, `HighlightBridge`), pure-Swift L4 state and coordination (`ReaderSessionState`, `ReaderCoordinator`, `ReaderSurfaceCommandPort`, `NamedTaskSlotRegistry`), and a host/WebKit adapter layer (`ReaderWindowController`, `ReaderToolbarController`, `ReaderViewController`, `ReaderWebViewDelegateProxy`, `WebViewSurfaceCommandPort`, `ReaderAnnotationCoordinator`, `AnnotationPersistence`, `BookInfoViewController`). Host-layer types receive an explicit `ReaderHostContext` (injecting `ReaderPreferences`, `ThemePaletteStore`, `AnnotationBackupManager`, and `activeLibraryPath`) rather than reaching into app-level `.shared` singletons, enforced by Check 8 in `scripts/check-architecture.sh`.
 
 ### Reader Application Routing
 `AppDelegate.openReaderWindow(book:)` and `openReaderWindow(target:)` inspect `ReaderPreferences.shared.preferredReader` (`PreferredReaderOption`):
@@ -35,7 +35,7 @@ The inbuilt Ambrosia reader is explicitly tailored for AO3 fanfiction EPUBs:
   - `.ao3EPUB`: Preserves AO3's standard EPUB layout order (title, "posted originally" link, tag block, followed by title page with title, author link, summary, notes).
 
 ### Reader Toolbar & Navigation Chrome
-`ReaderWindowController` provides a modern unified toolbar (`NSToolbar`) with user customization enabled (`allowsUserCustomization = true`, `autosavesConfiguration = true`):
+`ReaderWindowController` delegates its unified toolbar (`NSToolbar`, identifier `ReaderWindowToolbar`) to `ReaderToolbarController` with user customization enabled (`allowsUserCustomization = true`, `autosavesConfiguration = true`):
 - **Table of Contents (`.readerTOC`)**: Opens/toggles a separate floating utility window titled "Contents" (`NSPanel`), 280pt wide, resizable, clamped to `screen.visibleFrame`, and anchored to the left edge of the reader window (mirroring the Annotations panel on the right). Features real-time search filtering, collapsible per-work dropdowns (`DisclosureGroup`) for series/grouped works, current-chapter indicator dot, and immediate single-click chapter navigation. Suppresses initial focus rings on open.
 - **Annotations (`.readerAnnotations`)**: Opens/toggles the floating "Annotations" `NSPanel` (`⌘B`), 280pt wide, resizable, and clamped to `screen.visibleFrame` on the right edge of the reader window. Includes live text/note filtering and dynamic shortcut hints.
 - **Search in Work (`.readerSearch`)**: Opens `SearchBarViewController`, a floating HUD overlay (12pt corner radius, blurred material background) inspired by Honeycrisp. Horizontally centered over the reader window viewport. Provides instant search query execution across all spine items, match counting ("X of Y"), next/previous match cycling (`⌘G` / `⇧⌘G`), and an expandable results drawer showing chapter titles and contextual snippets. In paginated mode, jumps smoothly scroll and column-snap (`snapFoundSelectionToColumn`).
