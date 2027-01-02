@@ -42,9 +42,21 @@ struct SemanticResultItem: Identifiable {
 @Observable
 @MainActor
 final class FTSSearchViewModel {
-    var mode: FTSSearchMode = .lexical
+    var mode: FTSSearchMode = .lexical {
+        didSet {
+            guard mode != oldValue else { return }
+            handleModeChange()
+        }
+    }
     var queryText: String = ""
-    var scope: FTSSearchScope = .filtered
+    var scope: FTSSearchScope = .filtered {
+        didSet {
+            guard scope != oldValue else { return }
+            if hasSearched {
+                performSearch()
+            }
+        }
+    }
     private(set) var isSearching: Bool = false
     private(set) var isStreamingSnippets: Bool = false
     private(set) var results: [FTSResultItem] = []
@@ -519,9 +531,6 @@ struct FTSSearchResultsView: View {
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .fixedSize()
-                .onChange(of: viewModel.mode) { _, _ in
-                    viewModel.handleModeChange()
-                }
             }
 
             AmbrosiaSearchField(
@@ -545,11 +554,6 @@ struct FTSSearchResultsView: View {
             .labelsHidden()
             .fixedSize()
             .help("Search scope")
-            .onChange(of: viewModel.scope) { _, _ in
-                if viewModel.hasSearched {
-                    viewModel.performSearch()
-                }
-            }
 
             Button("Search") {
                 viewModel.performSearch()

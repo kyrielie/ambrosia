@@ -222,14 +222,12 @@ extension ReaderViewController {
 
     func ensureBookState() {
         let workIDs = target.workIDs
-        Task {
-            if let metaDB = await MainActor.run(body: { self.hostContext.metaDB }) {
-                let fetched = await metaDB.readingHistoryStore.bookStates(for: workIDs)
-                await MainActor.run {
-                    for (cid, st) in fetched where self.bookStates[cid] == nil {
-                        self.bookStates[cid] = st
-                    }
-                }
+        taskSlots.replace(slot: "ensureBookState") { [weak self] in
+            guard let self, let metaDB = self.hostContext.metaDB else { return }
+            let fetched = await metaDB.readingHistoryStore.bookStates(for: workIDs)
+            guard !Task.isCancelled else { return }
+            for (cid, st) in fetched where self.bookStates[cid] == nil {
+                self.bookStates[cid] = st
             }
         }
     }

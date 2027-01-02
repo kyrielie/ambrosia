@@ -408,8 +408,8 @@ extension LibrarySession {
     }
 
     func registerCachePressureHandlerIfNeeded() {
-        guard cacheRegistryToken == nil else { return }
-        cacheRegistryToken = CacheRegistry.shared.register(name: "LibrarySession") { [weak self] level in
+        guard cacheRegistration == nil else { return }
+        cacheRegistration = CacheRegistry.shared.registerHandle(name: "LibrarySession") { [weak self] level in
             await self?.trimCaches(level: level)
         }
     }

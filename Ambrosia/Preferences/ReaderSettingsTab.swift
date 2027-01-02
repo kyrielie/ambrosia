@@ -11,9 +11,23 @@ struct ReaderTab: View {
     @Bindable private var themeStore = ThemePaletteStore.shared
     @Namespace private var a11y
 
-    // Reader colour local state
-    @State private var readerBgColor: Color = Color(hex: ReaderPreferences.shared.readerBackgroundColor) ?? .white
-    @State private var readerTextColor: Color = Color(hex: ReaderPreferences.shared.readerTextColor) ?? .black
+    private var readerBackgroundColorBinding: Binding<Color> {
+        Binding(
+            get: { Color(hex: prefs.readerBackgroundColor) ?? .white },
+            set: { newColor in
+                if let hex = newColor.hexString { prefs.readerBackgroundColor = hex }
+            }
+        )
+    }
+
+    private var readerTextColorBinding: Binding<Color> {
+        Binding(
+            get: { Color(hex: prefs.readerTextColor) ?? .black },
+            set: { newColor in
+                if let hex = newColor.hexString { prefs.readerTextColor = hex }
+            }
+        )
+    }
     @State private var isPresentingSaveThemeSheet = false
     @State private var newThemeName = ""
     @State private var isCustomColorsExpanded = false
@@ -156,26 +170,12 @@ struct ReaderTab: View {
                     onPick: { bg, fg in
                         prefs.readerBackgroundColor = bg
                         prefs.readerTextColor       = fg
-                        readerBgColor   = Color(hex: bg) ?? .white
-                        readerTextColor = Color(hex: fg) ?? .black
                         isCustomColorsExpanded = true
                     }
                 )
                 if isCustomColorsExpanded {
-                    ColorPicker("Background", selection: $readerBgColor, supportsOpacity: false)
-                        .onChange(of: readerBgColor) { _, newColor in
-                            if let hex = newColor.hexString { prefs.readerBackgroundColor = hex }
-                        }
-                        .onChange(of: prefs.readerBackgroundColor) { _, newHex in
-                            if let color = Color(hex: newHex) { readerBgColor = color }
-                        }
-                    ColorPicker("Text", selection: $readerTextColor, supportsOpacity: false)
-                        .onChange(of: readerTextColor) { _, newColor in
-                            if let hex = newColor.hexString { prefs.readerTextColor = hex }
-                        }
-                        .onChange(of: prefs.readerTextColor) { _, newHex in
-                            if let color = Color(hex: newHex) { readerTextColor = color }
-                        }
+                    ColorPicker("Background", selection: readerBackgroundColorBinding, supportsOpacity: false)
+                    ColorPicker("Text", selection: readerTextColorBinding, supportsOpacity: false)
                     let ratio = OKLCHColorEngine.wcagContrastRatio(
                         prefs.readerBackgroundColor,
                         prefs.readerTextColor
@@ -281,8 +281,6 @@ struct ReaderTab: View {
         WindowSheetPresenter.presentAlert(alert) { response in
             guard response == .alertFirstButtonReturn else { return }
             prefs.resetReaderToDefaults()
-            readerBgColor   = Color(hex: prefs.readerBackgroundColor) ?? .white
-            readerTextColor = Color(hex: prefs.readerTextColor) ?? .black
         }
     }
 
@@ -383,15 +381,13 @@ struct ReaderTab: View {
                     ) {
                         isCustomColorsExpanded = false
                         prefs.applyTheme(theme)
-                        readerBgColor = Color(hex: prefs.readerBackgroundColor) ?? .white
-                        readerTextColor = Color(hex: prefs.readerTextColor) ?? .black
                     }
                 }
 
                 readerPresetSwatchCard(
                     title: "Custom…",
-                    bg: readerBgColor,
-                    fg: readerTextColor,
+                    bg: Color(hex: prefs.readerBackgroundColor) ?? .white,
+                    fg: Color(hex: prefs.readerTextColor) ?? .black,
                     isSelected: isCustomColorsExpanded
                 ) {
                     isCustomColorsExpanded.toggle()
@@ -524,7 +520,8 @@ struct ReaderTab: View {
                     isPresentingSaveThemeSheet = false
                 }
                 Button("Save") {
-                    guard let bg = readerBgColor.hexString, let fg = readerTextColor.hexString else { return }
+                    let bg = prefs.readerBackgroundColor
+                    let fg = prefs.readerTextColor
                     let trimmed = newThemeName.trimmingCharacters(in: .whitespacesAndNewlines)
                     let name = trimmed.isEmpty ? "Untitled Theme" : trimmed
                     prefs.savedThemes.append(ReaderPreferences.SavedTheme(id: UUID(), name: name, bg: bg, fg: fg))

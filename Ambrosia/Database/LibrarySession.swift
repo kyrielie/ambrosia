@@ -371,14 +371,6 @@ final class LibrarySession {
     /// Rapid focus toggles inside this window do not repeat the aggregate query.
     static let libraryCheckMinimumInterval: TimeInterval = 2
 
-    deinit {
-        if let token = cacheRegistryToken {
-            Task { @MainActor in
-                CacheRegistry.shared.unregister(token)
-            }
-        }
-    }
-
     // MARK: - Opening / closing
 
     /// Synchronously marks `isOpening` before `showWindow(nil)` when a saved library
@@ -710,7 +702,7 @@ final class LibrarySession {
         extractionTask?.cancel()
     }
 
-    @ObservationIgnored nonisolated(unsafe) var cacheRegistryToken: UUID?
+    @ObservationIgnored var cacheRegistration: CacheRegistrationHandle?
     @ObservationIgnored var ao3RehydrateTask: Task<Void, Never>?
 
     // MARK: - Feed server lifecycle (delegated to FeedServerLifecycleController)

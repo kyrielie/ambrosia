@@ -90,7 +90,7 @@ final class LibraryDisplayController {
     // MARK: - AO3 Filter Sidebar Caching
     var cachedAO3FacetController: AO3FilterFacetController?
     var cachedAO3FilterPopupState: AO3FilterPopupState?
-    @ObservationIgnored private var cacheRegistryToken: UUID?
+    @ObservationIgnored private var cacheRegistration: CacheRegistrationHandle?
 
     // MARK: - Internal Tasks & Generation Counters
 
@@ -180,7 +180,7 @@ final class LibraryDisplayController {
                 LibraryRouter.shared.updateReaderMenuState()
             }
         }
-        cacheRegistryToken = CacheRegistry.shared.register(name: "LibraryDisplayController") { [weak self] _ in
+        cacheRegistration = CacheRegistry.shared.registerHandle(name: "LibraryDisplayController") { [weak self] _ in
             self?.trimTransientCaches()
         }
         startObserving()
@@ -196,11 +196,6 @@ final class LibraryDisplayController {
     }
 
     deinit {
-        if let token = cacheRegistryToken {
-            Task { @MainActor in
-                CacheRegistry.shared.unregister(token)
-            }
-        }
         taskSlots.cancelAll()
         debouncer.cancel()
     }

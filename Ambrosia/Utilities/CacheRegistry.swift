@@ -50,6 +50,16 @@ final class CacheRegistry {
         handlers.removeValue(forKey: id)
     }
 
+    /// Registers a cache trim handler and returns an auto-unregistering `Sendable` handle
+    /// that cleans up safely from `nonisolated deinit` without `nonisolated(unsafe)` storage.
+    func registerHandle(
+        name: String,
+        handler: @escaping (MemoryPressureLevel) async -> Void
+    ) -> CacheRegistrationHandle {
+        let token = register(name: name, handler: handler)
+        return CacheRegistrationHandle(token: token)
+    }
+
     /// Schedules a debounced `.backgroundIdle` trim after the app resigns active or hides.
     /// Cancelled automatically if the app becomes active again before `delay` elapses.
     func scheduleBackgroundIdleTrim(after delay: Duration = .seconds(45)) {
@@ -75,5 +85,30 @@ final class CacheRegistry {
         // Prompt libmalloc to return empty large slabs (e.g. MALLOC_LARGE empty regions)
         // and unused magazine pages back to the OS after caches are dropped.
         _ = malloc_zone_pressure_relief(nil, 0)
+    }
+}
+
+/// Auto-unregistering `Sendable` token returned by `CacheRegistry.registerHandle(name:handler:)`.
+final class CacheRegistrationHandle: @unchecked Sendable {
+    private let lock = NSLock()
+    private var token: UUID?
+
+    init(token: UUID) {
+        self.token = token
+    }
+
+    func invalidate() {
+        lock.lock()
+        let current = token
+        token = nil
+        lock.unlock()
+        guard let current else { return }
+        Task { @MainActor in
+            CacheRegistry.shared.unregister(current)
+        }
+    }
+
+    deinit {
+        invalidate()
     }
 }

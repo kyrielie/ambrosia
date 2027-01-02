@@ -253,7 +253,7 @@ extension ReaderViewController {
     /// `entry.spineIndex` is already global (see `globalTOC`), so this needs
     /// no further resolution.
     func jumpToTOCEntry(_ entry: TOCPanelEntry) {
-        Task { @MainActor [weak self] in
+        taskSlots.replace(slot: "nav") { [weak self] in
             guard let self else { return }
             if self.currentMode == .paginated {
                 if entry.spineIndex != self.currentSpineIndex {

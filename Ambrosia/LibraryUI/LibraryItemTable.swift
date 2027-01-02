@@ -218,21 +218,13 @@ struct LibraryItemTable<Row: View>: NSViewRepresentable {
         private var isSyncingSelection = false
         private let resizeObserverBag = AppKitObserverBag()
         private let resizeDebouncer = DebounceTimer(delay: 0.08)
-        nonisolated(unsafe) private var cacheRegistryToken: UUID?
+        private var cacheRegistration: CacheRegistrationHandle?
 
         init(_ parent: LibraryItemTable) {
             self.parent = parent
             super.init()
-            cacheRegistryToken = CacheRegistry.shared.register(name: "LibraryItemTable") { [weak self] level in
+            cacheRegistration = CacheRegistry.shared.registerHandle(name: "LibraryItemTable") { [weak self] level in
                 self?.trimHeightCache(level: level)
-            }
-        }
-
-        deinit {
-            if let token = cacheRegistryToken {
-                Task { @MainActor in
-                    CacheRegistry.shared.unregister(token)
-                }
             }
         }
 

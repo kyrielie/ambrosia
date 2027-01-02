@@ -88,7 +88,7 @@ extension ReaderViewController {
     // MARK: - Jump to annotation
 
     func jumpToOffset(_ offset: Int) {
-        Task { @MainActor [weak self] in
+        taskSlots.replace(slot: "nav") { [weak self] in
             guard let self else { return }
             if self.currentMode == .paginated {
                 let js = "if (window.ambrosiaNavigateToOffset) { window.ambrosiaNavigateToOffset(\(offset)); }"
@@ -101,7 +101,7 @@ extension ReaderViewController {
     }
 
     func jumpToAnnotation(_ annotation: Annotation) {
-        Task { @MainActor [weak self] in
+        taskSlots.replace(slot: "nav") { [weak self] in
             guard let self else { return }
             let offset = annotation.startChar
             let calibreID = self.annotationCalibreID[annotation.id]
