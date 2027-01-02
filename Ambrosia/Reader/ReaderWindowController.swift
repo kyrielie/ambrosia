@@ -56,7 +56,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
             wc.sessionStartDate = Date()
             if elapsed > 1, let metaDB = wc.hostContext.metaDB {
                 let calibreID = wc.readerViewController?.activeCalibreID ?? wc.book.id
-                try? await metaDB.addReadingTime(calibreID: calibreID, seconds: elapsed)
+                try? await metaDB.readingHistoryStore.addReadingTime(calibreID: calibreID, seconds: elapsed)
             }
         }
     }
@@ -236,8 +236,8 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
         let capturedMetaDB = hostContext.metaDB
         Task {
             if let metaDB = capturedMetaDB {
-                try? await metaDB.markBookOpened(calibreID: calibreID)
-                let states = await metaDB.bookStates(for: [calibreID])
+                try? await metaDB.readingHistoryStore.markBookOpened(calibreID: calibreID)
+                let states = await metaDB.readingHistoryStore.bookStates(for: [calibreID])
                 let pct = states[calibreID]?.totalReadPercent ?? 0.0
                 await MainActor.run {
                     NotificationCenter.default.post(
@@ -395,7 +395,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
         let capturedMetaDB = hostContext.metaDB
         Task {
             if let metaDB = capturedMetaDB {
-                try? await metaDB.addReadingTime(calibreID: activeID, seconds: elapsed)
+                try? await metaDB.readingHistoryStore.addReadingTime(calibreID: activeID, seconds: elapsed)
             }
         }
     }

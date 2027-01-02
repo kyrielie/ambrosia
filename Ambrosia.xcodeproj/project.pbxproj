@@ -348,6 +348,7 @@
 		8E926FCDF4F4FBE78F4D9325 /* ShortcutsSettingsTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75F122020B93222D85B0A9C0 /* ShortcutsSettingsTab.swift */; };
 		8E9CD638C4B6C281BCE8B4C0 /* TagPillDisplayTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11FAAD6BC34FC1388535D8D4 /* TagPillDisplayTests.swift */; };
 		8EBC0535547FE1D789AF5AEB /* AO3RatingHighestTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE88E86CA96F48C382A226D8 /* AO3RatingHighestTests.swift */; };
+		8F09EBC92C9D7FB8CEFD2B20 /* ReaderNavigationRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = E784465158B132F45FAEBF74 /* ReaderNavigationRouter.swift */; };
 		8F51774058E4890E0035445A /* Pass7WidgetsAndNetworkingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8FEB4B96D483245D8A0E972 /* Pass7WidgetsAndNetworkingTests.swift */; };
 		8F6242A9878EECA3C1388BFA /* ReaderCSSGeneratorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 036401803124C934FD1A11D7 /* ReaderCSSGeneratorTests.swift */; };
 		905A38B62D488611DA9CE9A7 /* LibraryHealthView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21523CA4AD688A0D4A2E43C3 /* LibraryHealthView.swift */; };
@@ -495,6 +496,7 @@
 		C6325CE65C89733F07D49B72 /* SQLiteFileMaintenance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3EC16C58DDD1F5CA36AD6BF5 /* SQLiteFileMaintenance.swift */; };
 		C650D3F422E9D13F8FD91725 /* AccentIndeterminateBarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54BE6B7396CAF6BF07D9EBB1 /* AccentIndeterminateBarView.swift */; };
 		C711EF5E82BFD54F7816FDA7 /* FilterDrawerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D422ACDE40ABC4D7FBCC2F9E /* FilterDrawerView.swift */; };
+		C7C89533F808E7EBBDA7634C /* EmailLibraryToolbarAndSplit.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5A61FC4D7F5FBA0B549DB10 /* EmailLibraryToolbarAndSplit.swift */; };
 		C842C792C8BD42F3E479C7E5 /* HybridSearchCoordinatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 598E30016BA58EB2C02117D3 /* HybridSearchCoordinatorTests.swift */; };
 		C8B25DB10B404CA381747D4C /* LibraryRouterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD1C043B8A8009AEE6EE2A81 /* LibraryRouterTests.swift */; };
 		CA48851151C5AA34266DEA9C /* VisibilityRule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26C8F67AD7E83F2F66493290 /* VisibilityRule.swift */; };
@@ -524,6 +526,7 @@
 		D6A51E7087F68CBC7CE96E46 /* SuggestionScorerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 990EBDFB2084A2081FE05221 /* SuggestionScorerTests.swift */; };
 		D6C1BCCF9F9DC7296D2FB2A2 /* LogicSmokeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8D0A3B7847CC607737B110D /* LogicSmokeTests.swift */; };
 		D70313FBCC6FCEF786AC7510 /* calibre_fixture_schema.sql in Resources */ = {isa = PBXBuildFile; fileRef = BC62015CF53BD65A58E9B2D2 /* calibre_fixture_schema.sql */; };
+		D7B63DE1D3F2446FE05ADB43 /* CalibreBookFetchStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B5A3501D868EEE86A7E7FC0 /* CalibreBookFetchStore.swift */; };
 		D91EF21D0862F47460A2A5E6 /* CalibreLibrary+Fetch.swift in Sources */ = {isa = PBXBuildFile; fileRef = D08BEB8A725A1ACBDA3EFCDB /* CalibreLibrary+Fetch.swift */; };
 		D993AAB85D4F9989494D6444 /* GroupAwareSortOrderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25487B970ACEC0C9BACA1736 /* GroupAwareSortOrderTests.swift */; };
 		DA0867A49A6D73084426B74C /* WidgetCanvasModifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B11B8DB4784188C6F29B012 /* WidgetCanvasModifier.swift */; };
@@ -815,6 +818,7 @@
 		4B1983EC9FC3766C9E8B0752 /* DataTab+IndexingActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DataTab+IndexingActions.swift"; sourceTree = "<group>"; };
 		4B3AA90D729C0CA1F1E374D9 /* CalibreTokenizerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalibreTokenizerTests.swift; sourceTree = "<group>"; };
 		4B3FB5164C7992F3F0916CF3 /* NormalizedSeriesNameTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NormalizedSeriesNameTests.swift; sourceTree = "<group>"; };
+		4B5A3501D868EEE86A7E7FC0 /* CalibreBookFetchStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalibreBookFetchStore.swift; sourceTree = "<group>"; };
 		4C65D444031795EA86E99013 /* LRUCacheTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LRUCacheTests.swift; sourceTree = "<group>"; };
 		4CDDE5AF9683FDC7DB765D55 /* WindowAccessorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowAccessorView.swift; sourceTree = "<group>"; };
 		4D9041296A00480642332AE2 /* AppKitObserverBag.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppKitObserverBag.swift; sourceTree = "<group>"; };
@@ -1117,6 +1121,7 @@
 		D35DB2C089183A112B833323 /* AnnotationSidebarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnnotationSidebarView.swift; sourceTree = "<group>"; };
 		D422ACDE40ABC4D7FBCC2F9E /* FilterDrawerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilterDrawerView.swift; sourceTree = "<group>"; };
 		D5259C27075B2E94DE827911 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		D5A61FC4D7F5FBA0B549DB10 /* EmailLibraryToolbarAndSplit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmailLibraryToolbarAndSplit.swift; sourceTree = "<group>"; };
 		D5C570168740A8F3282C4931 /* WidgetFreeformTagTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetFreeformTagTests.swift; sourceTree = "<group>"; };
 		D5F148E07A324C6A679B6B53 /* SeriesSpineMap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SeriesSpineMap.swift; sourceTree = "<group>"; };
 		D61F8DA58119208BD69205D0 /* TagExpansionResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TagExpansionResolver.swift; sourceTree = "<group>"; };
@@ -1162,6 +1167,7 @@
 		E5CC6FB260434AEF7C65C5A1 /* HTMLStripper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HTMLStripper.swift; sourceTree = "<group>"; };
 		E62A10C39D7064EC62A588A1 /* WidgetTagList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetTagList.swift; sourceTree = "<group>"; };
 		E66E4182D278C70DDF3BE2FA /* ActivityEventStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityEventStore.swift; sourceTree = "<group>"; };
+		E784465158B132F45FAEBF74 /* ReaderNavigationRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderNavigationRouter.swift; sourceTree = "<group>"; };
 		E7B419E5388E0AF6B12C555E /* WidgetSnapshotTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetSnapshotTests.swift; sourceTree = "<group>"; };
 		E7BED9792C762B17776185BF /* CalibreLibrarySearchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalibreLibrarySearchTests.swift; sourceTree = "<group>"; };
 		E8198CB138D196BDC81A5229 /* selection-listener.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = "selection-listener.js"; sourceTree = "<group>"; };
@@ -1771,6 +1777,7 @@
 				7ACE1D91D62F72CE9E96F4AC /* AnnotationStore.swift */,
 				F05FEB8B97EE9B1C311620D3 /* AO3MetadataStore.swift */,
 				9E98307D06D417D9A8D4E79B /* AO3RemoteStatusStore.swift */,
+				4B5A3501D868EEE86A7E7FC0 /* CalibreBookFetchStore.swift */,
 				29C4B6A7907B00CD517EA4CF /* CalibreCatalogStore.swift */,
 				7CF548A73891B2D46B26B4AF /* CalibreEPUBStore.swift */,
 				032B5CF137C0FFFF2F99F9B0 /* CalibreSortedPageStore.swift */,
@@ -1877,6 +1884,7 @@
 				C2970FDEDED02046009E878B /* ReaderHUDOverlay.swift */,
 				E3405AF9341983D716D1EA52 /* ReaderInputMonitor.swift */,
 				279BA22D577F90B1C854E140 /* ReaderMenuWebView.swift */,
+				E784465158B132F45FAEBF74 /* ReaderNavigationRouter.swift */,
 				65DEBBAB13095F712BC4CCAC /* ReaderPanelCoordinator.swift */,
 				DB51239D463D53ED3050335F /* ReaderPreferences.swift */,
 				CFB280086225B7EA7DB33B70 /* ReaderPreferences+CSS.swift */,
@@ -1976,6 +1984,7 @@
 			children = (
 				D1A18A1581AF61F9343F525B /* EmailBookCellView.swift */,
 				6DE3F28B435A2244FD26ECDF /* EmailDetailView.swift */,
+				D5A61FC4D7F5FBA0B549DB10 /* EmailLibraryToolbarAndSplit.swift */,
 				30C556FD988CBFDDE3513A87 /* EmailLibraryViewController.swift */,
 				2220A03B834CCA50084099DD /* EmailReaderSidebarView.swift */,
 				5BA09FFBFFB73538BC4C7016 /* EmailSidebarViewController.swift */,
@@ -2715,6 +2724,7 @@
 				8CFCCDBE690BDC7572A3742F /* CacheTypes.swift in Sources */,
 				C47307460EADECB90BA84CD1 /* CalibreAO3CacheStore.swift in Sources */,
 				57A29F28E97E7E177A90B389 /* CalibreBook.swift in Sources */,
+				D7B63DE1D3F2446FE05ADB43 /* CalibreBookFetchStore.swift in Sources */,
 				E688BB29B7597F1925626779 /* CalibreCLIBridge.swift in Sources */,
 				F14373657076892A6EE3AEC8 /* CalibreCatalogStore.swift in Sources */,
 				F3A4DD4EECE99EFB9C127DA4 /* CalibreDuplicateManager.swift in Sources */,
@@ -2765,6 +2775,7 @@
 				6733D732C0BA5CC309706B3D /* EditFindMenuCommands.swift in Sources */,
 				50DAEBC6831D3E6DD61F1215 /* EmailBookCellView.swift in Sources */,
 				19E3D4DD5FD9923B58CA7F3D /* EmailDetailView.swift in Sources */,
+				C7C89533F808E7EBBDA7634C /* EmailLibraryToolbarAndSplit.swift in Sources */,
 				6761B0F77C29C656388A75F2 /* EmailLibraryViewController.swift in Sources */,
 				524A5F1FE613566A943D4009 /* EmailReaderSidebarView.swift in Sources */,
 				3235532E53F71BF330BF56C3 /* EmailSidebarViewController.swift in Sources */,
@@ -2886,6 +2897,7 @@
 				6062DFB3BD1C4E1B42108749 /* ReaderMenuCommands.swift in Sources */,
 				61A015284ACE8212B072B436 /* ReaderMenuController.swift in Sources */,
 				34287E1873DE427674233A71 /* ReaderMenuWebView.swift in Sources */,
+				8F09EBC92C9D7FB8CEFD2B20 /* ReaderNavigationRouter.swift in Sources */,
 				71E2841A4FF53B92973797F1 /* ReaderPanelCoordinator.swift in Sources */,
 				2FE9600F68460EF2F9E02D57 /* ReaderPreferenceTypes.swift in Sources */,
 				ADE406D86301855A44B2A408 /* ReaderPreferences+CSS.swift in Sources */,

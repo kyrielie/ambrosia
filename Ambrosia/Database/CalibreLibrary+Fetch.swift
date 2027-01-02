@@ -271,22 +271,7 @@ extension CalibreLibrary {
     }
 
     func mapBookRows(_ rows: [[Binding?]]) throws -> [CalibreBook] {
-        rows.compactMap { row -> CalibreBook? in
-            guard let idBind    = row[0] as? Int64,
-                  let title     = row[1] as? String,
-                  let path      = row[2] as? String else { return nil }
-            return CalibreBook(
-                id: Int(idBind),
-                title: title,
-                series: row[4] as? String,
-                seriesIndex: row[5] as? Double,
-                wordCount: nil,  // populated by bulk custom-column fetch in caller
-                kudos: nil,
-                publishedDate: (row[3] as? String).flatMap(parseDate),
-                publisher: row[6] as? String,
-                relativePath: path
-            )
-        }
+        CalibreBookFetchStore.mapBookRows(rows, parseDate: parseDate)
     }
 
     /// Fetch from an explicit ID set with optional additional SearchQuery filtering.
@@ -399,19 +384,7 @@ extension CalibreLibrary {
     /// Duplicate IDs yield a single entry (first occurrence). Missing IDs are dropped silently.
     func orderedBooks(for ids: [Int]) -> [CalibreBook] {
         guard !ids.isEmpty else { return [] }
-        let books = hydratedBooks(for: ids, skipSort: true)
-        var bookMap: [Int: CalibreBook] = [:]
-        for book in books {
-            bookMap[book.id] = book
-        }
-        var seen = Set<Int>()
-        var result: [CalibreBook] = []
-        for id in ids {
-            if seen.insert(id).inserted, let book = bookMap[id] {
-                result.append(book)
-            }
-        }
-        return result
+        return CalibreBookFetchStore.reorderBooks(hydratedBooks(for: ids, skipSort: true), matching: ids)
     }
 
     func fetchBooksQueryIDsInternal(
@@ -435,75 +408,15 @@ extension CalibreLibrary {
     // MARK: - Bulk metadata helpers
 
     internal func authorsInternal(for ids: [Int]) throws -> [Int: [String]] {
-        guard !ids.isEmpty else { return [:] }
-        var result: [Int: [String]] = [:]
-        // SQLite's default SQLITE_MAX_VARIABLE_NUMBER is 999. Exceeding it while
-        // iterating results crashes via `try!` in SQLite.swift's FailableIterator.
-        // Chunk to stay safely under that limit regardless of how many IDs arrive.
-        let chunkSize = 900
-        for chunkStart in stride(from: 0, to: ids.count, by: chunkSize) {
-            let chunk = Array(ids[chunkStart..<min(chunkStart + chunkSize, ids.count)])
-            let placeholders = chunk.map { _ in "?" }.joined(separator: ",")
-            let sql = """
-                SELECT bal.book, a.name FROM books_authors_link bal
-                JOIN authors a ON a.id = bal.author
-                WHERE bal.book IN (\(placeholders))
-                ORDER BY bal.book, a.id
-                """
-            let args = chunk.map { $0 as Binding? }
-            let stmt = try db.prepare(sql, args)
-            while let row = try stmt.failableNext() {
-                guard let cidBind = row[0] as? Int64,
-                      let name   = row[1] as? String else { continue }
-                let cid = Int(cidBind)
-                result[cid, default: []].append(name)
-            }
-        }
-        return result
+        try CalibreBookFetchStore.authors(for: ids, db: db)
     }
 
     internal func tagsInternal(for ids: [Int]) throws -> [Int: [String]] {
-        guard !ids.isEmpty else { return [:] }
-        var result: [Int: [String]] = [:]
-        let chunkSize = 900
-        for chunkStart in stride(from: 0, to: ids.count, by: chunkSize) {
-            let chunk = Array(ids[chunkStart..<min(chunkStart + chunkSize, ids.count)])
-            let placeholders = chunk.map { _ in "?" }.joined(separator: ",")
-            let sql = """
-                SELECT btl.book, t.name FROM books_tags_link btl
-                JOIN tags t ON t.id = btl.tag
-                WHERE btl.book IN (\(placeholders))
-                ORDER BY btl.book, t.name
-                """
-            let args = chunk.map { $0 as Binding? }
-            let stmt = try db.prepare(sql, args)
-            while let row = try stmt.failableNext() {
-                guard let cidBind = row[0] as? Int64,
-                      let name   = row[1] as? String else { continue }
-                let cid = Int(cidBind)
-                result[cid, default: []].append(name)
-            }
-        }
-        return result
+        try CalibreBookFetchStore.tags(for: ids, db: db)
     }
 
     internal func commentsInternal(for ids: [Int]) throws -> [Int: String] {
-        guard !ids.isEmpty else { return [:] }
-        var result: [Int: String] = [:]
-        let chunkSize = 900
-        for chunkStart in stride(from: 0, to: ids.count, by: chunkSize) {
-            let chunk = Array(ids[chunkStart..<min(chunkStart + chunkSize, ids.count)])
-            let placeholders = chunk.map { _ in "?" }.joined(separator: ",")
-            let sql = "SELECT book, text FROM comments WHERE book IN (\(placeholders))"
-            let args = chunk.map { $0 as Binding? }
-            let stmt = try db.prepare(sql, args)
-            while let row = try stmt.failableNext() {
-                guard let cidBind = row[0] as? Int64,
-                      let text   = row[1] as? String else { continue }
-                result[Int(cidBind)] = text
-            }
-        }
-        return result
+        try CalibreBookFetchStore.comments(for: ids, db: db)
     }
 
     // MARK: - Date parsing
@@ -522,34 +435,12 @@ extension CalibreLibrary {
 
     /// Fetches Calibre's `books.timestamp` (Date Added) for the given book IDs.
     func fetchDateAdded(for ids: [Int]) -> [Int: Date] {
-        guard !ids.isEmpty else { return [:] }
-        var result: [Int: Date] = [:]
-        for start in stride(from: 0, to: ids.count, by: 900) {
-            let chunk = Array(ids[start..<min(start + 900, ids.count)])
-            let placeholders = chunk.map { _ in "?" }.joined(separator: ",")
-            let sql = "SELECT id, timestamp FROM books WHERE id IN (\(placeholders))"
-            let bindings: [Binding?] = chunk.map { $0 as Binding? }
-            guard let rows = try? db.prepare(sql, bindings).map({ $0 }) else { continue }
-            for row in rows {
-                guard let rawID = row[0] as? Int64,
-                      let tsStr = row[1] as? String,
-                      let date = parseDate(tsStr) else { continue }
-                result[Int(rawID)] = date
-            }
-        }
-        return result
+        CalibreBookFetchStore.dateAdded(for: ids, db: db, parseDate: parseDate)
     }
 
     /// Returns all Calibre book IDs that have an entry in `books_series_link`.
     func fetchCalibreSeriesBookIDs() -> Set<Int> {
-        guard let rows = try? db.prepare("SELECT book FROM books_series_link", []).map({ $0 }) else { return [] }
-        var result = Set<Int>()
-        for row in rows {
-            if let rawID = row[0] as? Int64 {
-                result.insert(Int(rawID))
-            }
-        }
-        return result
+        CalibreBookFetchStore.calibreSeriesBookIDs(db: db)
     }
 
 }

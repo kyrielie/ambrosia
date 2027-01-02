@@ -1,8 +1,5 @@
-Ambrosia test run: 2026-12-23T02:16:34Z
+Ambrosia test run: 2027-01-01T19:08:28Z
 Command: ./test.sh 
-
-=== SwiftLint ===
-SwiftLint passed
 
 === Xcode Tests (AmbrosiaLogicTests) ===
 {
@@ -19,7 +16,7 @@ SwiftLint passed
       },
       "expectedFailures" : 0,
       "failedTests" : 0,
-      "passedTests" : 40,
+      "passedTests" : 62,
       "skippedTests" : 0,
       "testPlanConfiguration" : {
         "configurationId" : "1",
@@ -30,11 +27,11 @@ SwiftLint passed
   "environmentDescription" : "AmbrosiaLogicTests · Built with macOS 15.8.3",
   "expectedFailures" : 0,
   "failedTests" : 0,
-  "finishTime" : 1797992198.699,
-  "passedTests" : 40,
+  "finishTime" : 1798830514.559,
+  "passedTests" : 62,
   "result" : "Passed",
   "skippedTests" : 0,
-  "startTime" : 1797992195.689,
+  "startTime" : 1798830511.471,
   "statistics" : [
 
   ],
@@ -45,7 +42,7 @@ SwiftLint passed
   "topInsights" : [
 
   ],
-  "totalTestCount" : 40
+  "totalTestCount" : 62
 }
 
 === Xcode Tests (Ambrosia) ===
@@ -63,7 +60,7 @@ SwiftLint passed
       },
       "expectedFailures" : 0,
       "failedTests" : 0,
-      "passedTests" : 1322,
+      "passedTests" : 1412,
       "skippedTests" : 5,
       "testPlanConfiguration" : {
         "configurationId" : "1",
@@ -74,11 +71,11 @@ SwiftLint passed
   "environmentDescription" : "Ambrosia · Built with macOS 15.8.3",
   "expectedFailures" : 0,
   "failedTests" : 0,
-  "finishTime" : 1797992325.603,
-  "passedTests" : 1322,
+  "finishTime" : 1798830691.56,
+  "passedTests" : 1412,
   "result" : "Passed",
   "skippedTests" : 5,
-  "startTime" : 1797992200.013,
+  "startTime" : 1798830515.891,
   "statistics" : [
 
   ],
@@ -89,10 +86,10 @@ SwiftLint passed
   "topInsights" : [
     {
       "category" : "Longest Test Runs",
-      "impact" : "88% of duration",
-      "text" : "51 longest test runs with outlier durations exceeding 1.27s (three standard deviations)"
+      "impact" : "84% of duration",
+      "text" : "53 longest test runs with outlier durations exceeding 1.42s (three standard deviations)"
     }
   ],
-  "totalTestCount" : 1327
+  "totalTestCount" : 1417
 }
 

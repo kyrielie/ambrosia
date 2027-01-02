@@ -317,7 +317,7 @@ extension ReaderViewController {
             let percentEnd = bookStates[cid].map { min(max($0.totalReadPercent, 0), 1) }
             readingHistorySessionID = nil
             readingHistoryCalibreID = nil
-            try? await metaDB.updateReadingSession(
+            try? await metaDB.readingHistoryStore.updateReadingSession(
                 id: sessionID,
                 calibreID: cid,
                 percentEnd: percentEnd,
@@ -338,8 +338,8 @@ extension ReaderViewController {
         Task {
             do {
                 guard let metaDB = await MainActor.run(body: { self.hostContext.metaDB }) else { return }
-                try await metaDB.closeZombieReadingSessions(calibreID: calibreID)
-                let id = try await metaDB.startReadingSession(calibreID: calibreID, percentStart: percentStart)
+                try await metaDB.readingHistoryStore.closeZombieReadingSessions(calibreID: calibreID)
+                let id = try await metaDB.readingHistoryStore.startReadingSession(calibreID: calibreID, percentStart: percentStart)
                 let adopted = await MainActor.run { [weak self] () -> Bool in
                     guard let self,
                           self.readingHistoryCalibreID == calibreID,
@@ -350,7 +350,7 @@ extension ReaderViewController {
                     return true
                 }
                 if !adopted {
-                    try? await metaDB.updateReadingSession(
+                    try? await metaDB.readingHistoryStore.updateReadingSession(
                         id: id,
                         calibreID: calibreID,
                         percentEnd: percentStart ?? 0
@@ -373,15 +373,15 @@ extension ReaderViewController {
         Task {
             guard let metaDB = await MainActor.run(body: { self.hostContext.metaDB }) else { return }
             if let oldSessionID, let oldCalibreID {
-                try? await metaDB.updateReadingSession(
+                try? await metaDB.readingHistoryStore.updateReadingSession(
                     id: oldSessionID,
                     calibreID: oldCalibreID,
                     percentEnd: min(max(oldPercent, 0), 1),
                     options: .init(maxSingleJumpFraction: 0.35, finalize: true)
                 )
             }
-            try? await metaDB.closeZombieReadingSessions(calibreID: newCalibreID)
-            if let newID = try? await metaDB.startReadingSession(
+            try? await metaDB.readingHistoryStore.closeZombieReadingSessions(calibreID: newCalibreID)
+            if let newID = try? await metaDB.readingHistoryStore.startReadingSession(
                 calibreID: newCalibreID,
                 percentStart: min(max(percentStart, 0), 1)
             ) {
@@ -408,7 +408,7 @@ extension ReaderViewController {
                     )
                 }
                 guard let metaDB = dependencies.metaDB else { return }
-                try await metaDB.updateReadingSession(
+                try await metaDB.readingHistoryStore.updateReadingSession(
                     id: sessionID,
                     calibreID: calibreID,
                     percentEnd: percent,

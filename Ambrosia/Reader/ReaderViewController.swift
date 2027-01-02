@@ -625,18 +625,7 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         guard !isTornDown else { return }
         #if DEBUG
-        let consoleBridgeJS = """
-        (function() {
-          if (window.__ambrosiaConsoleBridgeInstalled) return;
-          window.__ambrosiaConsoleBridgeInstalled = true;
-          const oldLog = console.log;
-          console.log = function() {
-            try { window.webkit.messageHandlers.consoleLog.postMessage(Array.from(arguments).join(" ")); } catch(e) {}
-            oldLog.apply(console, arguments);
-          };
-        })();
-        """
-        webBridge.evaluate(consoleBridgeJS)
+        webBridge.evaluate(ReaderNavigationRouter.debugConsoleBridgeScript)
         #endif
 
         hasInjectedHighlightsForCurrentLoad = false
@@ -714,23 +703,17 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
                 }
             },
             onOpenAmbrosiaBookID: { [weak self] targetID in
-                guard let self, let calibre = self.hostContext.library else { return }
+                guard let self else { return }
+                let library = self.hostContext.library
                 let openInPlace = self.onRequestOpenLocalBook
                 let openBookWindow = self.hostContext.openBookWindow
                 Task { @MainActor in
-                    guard let book = await calibre.books(
-                        ids: [targetID],
-                        offset: 0,
-                        limit: 1,
-                        sort: .title,
-                        ascending: true,
-                        context: "series-inline-nav"
-                    ).first else { return }
-                    if let openInPlace {
-                        openInPlace(book)
-                    } else {
-                        openBookWindow(book)
-                    }
+                    await ReaderNavigationRouter.openAmbrosiaBook(
+                        targetID: targetID,
+                        library: library,
+                        openInPlace: openInPlace,
+                        openBookWindow: openBookWindow
+                    )
                 }
             },
             onPositionUpdate: { [weak self] col, total, spineIndex, fraction, percent in
@@ -789,74 +772,29 @@ class ReaderViewController: NSViewController, WKNavigationDelegate, WKScriptMess
     /// the (nonexistent) file:// URL directly. No-ops silently if the link
     /// doesn't match any spine item.
     func navigateToInternalLink(_ url: URL) {
-        guard let ref = spineMap.ref(atGlobalIndex: currentSpineIndex),
-              workParsers.indices.contains(ref.workIndex) else { return }
-        let workParser = workParsers[ref.workIndex]
-        let requestedFilename = url.lastPathComponent
-        let fragment = url.fragment
-
-        // Determine if this is a same-document or bare-fragment link
-        let isBaseDir: Bool = {
-            guard workImageBaseURLs.indices.contains(ref.workIndex) else { return false }
-            let baseURL = workImageBaseURLs[ref.workIndex]
-            let basePath = baseURL.standardized.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-            let urlPath = url.standardized.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-            return basePath == urlPath || url.path.isEmpty || url.path == "/"
-        }()
-
-        let currentLocalIndex = ref.localIndex
-        let currentItemFilename = URL(fileURLWithPath: workParser.spine[currentLocalIndex].href).lastPathComponent
-        let isCurrentDocument = isBaseDir || requestedFilename == currentItemFilename || requestedFilename.isEmpty
-
-        // A TOC/footnote link inside one EPUB only ever references files
-        // within that same work's own manifest, so the search is scoped to
-        // the currently active work — no cross-work link resolution needed.
-        let resolvedTargetIndex: Int? = {
-            if let localIndex = workParser.spine.firstIndex(where: {
-                URL(fileURLWithPath: $0.href).lastPathComponent == requestedFilename
-            }) {
-                return spineMap.globalIndex(workIndex: ref.workIndex, localIndex: localIndex)
-            } else if isCurrentDocument || fragment != nil {
-                return currentSpineIndex
-            }
-            return nil
-        }()
-
-        guard let targetIndex = resolvedTargetIndex else { return }
+        guard let target = ReaderNavigationRouter.resolveInternalLink(
+            url,
+            currentSpineIndex: currentSpineIndex,
+            spineMap: spineMap,
+            workParsers: workParsers,
+            workImageBaseURLs: workImageBaseURLs
+        ) else { return }
 
         switch currentMode {
         case .paginated:
-            if targetIndex == currentSpineIndex {
-                if let fragment { paginationEngine?.scrollToAnchor(fragment) }
+            if target.targetIndex == currentSpineIndex {
+                if let fragment = target.fragment { paginationEngine?.scrollToAnchor(fragment) }
             } else {
-                pendingLinkFragment = fragment
-                loadSpineItem(index: targetIndex, restorePosition: .start)
+                pendingLinkFragment = target.fragment
+                loadSpineItem(index: target.targetIndex, restorePosition: .start)
             }
         case .scroll:
-            let js: String
-            if let fragment {
-                // Prefer the element's own id (ids are preserved from the
-                // original spine content in mergedHTML); fall back to the
-                // wrapping <section data-spine-index> if the id isn't found.
-                // targetIndex here is the global index — matches the
-                // globally-unique data-spine-index values mergedHTML emits
-                // (Task 2c step 9).
-                js = """
-                (function() {
-                    var el = document.getElementById(\(Self.jsStringLiteral(fragment)));
-                    if (!el) el = document.querySelector('[data-spine-index="\(targetIndex)"]');
-                    if (el) el.scrollIntoView({ block: 'start' });
-                })();
-                """
-            } else {
-                js = """
-                (function() {
-                    var el = document.querySelector('[data-spine-index="\(targetIndex)"]');
-                    if (el) el.scrollIntoView({ block: 'start' });
-                })();
-                """
-            }
-            webBridge.evaluate(js)
+            webBridge.evaluate(
+                ReaderNavigationRouter.scrollModeJumpScript(
+                    targetIndex: target.targetIndex,
+                    fragment: target.fragment
+                )
+            )
         }
     }
 

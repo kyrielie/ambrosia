@@ -249,7 +249,7 @@ enum ReaderProgressTracker {
     static func persistReadingPositions(_ states: [BookState], metaDB: AmbrosiaMetaDB) async {
         for state in states {
             do {
-                try await metaDB.updateReadingPosition(
+                try await metaDB.readingHistoryStore.updateReadingPosition(
                     calibreID: state.calibreID,
                     spineIndex: state.lastSpineIndex,
                     characterOffset: state.lastCharacterOffset,
@@ -257,7 +257,7 @@ enum ReaderProgressTracker {
                     readPercent: state.totalReadPercent
                 )
             } catch {
-                try? await metaDB.logError(
+                try? await metaDB.maintenanceStore.logError(
                     subsystem: "Reader",
                     operation: "updateReadingPosition",
                     message: error.localizedDescription,

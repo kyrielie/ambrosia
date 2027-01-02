@@ -15,6 +15,10 @@ let package = Package(
     targets: [
         .target(
             name: "AmbrosiaShared"
+        ),
+        .testTarget(
+            name: "AmbrosiaSharedTests",
+            dependencies: ["AmbrosiaShared"]
         )
     ]
 )

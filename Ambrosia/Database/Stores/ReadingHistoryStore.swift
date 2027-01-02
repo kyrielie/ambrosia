@@ -87,6 +87,46 @@ struct ReadingHistoryStore: ReadingHistoryStoring, Sendable {
         try await metaDB.transferBookState(fromLoserID: loserID, toWinnerID: winnerID)
     }
 
+    func closeZombieReadingSessions(calibreID: Int, endedAt: Date = Date()) async throws {
+        try await metaDB.closeZombieReadingSessions(calibreID: calibreID, endedAt: endedAt)
+    }
+
+    func startReadingSession(calibreID: Int, percentStart: Double?, startedAt: Date = Date()) async throws -> Int64 {
+        try await metaDB.startReadingSession(calibreID: calibreID, percentStart: percentStart, startedAt: startedAt)
+    }
+
+    func updateReadingSession(
+        id: Int64,
+        calibreID: Int,
+        percentEnd: Double?,
+        endedAt: Date = Date(),
+        options: ReadingSessionUpdateOptions = ReadingSessionUpdateOptions()
+    ) async throws {
+        try await metaDB.updateReadingSession(
+            id: id,
+            calibreID: calibreID,
+            percentEnd: percentEnd,
+            endedAt: endedAt,
+            options: options
+        )
+    }
+
+    func updateReadingPosition(
+        calibreID: Int,
+        spineIndex: Int,
+        characterOffset: Int,
+        scrollOffset: Double,
+        readPercent: Double
+    ) async throws {
+        try await metaDB.updateReadingPosition(
+            calibreID: calibreID,
+            spineIndex: spineIndex,
+            characterOffset: characterOffset,
+            scrollOffset: scrollOffset,
+            readPercent: readPercent
+        )
+    }
+
     // MARK: - Reading Session SQL (Connection-level)
 
     static func incrementalWordsDelta(

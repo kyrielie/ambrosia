@@ -20,7 +20,7 @@ enum ReaderDocumentLoader {
         metaDB: AmbrosiaMetaDB?
     ) async -> AO3MetadataRecord? {
         guard let metaDB else { return nil }
-        let map = (try? await metaDB.ao3Metadata(for: [calibreID])) ?? [:]
+        let map = (try? await metaDB.ao3MetadataStore.ao3Metadata(for: [calibreID])) ?? [:]
         return map[calibreID]
     }
 
@@ -31,12 +31,12 @@ enum ReaderDocumentLoader {
         duplicateLosers: Set<Int>
     ) async -> [AO3SeriesNavigationEntry] {
         guard let metaDB, let library else { return [] }
-        guard let ownEntries = try? await metaDB.seriesEntries(for: [calibreID]),
+        guard let ownEntries = try? await metaDB.seriesStore.seriesEntries(for: [calibreID]),
               !ownEntries.isEmpty else {
             return []
         }
         let keys = Array(Set(ownEntries.map(\.seriesKey)))
-        let allEntries = (try? await metaDB.seriesEntries(keys: keys)) ?? ownEntries
+        let allEntries = (try? await metaDB.seriesStore.seriesEntries(keys: keys)) ?? ownEntries
         let siblingIDs = Array(Set(allEntries.map(\.calibreID)))
         let summaries = await library.bookSummaries(for: siblingIDs)
         let titlesByID = Dictionary(uniqueKeysWithValues: summaries.map { ($0.id, $0.displayTitle) })
@@ -94,7 +94,7 @@ enum ReaderDocumentLoader {
 
         case .series(let series):
             let allIDs = series.works.map(\.id)
-            let recordMap = (try? await metaDB?.ao3Metadata(for: allIDs)) ?? [:]
+            let recordMap = (try? await metaDB?.ao3MetadataStore.ao3Metadata(for: allIDs)) ?? [:]
 
             struct LoadedSeriesWork: Sendable {
                 let index: Int

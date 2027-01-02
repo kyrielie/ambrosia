@@ -23,7 +23,7 @@ extension ReaderViewController {
             guard !Task.isCancelled else { return }
             var fetchedStates: [Int: BookState] = [:]
             if let metaDB = await MainActor.run(body: { self.hostContext.metaDB }) {
-                fetchedStates = await metaDB.bookStates(for: loaded.workIDs)
+                fetchedStates = await metaDB.readingHistoryStore.bookStates(for: loaded.workIDs)
             }
             guard !Task.isCancelled else { return }
 

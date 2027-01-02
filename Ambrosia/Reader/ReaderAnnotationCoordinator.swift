@@ -87,7 +87,7 @@ final class ReaderAnnotationCoordinator {
             var merged: [Annotation] = []
             var owners: [UUID: Int] = [:]
             for calibreID in workIDs {
-                let loaded = (try? await metaDB?.annotations(for: calibreID)) ?? []
+                let loaded = (try? await metaDB?.annotationStore.annotations(for: calibreID)) ?? []
                 for annotation in loaded {
                     merged.append(annotation)
                     owners[annotation.id] = calibreID
@@ -361,9 +361,9 @@ final class ReaderAnnotationCoordinator {
             guard let metaDB else { return }
             for entry in reanchoredUpdates {
                 do {
-                    try await metaDB.reanchorAnnotation(id: entry.id, update: entry.update)
+                    try await metaDB.annotationStore.reanchorAnnotation(id: entry.id, update: entry.update)
                 } catch {
-                    try? await metaDB.logError(
+                    try? await metaDB.maintenanceStore.logError(
                         subsystem: "Reader",
                         operation: "reanchorAnnotation",
                         message: error.localizedDescription
@@ -372,9 +372,9 @@ final class ReaderAnnotationCoordinator {
             }
             for orphanID in orphanedIDs {
                 do {
-                    try await metaDB.markAnnotationOrphaned(id: orphanID)
+                    try await metaDB.annotationStore.markAnnotationOrphaned(id: orphanID)
                 } catch {
-                    try? await metaDB.logError(
+                    try? await metaDB.maintenanceStore.logError(
                         subsystem: "Reader",
                         operation: "markAnnotationOrphaned",
                         message: error.localizedDescription

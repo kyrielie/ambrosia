@@ -34,13 +34,13 @@ final class AnnotationPersistence {
             metaDB: metaDB,
             libraryPath: libraryPath,
             insertHandler: { annotation, calibreID in
-                try await metaDB?.insertAnnotation(annotation, calibreID: calibreID)
+                try await metaDB?.annotationStore.insertAnnotation(annotation, calibreID: calibreID)
             },
             updateHandler: { id, update, _ in
-                try await metaDB?.updateAnnotationDetails(id: id, update: update)
+                try await metaDB?.annotationStore.updateAnnotationDetails(id: id, update: update)
             },
             deleteHandler: { id, calibreID in
-                try await metaDB?.deleteAnnotation(id: id, calibreID: calibreID)
+                try await metaDB?.annotationStore.deleteAnnotation(id: id, calibreID: calibreID)
             }
         )
     }
@@ -65,7 +65,7 @@ final class AnnotationPersistence {
                     )
                 }
             } catch {
-                _ = try? await metaDB?.logError(
+                _ = try? await metaDB?.maintenanceStore.logError(
                     subsystem: "Reader",
                     operation: "insertAnnotation",
                     message: "Failed to persist annotation: \(error.localizedDescription)",
@@ -98,7 +98,7 @@ final class AnnotationPersistence {
                     )
                 }
             } catch {
-                _ = try? await metaDB?.logError(
+                _ = try? await metaDB?.maintenanceStore.logError(
                     subsystem: "Reader",
                     operation: "updateAnnotationDetails",
                     message: "Failed to update annotation: \(error.localizedDescription)",
@@ -127,7 +127,7 @@ final class AnnotationPersistence {
                     )
                 }
             } catch {
-                _ = try? await metaDB?.logError(
+                _ = try? await metaDB?.maintenanceStore.logError(
                     subsystem: "Reader",
                     operation: "deleteAnnotation",
                     message: "Failed to delete annotation: \(error.localizedDescription)",

@@ -319,21 +319,7 @@ extension CalibreLibrary {
     }
 
     func bulkCalibrePubdates(ids: [Int]) -> [Int: String] {
-        guard !ids.isEmpty else { return [:] }
-        var result: [Int: String] = [:]
-        result.reserveCapacity(ids.count)
-        let sql = "SELECT id, pubdate FROM books WHERE \(SQLIDList.clause(column: "id")) AND pubdate IS NOT NULL"
-        guard let rows = try? db.prepare(sql, [SQLIDList.binding(ids)]).map({ $0 }) else {
-            return [:]
-        }
-        for row in rows {
-            guard let id64 = row[0] as? Int64,
-                  let raw = row[1] as? String,
-                  !raw.hasPrefix("2000-12-31"),
-                  !raw.hasPrefix("0101-01-01") else { continue }
-            result[Int(id64)] = String(raw.prefix(10))
-        }
-        return result
+        CalibreBookFetchStore.calibrePubdates(for: ids, db: db)
     }
 
     /// Fetches the full matching set, sorts it by word count in memory with D4 tie-breaking,

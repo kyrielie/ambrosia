@@ -21,6 +21,12 @@ struct ReaderHostContext {
         libraryRootURL?.path
     }
 
+    var readingHistoryStore: ReadingHistoryStore? { metaDB?.readingHistoryStore }
+    var annotationStore: AnnotationStore? { metaDB?.annotationStore }
+    var ao3MetadataStore: AO3MetadataStore? { metaDB?.ao3MetadataStore }
+    var seriesStore: SeriesStore? { metaDB?.seriesStore }
+    var maintenanceStore: LibraryMaintenanceStore? { metaDB?.maintenanceStore }
+
     init(
         session: LibrarySession? = nil,
         metaDB: AmbrosiaMetaDB? = nil,
